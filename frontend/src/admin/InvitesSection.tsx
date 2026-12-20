@@ -66,18 +66,25 @@ export function InvitesSection() {
     },
   });
 
+  function showCopyFallback() {
+    // Clipboard API unavailable (e.g. insecure origin): select the text so Ctrl+C works.
+    linkInput.current?.select();
+    setCopyFallback(true);
+  }
+
   function handleCopy() {
     if (!newInvite) return;
     setCopied(false);
     setCopyFallback(false);
-    void navigator.clipboard
-      .writeText(newInvite.url)
-      .then(() => setCopied(true))
-      .catch(() => {
-        // Clipboard API unavailable (e.g. insecure origin): select the text so Ctrl+C works.
-        linkInput.current?.select();
-        setCopyFallback(true);
-      });
+    try {
+      void navigator.clipboard
+        .writeText(newInvite.url)
+        .then(() => setCopied(true))
+        .catch(showCopyFallback);
+    } catch {
+      // navigator.clipboard is undefined on insecure origins: accessing writeText throws synchronously.
+      showCopyFallback();
+    }
   }
 
   return (
@@ -127,6 +134,11 @@ export function InvitesSection() {
       )}
       {invites.data && invites.data.length === 0 && (
         <p className="text-sm text-text-muted">{t("empty")}</p>
+      )}
+      {revokeInvite.isError && (
+        <p className="text-sm text-red-400" role="alert">
+          {errorMessage(revokeInvite.error, locale)}
+        </p>
       )}
       <ul className="space-y-2">
         {(invites.data ?? []).map((invite) => (

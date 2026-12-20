@@ -192,6 +192,32 @@ describe("AdminPage", () => {
     expect(input.selectionEnd! - input.selectionStart!).toBe(input.value.length);
   });
 
+  it("a missing clipboard API falls back to selecting the input text", async () => {
+    delete (navigator as { clipboard?: unknown }).clipboard;
+    mockFetch({ ...baseHandlers, "POST /api/invites": () => invite() });
+    renderWithProviders(<AdminPage />, { route: "/admin" });
+    await screen.findByRole("heading", { name: "Admin" });
+    fireEvent.click(await screen.findByRole("button", { name: "Create invite" }));
+    const input = (await screen.findByLabelText("Invite link")) as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(await screen.findByText("Press Ctrl+C to copy")).toBeDefined();
+    expect(input.selectionEnd! - input.selectionStart!).toBe(input.value.length);
+  });
+
+  it("a failing revoke shows the translated invite_invalid error", async () => {
+    mockFetch({
+      ...baseHandlers,
+      "GET /api/invites": () => [invite()],
+      "DELETE /api/invites/tok123": () => errorResponse(404, "invite_invalid", "The invite is invalid"),
+    });
+    renderWithProviders(<AdminPage />, { route: "/admin" });
+    await screen.findByRole("heading", { name: "Admin" });
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "This invite link is invalid, used or expired.",
+    );
+  });
+
   it("updating yt-dlp shows the old and new version and the restart note", async () => {
     mockFetch({
       ...baseHandlers,
