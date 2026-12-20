@@ -1,6 +1,6 @@
 # 001 Database schema and initial migration
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M1
 
@@ -126,3 +126,10 @@ Checks: scripts/check.sh green, backend 18 passed, frontend 5 passed
   `INSERT INTO users (username, password_hash, role, created_at) VALUES ('x','h','admin','2026-01-01 00:00:00')`
   must yield `theme='dark'` and `normalize_volume=1`; today it violates the NOT NULL constraint because no default
   exists. Fixed with matching `server_default` values in models and migration, verified by `test_database_defaults`.
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 19 passed, frontend 5 passed
+- [x] Round 1 finding verified fixed: all nine defaulted columns carry matching `server_default` in `models.py` and
+  `migrations/versions/0001_initial.py`, asserted by raw-SQL `test_database_defaults`. Re-verified the full schema
+  against SPEC appendix A (`sqlite_master` dump and index list match exactly, FTS5 shadow tables only extra and
+  filtered by `include_name`). No new findings.
