@@ -1,6 +1,6 @@
 # 040 Settings API: preferences, password, sessions
 
-Status: in review
+Status: done
 Depends on: 039
 Milestone: M3
 
@@ -75,4 +75,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 361 passed (1 deselected), frontend 238 passed (30 files), mypy/ruff clean, build green
+- No findings. All acceptance criteria are met and covered by tests; only the named files were added/changed, no new dependencies, error codes and response shapes match SPEC appendix B/C, and the documented deviations (`theme`/`normalize_volume` null rejected with 422, deterministic tie-break on `last_seen_at`) are sensible.
