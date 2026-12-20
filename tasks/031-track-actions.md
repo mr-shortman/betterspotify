@@ -1,6 +1,6 @@
 # 031 Frontend: track context menu, like, edit, delete, add to playlist
 
-Status: in review
+Status: done
 Depends on: 022, 023, 027, 030
 Milestone: M2
 
@@ -211,3 +211,11 @@ menu clamp is still incomplete (finding below).
   response where two Enter presses send exactly one `POST /api/playlists`. — `createAndAdd` now returns early for
   pending mutations and an in-flight ref guard, reset on open/create error/add settle; a double-Enter pending test was
   added.
+
+### Round 3 (DeepSeek, 2026-12-20)
+
+Checks: `scripts/check.sh` green; backend 339 passed (1 deselected), frontend 107 passed (17 files), build ok.
+Round 2 fixes verified: the context menu measures the real rendered menu after `AutoOpenTrigger` opens it (bump of
+`openTick` triggers the layout effect), caps wide menus to `innerWidth - 16` and clamps left/top against the measured
+size; the separator is only added with the Delete item; `createAndAdd` returns early for pending mutations and an
+in-flight ref, with a double-Enter test. No findings remain.
