@@ -1,6 +1,6 @@
 # 026 Search API
 
-Status: open
+Status: in review
 Depends on: 024, 025
 Milestone: M2
 
@@ -28,13 +28,13 @@ link when the query is a YouTube URL.
 
 ## Acceptance criteria
 
-- [ ] `q=https://youtu.be/dQw4w9WgXcQ` → `youtube.kind == "video"`, other lists empty
-- [ ] `q=beyo` → artist "Beyoncé" and her tracks; `q=halo` → track "Halo"
-- [ ] Artists: for `q=be`, "Bee Gees" (prefix) comes before "Abba Beats" (substring)
-- [ ] Playlists: B's search finds A's shared playlist "Summer Hits" for `q=summer`, not A's private "Summer Private"
-- [ ] `q=100%` does not match everything (escaped)
-- [ ] `q=` → all empty; `limit=2` limits each group to 2
-- [ ] `scripts/check.sh` green
+- [x] `q=https://youtu.be/dQw4w9WgXcQ` → `youtube.kind == "video"`, other lists empty
+- [x] `q=beyo` → artist "Beyoncé" and her tracks; `q=halo` → track "Halo"
+- [x] Artists: for `q=be`, "Bee Gees" (prefix) comes before "Abba Beats" (substring)
+- [x] Playlists: B's search finds A's shared playlist "Summer Hits" for `q=summer`, not A's private "Summer Private"
+- [x] `q=100%` does not match everything (escaped)
+- [x] `q=` → all empty; `limit=2` limits each group to 2
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -49,7 +49,31 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+Status: in review
+
+### Changed files
+
+- `backend/src/betterspotify/api/search.py` (new): `GET /api/search` with `SearchOut` response model; YouTube link
+  detection first (`parse_youtube_url`, `UrlError` falls back to normal search), FTS track search in rank order (all
+  statuses), artist/album substring search on normalized names with prefix-first ordering and at-least-one-track
+  filter, playlist search over visible playlists (own of any visibility + others' shared/collaborative) with escaped
+  `lower(name) LIKE` and `updated_at` desc, `limit` 1–50 default 20 per group, empty query returns all-empty result.
+- `backend/tests/test_search_api.py` (new): 14 tests covering every acceptance criterion plus playlist link parsing,
+  non-URL fallback, artists without tracks, album search, auth requirement, invalid limit, playlist ordering.
+
+### Check commands
+
+- `scripts/check.sh`: green — backend 149 passed, mypy clean, ruff clean, frontend 77 passed, frontend build ok.
+
+### Acceptance criteria
+
+- met: all seven criteria checked above; each has a test in `test_search_api.py`.
+
+### Deviations and open questions
+
+- Playlist matching uses SQLAlchemy `ilike` with `escape="\\"` (equivalent to `lower(name) LIKE lower('%q%')` with
+  `%`, `_` and the escape character escaped), matching the intent of the task text.
+- Artists/albums are also capped by `limit` ("per group" per the task); the spec does not state a cap for these groups.
 
 ## Review
 
