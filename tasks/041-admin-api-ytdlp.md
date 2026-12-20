@@ -1,6 +1,6 @@
 # 041 Admin API: stats, yt-dlp update with self-restart, cookies
 
-Status: in review
+Status: rework
 Depends on: 040
 Milestone: M3
 
@@ -122,3 +122,8 @@ Deviations / notes:
 ## Review
 
 (written by the reviewer)
+
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 373 passed, frontend 238 passed
+- [ ] `backend/src/betterspotify/ytdlp_admin.py:71` `upgrade_ytdlp`: the default `run` is bare `subprocess.run`, so the upgrade has no 120 s timeout (`UPGRADE_TIMEOUT_S` is never used), does not capture output and returns `bytes` rather than `str`/`None` stderr. A hanging `uv` hangs the request forever, and a failing run loses the last stderr line. Expected: default runner calls `subprocess.run(..., timeout=UPGRADE_TIMEOUT_S, capture_output=True, text=True)`, so a timeout raises `TimeoutExpired` and becomes `AppError(502, "update_failed", ...)`, and a non-zero exit reports the last stderr line. Fix e.g. with `functools.partial(subprocess.run, timeout=UPGRADE_TIMEOUT_S, capture_output=True, text=True)` as default (keep the injected `run(cmd)` signature).
+- [ ] `backend/tests/test_admin.py:112` update failure test only replaces `get_upgrader` with a fake that raises `AppError`, so `upgrade_ytdlp` itself is never exercised. Expected: tests for `upgrade_ytdlp(run=fake, version_fn=fake)` covering non-zero exit (502 with the last non-empty stderr line), `subprocess.TimeoutExpired` (502 `update_failed`) and `FileNotFoundError` (502 `update_failed`), plus a same/different version case checking `UpgradeResult` and that `run` is called with `["uv", "pip", "install", "--python", sys.executable, "--upgrade", "yt-dlp"]`.
