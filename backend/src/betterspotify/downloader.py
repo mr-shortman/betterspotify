@@ -1,0 +1,284 @@
+"""All YouTube access goes through the `Downloader` protocol (SPEC §3.3, §3.5): video metadata,
+flat playlist metadata and the audio download with progress. yt-dlp errors become the download
+codes of SPEC appendix C. Tests use `tests.fakes.FakeDownloader` and never touch the network."""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+import yt_dlp
+
+from betterspotify.config import Settings
+
+DOWNLOAD_ERROR_CODES: tuple[str, ...] = (
+    "video_private",
+    "age_restricted",
+    "geo_blocked",
+    "video_unavailable",
+    "members_only",
+    "live_stream",
+    "bot_detected",
+    "network_error",
+    "processing_failed",
+    "unknown_error",
+)
+TRANSIENT_CODES = frozenset({"network_error", "unknown_error"})
+
+_IMAGE_EXTENSIONS = ("jpg", "jpeg", "webp", "png")
+_AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio/best"
+_UNAVAILABLE_TITLES = frozenset({"[Private video]", "[Deleted video]"})
+_UNAVAILABLE_AVAILABILITY = frozenset({"private", "premium_only", "subscriber_only", "needs_auth"})
+_LIVE_STATUSES = frozenset({"is_live", "is_upcoming"})
+
+# Lowercase substring rules in this order, first hit wins (task 008, real yt-dlp messages).
+_ERROR_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("video_private", ("private video",)),
+    (
+        "age_restricted",
+        ("confirm your age", "age-restricted", "age restricted", "inappropriate for some users"),
+    ),
+    ("bot_detected", ("not a bot", "confirm you\u2019re not a bot")),
+    ("members_only", ("members-only", "members only", "join this channel")),
+    (
+        "geo_blocked",
+        ("available in your country", "blocked it in your country", "geo restrict", "geo-restrict"),
+    ),
+    ("live_stream", ("live event will begin", "premieres in", "is live")),
+    (
+        "video_unavailable",
+        (
+            "video unavailable",
+            "has been removed",
+            "does not exist",
+            "copyright",
+            "no longer available",
+            "account associated",
+            "this video is unavailable",
+        ),
+    ),
+    (
+        "network_error",
+        (
+            "unable to download webpage",
+            "timed out",
+            "connection reset",
+            "temporary failure in name resolution",
+            "network is unreachable",
+            "http error 5",
+            "remote end closed",
+            "ssl",
+        ),
+    ),
+)
+
+
+class DownloadError(Exception):
+    """A download failed: `code` is an appendix C download code, `detail` the yt-dlp message."""
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.detail = detail
+
+
+@dataclass(frozen=True)
+class VideoInfo:
+    youtube_id: str
+    title: str
+    channel: str
+    duration_s: int | None
+    thumbnail_url: str | None
+    raw: dict[str, Any]  # full yt-dlp info dict, input for metadata.extract_metadata
+
+
+@dataclass(frozen=True)
+class PlaylistEntry:
+    youtube_id: str
+    title: str
+    duration_s: int | None
+    available: bool
+    raw: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class PlaylistInfo:
+    playlist_id: str
+    title: str
+    channel: str
+    entries: list[PlaylistEntry]
+
+
+@dataclass(frozen=True)
+class DownloadResult:
+    audio_path: Path
+    thumbnail_path: Path | None
+    info: VideoInfo
+
+
+ProgressCallback = Callable[[float], None]
+
+
+class Downloader(Protocol):
+    def video_info(self, video_id: str) -> VideoInfo: ...
+
+    def playlist_info(self, playlist_id: str, limit: int = 500) -> PlaylistInfo: ...
+
+    def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult: ...
+
+
+def classify_error(message: str) -> str:
+    """Map a yt-dlp error message to a download code (SPEC appendix C); first matching rule wins."""
+    lowered = message.lower()
+    for code, needles in _ERROR_PATTERNS:
+        if any(needle in lowered for needle in needles):
+            return code
+    return "unknown_error"
+
+
+def ytdlp_version() -> str:
+    """The installed yt-dlp version (SPEC §3.5, shown in the admin area)."""
+    return yt_dlp.version.__version__
+
+
+def _optional_int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return int(value)
+
+
+def _is_live(info: Mapping[str, Any]) -> bool:
+    return bool(info.get("is_live")) or info.get("live_status") in _LIVE_STATUSES
+
+
+def _entry_available(entry: Mapping[str, Any]) -> bool:
+    if str(entry.get("title") or "") in _UNAVAILABLE_TITLES:
+        return False
+    return str(entry.get("availability") or "") not in _UNAVAILABLE_AVAILABILITY
+
+
+def _progress_hook(progress: ProgressCallback) -> Callable[[dict[str, Any]], None]:
+    def hook(status: dict[str, Any]) -> None:
+        if status.get("status") != "downloading":
+            return
+        total = status.get("total_bytes") or status.get("total_bytes_estimate")
+        if not total:
+            return
+        downloaded = status.get("downloaded_bytes") or 0
+        progress(min(downloaded / total, 1.0))
+
+    return hook
+
+
+def _video_info(youtube_id: str, info: Mapping[str, Any]) -> VideoInfo:
+    thumbnail = info.get("thumbnail")
+    return VideoInfo(
+        youtube_id=str(info.get("id") or youtube_id),
+        title=str(info.get("title") or ""),
+        channel=str(info.get("channel") or info.get("uploader") or ""),
+        duration_s=_optional_int(info.get("duration")),
+        thumbnail_url=thumbnail if isinstance(thumbnail, str) else None,
+        raw=dict(info),
+    )
+
+
+def _find_thumbnail(video_id: str, work_dir: Path) -> Path | None:
+    for ext in _IMAGE_EXTENSIONS:
+        path = work_dir / f"{video_id}.{ext}"
+        if path.exists():
+            return path
+    return None
+
+
+def _find_audio(video_id: str, work_dir: Path, info: Mapping[str, Any]) -> Path:
+    requested = info.get("requested_downloads")
+    if isinstance(requested, list) and requested and isinstance(requested[0], dict):
+        filepath = requested[0].get("filepath")
+        if isinstance(filepath, str) and filepath and Path(filepath).exists():
+            return Path(filepath)
+    for path in sorted(work_dir.glob(f"{video_id}.*")):
+        if path.suffix[1:].lower() not in _IMAGE_EXTENSIONS:
+            return path
+    raise DownloadError("unknown_error", f"yt-dlp left no audio file for {video_id} in {work_dir}")
+
+
+class YtDlpDownloader:
+    """The production `Downloader` (SPEC §3.3): yt-dlp as a library, never as a subprocess."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    def build_options(
+        self,
+        *,
+        work_dir: Path | None = None,
+        progress: ProgressCallback | None = None,
+        flat_playlist_limit: int | None = None,
+    ) -> dict[str, Any]:
+        """yt-dlp options for one call. `work_dir` selects the download options, `flat_playlist_limit`
+        the playlist options; `cookiefile` is only set when the cookie file exists at call time
+        (SPEC §3.5)."""
+        options: dict[str, Any] = {"quiet": True, "no_warnings": True}
+        if flat_playlist_limit is not None:
+            options["extract_flat"] = "in_playlist"
+            options["playlistend"] = flat_playlist_limit
+        else:
+            options["noplaylist"] = True
+            if work_dir is not None:
+                options["format"] = _AUDIO_FORMAT
+                options["outtmpl"] = str(work_dir / "%(id)s.%(ext)s")
+                options["writethumbnail"] = True
+            if progress is not None:
+                options["progress_hooks"] = [_progress_hook(progress)]
+        cookiefile = self._settings.cookies_path
+        if cookiefile.exists():
+            options["cookiefile"] = str(cookiefile)
+        return options
+
+    def video_info(self, video_id: str) -> VideoInfo:
+        url = f"https://www.youtube.com/watch?v={video_id}"
+        info = self._extract(url, self.build_options())
+        if _is_live(info):
+            raise DownloadError("live_stream", f"Video {video_id} is live or an upcoming premiere")
+        return _video_info(video_id, info)
+
+    def playlist_info(self, playlist_id: str, limit: int = 500) -> PlaylistInfo:
+        url = f"https://www.youtube.com/playlist?list={playlist_id}"
+        info = self._extract(url, self.build_options(flat_playlist_limit=limit))
+        entries = [
+            PlaylistEntry(
+                youtube_id=str(entry.get("id") or ""),
+                title=str(entry.get("title") or ""),
+                duration_s=_optional_int(entry.get("duration")),
+                available=_entry_available(entry),
+                raw=dict(entry),
+            )
+            for entry in info.get("entries") or []
+            if isinstance(entry, dict)
+        ]
+        return PlaylistInfo(
+            playlist_id=str(info.get("id") or playlist_id),
+            title=str(info.get("title") or ""),
+            channel=str(info.get("channel") or info.get("uploader") or ""),
+            entries=entries,
+        )
+
+    def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
+        work_dir.mkdir(parents=True, exist_ok=True)
+        url = f"https://www.youtube.com/watch?v={video_id}"
+        info = self._extract(url, self.build_options(work_dir=work_dir, progress=progress), download=True)
+        return DownloadResult(
+            audio_path=_find_audio(video_id, work_dir, info),
+            thumbnail_path=_find_thumbnail(video_id, work_dir),
+            info=_video_info(video_id, info),
+        )
+
+    def _extract(self, url: str, options: dict[str, Any], *, download: bool = False) -> dict[str, Any]:
+        try:
+            with yt_dlp.YoutubeDL(options) as ydl:
+                info = ydl.extract_info(url, download=download)
+        except (yt_dlp.utils.DownloadError, yt_dlp.utils.ExtractorError) as exc:
+            raise DownloadError(classify_error(str(exc)), str(exc)) from exc
+        if not isinstance(info, dict):
+            raise DownloadError("unknown_error", f"yt-dlp returned no info for {url}")
+        return info
