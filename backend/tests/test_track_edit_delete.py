@@ -142,6 +142,8 @@ def test_patch_rejects_invalid_values(admin_client: TestClient, db: Session) -> 
     for payload in (
         {"title": "  "},
         {"artist": "   "},
+        {"artist": "!!!"},
+        {"album": "---"},
         {"year": 1800},
         {"year": 2200},
         {"title": "x" * 201},

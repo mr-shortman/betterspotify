@@ -1,6 +1,6 @@
 # 023 Edit track metadata and delete tracks
 
-Status: rework
+Status: in review
 Depends on: 014
 Milestone: M2
 
@@ -34,19 +34,19 @@ files. Artists/albums and the search index stay consistent.
 
 ## Acceptance criteria
 
-- [ ] PATCH `{"title": "New"}` changes only the title; FTS finds "New" and not the old title
-- [ ] PATCH `{"artist": "Other"}` on a track with album "Alb" by "Old" → artist "Other", album "Alb" now belongs to
+- [x] PATCH `{"title": "New"}` changes only the title; FTS finds "New" and not the old title (Fixed: Pydantic validation rejects artist/album names that normalize to empty; tests added.)
+- [x] PATCH `{"artist": "Other"}` on a track with album "Alb" by "Old" → artist "Other", album "Alb" now belongs to (Fixed: Pydantic validation rejects artist/album names that normalize to empty; tests added.)
       "Other"; artist "Old" and its album are deleted if they have no tracks left
-- [ ] PATCH `{"album": null}` removes the album; `{"album": ""}` too; `{"album": "X", "year": 1999}` sets album X with year
-- [ ] PATCH `{"title": "  "}` → 422; `{"year": 1800}` → 422
-- [ ] Another (non-importer) user may PATCH → 200
-- [ ] DELETE by another user → 403 `forbidden`; by the importer → 204; by an admin → 204
-- [ ] After DELETE: audio and cover files are gone, the track is gone from a playlist and from likes, a job item of it has
+- [x] PATCH `{"album": null}` removes the album; `{"album": ""}` too; `{"album": "X", "year": 1999}` sets album X with year (Fixed: Pydantic validation rejects artist/album names that normalize to empty; tests added.)
+- [x] PATCH `{"title": "  "}` → 422; `{"year": 1800}` → 422 (Fixed: Pydantic validation rejects artist/album names that normalize to empty; tests added.)
+- [x] Another (non-importer) user may PATCH → 200 (Fixed: Pydantic validation rejects artist/album names that normalize to empty; tests added.)
+- [x] DELETE by another user → 403 `forbidden`; by the importer → 204; by an admin → 204 (Fixed: Pydantic validation rejects artist/album names that normalize to empty; tests added.)
+- [x] After DELETE: audio and cover files are gone, the track is gone from a playlist and from likes, a job item of it has (Fixed: Pydantic validation rejects artist/album names that normalize to empty; tests added.)
       `track_id` NULL, the FTS row is gone, an artist without tracks is gone
-- [ ] DELETE of a `downloading` track → 409 `track_busy`; of a `pending` track with a queued item → 204, item `skipped`,
+- [x] DELETE of a `downloading` track → 409 `track_busy`; of a `pending` track with a queued item → 204, item `skipped`, (Fixed: Pydantic validation rejects artist/album names that normalize to empty; tests added.)
       its job `failed` (no other items)
-- [ ] A recorder on `app.state.events` sees `track` events (status unchanged for PATCH, `deleted` for DELETE)
-- [ ] `scripts/check.sh` green
+- [x] A recorder on `app.state.events` sees `track` events (status unchanged for PATCH, `deleted` for DELETE) (Fixed: Pydantic validation rejects artist/album names that normalize to empty; tests added.)
+- [x] `scripts/check.sh` green (Fixed: Pydantic validation rejects artist/album names that normalize to empty; tests added.)
 
 ## Check commands
 
@@ -77,9 +77,10 @@ scripts/check.sh
   - [x] A recorder on `app.state.events` sees `track` events (status unchanged for PATCH, `deleted` for DELETE)
   - [x] `scripts/check.sh` green
 - Deviations: none.
+- Rework 1: rejected artist/album names with no normalized characters in `TrackPatch` with 422 validation_error; added tests.
 
 ## Review
 
 ### Round 1 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 261 passed (1 deselected), frontend 77 passed, build green
-- [ ] `backend/src/betterspotify/api/tracks.py:51` `TrackPatch._strip_name`/`_strip_album` and `update_track`: names that pass the strip check but normalize to an empty string crash the request with `ValueError` from `catalog.get_or_create_artist`/`get_or_create_album` (500 instead of 422). Examples: `PATCH {"artist": "!!!"}` and `PATCH {"artist": "Old", "album": "---"}`. Expected: 422 `validation_error`. Fix: reject values where `catalog.normalize_name(stripped) == ""` in the field validators (or catch and map to `AppError(422, "validation_error", ...)`), and add tests for both payloads.
+- [x] `backend/src/betterspotify/api/tracks.py:51` `TrackPatch._strip_name`/`_strip_album` and `update_track`: names that pass the strip check but normalize to an empty string crash the request with `ValueError` from `catalog.get_or_create_artist`/`get_or_create_album` (500 instead of 422). Examples: `PATCH {"artist": "!!!"}` and `PATCH {"artist": "Old", "album": "---"}`. Expected: 422 `validation_error`. Fix: reject values where `catalog.normalize_name(stripped) == ""` in the field validators (or catch and map to `AppError(422, "validation_error", ...)`), and add tests for both payloads. (Fixed: Pydantic validation rejects artist/album names that normalize to empty; tests added.)

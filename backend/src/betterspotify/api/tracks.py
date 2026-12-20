@@ -54,6 +54,8 @@ class TrackPatch(BaseModel):
         stripped = value.strip()
         if not 1 <= len(stripped) <= 200:
             raise ValueError("must be 1-200 characters")
+        if not catalog.normalize_name(stripped):
+            raise ValueError("name has no searchable characters")
         return stripped
 
     @field_validator("album")
@@ -61,7 +63,12 @@ class TrackPatch(BaseModel):
     def _strip_album(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        return value.strip() or None
+        stripped = value.strip()
+        if not stripped:
+            return None
+        if not catalog.normalize_name(stripped):
+            raise ValueError("album has no searchable characters")
+        return stripped
 
     @field_validator("year")
     @classmethod
