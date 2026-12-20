@@ -1,6 +1,6 @@
 # 031 Frontend: track context menu, like, edit, delete, add to playlist
 
-Status: in review
+Status: rework
 Depends on: 022, 023, 027, 030
 Milestone: M2
 
@@ -136,4 +136,27 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+
+Checks: `scripts/check.sh` green; backend 327 passed (1 deselected), frontend 99 passed (17 files), build ok.
+
+- [ ] `frontend/src/tracks/TrackTable.tsx:228` `renderRowActions` / `onContextMenu` (line 129): when a caller passes
+  `renderActions` (e.g. task 033's `<TrackMenu track={t} extraItems={[...]} />`), right-click still calls
+  `event.preventDefault()` and sets `contextPoint`, but the custom actions never receive `contextPoint`/`onContextClose`,
+  so no context menu appears (and the browser menu is suppressed). Expected: right-click works on every row and can carry
+  caller extra items. Add an optional `extraItems?: (track: Track) => MenuItem[]` prop to `TrackTable` and pass it to the
+  default `TrackMenu` (or pass `contextPoint`/`onContextClose` as extra args to `renderActions`), and add a test that
+  right-clicks a `TrackTable` with extra items and finds the extra `menuitem`.
+- [ ] `frontend/src/tracks/TrackMenu.tsx:214-220` context menu portal: the portal is placed at the raw pointer
+  `style={{ left: x, top: y }}` while the dropdown is right-aligned (`right-0`, `min-w-44` = 176px) and grows downward.
+  A right-click near the bottom of the viewport (or with x < 176) puts most of the menu, including "Delete", outside the
+  viewport and unreachable. Expected: the whole menu stays inside the viewport (clamp left to at least the menu width and
+  top to at most `window.innerHeight - menuHeight`, flipping/clamping as needed). Add a test with a pointer near the
+  bottom/left edge (e.g. `clientY = window.innerHeight - 10`, `clientX = 10`) asserting the portal position keeps the menu
+  in bounds.
+- [ ] `frontend/src/tracks/EditTrackDialog.tsx:50-56` and `frontend/src/tracks/AddToPlaylistDialog.tsx:49-51`: the
+  mutation objects (`edit`, `add`, `create`) are not reset when the dialog opens/closes, so an error from a previous
+  attempt stays visible when the dialog is reopened later (e.g. PATCH fails, close, open Edit details again -> old error
+  shown before saving; same for a failed add). Expected: opening the dialog shows no stale error (`edit.reset()` /
+  `add.reset(); create.reset()` in the `open` effect), with a test that fails a PATCH, closes and reopens and expects the
+  error text to be gone.
