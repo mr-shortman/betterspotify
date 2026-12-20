@@ -1,6 +1,6 @@
 # 044 Frontend: settings page
 
-Status: rework
+Status: done
 Depends on: 038, 040
 Milestone: M3
 
@@ -96,3 +96,6 @@ green: backend ruff/mypy/pytest pass, frontend typecheck/249 tests/build pass.
 Checks: scripts/check.sh green, backend 394 passed (1 deselected), frontend 249 passed in 32 files
 - [x] `frontend/src/settings/SettingsPage.tsx:107` `changePassword.onSuccess`: changing the password ends all other sessions on the server (SPEC §8, appendix B `POST /api/me/password`), but the cached `["sessions"]` query is not invalidated, so the page keeps listing the deleted sessions with "Sign out" buttons (which then get 404 `session_not_found`). Expected: after a successful password change, `["sessions"]` is invalidated/refetched so only the current session remains. Add `void queryClient.invalidateQueries({ queryKey: ["sessions"] });` in `onSuccess` and extend the success case in `settings.test.tsx` to assert the sessions are refetched and the old session disappears. Fixed: added the `invalidateQueries(["sessions"])` call in `onSuccess`; the success-case test now mocks a refetch that drops the revoked session and asserts it disappears (no "Sign out" buttons, sessions fetched twice).
 
+### Round 2 (DeepSeek, 2026-02-14)
+Checks: scripts/check.sh green, backend 394 passed (1 deselected), frontend 249 passed in 32 files
+- Rework finding verified fixed: `changePassword.onSuccess` invalidates `["sessions"]`; the success-case test refetches and asserts the revoked session and its "Sign out" button disappear. No further findings.
