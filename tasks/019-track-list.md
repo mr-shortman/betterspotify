@@ -1,6 +1,6 @@
 # 019 Frontend: track table and "All tracks"
 
-Status: in review
+Status: rework
 Depends on: 018, 014
 Milestone: M1
 
@@ -87,3 +87,8 @@ Checks: scripts/check.sh green, backend 253 passed, frontend 49 passed, build gr
 
 - [x] `frontend/src/tracks/TrackTable.tsx:78-88` (`onDoubleClick`/`onKeyDown` on `<tr>`): events from interactive children bubble to the row. Double-clicking the hover play button calls `onPlay` three times (two `click` + bubbled `dblclick`), and pressing Enter on the focused artist/album link triggers the row handler and plays the track instead of navigating. Expected: row play handlers only act when the event target is the row itself (or ignore events originating in `a`/`button`). Add tests: double-click on the play button calls `onPlay` once; Enter on the artist link does not call `onPlay`. (Fixed: row handlers ignore interactive targets; play button deduplicates click/double-click; tests added.)
 - [x] `frontend/src/library/AllTracksPage.tsx:146-152` (error vs empty state): when the `/api/tracks` request fails, `query.isPending` is false and `tracks` is empty, so the error message and the "No tracks yet." empty state with the import link render together. Expected: handle error and empty separately; render the empty state only when `!query.isPending && !query.isError && tracks.length === 0`. Add a test with a 500 response asserting the error is shown and `No tracks yet.` is absent. (Fixed: empty state requires `!query.isError`; test added.)
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 253 passed, frontend 52 passed, build green
+
+- [ ] `frontend/src/tracks/TrackTable.tsx:72-79,108` (`playFromButton` + `onDoubleClick` on the play button): the play button still handles `dblclick`, and the duplicate guard relies on a hardcoded 300 ms `Date.now()` window. A real browser double-click may take up to ~500 ms, so the second click is ignored via `event.detail > 1` but the `dblclick` then passes the 300 ms check and calls `onPlay` a second time. Expected: double-clicking the play button calls `onPlay` exactly once regardless of click timing. Remove `onDoubleClick` from the button (the row handler already ignores interactive targets) and rely only on `onClick` with `event.detail > 1`; drop the `Date.now()` guard. Update the test to use `fireEvent.click(button, { detail: 1 })`, `fireEvent.click(button, { detail: 2 })`, `fireEvent.doubleClick(button)` and assert one call (optionally with a mocked `Date.now` gap > 300 ms).
