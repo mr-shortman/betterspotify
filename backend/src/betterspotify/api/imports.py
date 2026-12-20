@@ -1,4 +1,4 @@
-"""Import endpoints (SPEC §3.2, appendix B "Import"): preview and job creation for single videos."""
+"""Import endpoints (SPEC §3.2, §3.3, appendix B "Import"): preview, job creation and job retry."""
 
 from typing import Literal
 
@@ -21,8 +21,9 @@ from betterspotify.importer import (
     job_detail_out,
     job_out,
     preview,
+    refresh_job,
 )
-from betterspotify.models import ImportJob, User
+from betterspotify.models import ImportJob, Track, User
 from betterspotify.security import current_user
 from betterspotify.worker import Worker
 
@@ -99,4 +100,50 @@ def get_import_job(
     job = db.get(ImportJob, job_id)
     if job is None or (job.user_id != user.id and user.role != "admin"):
         raise AppError(404, "job_not_found", "Import not found")
+    return job_detail_out(job)
+
+
+@router.post("/jobs/{job_id}/retry", response_model=JobDetailOut)
+def retry_import_job(
+    job_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> JobDetailOut:
+    """Re-queue the failed items of a job (SPEC §3.3, appendix B): a track that is failed again goes back
+    to `pending` with its errors cleared, one that is no longer failed makes its item `reused`, and a
+    deleted track keeps its item `failed`."""
+    job = db.get(ImportJob, job_id)
+    if job is None or (job.user_id != user.id and user.role != "admin"):
+        raise AppError(404, "job_not_found", "Import not found")
+    failed_items = [item for item in job.items if item.status == "failed"]
+    if not failed_items:
+        raise AppError(409, "nothing_to_retry", "No failed items to retry")
+    reset_tracks: list[Track] = []
+    for item in failed_items:
+        track = db.get(Track, item.track_id) if item.track_id is not None else None
+        if track is None:
+            continue  # the track was deleted: the item stays failed
+        if track.status == "failed":
+            track.status = "pending"
+            track.error_code = None
+            track.error = None
+            item.status = "queued"
+            item.attempts = 0
+            item.next_attempt_at = None
+            item.error_code = None
+            item.error = None
+            reset_tracks.append(track)
+        else:
+            item.status = "reused"
+    refresh_job(job)
+    db.commit()
+    bus: EventBus = request.app.state.events
+    bus.publish(Event(type="job", data=job_out(job).model_dump(mode="json"), user_id=job.user_id))
+    for track in reset_tracks:
+        bus.publish(
+            Event(type="track", data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status})
+        )
+    worker: Worker = request.app.state.worker
+    worker.wake()
     return job_detail_out(job)
