@@ -1,6 +1,6 @@
 # 024 Artists and albums API: list, detail, rename, merge
 
-Status: in review
+Status: done
 Depends on: 023
 Milestone: M2
 
@@ -41,18 +41,18 @@ merge one artist into another.
 
 ## Acceptance criteria
 
-- [ ] `GET /api/artists` lists two artists with correct `track_count`, by name case-insensitive; `sort=track_count`
+- [x] `GET /api/artists` lists two artists with correct `track_count`, by name case-insensitive; `sort=track_count`
       orders by count descending, then name
-- [ ] Artist detail: tracks by `added_at` ascending, `duration_s` = sum of ready tracks only, albums listed
-- [ ] Album with a cover-less first track and a second track with cover → `cover_youtube_id` of the second
-- [ ] Rename "beyonce" → "Beyoncé" (same normalized name) → 200, name changed; rename to the name of another artist →
+- [x] Artist detail: tracks by `added_at` ascending, `duration_s` = sum of ready tracks only, albums listed
+- [x] Album with a cover-less first track and a second track with cover → `cover_youtube_id` of the second
+- [x] Rename "beyonce" → "Beyoncé" (same normalized name) → 200, name changed; rename to the name of another artist →
       409 `artist_exists` with `other_id`
-- [ ] Merge "The Beatles" (album "Abbey Road", 2 tracks; album "Help!", 1 track) into "Beatles" (album "abbey road", 1
+- [x] Merge "The Beatles" (album "Abbey Road", 2 tracks; album "Help!", 1 track) into "Beatles" (album "abbey road", 1
       track) → target has 4 tracks, albums "abbey road" (3 tracks) and "Help!"; the source artist and its "Abbey Road"
       album are gone; FTS finds the moved tracks under the target name
-- [ ] Merge into itself → 400 `merge_into_self`; unknown target → 404 `artist_not_found`
-- [ ] `GET /api/albums?sort=year` and album detail work; unknown album → 404 `album_not_found`
-- [ ] `scripts/check.sh` green
+- [x] Merge into itself → 400 `merge_into_self`; unknown target → 404 `artist_not_found`
+- [x] `GET /api/albums?sort=year` and album detail work; unknown album → 404 `album_not_found`
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -91,3 +91,7 @@ scripts/check.sh
 ### Round 1 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 268 passed (1 deselected), frontend 77 passed, build green
 - [x] `backend/tests/test_artists_albums.py:247` `test_merge_artists_moves_albums_tracks_events_and_reindexes`: the FTS assertion does not prove that the moved tracks were reindexed under the target name. `catalog.search_track_ids(db, "Beatles", 10)` would also match tracks still indexed under the source name "The Beatles", so the test passes even if `reindex_tracks` is not called in `merge_artists`. Expected: add an assertion that the old source name is gone, e.g. `assert not set(moved_ids) & set(catalog.search_track_ids(db, "The", 10))` (no title or album of these tracks contains "The"). (Fixed: added assertion that querying the old source name "The" no longer matches any moved track.)
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 268 passed (1 deselected), frontend 77 passed, build green
+- No findings. Round 1 finding is fixed: the merge test asserts that the old source name no longer matches the moved tracks after reindexing.
