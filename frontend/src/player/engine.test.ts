@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PlayerContext, Track } from "../lib/types";
 import { AudioEngine } from "./engine";
+import { useNormalization } from "./normalization";
 import { resetPlayer, usePlayer } from "./store";
 
-function track(id: number): Track {
+function track(id: number, overrides: Partial<Track> = {}): Track {
   return {
     id,
     youtube_id: `vid0000000${id}`,
@@ -21,6 +22,7 @@ function track(id: number): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    ...overrides,
   };
 }
 
@@ -88,6 +90,7 @@ function setupEngine() {
 
 beforeEach(() => {
   resetPlayer();
+  useNormalization.getState().setEnabled(false);
 });
 
 describe("AudioEngine", () => {
@@ -171,6 +174,29 @@ describe("AudioEngine", () => {
     usePlayer.getState().seek(5000);
     expect(current.currentTime).toBe(5);
     expect(usePlayer.getState().seekRequest).toBeNull();
+    engine.stop();
+  });
+
+  it("seeks to the restored position after loadedmetadata and stays paused", () => {
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.setState({ queue: [track(5)], index: 0, positionMs: 30000, isPlaying: false, context: ctx });
+    expect(current.src.endsWith("/api/tracks/5/stream")).toBe(true);
+    expect(current.playCalls).toBe(0);
+    current.dispatch("loadedmetadata");
+    expect(current.currentTime).toBe(30);
+    current.dispatch("loadedmetadata"); // only once per track
+    expect(current.currentTime).toBe(30);
+    engine.stop();
+  });
+
+  it("turns louder tracks down when normalization is enabled", () => {
+    const { audios, engine } = setupEngine();
+    useNormalization.getState().setEnabled(true);
+    usePlayer.getState().playContext([track(1, { gain_db: -6 })], 0, ctx);
+    expect(audios[0]!.volume).toBeCloseTo(0.501, 3);
+    useNormalization.getState().setEnabled(false);
+    expect(audios[0]!.volume).toBe(1);
     engine.stop();
   });
 

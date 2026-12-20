@@ -1,6 +1,6 @@
 # 036 Frontend: remember playback state, record plays, volume normalization
 
-Status: open
+Status: done
 Depends on: 035, 030
 Milestone: M2
 
@@ -43,13 +43,13 @@ Queue, position and modes survive reloads and move between devices (newest wins)
 
 ## Acceptance criteria
 
-- [ ] `effectiveVolume(1, -6, true)` ≈ 0.501; `effectiveVolume(0.5, 3, true)` = 0.5; `effectiveVolume(1, -6, false)` = 1
-- [ ] `chooseNewer` picks the newer `updated_at` and handles either side being null
-- [ ] Restore: queue ids `[3, 9, 4]` with index 2 where 9 no longer exists → queue `[3, 4]`, index 1, paused
-- [ ] `PlayTracker`: 200 s track posts after 30 s of playing, not before; 40 s track posts at 20 s; a seek jump of 60 s
+- [x] `effectiveVolume(1, -6, true)` ≈ 0.501; `effectiveVolume(0.5, 3, true)` = 0.5; `effectiveVolume(1, -6, false)` = 1
+- [x] `chooseNewer` picks the newer `updated_at` and handles either side being null
+- [x] Restore: queue ids `[3, 9, 4]` with index 2 where 9 no longer exists → queue `[3, 4]`, index 1, paused
+- [x] `PlayTracker`: 200 s track posts after 30 s of playing, not before; 40 s track posts at 20 s; a seek jump of 60 s
       counts as nothing; only one post per play; restarting via repeat-one starts a new play
-- [ ] While playing, `PUT /api/player-state` is sent every 15 s (fake timers) and on pause
-- [ ] `scripts/check.sh` green
+- [x] While playing, `PUT /api/player-state` is sent every 15 s (fake timers) and on pause
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -66,6 +66,67 @@ scripts/check.sh
 
 (written by the implementer)
 
+**Changed files**
+
+- `frontend/src/player/normalization.ts` (new): `effectiveVolume` plus a small zustand store `useNormalization`
+  holding `me.normalize_volume` so the engine can re-apply the volume when the setting changes.
+- `frontend/src/player/history.ts` (new): pure `PlayTracker` (listened time per play, threshold `min(30000,
+  durationMs / 2)`, seek steps > 2 s not counted, one post per play) and `usePlayHistory()` which feeds it from the
+  player store and posts `POST /api/history` once per play; a new play starts on track change or when the position
+  drops to 0 (repeat-one / previous restart).
+- `frontend/src/player/persistence.ts` (new): `toPlayerState`, `chooseNewer`, `readLocal`/`writeLocal`
+  (`bs.player.<userId>`, try/catch), `restorePlayerState` (newer of local/server, fetch `GET /api/tracks?ids=…`,
+  drop missing ids, adjust and clamp index, restore paused, never overwrite a running playback) and the
+  `usePlayerPersistence(userId)` hook (local write on every relevant change, position throttled to 5 s; `PUT`
+  every 15 s while playing, debounced 1 s on pause and track change).
+- `frontend/src/player/engine.ts`: volume via `effectiveVolume` (reacts to volume, track and normalization-setting
+  changes); seeks once to the restored position after `loadedmetadata`.
+- `frontend/src/layout/AppLayout.tsx`: mounts `usePlayerPersistence(me.data?.id ?? null)` and `usePlayHistory()`;
+  syncs `me.normalize_volume` into `useNormalization`.
+- `frontend/src/player/normalization.test.ts` (new), `frontend/src/player/history.test.tsx` (new),
+  `frontend/src/player/persistence.test.tsx` (new): tests for the acceptance criteria.
+- `frontend/src/player/engine.test.ts`: two added tests (restored-position seek, normalized volume) and an
+  `overrides` parameter on the local `track()` helper; existing tests untouched.
+
+**Check commands**
+
+- `scripts/check.sh`: green — backend ruff/mypy/pytest pass (backend untouched), frontend typecheck, 205 tests
+  (26 files) and build pass.
+
+**Acceptance criteria**
+
+- `effectiveVolume` values: met — `normalization.test.ts` (0.501 ≈ 10^(-6/20), quiet tracks unchanged, off → raw).
+- `chooseNewer`: met — newer wins, both-null → null, one null → the other, null `updated_at` → the other side.
+- Restore: met — `[3, 9, 4]` index 2 with 9 gone → queue `[3, 4]`, index 1, paused (test via `restorePlayerState`
+  with mocked fetch).
+- `PlayTracker`: met — 200 s track posts at 30 s (not at 29 s), 40 s track posts at 20 s, 60 s jump counts as
+  nothing, one post per play, repeat-one restart (`onTrackStart` again) starts a new play; hook tests cover the
+  store wiring including the restart via position drop.
+- `PUT` every 15 s while playing and on pause: met — fake-timer test counts 1 push on track change (debounce),
+  1 at the 15 s interval, 1 on pause; no push while nothing plays.
+- `scripts/check.sh`: green.
+
+**Deviations and open questions**
+
+- Test file extensions: the task named `persistence.test.ts` and `history.test.ts`, but both contain JSX component
+  tests, so they are `.tsx` (the vitest include pattern covers both).
+- `engine.test.ts` is not in the Files list but got two added tests for the engine changes (restore seek,
+  normalized volume); purely additive.
+- `store.ts` was not touched: the normalization setting lives in its own zustand store inside `normalization.ts`
+  (`useNormalization`), which the engine subscribes to, so volume is re-applied on setting changes without
+  changing the player store shape.
+- The `PUT /api/player-state` answer is deliberately not applied to the store or localStorage while playing;
+  a newer state from another device is picked up at the next startup via `chooseNewer` (per the task: "only on
+  the next startup").
+- A new play is detected when the position drops to 0 on the same track. At store level a repeat-one restart and a
+  user seek back to 0 are indistinguishable, so both start a new play; forward seeks and mid-track backward seeks
+  do not reset or inflate the counted time.
+- Pushes are skipped while the queue is empty, so an empty session cannot wipe a stored state on another device.
+- The `ids` union (queue ∪ original_queue) is capped at 1000 (appendix B limit); ids beyond that are dropped from
+  the restored queue like deleted tracks.
+
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 339 passed, frontend 205 passed (26 files), build green
+No findings. All acceptance criteria are met and covered by tests; the reported deviations (`.tsx` test files, additive engine tests, normalization setting store, lenient PUT response handling) are acceptable.

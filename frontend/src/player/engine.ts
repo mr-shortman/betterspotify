@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { effectiveVolume, useNormalization } from "./normalization";
 import type { PlayerStoreState } from "./store";
 import { currentTrack, usePlayer } from "./store";
 import { nextIndex, streamUrl } from "./queue";
@@ -10,10 +11,12 @@ export class AudioEngine {
   private current: HTMLAudioElement;
   private preload: HTMLAudioElement;
   private unsubscribe: Unsubscribe | null = null;
+  private unsubscribeNormalization: Unsubscribe | null = null;
   private started = false;
   private lastUrl: string | null = null;
   private lastPlaying = false;
   private preloadRequestedFor: string | null = null;
+  private restoredSeekFor: string | null = null;
 
   constructor(createAudio: AudioFactory = () => new Audio()) {
     this.current = createAudio();
@@ -33,6 +36,9 @@ export class AudioEngine {
       element.addEventListener("error", this.handleError);
     }
     this.unsubscribe = usePlayer.subscribe((state) => this.sync(state));
+    this.unsubscribeNormalization = useNormalization.subscribe((settings) =>
+      this.applyVolume(settings.enabled),
+    );
     this.sync(usePlayer.getState());
   }
 
@@ -41,6 +47,8 @@ export class AudioEngine {
     this.started = false;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeNormalization?.();
+    this.unsubscribeNormalization = null;
     for (const element of [this.current, this.preload]) {
       element.removeEventListener("timeupdate", this.handleTimeUpdate);
       element.removeEventListener("loadedmetadata", this.handleMetadata);
@@ -60,6 +68,7 @@ export class AudioEngine {
     if (trackChanged) {
       this.lastUrl = url;
       this.preloadRequestedFor = null;
+      this.restoredSeekFor = null;
       if (url === null) {
         this.current.pause();
       } else if (this.preload.src.endsWith(url)) {
@@ -74,7 +83,7 @@ export class AudioEngine {
       }
     }
 
-    this.current.volume = state.volume;
+    this.applyVolume(useNormalization.getState().enabled);
 
     const playingChanged = state.isPlaying !== this.lastPlaying;
     if (url !== null && state.isPlaying && (trackChanged || playingChanged)) {
@@ -88,6 +97,13 @@ export class AudioEngine {
       this.current.currentTime = state.seekRequest / 1000;
       usePlayer.getState().consumeSeek();
     }
+  }
+
+  /** Set `audio.volume` to the normalized volume; reacts to volume, track and setting changes. */
+  private applyVolume(enabled: boolean): void {
+    const state = usePlayer.getState();
+    const track = currentTrack(state);
+    this.current.volume = effectiveVolume(state.volume, track ? track.gain_db : null, enabled);
   }
 
   private startPlay(): void {
@@ -130,7 +146,19 @@ export class AudioEngine {
     if (Number.isFinite(duration) && duration > 0) {
       usePlayer.getState().setDuration(Math.round(duration * 1000));
     }
+    this.seekToRestoredPosition();
   };
+
+  /** Seek once to the restored position after the metadata loaded (restored playback stays paused). */
+  private seekToRestoredPosition(): void {
+    const url = this.lastUrl;
+    if (url === null || url === this.restoredSeekFor) return;
+    this.restoredSeekFor = url;
+    const positionMs = usePlayer.getState().positionMs;
+    if (positionMs > 0 && Math.abs(this.current.currentTime * 1000 - positionMs) > 1000) {
+      this.current.currentTime = positionMs / 1000;
+    }
+  }
 
   private handleEnded = (event: Event): void => {
     if (event.currentTarget !== this.current) return;
