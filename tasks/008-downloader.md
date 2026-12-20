@@ -1,6 +1,6 @@
 # 008 Downloader: yt-dlp wrapper, error codes, fake for tests
 
-Status: in review
+Status: rework
 Depends on: 007
 Milestone: M1
 
@@ -192,3 +192,7 @@ No open questions.
 ## Review
 
 (written by the reviewer)
+
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 159 passed (1 deselected), frontend 5 passed, build ok
+- [ ] `backend/src/betterspotify/downloader.py:41` `_ERROR_PATTERNS` / `backend/tests/test_downloader.py:66`: the bot-check substring is misspelled `confirm you\u2019s not a bot` (with `s` instead of `re`), and the test message repeats the typo instead of the acceptance message `Sign in to confirm you’re not a bot. Use --cookies-from-browser`. Expected: pattern `confirm you\u2019re not a bot`, and the test case uses the exact acceptance message. The current classification happens to match through `not a bot`, but the specified substring is missing from the implementation. Fix both occurrences.
