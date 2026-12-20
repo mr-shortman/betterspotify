@@ -1,7 +1,9 @@
 import { Outlet } from "react-router";
+import { useServerEvents } from "../events/useServerEvents";
 import { Sidebar } from "./Sidebar";
 
 export function AppLayout() {
+  useServerEvents();
   return (
     <div className="flex h-screen flex-col">
       <div className="flex min-h-0 flex-1">

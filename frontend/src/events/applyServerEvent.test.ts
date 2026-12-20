@@ -1,0 +1,263 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Job, JobDetail, JobItem } from "../lib/types";
+import { applyServerEvent } from "./applyServerEvent";
+import { useServerEvents } from "./useServerEvents";
+
+function job(id: number, overrides: Partial<Job> = {}): Job {
+  return {
+    id,
+    url: `https://youtu.be/vid${id}`,
+    type: "video",
+    title: `Job ${id}`,
+    status: "running",
+    total: 1,
+    done: 0,
+    failed: 0,
+    skipped: 0,
+    playlist_id: null,
+    created_at: "2026-01-01T00:00:00Z",
+    finished_at: null,
+    user: { id: 1, username: "ada" },
+    ...overrides,
+  };
+}
+
+function jobItem(id: number, overrides: Partial<JobItem> = {}): JobItem {
+  return {
+    id,
+    position: id,
+    youtube_id: `vid${id}`,
+    title: `Item ${id}`,
+    status: "downloading",
+    progress: 0.5,
+    attempts: 1,
+    error_code: null,
+    error: null,
+    track_id: null,
+    ...overrides,
+  };
+}
+
+describe("applyServerEvent", () => {
+  it("replaces a job in every cached jobs list and prepends unknown jobs", () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["jobs", "mine"], [job(8), job(7)]);
+    queryClient.setQueryData(["jobs", "all"], [job(7)]);
+    const schedule = vi.fn();
+
+    applyServerEvent(queryClient, { type: "job", data: job(7, { status: "done" }) }, schedule);
+    expect(queryClient.getQueryData(["jobs", "mine"])).toEqual([
+      job(8),
+      job(7, { status: "done" }),
+    ]);
+    expect(queryClient.getQueryData(["jobs", "all"])).toEqual([job(7, { status: "done" })]);
+
+    applyServerEvent(queryClient, { type: "job", data: job(9) }, schedule);
+    expect(queryClient.getQueryData(["jobs", "mine"])).toEqual([
+      job(9),
+      job(8),
+      job(7, { status: "done" }),
+    ]);
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it("merges a job into cached job detail and keeps its items", () => {
+    const queryClient = new QueryClient();
+    const detail: JobDetail = { ...job(7), items: [jobItem(1), jobItem(2)] };
+    queryClient.setQueryData(["job", 7], detail);
+
+    applyServerEvent(
+      queryClient,
+      { type: "job", data: job(7, { status: "done", done: 1 }) },
+      vi.fn(),
+    );
+    const updated = queryClient.getQueryData<JobDetail>(["job", 7]);
+    expect(updated?.status).toBe("done");
+    expect(updated?.done).toBe(1);
+    expect(updated?.items).toEqual(detail.items);
+  });
+
+  it("replaces a job item in cached job detail and ignores missing detail", () => {
+    const queryClient = new QueryClient();
+    const schedule = vi.fn();
+    const detail: JobDetail = { ...job(7), items: [jobItem(1), jobItem(2)] };
+    queryClient.setQueryData(["job", 7], detail);
+
+    const replacement = jobItem(2, { status: "done", progress: 1 });
+    applyServerEvent(
+      queryClient,
+      { type: "job_item", data: { job_id: 7, item: replacement } },
+      schedule,
+    );
+    expect(queryClient.getQueryData<JobDetail>(["job", 7])?.items).toEqual([
+      jobItem(1),
+      replacement,
+    ]);
+
+    applyServerEvent(
+      queryClient,
+      { type: "job_item", data: { job_id: 99, item: replacement } },
+      schedule,
+    );
+    expect(queryClient.getQueryData(["job", 99])).toBeUndefined();
+  });
+
+  it("schedules invalidation keys for a track event", () => {
+    const queryClient = new QueryClient();
+    const schedule = vi.fn();
+    applyServerEvent(
+      queryClient,
+      { type: "track", data: { id: 7, youtube_id: "vid7", status: "ready" } },
+      schedule,
+    );
+    expect(schedule).toHaveBeenCalledWith([
+      ["tracks"],
+      ["track", 7],
+      ["playlists"],
+      ["playlist"],
+      ["artists"],
+      ["artist"],
+      ["albums"],
+      ["album"],
+      ["likes"],
+      ["history"],
+      ["home"],
+      ["search"],
+    ]);
+  });
+});
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+  url: string;
+  closed = false;
+  listeners = new Map<string, Array<(event: Event) => void>>();
+
+  constructor(url: string) {
+    this.url = url;
+    FakeEventSource.instances.push(this);
+  }
+
+  addEventListener(type: string, listener: (event: Event) => void) {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
+  }
+
+  removeEventListener(type: string, listener: (event: Event) => void) {
+    const list = this.listeners.get(type) ?? [];
+    this.listeners.set(
+      type,
+      list.filter((item) => item !== listener),
+    );
+  }
+
+  close() {
+    this.closed = true;
+  }
+
+  emit(type: string, data?: unknown) {
+    const event =
+      data === undefined
+        ? new Event(type)
+        : new MessageEvent(type, { data: JSON.stringify(data) });
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
+}
+
+function setupHook() {
+  const queryClient = new QueryClient();
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(QueryClientProvider, { client: queryClient }, children);
+  const result = renderHook(() => useServerEvents(), { wrapper });
+  return { queryClient, ...result };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  FakeEventSource.instances = [];
+});
+
+describe("useServerEvents", () => {
+  it("batches track invalidations for 500 ms into one invalidateQueries call", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const { queryClient, unmount } = setupHook();
+    const source = FakeEventSource.instances[0];
+    expect(source?.url).toBe("/api/events");
+
+    const keys = [
+      ["tracks", { sort: "added_at" }],
+      ["track", 7],
+      ["playlists", "library"],
+      ["playlist", 1],
+      ["artists"],
+      ["artist", 1],
+      ["albums"],
+      ["album", 1],
+      ["likes"],
+      ["history"],
+      ["home"],
+      ["search", "ada"],
+    ];
+    for (const key of keys) queryClient.setQueryData(key, []);
+    queryClient.setQueryData(["me"], { id: 1 });
+    const spy = vi.spyOn(queryClient, "invalidateQueries");
+
+    act(() => {
+      source?.emit("track", { id: 7, youtube_id: "vid7", status: "ready" });
+      source?.emit("track", { id: 7, youtube_id: "vid7", status: "ready" });
+    });
+    expect(spy).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(499);
+    });
+    expect(spy).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    for (const key of keys) {
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    }
+    expect(queryClient.getQueryState(["me"])?.isInvalidated).toBe(false);
+
+    unmount();
+    expect(source?.closed).toBe(true);
+  });
+
+  it("invalidates me after three errors in a row, reset by a message", () => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const { queryClient, unmount } = setupHook();
+    const source = FakeEventSource.instances[0];
+    queryClient.setQueryData(["me"], { id: 1 });
+    const spy = vi.spyOn(queryClient, "invalidateQueries");
+
+    act(() => {
+      source?.emit("error");
+      source?.emit("error");
+      source?.emit("error");
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["me"] });
+
+    spy.mockClear();
+    act(() => {
+      source?.emit("job", job(3));
+      source?.emit("error");
+      source?.emit("error");
+    });
+    expect(spy).not.toHaveBeenCalled();
+    act(() => {
+      source?.emit("error");
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+});
