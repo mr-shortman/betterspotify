@@ -1,6 +1,6 @@
 # 042 Daily background jobs: backups, yt-dlp check, cleanup
 
-Status: in review
+Status: done
 Depends on: 041
 Milestone: M3
 
@@ -96,3 +96,8 @@ scripts/check.sh
 ## Review
 
 (written by the reviewer)
+
+### Round 1 (DeepSeek, 2026-10-07)
+Checks: scripts/check.sh green, backend 385 passed (1 deselected), frontend 238 passed, ruff/mypy/tsc clean
+- No findings. All acceptance criteria are met and covered by tests; backup path quoting, pruning by name, the
+  hourly tick, yt-dlp failure handling/restart request, and session/invite cleanup match the task and SPEC §3.5/§8.
