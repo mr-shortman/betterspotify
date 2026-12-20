@@ -1,0 +1,290 @@
+"""Download worker and processing pipeline (SPEC §3.3, §3.4, appendix A job rules, appendix B "Events").
+
+A background loop claims queued job items, downloads the audio, converts it to fast-start m4a, measures
+loudness, makes covers and marks the track `ready`. Blocking work (yt-dlp, ffmpeg, pipeline DB writes) runs
+in threads via `asyncio.to_thread`; each thread uses its own session from the sessionmaker. Retries and
+restart recovery come with task 013."""
+
+import asyncio
+import contextlib
+import logging
+import shutil
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, cast
+
+from sqlalchemy import or_, select, update
+from sqlalchemy.engine import CursorResult
+from sqlalchemy.orm import Session, sessionmaker
+
+from betterspotify import media, paths
+from betterspotify.config import Settings
+from betterspotify.downloader import Downloader, DownloadError, ProgressCallback
+from betterspotify.events import Event, EventPublisher
+from betterspotify.importer import JobItemOut, job_out, refresh_job
+from betterspotify.models import ImportJob, ImportJobItem, Track, set_server_state, utcnow
+
+logger = logging.getLogger(__name__)
+
+# Appendix B "Events": progress updates of an item are sent at most once per second per item.
+PROGRESS_PUBLISH_INTERVAL_S = 1.0
+
+
+class Worker:
+    """Claims queued items and processes them with at most `max_parallel_downloads` in flight.
+
+    `get_downloader` is called per item so tests can swap `app.state.downloader` after startup.
+    `retry_delays` is a public attribute task 013 changes for transient-error retries."""
+
+    def __init__(
+        self,
+        sessionmaker: sessionmaker[Session],
+        settings: Settings,
+        get_downloader: Callable[[], Downloader],
+        events: EventPublisher,
+        *,
+        retry_delays: tuple[float, ...] = (10, 60),
+        poll_interval: float = 1.0,
+    ) -> None:
+        self._sessionmaker = sessionmaker
+        self._settings = settings
+        self._get_downloader = get_downloader
+        self._events = events
+        self._poll_interval = poll_interval
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._wakeup = asyncio.Event()
+        self.retry_delays = retry_delays
+
+    async def run(self) -> None:
+        """Process items until cancelled: keep at most `max_parallel_downloads` running; when nothing is
+        claimable, wait for `wake()` or `poll_interval` seconds."""
+        self._loop = asyncio.get_running_loop()
+        tasks: set[asyncio.Task[None]] = set()
+        try:
+            while True:
+                await self._start_items(tasks)
+                if not tasks:
+                    self._wakeup.clear()
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(self._wakeup.wait(), self._poll_interval)
+                    continue
+                finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                tasks.difference_update(finished)
+                for task in finished:
+                    exception = task.exception()
+                    if exception is not None:
+                        logger.error("Worker item task failed", exc_info=exception)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def run_until_idle(self) -> None:
+        """Process until nothing is claimable and nothing runs, respecting `max_parallel_downloads`
+        (tests)."""
+        self._loop = asyncio.get_running_loop()
+        tasks: set[asyncio.Task[None]] = set()
+        while True:
+            await self._start_items(tasks)
+            if not tasks:
+                return
+            finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            tasks.difference_update(finished)
+            for task in finished:
+                task.result()
+
+    def wake(self) -> None:
+        """Thread-safe: hand the wakeup to the loop; a no-op before `run` bound one."""
+        loop = self._loop
+        if loop is not None:
+            loop.call_soon_threadsafe(self._wakeup.set)
+
+    def claim_next(self) -> int | None:
+        """Claim the first queued item in one transaction (appendix A): item `downloading`, attempts + 1,
+        progress 0, its track `downloading`, job `running`. The guarded UPDATE keeps two claims from
+        getting the same item; returns the item id, or None when nothing is claimable."""
+        with self._sessionmaker() as db:
+            now = utcnow()
+            item_id = db.scalar(
+                select(ImportJobItem.id)
+                .where(
+                    ImportJobItem.status == "queued",
+                    or_(ImportJobItem.next_attempt_at.is_(None), ImportJobItem.next_attempt_at <= now),
+                )
+                .order_by(ImportJobItem.id)
+                .limit(1)
+            )
+            if item_id is None:
+                return None
+            claimed = db.execute(
+                update(ImportJobItem)
+                .where(ImportJobItem.id == item_id, ImportJobItem.status == "queued")
+                .values(status="downloading", attempts=ImportJobItem.attempts + 1, progress=0.0)
+            )
+            if not cast(CursorResult[Any], claimed).rowcount:
+                return None
+            item = db.get(ImportJobItem, item_id)
+            job = db.get(ImportJob, item.job_id) if item is not None else None
+            if item is None or job is None:
+                return None
+            if item.track_id is not None:
+                track = db.get(Track, item.track_id)
+                if track is not None:
+                    track.status = "downloading"
+            refresh_job(job)
+            db.commit()
+            self._publish_item(job, item)
+            self._publish_job(job)
+            return item_id
+
+    def process_item(self, item_id: int) -> None:
+        """Download and process one claimed item (SPEC §3.3): m4a, loudness, covers, track `ready`.
+        Always deletes the work directory. Retries come with task 013."""
+        work_dir = paths.tmp_dir(self._settings) / str(item_id)
+        with self._sessionmaker() as db:
+            item = db.get(ImportJobItem, item_id)
+            job = db.get(ImportJob, item.job_id) if item is not None else None
+            if item is None or job is None:
+                return
+            track = db.get(Track, item.track_id) if item.track_id is not None else None
+            try:
+                work_dir.mkdir(parents=True, exist_ok=True)
+                downloader = self._get_downloader()
+                result = downloader.download(item.youtube_id, work_dir, self._progress_callback(item_id))
+                item.status = "processing"
+                if track is not None:
+                    track.status = "processing"
+                db.commit()
+                self._publish_item(job, item)
+                if track is not None:
+                    self._publish_track(track)
+
+                audio_rel = paths.audio_rel_path(item.youtube_id)
+                audio_path = paths.absolute(self._settings, audio_rel)
+                media.to_m4a(result.audio_path, audio_path)
+                info = media.probe_audio(audio_path)
+                loudness = media.measure_loudness(audio_path)
+                has_cover = self._make_covers(item.youtube_id, result.thumbnail_path)
+                if track is not None:
+                    track.status = "ready"
+                    track.file_path = audio_rel
+                    track.file_size = info.size_bytes
+                    track.codec = info.codec
+                    track.bitrate = info.bitrate_kbps
+                    track.duration_s = info.duration_s
+                    track.loudness_lufs = loudness
+                    track.gain_db = media.gain_for(loudness)
+                    track.has_cover = has_cover
+                    track.error_code = None
+                    track.error = None
+                item.status = "done"
+                item.progress = 1.0
+                item.error_code = None
+                item.error = None
+                set_server_state(db, "last_download_success_at", utcnow().isoformat())
+                refresh_job(job)
+                db.commit()
+                if track is not None:
+                    self._publish_track(track)
+                self._publish_item(job, item)
+                self._publish_job(job)
+            except DownloadError as exc:
+                self._fail(db, item, track, job, exc.code, exc.detail)
+            except media.MediaError as exc:
+                self._fail(db, item, track, job, "processing_failed", str(exc))
+            except Exception:
+                logger.exception("Worker failed to process item %s", item_id)
+                self._fail(db, item, track, job, "unknown_error", "Unexpected worker error")
+            finally:
+                shutil.rmtree(work_dir, ignore_errors=True)
+
+    async def _start_items(self, tasks: set[asyncio.Task[None]]) -> None:
+        while len(tasks) < self._settings.max_parallel_downloads:
+            item_id = await asyncio.to_thread(self.claim_next)
+            if item_id is None:
+                return
+            tasks.add(asyncio.create_task(asyncio.to_thread(self.process_item, item_id)))
+
+    def _progress_callback(self, item_id: int) -> ProgressCallback:
+        """Writes `item.progress` and publishes a `job_item` event at most once per second per item,
+        always at 1.0 (appendix B "Events"). Each call uses its own short-lived session."""
+        last_publish = 0.0
+
+        def on_progress(progress: float) -> None:
+            nonlocal last_publish
+            now = time.monotonic()
+            if progress < 1.0 and now - last_publish < PROGRESS_PUBLISH_INTERVAL_S:
+                return
+            last_publish = now
+            with self._sessionmaker() as db:
+                db.execute(update(ImportJobItem).where(ImportJobItem.id == item_id).values(progress=progress))
+                db.commit()
+                item = db.get(ImportJobItem, item_id)
+                job = db.get(ImportJob, item.job_id) if item is not None else None
+                if item is None or job is None:
+                    return
+                self._publish_item(job, item)
+
+        return on_progress
+
+    def _make_covers(self, youtube_id: str, thumbnail_path: Path | None) -> bool:
+        """600 px and 120 px square JPEG covers; a failure only logs and leaves `has_cover = false`."""
+        if thumbnail_path is None or not thumbnail_path.exists():
+            return False
+        try:
+            media.make_covers(
+                thumbnail_path,
+                paths.absolute(self._settings, paths.cover_rel_path(youtube_id, 600)),
+                paths.absolute(self._settings, paths.cover_rel_path(youtube_id, 120)),
+            )
+        except Exception:
+            logger.warning("Cover creation failed for %s", youtube_id, exc_info=True)
+            return False
+        return True
+
+    def _fail(
+        self,
+        db: Session,
+        item: ImportJobItem,
+        track: Track | None,
+        job: ImportJob,
+        code: str,
+        message: str,
+    ) -> None:
+        item.status = "failed"
+        item.error_code = code
+        item.error = message
+        if track is not None:
+            track.status = "failed"
+            track.error_code = code
+            track.error = message
+        refresh_job(job)
+        db.commit()
+        if track is not None:
+            self._publish_track(track)
+        self._publish_item(job, item)
+        self._publish_job(job)
+
+    def _publish_item(self, job: ImportJob, item: ImportJobItem) -> None:
+        self._events.publish(
+            Event(
+                type="job_item",
+                data={"job_id": job.id, "item": JobItemOut.model_validate(item).model_dump(mode="json")},
+                user_id=job.user_id,
+            )
+        )
+
+    def _publish_job(self, job: ImportJob) -> None:
+        self._events.publish(
+            Event(type="job", data=job_out(job).model_dump(mode="json"), user_id=job.user_id)
+        )
+
+    def _publish_track(self, track: Track) -> None:
+        self._events.publish(
+            Event(
+                type="track",
+                data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status},
+                user_id=None,
+            )
+        )

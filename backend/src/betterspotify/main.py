@@ -2,6 +2,7 @@
 `router: APIRouter` is included, so feature tasks never edit this file to register endpoints."""
 
 import asyncio
+import contextlib
 import importlib
 import pkgutil
 import shutil
@@ -24,6 +25,7 @@ from betterspotify.logging_setup import setup_logging
 from betterspotify.middleware import OriginCheckMiddleware, origin_of
 from betterspotify.migrate import upgrade_to_head
 from betterspotify.ratelimit import RateLimiter
+from betterspotify.worker import Worker
 
 
 def _include_routers(app: FastAPI) -> None:
@@ -64,7 +66,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tmp.mkdir(parents=True, exist_ok=True)
         for directory in (settings.audio_dir, settings.covers_dir, settings.backups_dir):
             directory.mkdir(parents=True, exist_ok=True)
+        worker_task: asyncio.Task[None] | None = None
+        if settings.run_background_tasks:
+            worker: Worker = app.state.worker
+            worker_task = asyncio.create_task(worker.run())
         yield
+        if worker_task is not None:
+            worker_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker_task
         app.state.engine.dispose()
 
     app = FastAPI(title="betterspotify", lifespan=lifespan)
@@ -75,6 +85,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.events = EventBus()
     app.state.downloader = YtDlpDownloader(settings)
     app.state.preview_cache = PreviewCache()
+    # The downloader is fetched through the lambda per item, so tests can replace app.state.downloader.
+    app.state.worker = Worker(
+        app.state.sessionmaker, settings, lambda: app.state.downloader, app.state.events
+    )
 
     install_error_handlers(app)
     app.add_middleware(OriginCheckMiddleware, allowed_origin=origin_of(settings.public_url))
