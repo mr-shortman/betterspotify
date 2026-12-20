@@ -1,10 +1,22 @@
-import { useEffect, useRef } from "react";
-import { Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ListMusic,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { Link } from "react-router";
 import { defineMessages, useT } from "../i18n";
 import { formatDuration } from "../lib/format";
 import { Cover } from "../tracks/Cover";
 import { IconButton } from "../ui/Button";
+import { QueuePanel } from "./QueuePanel";
 import { currentTrack, usePlayer } from "./store";
 
 const messages = defineMessages({
@@ -17,6 +29,11 @@ const messages = defineMessages({
     volume: "Volume",
     mute: "Mute",
     unmute: "Unmute",
+    shuffle: "Shuffle",
+    repeat: "Repeat",
+    repeatAll: "Repeat all",
+    repeatOne: "Repeat one",
+    queue: "Queue",
   },
   de: {
     previous: "Vorheriger Titel",
@@ -27,6 +44,11 @@ const messages = defineMessages({
     volume: "Lautstärke",
     mute: "Stummschalten",
     unmute: "Ton an",
+    shuffle: "Zufallswiedergabe",
+    repeat: "Wiederholung",
+    repeatAll: "Alle wiederholen",
+    repeatOne: "Aktuellen Titel wiederholen",
+    queue: "Warteschlange",
   },
 });
 
@@ -43,6 +65,11 @@ export function PlayerBar() {
   const previous = usePlayer((state) => state.previous);
   const seek = usePlayer((state) => state.seek);
   const setVolume = usePlayer((state) => state.setVolume);
+  const shuffle = usePlayer((state) => state.shuffle);
+  const repeat = usePlayer((state) => state.repeat);
+  const toggleShuffle = usePlayer((state) => state.toggleShuffle);
+  const cycleRepeat = usePlayer((state) => state.cycleRepeat);
+  const [queueOpen, setQueueOpen] = useState(false);
   const lastNonZeroVolume = useRef(volume > 0 ? volume : 1);
 
   useEffect(() => {
@@ -87,6 +114,16 @@ export function PlayerBar() {
 
       <div className="flex w-full max-w-xl flex-col items-center gap-1">
         <div className="flex items-center gap-2">
+          <IconButton
+            label={t("shuffle")}
+            size="sm"
+            aria-pressed={shuffle}
+            className={shuffle ? "text-accent" : ""}
+            onClick={toggleShuffle}
+            disabled={disabled}
+          >
+            <Shuffle size={18} aria-hidden="true" />
+          </IconButton>
           <IconButton label={t("previous")} size="sm" onClick={previous} disabled={disabled}>
             <SkipBack size={18} aria-hidden="true" />
           </IconButton>
@@ -106,6 +143,20 @@ export function PlayerBar() {
           <IconButton label={t("next")} size="sm" onClick={next} disabled={disabled}>
             <SkipForward size={18} aria-hidden="true" />
           </IconButton>
+          <IconButton
+            label={repeat === "one" ? t("repeatOne") : repeat === "all" ? t("repeatAll") : t("repeat")}
+            size="sm"
+            aria-pressed={repeat !== "off"}
+            className={repeat !== "off" ? "text-accent" : ""}
+            onClick={cycleRepeat}
+            disabled={disabled}
+          >
+            {repeat === "one" ? (
+              <Repeat1 size={18} aria-hidden="true" />
+            ) : (
+              <Repeat size={18} aria-hidden="true" />
+            )}
+          </IconButton>
         </div>
         <div className="flex w-full items-center gap-2 text-xs text-text-muted">
           <span>{formatDuration(Math.floor(positionMs / 1000))}</span>
@@ -124,6 +175,15 @@ export function PlayerBar() {
       </div>
 
       <div className="flex flex-1 items-center justify-end gap-2">
+        <IconButton
+          label={t("queue")}
+          size="sm"
+          aria-pressed={queueOpen}
+          className={queueOpen ? "text-accent" : ""}
+          onClick={() => setQueueOpen((open) => !open)}
+        >
+          <ListMusic size={18} aria-hidden="true" />
+        </IconButton>
         <IconButton
           label={volume > 0 ? t("mute") : t("unmute")}
           size="sm"
@@ -148,6 +208,7 @@ export function PlayerBar() {
           className="w-24 accent-[var(--color-accent)]"
         />
       </div>
+      <QueuePanel open={queueOpen} onClose={() => setQueueOpen(false)} />
     </div>
   );
 }

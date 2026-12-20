@@ -2,9 +2,31 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Job, JobDetail, JobItem } from "../lib/types";
+import type { Job, JobDetail, JobItem, Track } from "../lib/types";
+import { currentTrack, resetPlayer, usePlayer } from "../player/store";
 import { applyServerEvent } from "./applyServerEvent";
 import { useServerEvents } from "./useServerEvents";
+
+function track(id: number): Track {
+  return {
+    id,
+    youtube_id: `vid${id}`,
+    title: `Song ${id}`,
+    artist: { id: 1, name: "Artist" },
+    album: null,
+    year: null,
+    duration_s: 180,
+    status: "ready",
+    error_code: null,
+    error: null,
+    has_cover: false,
+    gain_db: null,
+    added_by: null,
+    added_at: "2026-01-01T00:00:00Z",
+    liked: false,
+    can_delete: false,
+  };
+}
 
 function job(id: number, overrides: Partial<Job> = {}): Job {
   return {
@@ -259,5 +281,28 @@ describe("useServerEvents", () => {
     });
     expect(spy).toHaveBeenCalledTimes(1);
     unmount();
+  });
+
+  it("removes a deleted track from the player queue", () => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    resetPlayer();
+    usePlayer.getState().playContext([track(1), track(2), track(3)], 0, { type: "tracks", id: null });
+    const { unmount } = setupHook();
+    const source = FakeEventSource.instances[0];
+
+    act(() => {
+      source?.emit("track", { id: 2, youtube_id: "vid2", status: "deleted" });
+    });
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3]);
+    expect(currentTrack(usePlayer.getState())?.id).toBe(1);
+
+    act(() => {
+      source?.emit("track", { id: 1, youtube_id: "vid1", status: "deleted" });
+    });
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([3]);
+    expect(currentTrack(usePlayer.getState())?.id).toBe(3);
+
+    unmount();
+    resetPlayer();
   });
 });

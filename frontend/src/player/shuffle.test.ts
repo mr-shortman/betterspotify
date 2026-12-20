@@ -1,0 +1,189 @@
+/** Task 035: shuffle and repeat semantics, queue reordering and removal (SPEC §5). */
+import { beforeEach, describe, expect, it } from "vitest";
+import type { PlayerContext, Track } from "../lib/types";
+import { moveItem, shuffleRest } from "./queue";
+import { currentTrack, resetPlayer, usePlayer } from "./store";
+
+function track(id: number, overrides: Partial<Track> = {}): Track {
+  return {
+    id,
+    youtube_id: `vid0000000${id}`,
+    title: `Song ${id}`,
+    artist: { id: 1, name: "Artist" },
+    album: null,
+    year: null,
+    duration_s: 180,
+    status: "ready",
+    error_code: null,
+    error: null,
+    has_cover: false,
+    gain_db: null,
+    added_by: null,
+    added_at: "2026-01-01T00:00:00Z",
+    liked: false,
+    can_delete: false,
+    ...overrides,
+  };
+}
+
+const ctx: PlayerContext = { type: "tracks", id: null };
+
+/** Deterministic LCG so shuffle tests do not depend on Math.random. */
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
+beforeEach(() => {
+  resetPlayer();
+});
+
+describe("shuffleRest", () => {
+  it("keeps the head in place and permutes the rest", () => {
+    const list = [track(1), track(2), track(3), track(4), track(5)];
+    const shuffled = shuffleRest(list, 1, seededRandom(42));
+    expect(shuffled.map((item) => item.id).slice(0, 2)).toEqual([1, 2]);
+    expect(shuffled.map((item) => item.id).slice(2).sort()).toEqual([3, 4, 5]);
+    expect(list.map((item) => item.id)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("shuffles the whole list without a current track and leaves short lists alone", () => {
+    const list = [track(1), track(2), track(3)];
+    const shuffled = shuffleRest(list, -1, seededRandom(7));
+    expect(shuffled.map((item) => item.id).sort()).toEqual([1, 2, 3]);
+    expect(shuffleRest([track(1)], 0)).toEqual([track(1)]);
+    expect(shuffleRest([], 0)).toEqual([]);
+  });
+});
+
+describe("moveItem", () => {
+  it("moves an item and ignores invalid positions", () => {
+    expect(moveItem(["a", "b", "c", "d"], 1, 3)).toEqual(["a", "c", "d", "b"]);
+    expect(moveItem(["a", "b", "c"], 1, 1)).toEqual(["a", "b", "c"]);
+    expect(moveItem(["a", "b", "c"], -1, 1)).toEqual(["a", "b", "c"]);
+    expect(moveItem(["a", "b", "c"], 0, 5)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("toggleShuffle", () => {
+  it("shuffles the rest and restores the original order with the same current track", () => {
+    const tracks = [track(1), track(2), track(3), track(4), track(5)];
+    usePlayer.getState().playContext(tracks, 1, ctx);
+    usePlayer.getState().toggleShuffle();
+
+    const shuffled = usePlayer.getState();
+    expect(shuffled.shuffle).toBe(true);
+    expect(shuffled.originalQueue?.map((item) => item.id)).toEqual([1, 2, 3, 4, 5]);
+    expect(shuffled.queue.map((item) => item.id).slice(0, 2)).toEqual([1, 2]);
+    expect(shuffled.queue.map((item) => item.id).slice(2).sort()).toEqual([3, 4, 5]);
+
+    usePlayer.getState().toggleShuffle();
+    const restored = usePlayer.getState();
+    expect(restored.shuffle).toBe(false);
+    expect(restored.originalQueue).toBeNull();
+    expect(restored.queue.map((item) => item.id)).toEqual([1, 2, 3, 4, 5]);
+    expect(restored.index).toBe(1);
+    expect(currentTrack(restored)?.id).toBe(2);
+  });
+
+  it("keeps tracks added while shuffled, appended at the end when restored", () => {
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().addToQueue([track(6)]);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 2, 6]);
+    expect(usePlayer.getState().originalQueue?.map((item) => item.id)).toEqual([1, 2, 6]);
+
+    usePlayer.getState().toggleShuffle();
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 2, 6]);
+    expect(usePlayer.getState().index).toBe(0);
+  });
+
+  it("inserts play-next tracks into the original queue too", () => {
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().playNext([track(3)]);
+    expect(usePlayer.getState().originalQueue?.map((item) => item.id)).toEqual([1, 3, 2]);
+
+    usePlayer.getState().toggleShuffle();
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 2]);
+  });
+
+  it("turns shuffle off when a new context starts", () => {
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().playContext([track(3), track(4)], 0, ctx);
+    expect(usePlayer.getState().shuffle).toBe(false);
+    expect(usePlayer.getState().originalQueue).toBeNull();
+  });
+});
+
+describe("cycleRepeat", () => {
+  it("cycles off, all and one", () => {
+    expect(usePlayer.getState().repeat).toBe("off");
+    usePlayer.getState().cycleRepeat();
+    expect(usePlayer.getState().repeat).toBe("all");
+    usePlayer.getState().cycleRepeat();
+    expect(usePlayer.getState().repeat).toBe("one");
+    usePlayer.getState().cycleRepeat();
+    expect(usePlayer.getState().repeat).toBe("off");
+  });
+});
+
+describe("moveInQueue", () => {
+  it("moves upcoming tracks and ignores the current track", () => {
+    usePlayer.getState().playContext([track(1), track(2), track(3), track(4)], 0, ctx);
+    usePlayer.getState().moveInQueue(2, 3);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 2, 4, 3]);
+
+    usePlayer.getState().moveInQueue(0, 1);
+    usePlayer.getState().moveInQueue(1, 0);
+    usePlayer.getState().moveInQueue(2, 9);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 2, 4, 3]);
+  });
+});
+
+describe("removeFromQueue", () => {
+  it("removes an upcoming track but not the current one", () => {
+    usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
+    usePlayer.getState().removeFromQueue(1);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3]);
+
+    usePlayer.getState().removeFromQueue(0);
+    usePlayer.getState().removeFromQueue(5);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3]);
+  });
+});
+
+describe("removeTrackEverywhere", () => {
+  it("continues with the next track when the current one is deleted", () => {
+    usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
+    usePlayer.getState().removeTrackEverywhere(1);
+    const state = usePlayer.getState();
+    expect(state.queue.map((item) => item.id)).toEqual([2, 3]);
+    expect(state.index).toBe(0);
+    expect(currentTrack(state)?.id).toBe(2);
+    expect(state.isPlaying).toBe(true);
+  });
+
+  it("keeps playing when a non-current track is deleted", () => {
+    usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
+    usePlayer.getState().removeTrackEverywhere(2);
+    const state = usePlayer.getState();
+    expect(state.queue.map((item) => item.id)).toEqual([1, 3]);
+    expect(state.index).toBe(0);
+    expect(currentTrack(state)?.id).toBe(1);
+  });
+
+  it("stops and keeps the last remaining track when the current one was the last", () => {
+    usePlayer.getState().playContext([track(1), track(2)], 1, ctx);
+    usePlayer.getState().removeTrackEverywhere(2);
+    const state = usePlayer.getState();
+    expect(state.queue.map((item) => item.id)).toEqual([1]);
+    expect(state.index).toBe(0);
+    expect(currentTrack(state)?.id).toBe(1);
+    expect(state.isPlaying).toBe(false);
+  });
+});

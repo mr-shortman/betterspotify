@@ -1,7 +1,7 @@
 /** Album page (task 034, SPEC §6.2): cover, info and the track list without the album column. */
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
-import { Play } from "lucide-react";
+import { Play, Shuffle } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
@@ -18,6 +18,7 @@ const messages = defineMessages({
     albumLabel: "Album",
     trackCount: "{count} tracks",
     play: "Play",
+    shuffle: "Shuffle",
     noTracks: "No tracks.",
     backToLibrary: "Back to library",
   },
@@ -25,6 +26,7 @@ const messages = defineMessages({
     albumLabel: "Album",
     trackCount: "{count} Titel",
     play: "Abspielen",
+    shuffle: "Zufallswiedergabe",
     noTracks: "Keine Titel.",
     backToLibrary: "Zurück zur Bibliothek",
   },
@@ -36,6 +38,7 @@ export function AlbumPage() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const playContext = usePlayer((state) => state.playContext);
+  const toggleShuffle = usePlayer((state) => state.toggleShuffle);
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
 
   const detailQuery = useQuery({
@@ -68,6 +71,13 @@ export function AlbumPage() {
     playContext(tracks, 0, { type: "album", id: albumId });
   }
 
+  function shufflePlay() {
+    const ready = tracks.filter((track) => track.status === "ready");
+    if (ready.length === 0) return;
+    playContext(ready, Math.floor(Math.random() * ready.length), { type: "album", id: albumId });
+    toggleShuffle();
+  }
+
   function playFromRow(_track: Track, index: number) {
     playContext(tracks, index, { type: "album", id: albumId });
   }
@@ -91,7 +101,7 @@ export function AlbumPage() {
             {detail.year !== null && `${detail.year} · `}
             {t("trackCount", { count: detail.track_count })} · {formatDuration(detail.duration_s)}
           </p>
-          <div className="pt-2">
+          <div className="flex flex-wrap gap-2 pt-2">
             <Button
               variant="primary"
               disabled={!tracks.some((track) => track.status === "ready")}
@@ -99,6 +109,14 @@ export function AlbumPage() {
             >
               <Play size={16} aria-hidden="true" />
               {t("play")}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!tracks.some((track) => track.status === "ready")}
+              onClick={shufflePlay}
+            >
+              <Shuffle size={16} aria-hidden="true" />
+              {t("shuffle")}
             </Button>
           </div>
         </div>

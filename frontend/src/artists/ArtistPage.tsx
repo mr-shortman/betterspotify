@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
-import { MoreHorizontal, Play, Pencil, Merge, User } from "lucide-react";
+import { MoreHorizontal, Play, Pencil, Merge, Shuffle, User } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
@@ -22,6 +22,7 @@ const messages = defineMessages({
     artistLabel: "Artist",
     trackCount: "{count} tracks",
     play: "Play",
+    shuffle: "Shuffle",
     options: "Artist options",
     rename: "Rename",
     mergeInto: "Merge into…",
@@ -35,6 +36,7 @@ const messages = defineMessages({
     artistLabel: "Künstler",
     trackCount: "{count} Titel",
     play: "Abspielen",
+    shuffle: "Zufallswiedergabe",
     options: "Künstler-Optionen",
     rename: "Umbenennen",
     mergeInto: "Zusammenführen mit…",
@@ -57,6 +59,7 @@ export function ArtistPage() {
   const [renameOpen, setRenameOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const playContext = usePlayer((state) => state.playContext);
+  const toggleShuffle = usePlayer((state) => state.toggleShuffle);
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
 
   const detailQuery = useQuery({
@@ -96,6 +99,13 @@ export function ArtistPage() {
     playContext(tracks, 0, { type: "artist", id: artistId });
   }
 
+  function shufflePlay() {
+    const ready = tracks.filter((track) => track.status === "ready");
+    if (ready.length === 0) return;
+    playContext(ready, Math.floor(Math.random() * ready.length), { type: "artist", id: artistId });
+    toggleShuffle();
+  }
+
   function playFromRow(_track: Track, index: number) {
     playContext(tracks, index, { type: "artist", id: artistId });
   }
@@ -128,6 +138,14 @@ export function ArtistPage() {
             >
               <Play size={16} aria-hidden="true" />
               {t("play")}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!tracks.some((track) => track.status === "ready")}
+              onClick={shufflePlay}
+            >
+              <Shuffle size={16} aria-hidden="true" />
+              {t("shuffle")}
             </Button>
             <Menu
               trigger={(props) => (

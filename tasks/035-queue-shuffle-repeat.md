@@ -1,6 +1,6 @@
 # 035 Frontend: queue panel, shuffle, repeat
 
-Status: open
+Status: in review
 Depends on: 034
 Milestone: M2
 
@@ -45,15 +45,15 @@ can be reordered by drag & drop and removed. Playlist, album and artist pages ge
 
 ## Acceptance criteria
 
-- [ ] `shuffleRest([a,b,c,d,e], 1, seededRandom)` keeps `a,b` in place and returns a permutation of `c,d,e`
-- [ ] Shuffle on then off restores `[a,b,c,d,e]` with the same current track; a track added via `addToQueue` while
+- [x] `shuffleRest([a,b,c,d,e], 1, seededRandom)` keeps `a,b` in place and returns a permutation of `c,d,e`
+- [x] Shuffle on then off restores `[a,b,c,d,e]` with the same current track; a track added via `addToQueue` while
       shuffled appears at the end after shuffle off
-- [ ] `cycleRepeat` goes off → all → one → off; the repeat button shows `Repeat1` for one
-- [ ] `moveInQueue` moves an upcoming track; moving the current track or to its position is ignored
-- [ ] Removing the current track via `removeTrackEverywhere` continues with the next track
-- [ ] Queue panel lists upcoming tracks in order and the remove button removes one
-- [ ] Texts in both languages
-- [ ] `scripts/check.sh` green
+- [x] `cycleRepeat` goes off → all → one → off; the repeat button shows `Repeat1` for one
+- [x] `moveInQueue` moves an upcoming track; moving the current track or to its position is ignored
+- [x] Removing the current track via `removeTrackEverywhere` continues with the next track
+- [x] Queue panel lists upcoming tracks in order and the remove button removes one
+- [x] Texts in both languages
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -68,6 +68,60 @@ scripts/check.sh
 ## Report
 
 (written by the implementer)
+
+**Changed files**
+
+- `frontend/src/player/queue.ts`: added `shuffleRest` (Fisher–Yates over everything after the current index, injectable
+  `random`, default `Math.random`) and `moveItem`.
+- `frontend/src/player/store.ts`: added `toggleShuffle`, `cycleRepeat`, `moveInQueue`, `removeFromQueue`,
+  `removeTrackEverywhere`; `playNext`/`addToQueue` insert into `originalQueue` while shuffled; `playContext` and the
+  empty-queue start reset shuffle so the `originalQueue` invariant holds.
+- `frontend/src/player/QueuePanel.tsx` (new): right drawer (360 px, closes on Escape) with "Now playing" and "Next up";
+  upcoming tracks sortable with dnd-kit (reorders via `moveInQueue`) and removable.
+- `frontend/src/player/PlayerBar.tsx`: shuffle button (accent when on), repeat button (`Repeat`/`Repeat1`, accent when
+  not off, per-mode label), queue button toggling the panel.
+- `frontend/src/playlists/PlaylistPage.tsx`, `frontend/src/artists/ArtistPage.tsx`, `frontend/src/albums/AlbumPage.tsx`:
+  Shuffle button — `playContext` with a randomly chosen ready track, then `toggleShuffle()`.
+- `frontend/src/events/useServerEvents.ts`: a `track` event with status `deleted` calls
+  `removeTrackEverywhere(id)`.
+- `frontend/src/player/shuffle.test.ts` (new), `frontend/src/player/QueuePanel.test.tsx` (new): tests from the
+  acceptance criteria.
+
+**Check commands**
+
+- `scripts/check.sh`: green — backend 339 passed (1 network deselected), ruff/mypy clean, frontend typecheck clean,
+  173 frontend tests passed (23 files), build ok.
+
+**Acceptance criteria**
+
+- shuffleRest keeps the head and permutes the rest: met — `shuffle.test.ts` "keeps the head in place and permutes the
+  rest" (seeded LCG, head `[a,b]`, tail a permutation of `c,d,e`, input list untouched).
+- Shuffle off restores the original order with the same current track; tracks added while shuffled end up last: met —
+  `toggleShuffle` restores `originalQueue` and looks up the current track's index there; `addToQueue` appends to both
+  queues while shuffled; tested in `shuffle.test.ts`.
+- `cycleRepeat` off → all → one → off, `Repeat1` icon for one: met — tested in `QueuePanel.test.tsx` (label and
+  `.lucide-repeat-1` icon class).
+- `moveInQueue` moves upcoming tracks only, current track and its position ignored: met — tested in `shuffle.test.ts`.
+- `removeTrackEverywhere` on the current track continues with the next: met — tested in `shuffle.test.ts` and via the
+  server event in `applyServerEvent.test.ts`.
+- Queue panel lists upcoming tracks in order, remove button removes one: met — `QueuePanel.test.tsx`.
+- Texts in both languages: met — all new strings via `defineMessages` (en + de).
+- `scripts/check.sh` green: met.
+
+**Deviations and open questions**
+
+- `applyServerEvent.test.ts` is not listed under "Files", but the deleted-track hook lives in `useServerEvents`, whose
+  test infrastructure (FakeEventSource, setupHook) is in that file; the hook test was added there instead of
+  duplicating the stubs in a new file.
+- `moveInQueue` and `removeFromQueue` only change `queue`, not `originalQueue` (task names queue indices only); a
+  reorder while shuffled is therefore lost when shuffle is turned off again. Removing a track via
+  `removeTrackEverywhere` filters both queues.
+- `removeTrackEverywhere` on the current track when there is no next track (repeat off): playback stops, the last
+  remaining track stays as current (paused), mirroring `next()`; if the queue becomes empty, index is -1.
+- `playContext` resets shuffle to off (a new context starts fresh); the page Shuffle buttons then call `toggleShuffle()`
+  as specified.
+- The queue button is always enabled (panel shows its empty state); shuffle/repeat buttons are disabled without a
+  track, like the other transport controls.
 
 ## Review
 
