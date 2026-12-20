@@ -1,6 +1,6 @@
 # 027 Playlist entries: add, remove, reorder
 
-Status: in review
+Status: done
 Depends on: 025
 Milestone: M2
 
@@ -99,4 +99,8 @@ All met (checked above). Details:
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 302 passed (1 network deselected), mypy clean, ruff clean, frontend typecheck/build clean, frontend 77 passed
+Findings: none. All acceptance criteria verified in code and tests; API paths, payloads, status codes and error codes match SPEC appendix B/C, permissions match SPEC §2, all changes touch `updated_at` and commit once, no out-of-scope changes or new dependencies.
+
+Status: done
