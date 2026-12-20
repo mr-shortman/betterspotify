@@ -291,6 +291,74 @@ def test_me_out_fields() -> None:
     }
 
 
+def test_database_defaults(client: TestClient) -> None:
+    with app_for(client).state.sessionmaker() as session:
+        session.execute(
+            text(
+                "INSERT INTO users (username, password_hash, role, created_at) "
+                "VALUES ('x', 'h', 'admin', '2026-01-01 00:00:00')"
+            )
+        )
+        user_id = session.execute(text("SELECT id FROM users WHERE username = 'x'")).scalar_one()
+        defaults = session.execute(
+            text("SELECT theme, normalize_volume FROM users WHERE id = :id"), {"id": user_id}
+        ).one()
+        assert tuple(defaults) == ("dark", 1)
+
+        session.execute(text("INSERT INTO artists (name, name_normalized) VALUES ('A', 'a')"))
+        artist_id = session.execute(text("SELECT id FROM artists WHERE name_normalized = 'a'")).scalar_one()
+        session.execute(
+            text(
+                "INSERT INTO tracks "
+                "(youtube_id, title, artist_id, status, source_title, source_channel, added_at) "
+                "VALUES ('y', 'T', :artist_id, 'pending', 'T', 'C', '2026-01-01 00:00:00')"
+            ),
+            {"artist_id": artist_id},
+        )
+        track_defaults = session.execute(
+            text("SELECT has_cover, needs_metadata FROM tracks WHERE youtube_id = 'y'")
+        ).one()
+        assert tuple(track_defaults) == (0, 0)
+
+        session.execute(
+            text(
+                "INSERT INTO playlists (owner_id, name, created_at, updated_at) "
+                "VALUES (:owner_id, 'P', '2026-01-01 00:00:00', '2026-01-01 00:00:00')"
+            ),
+            {"owner_id": user_id},
+        )
+        playlist_id = session.execute(text("SELECT id FROM playlists WHERE name = 'P'")).scalar_one()
+        playlist_defaults = session.execute(
+            text("SELECT description, visibility FROM playlists WHERE id = :id"), {"id": playlist_id}
+        ).one()
+        assert tuple(playlist_defaults) == ("", "private")
+
+        session.execute(
+            text(
+                "INSERT INTO import_jobs (user_id, url, type, title, status, created_at) "
+                "VALUES (:user_id, 'u', 'video', 'J', 'queued', '2026-01-01 00:00:00')"
+            ),
+            {"user_id": user_id},
+        )
+        job_id = session.execute(text("SELECT id FROM import_jobs WHERE url = 'u'")).scalar_one()
+        job_defaults = session.execute(
+            text("SELECT total, done, failed, skipped FROM import_jobs WHERE id = :id"), {"id": job_id}
+        ).one()
+        assert tuple(job_defaults) == (0, 0, 0, 0)
+
+        session.execute(
+            text(
+                "INSERT INTO import_job_items (job_id, position, youtube_id, title, status) "
+                "VALUES (:job_id, 0, 'y', 'T', 'queued')"
+            ),
+            {"job_id": job_id},
+        )
+        item_defaults = session.execute(
+            text("SELECT progress, attempts FROM import_job_items WHERE job_id = :id"), {"id": job_id}
+        ).one()
+        assert tuple(item_defaults) == (0, 0)
+
+
 def test_startup_empties_tmp_dir(settings: Settings) -> None:
     tmp = settings.data_dir / "tmp"
     tmp.mkdir(parents=True)

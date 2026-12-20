@@ -16,6 +16,7 @@ from sqlalchemy import (
     Integer,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
 
@@ -57,8 +58,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String)
     role: Mapped[str] = mapped_column(String)
     locale: Mapped[str | None] = mapped_column(String)
-    theme: Mapped[str] = mapped_column(String, default="dark")
-    normalize_volume: Mapped[bool] = mapped_column(Boolean, default=True)
+    theme: Mapped[str] = mapped_column(String, default="dark", server_default=text("'dark'"))
+    normalize_volume: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -130,8 +131,8 @@ class Track(Base):
     bitrate: Mapped[int | None] = mapped_column(Integer)
     loudness_lufs: Mapped[float | None] = mapped_column(Float)
     gain_db: Mapped[float | None] = mapped_column(Float)
-    has_cover: Mapped[bool] = mapped_column(Boolean, default=False)
-    needs_metadata: Mapped[bool] = mapped_column(Boolean, default=False)
+    has_cover: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    needs_metadata: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     source_title: Mapped[str] = mapped_column(String)
     source_channel: Mapped[str] = mapped_column(String)
     added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
@@ -149,8 +150,8 @@ class Playlist(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(String(100))
-    description: Mapped[str] = mapped_column(String(1000), default="")
-    visibility: Mapped[str] = mapped_column(String, default="private")
+    description: Mapped[str] = mapped_column(String(1000), default="", server_default=text("''"))
+    visibility: Mapped[str] = mapped_column(String, default="private", server_default=text("'private'"))
     cover_path: Mapped[str | None] = mapped_column(String)
     source_youtube_playlist_id: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(DateTime)
@@ -221,10 +222,10 @@ class ImportJob(Base):
     type: Mapped[str] = mapped_column(String)
     title: Mapped[str] = mapped_column(String)
     status: Mapped[str] = mapped_column(String)
-    total: Mapped[int] = mapped_column(Integer, default=0)
-    done: Mapped[int] = mapped_column(Integer, default=0)
-    failed: Mapped[int] = mapped_column(Integer, default=0)
-    skipped: Mapped[int] = mapped_column(Integer, default=0)
+    total: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    done: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    failed: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    skipped: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     playlist_id: Mapped[int | None] = mapped_column(ForeignKey("playlists.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -249,8 +250,8 @@ class ImportJobItem(Base):
     title: Mapped[str] = mapped_column(String)
     track_id: Mapped[int | None] = mapped_column(ForeignKey("tracks.id", ondelete="SET NULL"))
     status: Mapped[str] = mapped_column(String)
-    progress: Mapped[float] = mapped_column(Float, default=0.0)
-    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    progress: Mapped[float] = mapped_column(Float, default=0.0, server_default=text("0"))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime)
     error_code: Mapped[str | None] = mapped_column(String)
     error: Mapped[str | None] = mapped_column(String)

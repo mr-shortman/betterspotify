@@ -1,6 +1,6 @@
 # 001 Database schema and initial migration
 
-Status: rework
+Status: in review
 Depends on: –
 Milestone: M1
 
@@ -110,11 +110,13 @@ Deviations and decisions the task left open:
 
 Nothing else changed; no `create_all()`, no triggers, no `Enum`, no async SQLAlchemy.
 
+Rework 1: added matching database `server_default` clauses to the listed columns in `models.py` and `migrations/versions/0001_initial.py`, plus a raw-SQL defaults regression test in `backend/tests/test_models.py`; `scripts/check.sh` green (backend 19 tests, frontend 5 tests).
+
 ## Review
 
 ### Round 1 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 18 passed, frontend 5 passed
-- [ ] `backend/src/betterspotify/models.py` (+ `migrations/versions/0001_initial.py`): appendix A marks several columns
+- [x] `backend/src/betterspotify/models.py` (+ `migrations/versions/0001_initial.py`): appendix A marks several columns
   with defaults, but the models only set Python-side `default=`, which Alembic does not render, so the migration
   contains no `DEFAULT` clauses (the `.schema` dump has none for these columns). Expected: a database default as well
   (`server_default=...` on the mapped column, and the migration updated to match) for `users.theme` = `'dark'`,
@@ -123,4 +125,4 @@ Checks: scripts/check.sh green, backend 18 passed, frontend 5 passed
   = 0, `import_job_items.progress` = 0, `import_job_items.attempts` = 0. Concrete test:
   `INSERT INTO users (username, password_hash, role, created_at) VALUES ('x','h','admin','2026-01-01 00:00:00')`
   must yield `theme='dark'` and `normalize_volume=1`; today it violates the NOT NULL constraint because no default
-  exists.
+  exists. Fixed with matching `server_default` values in models and migration, verified by `test_database_defaults`.
