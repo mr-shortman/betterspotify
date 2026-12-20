@@ -1,6 +1,6 @@
 # 037 Frontend: search page, link detection, global paste
 
-Status: in review
+Status: rework
 Depends on: 036, 026
 Milestone: M2
 
@@ -89,4 +89,7 @@ the exact encoded URL `/import?url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ`.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 339 passed (1 deselected), frontend 215 passed (28 files), build green
+- [ ] `frontend/src/search/SearchPage.tsx:81` `placeholderData: keepPreviousData`: after clearing the search input (query becomes empty, e.g. from `/search?q=hal` to `/search`), the disabled `["search", ""]` query still receives the previous query's data through `keepPreviousData`, so the old track/artist/album/playlist sections stay visible with an empty input. Expected: when `urlQuery.trim()` is empty, no result sections (and no YouTube card) are rendered. Concrete test: render `/search`, search "hal" with track result "Song 1", clear the input, advance 200 ms, assert "Song 1"/"Tracks" is gone. Fix: treat result as undefined when `urlQuery.trim().length === 0` (e.g. `const result = urlQuery.trim() ? query.data : undefined;`).
+- [ ] `frontend/src/search/SearchPage.tsx:32` German placeholder: `"Titel, Künstler, Alben und Playlists throughsuchen"` contains the non-word "throughsuchen". Expected: `"Titel, Künstler, Alben und Playlists durchsuchen"`.
