@@ -108,6 +108,8 @@ export function SettingsPage() {
       setCurrentPassword("");
       setNewPassword("");
       setRepeatPassword("");
+      // Changing the password revokes every other session; refetch so the list stays truthful.
+      void queryClient.invalidateQueries({ queryKey: ["sessions"] });
     },
   });
 

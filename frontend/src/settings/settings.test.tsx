@@ -117,9 +117,18 @@ describe("SettingsPage", () => {
 
   it("a wrong current password shows the translated error and a success shows the message", async () => {
     const post = vi.fn(() => errorResponse(403, "wrong_password", "Current password is wrong"));
+    let sessionCalls = 0;
     mockFetch({
       "GET /api/auth/me": () => me(),
-      "GET /api/me/sessions": () => [],
+      "GET /api/me/sessions": () => {
+        sessionCalls += 1;
+        const all = [
+          session({ id: "current", current: true }),
+          session({ id: "other", user_agent: SAFARI_IPHONE }),
+        ];
+        // The server revokes every other session on a password change, so refetches list only the current one.
+        return sessionCalls === 1 ? all : [session({ id: "current", current: true })];
+      },
       "POST /api/me/password": post,
     });
     renderWithProviders(<SettingsPage />, { route: "/settings" });
@@ -134,6 +143,11 @@ describe("SettingsPage", () => {
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "secret1" } });
     fireEvent.click(screen.getByRole("button", { name: "Change password" }));
     expect(await screen.findByText("Password changed.")).toBeDefined();
+
+    // The revoked sessions must disappear from the list after the refetch.
+    await waitFor(() => expect(screen.queryByText("Safari on iPhone")).toBeNull());
+    expect(screen.queryAllByRole("button", { name: "Sign out" })).toHaveLength(0);
+    expect(sessionCalls).toBeGreaterThanOrEqual(2);
   });
 
   it("the current session has no sign-out button; another session's button revokes it", async () => {
