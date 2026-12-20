@@ -1,6 +1,6 @@
 # 008 Downloader: yt-dlp wrapper, error codes, fake for tests
 
-Status: in review
+Status: done
 Depends on: 007
 Milestone: M1
 
@@ -205,3 +205,7 @@ No open questions.
 ### Round 1 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 159 passed (1 deselected), frontend 5 passed, build ok
 - [x] `backend/src/betterspotify/downloader.py:41` `_ERROR_PATTERNS` / `backend/tests/test_downloader.py:66`: the bot-check substring is misspelled `confirm you\u2019s not a bot` (with `s` instead of `re`), and the test message repeats the typo instead of the acceptance message `Sign in to confirm you’re not a bot. Use --cookies-from-browser`. Expected: pattern `confirm you\u2019re not a bot`, and the test case uses the exact acceptance message. The current classification happens to match through `not a bot`, but the specified substring is missing from the implementation. Fix both occurrences. — Fixed: the pattern is now `confirm you\u2019re not a bot` and the test case uses the exact acceptance message.
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 159 passed (1 deselected), frontend 5 passed, build ok
+No findings. Round 1 finding verified fixed (pattern and test message use `you’re`). All acceptance criteria met: classify table, `build_options` cookies/playlist/work_dir, `FakeDownloader` AAC/thumbnail/progress/queued errors, 3-thread `max_concurrent == 3`, network test deselected by default. The `geo_blocked` pattern `available in your country` is a justified broadening to match the acceptance message; deviation documented in the report.
