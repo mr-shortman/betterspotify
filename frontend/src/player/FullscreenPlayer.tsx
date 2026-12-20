@@ -76,7 +76,32 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
   const cycleRepeat = usePlayer((state) => state.cycleRepeat);
   const [queueOpen, setQueueOpen] = useState(false);
   const [entered, setEntered] = useState(false);
+  const [swiping, setSwiping] = useState(false);
   const swipeStartY = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!swiping) return;
+    function onMove(event: PointerEvent) {
+      if (swipeStartY.current === null) return;
+      if (swipeDirection(swipeStartY.current, event.clientY, SWIPE_THRESHOLD) === "down") {
+        swipeStartY.current = null;
+        setSwiping(false);
+        onClose();
+      }
+    }
+    function onEnd() {
+      swipeStartY.current = null;
+      setSwiping(false);
+    }
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+    };
+  }, [swiping, onClose]);
 
   useEffect(() => {
     if (!open) {
@@ -101,18 +126,7 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
 
   function handlePointerDown(event: ReactPointerEvent<HTMLElement>) {
     swipeStartY.current = event.clientY;
-  }
-
-  function handlePointerMove(event: ReactPointerEvent<HTMLElement>) {
-    if (swipeStartY.current === null) return;
-    if (swipeDirection(swipeStartY.current, event.clientY, SWIPE_THRESHOLD) === "down") {
-      swipeStartY.current = null;
-      onClose();
-    }
-  }
-
-  function handlePointerUp() {
-    swipeStartY.current = null;
+    setSwiping(true);
   }
 
   return (
@@ -127,10 +141,9 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
         <IconButton
           label={t("close")}
           size="md"
+          className="touch-none"
           onClick={onClose}
           onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
         >
           <ChevronDown size={24} aria-hidden="true" />
         </IconButton>
@@ -138,10 +151,8 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
 
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 px-6 pb-6">
         <div
-          className="w-full max-w-[min(80vw,420px)]"
+          className="w-full max-w-[min(80vw,420px)] touch-none"
           onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
         >
           <Cover
             youtubeId={track.youtube_id}

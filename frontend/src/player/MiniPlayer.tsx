@@ -1,5 +1,5 @@
 /** Mini player (task 038): 56 px bar above the mobile tab bar, only with a current track. Tap or swipe up opens the full-screen player. */
-import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Pause, Play } from "lucide-react";
 import { defineMessages, useT } from "../i18n";
 import { Cover } from "../tracks/Cover";
@@ -32,7 +32,32 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
   const durationMs = usePlayer((state) => state.durationMs);
   const play = usePlayer((state) => state.play);
   const pause = usePlayer((state) => state.pause);
+  const [swiping, setSwiping] = useState(false);
   const swipeStartY = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!swiping) return;
+    function onMove(event: PointerEvent) {
+      if (swipeStartY.current === null) return;
+      if (swipeDirection(swipeStartY.current, event.clientY, SWIPE_THRESHOLD) === "up") {
+        swipeStartY.current = null;
+        setSwiping(false);
+        onOpen();
+      }
+    }
+    function onEnd() {
+      swipeStartY.current = null;
+      setSwiping(false);
+    }
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+    };
+  }, [swiping, onOpen]);
 
   if (!track) return null;
 
@@ -41,30 +66,14 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if ((event.target as HTMLElement).closest("button")) return;
     swipeStartY.current = event.clientY;
-  }
-
-  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    if (swipeStartY.current === null) return;
-    if (swipeDirection(swipeStartY.current, event.clientY, SWIPE_THRESHOLD) === "up") {
-      swipeStartY.current = null;
-      onOpen();
-    }
-  }
-
-  function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
-    if (swipeStartY.current === null) return;
-    const start = swipeStartY.current;
-    swipeStartY.current = null;
-    if (swipeDirection(start, event.clientY, SWIPE_THRESHOLD) === "up") onOpen();
+    setSwiping(true);
   }
 
   return (
     <div
-      className="relative h-14 shrink-0 cursor-pointer border-t border-surface-hover bg-surface-raised md:hidden"
+      className="relative h-14 shrink-0 cursor-pointer touch-none border-t border-surface-hover bg-surface-raised md:hidden"
       onClick={onOpen}
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
     >
       <div className="absolute inset-x-0 top-0 h-0.5 bg-surface-hover" aria-hidden="true">
         <div className="h-full bg-accent" style={{ width: `${progress}%` }} />

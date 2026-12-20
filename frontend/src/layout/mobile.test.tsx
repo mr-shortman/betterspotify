@@ -72,6 +72,16 @@ describe("MiniPlayer", () => {
     expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
+  it("ignores a cancelled gesture: a later pointer move does not open", () => {
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    const onOpen = vi.fn();
+    const { container } = renderWithProviders(<MiniPlayer onOpen={onOpen} />, { route: "/" });
+    fireEvent.pointerDown(container.firstChild as HTMLElement, { clientY: 300 });
+    fireEvent.pointerCancel(window, { clientY: 300 });
+    fireEvent.pointerMove(window, { clientY: 200 });
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("toggles playback with the play button without opening", () => {
     usePlayer.getState().playContext([track(1)], 0, ctx);
     const onOpen = vi.fn();
@@ -133,6 +143,26 @@ describe("FullscreenPlayer", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.pointerMove(coverArea, { clientY: 290 });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on a swipe down of more than 80 px starting on the close button", () => {
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    const onClose = vi.fn();
+    renderWithProviders(<FullscreenPlayer open onClose={onClose} />, { route: "/" });
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Close player" }), { clientY: 100 });
+    fireEvent.pointerMove(screen.getByText("Song 1"), { clientY: 190 });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a cancelled gesture: a later pointer move does not close", () => {
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    const onClose = vi.fn();
+    const { container } = renderWithProviders(<FullscreenPlayer open onClose={onClose} />, { route: "/" });
+    const coverArea = container.querySelector('[class*="max-w-"]') as HTMLElement;
+    fireEvent.pointerDown(coverArea, { clientY: 200 });
+    fireEvent.pointerCancel(window, { clientY: 200 });
+    fireEvent.pointerMove(window, { clientY: 300 });
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("uses German labels", () => {
