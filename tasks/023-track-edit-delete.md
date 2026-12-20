@@ -1,6 +1,6 @@
 # 023 Edit track metadata and delete tracks
 
-Status: open
+Status: in review
 Depends on: 014
 Milestone: M2
 
@@ -61,7 +61,22 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `backend/src/betterspotify/api/tracks.py`: `TrackPatch` validation, `PATCH /api/tracks/{id}` and `DELETE /api/tracks/{id}`.
+  - `backend/tests/test_track_edit_delete.py`: tests for editing, FTS, album/artist movement, validation, permissions, deletion cleanup, busy/pending jobs and events.
+- Checks: `scripts/check.sh`: green (backend all passed, frontend 77 passed, build green).
+- Acceptance criteria:
+  - [x] PATCH `{"title": "New"}` changes only the title; FTS finds "New" and not the old title
+  - [x] PATCH `{"artist": "Other"}` on a track with album "Alb" by "Old" → artist "Other", album "Alb" now belongs to "Other"; artist "Old" and its album are deleted if they have no tracks left
+  - [x] PATCH `{"album": null}` removes the album; `{"album": ""}` too; `{"album": "X", "year": 1999}` sets album X with year
+  - [x] PATCH `{"title": "  "}` → 422; `{"year": 1800}` → 422
+  - [x] Another (non-importer) user may PATCH → 200
+  - [x] DELETE by another user → 403 `forbidden`; by the importer → 204; by an admin → 204
+  - [x] After DELETE: audio and cover files are gone, the track is gone from a playlist and from likes, a job item of it has `track_id` NULL, the FTS row is gone, an artist without tracks is gone
+  - [x] DELETE of a `downloading` track → 409 `track_busy`; of a `pending` track with a queued item → 204, item `skipped`, its job `failed` (no other items)
+  - [x] A recorder on `app.state.events` sees `track` events (status unchanged for PATCH, `deleted` for DELETE)
+  - [x] `scripts/check.sh` green
+- Deviations: none.
 
 ## Review
 
