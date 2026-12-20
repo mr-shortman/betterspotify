@@ -81,6 +81,24 @@ describe("TrackTable", () => {
     expect(screen.getByText("3:05")).toBeTruthy();
   });
 
+  it("plays once when double-clicking the hover play button", () => {
+    const onPlay = vi.fn();
+    renderWithProviders(<TrackTable tracks={[track()]} onPlay={onPlay} />);
+    const button = screen.getByRole("button", { name: "Play" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.doubleClick(button);
+    expect(onPlay).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not play the row when Enter is pressed on the artist link", () => {
+    const onPlay = vi.fn();
+    renderWithProviders(<TrackTable tracks={[track()]} onPlay={onPlay} />);
+    const link = screen.getByRole("link", { name: "Artist A" });
+    fireEvent.keyDown(link, { key: "Enter" });
+    expect(onPlay).not.toHaveBeenCalled();
+  });
+
   it("shows the translated error code as tooltip for failed tracks", () => {
     renderWithProviders(
       <TrackTable

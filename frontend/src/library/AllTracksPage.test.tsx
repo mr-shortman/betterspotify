@@ -68,7 +68,8 @@ function stubTracksFetch(
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     urls.push(url);
-    return jsonResponse(respond(new URL(url, "http://localhost")));
+    const result = respond(new URL(url, "http://localhost"));
+    return result instanceof Response ? result : jsonResponse(result);
   });
   return urls;
 }
@@ -123,6 +124,19 @@ describe("AllTracksPage", () => {
     expect(urls).toHaveLength(2);
     const params = new URL(urls[1]!, "http://localhost").searchParams;
     expect(params.get("cursor")).toBe("next-page");
+  });
+
+  it("shows the error without the empty state when the request fails", async () => {
+    stubTracksFetch(
+      () =>
+        new Response(JSON.stringify({ error: { code: "unknown_error", message: "boom" } }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+    renderWithProviders(<AllTracksPage />, { route: "/library" });
+    await screen.findByText("Something went wrong.");
+    expect(screen.queryByText("No tracks yet.")).toBeNull();
   });
 
   it("shows an empty state linking to the import page", async () => {

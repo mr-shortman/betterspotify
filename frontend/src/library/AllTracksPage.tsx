@@ -144,7 +144,7 @@ export function AllTracksPage() {
 
       {query.isPending && <Spinner />}
       {query.isError && <p className="text-sm text-red-400">{errorMessage(query.error, locale)}</p>}
-      {!query.isPending && tracks.length === 0 && (
+      {!query.isPending && !query.isError && tracks.length === 0 && (
         <div className="space-y-2 text-text-muted">
           <p>{t("empty")}</p>
           <Link to="/import" className="text-accent hover:underline">
