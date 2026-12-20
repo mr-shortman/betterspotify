@@ -4,6 +4,8 @@ import { AuthGate } from "./auth/AuthGate";
 import { LoginPage } from "./auth/LoginPage";
 import { SetupPage } from "./auth/SetupPage";
 import { useMe } from "./auth/useMe";
+import { AlbumPage } from "./albums/AlbumPage";
+import { ArtistPage } from "./artists/ArtistPage";
 import { AppLayout } from "./layout/AppLayout";
 import { ImportPage } from "./import/ImportPage";
 import { LibraryPage } from "./library/LibraryPage";
@@ -29,6 +31,8 @@ export const routes: RouteObject[] = [
           { path: "search", element: <ComingSoon /> },
           { path: "library/:tab?", element: <LibraryPage /> },
           { path: "playlists/:id", element: <PlaylistPage /> },
+          { path: "artists/:id", element: <ArtistPage /> },
+          { path: "albums/:id", element: <AlbumPage /> },
           { path: "import", element: <ImportPage /> },
           { path: "settings", element: <ComingSoon /> },
           {

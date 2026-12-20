@@ -1,12 +1,11 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { matchesFilter } from "../lib/text";
 import type { Album } from "../lib/types";
-import { Cover } from "../tracks/Cover";
+import { AlbumCard } from "../albums/AlbumCard";
 import { Spinner } from "../ui/Spinner";
 
 const messages = defineMessages({
@@ -96,23 +95,7 @@ export function AlbumsTab() {
       {albums.length > 0 && (
         <div className={gridClass}>
           {albums.map((album) => (
-            <Link
-              key={album.id}
-              to={`/albums/${album.id}`}
-              className="block rounded-lg bg-surface-raised p-3 transition-colors hover:bg-surface-hover"
-            >
-              <Cover
-                youtubeId={album.cover_youtube_id ?? ""}
-                hasCover={album.cover_youtube_id !== null}
-                size={600}
-                className="aspect-square w-full"
-              />
-              <div className="mt-2 truncate font-medium">{album.title}</div>
-              <div className="truncate text-xs text-text-muted">
-                {album.artist.name}
-                {album.year !== null && ` · ${album.year}`}
-              </div>
-            </Link>
+            <AlbumCard key={album.id} album={album} />
           ))}
         </div>
       )}
