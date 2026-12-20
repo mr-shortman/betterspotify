@@ -1,6 +1,6 @@
 # 013 Retries, restart recovery and job retry
 
-Status: in review
+Status: done
 Depends on: 012
 Milestone: M1
 
@@ -122,4 +122,7 @@ job stays `failed`).
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 220 passed (1 deselected), frontend 5 passed
+
+No findings. All acceptance criteria are met and covered by tests.
