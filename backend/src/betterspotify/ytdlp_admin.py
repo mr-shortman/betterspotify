@@ -5,6 +5,7 @@ endpoint upgrades in place with `uv pip install`, requests a restart when the ve
 stops claiming items while the restart is pending and exits once nothing is running; Docker's restart policy
 starts the container again."""
 
+import functools
 import os
 import signal
 import subprocess
@@ -68,8 +69,13 @@ def installed_version() -> str:
     return ytdlp_version()
 
 
+# The upgrade must have a timeout and captured output, so a hanging `uv` cannot hang the request and the
+# last stderr line survives for the error message.
+_DEFAULT_RUN = functools.partial(subprocess.run, timeout=UPGRADE_TIMEOUT_S, capture_output=True, text=True)
+
+
 def upgrade_ytdlp(
-    run: Callable[[list[str]], subprocess.CompletedProcess[str]] = subprocess.run,
+    run: Callable[[list[str]], subprocess.CompletedProcess[str]] = _DEFAULT_RUN,
     version_fn: Callable[[], str] = installed_version,
 ) -> UpgradeResult:
     """Upgrade yt-dlp in place. A non-zero exit, a timeout or a missing `uv` becomes
