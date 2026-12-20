@@ -38,7 +38,7 @@ _ERROR_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "age_restricted",
         ("confirm your age", "age-restricted", "age restricted", "inappropriate for some users"),
     ),
-    ("bot_detected", ("not a bot", "confirm you\u2019s not a bot")),
+    ("bot_detected", ("not a bot", "confirm you\u2019re not a bot")),
     ("members_only", ("members-only", "members only", "join this channel")),
     (
         "geo_blocked",

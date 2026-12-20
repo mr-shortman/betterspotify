@@ -63,7 +63,7 @@ def test_download_error_carries_code_and_detail() -> None:
             "age_restricted",
         ),
         (
-            "ERROR: [youtube] abc: Sign in to confirm you\u2019s not a bot. Use --cookies-from-browser",
+            "ERROR: [youtube] abc: Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser",
             "bot_detected",
         ),
         (

@@ -1,6 +1,6 @@
 # 008 Downloader: yt-dlp wrapper, error codes, fake for tests
 
-Status: rework
+Status: in review
 Depends on: 007
 Milestone: M1
 
@@ -189,10 +189,19 @@ the 3-thread `max_concurrent == 3` case are direct test cases in `tests/test_dow
 
 No open questions.
 
+### Rework 1 (Qwen)
+
+- Changed files: `backend/src/betterspotify/downloader.py` (bot-check substring corrected to
+  `confirm you\u2019re not a bot`), `backend/tests/test_downloader.py` (test case now uses the exact acceptance
+  message with `you’re`), and this task file (finding checked off, status `in review`).
+- Check commands: `scripts/check.sh` green — backend ruff format/check and mypy clean, backend 159 passed
+  (1 deselected, the network test), frontend typecheck, 5 tests passed, build ok. Verified that the new pattern is
+  present in `_ERROR_PATTERNS` and matches the acceptance message.
+
 ## Review
 
 (written by the reviewer)
 
 ### Round 1 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 159 passed (1 deselected), frontend 5 passed, build ok
-- [ ] `backend/src/betterspotify/downloader.py:41` `_ERROR_PATTERNS` / `backend/tests/test_downloader.py:66`: the bot-check substring is misspelled `confirm you\u2019s not a bot` (with `s` instead of `re`), and the test message repeats the typo instead of the acceptance message `Sign in to confirm you’re not a bot. Use --cookies-from-browser`. Expected: pattern `confirm you\u2019re not a bot`, and the test case uses the exact acceptance message. The current classification happens to match through `not a bot`, but the specified substring is missing from the implementation. Fix both occurrences.
+- [x] `backend/src/betterspotify/downloader.py:41` `_ERROR_PATTERNS` / `backend/tests/test_downloader.py:66`: the bot-check substring is misspelled `confirm you\u2019s not a bot` (with `s` instead of `re`), and the test message repeats the typo instead of the acceptance message `Sign in to confirm you’re not a bot. Use --cookies-from-browser`. Expected: pattern `confirm you\u2019re not a bot`, and the test case uses the exact acceptance message. The current classification happens to match through `not a bot`, but the specified substring is missing from the implementation. Fix both occurrences. — Fixed: the pattern is now `confirm you\u2019re not a bot` and the test case uses the exact acceptance message.
