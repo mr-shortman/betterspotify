@@ -1,0 +1,132 @@
+"""Artist/album identity and the FTS5 search index (SPEC §4, appendix A).
+
+Every write path that creates, edits, merges or deletes tracks, artists or albums uses these functions.
+None of them commits; the caller owns the transaction.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+from collections.abc import Iterable, Sequence
+
+import sqlalchemy
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from betterspotify.models import Album, Artist
+
+
+def normalize_name(name: str) -> str:
+    """NFKD, drop combining characters, casefold, every run of non-alphanumeric characters becomes a space."""
+    decomposed = unicodedata.normalize("NFKD", name)
+    without_marks = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    spaced = "".join(ch if ch.isalnum() else " " for ch in without_marks.casefold())
+    return " ".join(spaced.split())
+
+
+def get_or_create_artist(db: Session, name: str) -> Artist:
+    """Match by normalized name; an existing artist's name never changes. Flushes so the id is set."""
+    normalized = normalize_name(name)
+    if not normalized:
+        raise ValueError(f"artist name is empty after normalization: {name!r}")
+    artist = db.scalar(select(Artist).where(Artist.name_normalized == normalized))
+    if artist is not None:
+        return artist
+    artist = Artist(name=name.strip(), name_normalized=normalized)
+    db.add(artist)
+    db.flush()
+    return artist
+
+
+def get_or_create_album(db: Session, artist: Artist, title: str, year: int | None = None) -> Album:
+    """Match by (artist_id, title_normalized); an existing album's year is only filled, never overwritten."""
+    normalized = normalize_name(title)
+    if not normalized:
+        raise ValueError(f"album title is empty after normalization: {title!r}")
+    album = db.scalar(select(Album).where(Album.artist_id == artist.id, Album.title_normalized == normalized))
+    if album is not None:
+        if year is not None and album.year is None:
+            album.year = year
+        return album
+    album = Album(title=title.strip(), title_normalized=normalized, artist_id=artist.id, year=year)
+    db.add(album)
+    return album
+
+
+def _id_params(ids: Sequence[int]) -> dict[str, int]:
+    return {f"id_{index}": track_id for index, track_id in enumerate(ids)}
+
+
+def _id_placeholders(ids: Sequence[int]) -> str:
+    return ", ".join(f":id_{index}" for index in range(len(ids)))
+
+
+def _remove_fts_rows(db: Session, ids: Sequence[int]) -> None:
+    if not ids:
+        return
+    params = _id_params(ids)
+    db.execute(sqlalchemy.text(f"DELETE FROM tracks_fts WHERE rowid IN ({_id_placeholders(ids)})"), params)
+
+
+def reindex_tracks(db: Session, track_ids: Iterable[int]) -> None:
+    """Replace the FTS rows of these tracks with current values; deleted track ids just disappear."""
+    ids = list(track_ids)
+    db.flush()
+    _remove_fts_rows(db, ids)
+    if not ids:
+        return
+    params = _id_params(ids)
+    db.execute(
+        sqlalchemy.text(
+            "INSERT INTO tracks_fts (rowid, title, artist, album) "
+            "SELECT t.id, t.title, a.name, COALESCE(al.title, '') FROM tracks t "
+            "JOIN artists a ON a.id = t.artist_id "
+            "LEFT JOIN albums al ON al.id = t.album_id "
+            f"WHERE t.id IN ({_id_placeholders(ids)})"
+        ),
+        params,
+    )
+
+
+def remove_from_index(db: Session, track_ids: Iterable[int]) -> None:
+    ids = list(track_ids)
+    _remove_fts_rows(db, ids)
+
+
+def delete_orphans(db: Session) -> None:
+    """Delete albums without tracks, then artists without tracks and without albums."""
+    db.flush()
+    db.execute(
+        sqlalchemy.text(
+            "DELETE FROM albums WHERE id NOT IN (SELECT album_id FROM tracks WHERE album_id IS NOT NULL)"
+        )
+    )
+    db.execute(
+        sqlalchemy.text(
+            "DELETE FROM artists WHERE id NOT IN (SELECT artist_id FROM tracks) "
+            "AND id NOT IN (SELECT artist_id FROM albums)"
+        )
+    )
+
+
+def fts_query(text: str) -> str | None:
+    """Normalize into words, quote each and turn it into a prefix search; None when there are no words."""
+    words = normalize_name(text).split()
+    if not words:
+        return None
+    return " ".join(f'"{word}"*' for word in words)
+
+
+def search_track_ids(db: Session, text: str, limit: int) -> list[int]:
+    """Track ids matching the text, best bm25 rank first."""
+    query = fts_query(text)
+    if query is None:
+        return []
+    rows = db.execute(
+        sqlalchemy.text(
+            "SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH :query "
+            "ORDER BY bm25(tracks_fts) LIMIT :limit"
+        ),
+        {"query": query, "limit": limit},
+    ).scalars()
+    return list(rows)
