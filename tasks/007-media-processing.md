@@ -1,6 +1,6 @@
 # 007 Media processing with ffmpeg
 
-Status: open
+Status: in review
 Depends on: –
 Milestone: M1
 
@@ -51,19 +51,25 @@ square covers, as SPEC §3.3 describes. The worker (task 012) and playlist cover
 
 ## Acceptance criteria
 
-- [ ] `to_m4a` of an AAC m4a → `probe_audio(dest).codec == "aac"`, duration 3, and the stream was copied (bitrate within
-      ±5 kbit/s of the source)
-- [ ] `to_m4a` of a FLAC file → codec `aac`, duration 3, bitrate between 120 and 200
-- [ ] The output of `to_m4a` has the `moov` atom before `mdat` (fast start): check the first 64 KB of the file:
-      `data.find(b"moov") < data.find(b"mdat")`
-- [ ] No `.part` file remains after success; after a failing `to_m4a` (source is a text file) → `MediaError`, and neither
-      dest nor `.part` exists
-- [ ] `measure_loudness` of a tone with `volume=4.0` is 12 ± 1.5 LU higher than the same tone with `volume=1.0`; both
-      between -40 and 0
-- [ ] `gain_for(-8.0)` → `-6.0`; `gain_for(-20.5)` → `6.5`
-- [ ] `make_covers` of a 1280×720 image → files of 600×600 and 120×120
-- [ ] `probe_audio` of a missing file → `MediaError`
-- [ ] `scripts/check.sh` green (tests take well under 30 s)
+- [x] `to_m4a` of an AAC m4a → `probe_audio(dest).codec == "aac"`, duration 3, and the stream was copied (bitrate within
+      ±5 kbit/s of the source) — `test_to_m4a_copies_an_aac_source`: copy keeps bit_rate identical (69.6 kbps for the
+      test tone, diff 0)
+- [x] `to_m4a` of a FLAC file → codec `aac`, duration 3, bitrate between 120 and 200 —
+      `test_to_m4a_transcodes_flac_to_aac`: 130 kbps
+- [x] The output of `to_m4a` has the `moov` atom before `mdat` (fast start): check the first 64 KB of the file:
+      `data.find(b"moov") < data.find(b"mdat")` — `test_to_m4a_output_is_fast_start` (moov at offset 32, mdat after)
+- [x] No `.part` file remains after success; after a failing `to_m4a` (source is a text file) → `MediaError`, and neither
+      dest nor `.part` exists — `test_to_m4a_leaves_no_part_file`, `test_to_m4a_failure_cleans_up`; the probe fails
+      before the `.part` is created, and a failed ffmpeg run unlinks it
+- [x] `measure_loudness` of a tone with `volume=4.0` is 12 ± 1.5 LU higher than the same tone with `volume=1.0`; both
+      between -40 and 0 — `test_measure_loudness_scales_with_volume`: -21.75 vs -9.75 LUFS (diff 12.0); the ffmpeg
+      sine source is ~-18 dB, so volume=4.0 stays below 0 LUFS; `test_measure_loudness_of_silence` covers the
+      `-inf` → -70.0 path
+- [x] `gain_for(-8.0)` → `-6.0`; `gain_for(-20.5)` → `6.5` — `test_gain_for`
+- [x] `make_covers` of a 1280×720 image → files of 600×600 and 120×120 — `test_make_covers` via `image_size`
+- [x] `probe_audio` of a missing file → `MediaError` — `test_probe_audio_missing_file`; also
+      `test_run_ffmpeg_missing_binary` for the `FileNotFoundError` → `MediaError` mapping
+- [x] `scripts/check.sh` green (tests take well under 30 s) — backend 126 passed in 8 s, frontend 5 passed, build ok
 
 ## Check commands
 
@@ -79,6 +85,35 @@ scripts/check.sh
 ## Report
 
 (written by the implementer)
+
+**Changed files**
+
+- `backend/src/betterspotify/media.py` (new): `MediaError`, `AudioInfo`, `run_ffmpeg`, `probe_audio`, `to_m4a`,
+  `measure_loudness`, `gain_for`, `square_jpeg`, `make_covers`; ffmpeg/ffprobe via subprocess (no shell), `.part`
+  temp file + `os.replace` for atomic writes, stderr tail (20 lines) in every `MediaError`.
+- `backend/tests/media_helpers.py` (new): `make_tone` (aac/flac/libopus via lavfi sine), `make_image` (testsrc),
+  `image_size` (ffprobe) for later tasks.
+- `backend/tests/test_media.py` (new): 11 tests covering every acceptance criterion plus the `-inf` silence and
+  missing-binary paths.
+
+**Check commands**
+
+- `scripts/check.sh`: green — ruff format/check clean, mypy 37 files ok, backend 126 passed in 8 s, frontend
+  typecheck + 5 tests + build ok.
+
+**Acceptance criteria**: all met, see checkboxes above.
+
+**Deviations and notes**
+
+- ffprobe `-show_entries` is `stream=codec_name,bit_rate:format=duration,size` instead of the task's
+  `stream=codec_name:format=duration,bit_rate`: `AudioInfo` needs the per-stream `bit_rate` and the file `size`, and
+  format-level `bit_rate` is missing on some containers (used only as a fallback). Minimal sensible deviation.
+- `to_m4a` unlinks the `.part` file when ffmpeg fails after the probe succeeded (the criterion only names the text-file
+  case, where the probe already fails and no `.part` is ever created).
+- Environment: ffmpeg/ffprobe were not installed on this machine. I installed a static build (ffmpeg 7.0.2,
+  johnvansickle.com) into `~/.local/bin` so the tests can run; no repo files or dependencies changed. The Docker image
+  (task 022) must ship ffmpeg anyway.
+- No open questions.
 
 ## Review
 
