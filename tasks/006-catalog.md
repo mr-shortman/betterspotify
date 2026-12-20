@@ -1,6 +1,6 @@
 # 006 Catalog: names, artists, albums, search index
 
-Status: in review
+Status: done
 Depends on: 001
 Milestone: M1
 
@@ -107,4 +107,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 115 passed, frontend 5 passed
+No findings.
