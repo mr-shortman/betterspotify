@@ -1,6 +1,6 @@
 # 046 Frontend: home page
 
-Status: in review
+Status: rework
 Depends on: 045, 043
 Milestone: M3
 
@@ -84,3 +84,10 @@ scripts/check.sh
 ## Review
 
 (written by the reviewer)
+
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 394 passed (1 deselected), frontend 274 passed in 35 files, typecheck and vite build green
+- [ ] `frontend/src/home/HomePage.tsx:62-109` row order: the playlists row is rendered after `rediscover`, so the order is Recently played, Recently added, Haven't heard in a while, Your playlists. Goal and SPEC §6.2 list the four rows as Recently played, Recently added, Your playlists, Haven't heard in a while. Expected: render "Your playlists" between "Recently added" and "Haven't heard in a while". Fix the render order (keep the `rows` order or render the playlist row after the `recentlyAdded` row and before `rediscover`) and extend the "renders the four rows" test to assert the DOM order of the four headings.
+- [ ] `frontend/src/home/HomePage.tsx:104` playlist wrapper: the wrapper has `w-40` (160 px) around `PlaylistCard`, whose own `p-3` (24 px) plus `PlaylistCover` `size={160}` make the card 184 px wide. The cover overflows the card background by 12 px on the right and sits flush against the next card's background instead of the 12 px gap. Expected: the flex item is as wide as the card (184 px), e.g. remove the fixed `w-40` and keep `shrink-0 snap-start`, so covers and cards align with a uniform gap.
+- [ ] `frontend/src/home/home.test.tsx:142` `hides rows without items`: the test only covers the all-empty case, so the criterion "an empty row is not rendered" is not proven when other rows have content. Expected: add a test with e.g. `recently_added: [track(2)]` and the other rows empty that asserts "Recently added" and "Song 2" are rendered while "Recently played", "Your playlists" and "Haven't heard in a while" are not, and that the welcome card is not rendered.
+- [ ] `frontend/src/home/home.test.tsx:188` German greeting test: `/Guten (Morgen|Tag|Abend), ada/` accepts every German greeting, so swapped time-of-day texts (e.g. "Guten Abend" at 08:00) would still pass. Expected: freeze `Date` at 08:00 with `vi.useFakeTimers({ toFake: ["Date"] })` like the English greeting test and assert `getByText("Guten Morgen, ada")`; ideally also check afternoon/evening or rely on the mapping test plus one exact German assertion.
