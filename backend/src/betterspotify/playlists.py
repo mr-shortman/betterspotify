@@ -53,6 +53,92 @@ def touch(playlist: Playlist) -> None:
     playlist.updated_at = utcnow()
 
 
+def _entries(db: Session, playlist: Playlist) -> list[PlaylistTrack]:
+    return list(
+        db.scalars(
+            select(PlaylistTrack)
+            .where(PlaylistTrack.playlist_id == playlist.id)
+            .order_by(PlaylistTrack.position.asc(), PlaylistTrack.track_id.asc())
+        )
+    )
+
+
+def renumber(db: Session, playlist: Playlist) -> None:
+    for index, entry in enumerate(_entries(db, playlist)):
+        entry.position = index
+
+
+def add_tracks(
+    db: Session,
+    playlist: Playlist,
+    track_ids: list[int],
+    user: User,
+    position: int | None = None,
+) -> tuple[int, int]:
+    deduped = list(dict.fromkeys(track_ids))
+    if deduped:
+        found = {track.id for track in db.scalars(select(Track).where(Track.id.in_(deduped)))}
+        missing = [track_id for track_id in deduped if track_id not in found]
+        if missing:
+            raise AppError(404, "track_not_found", "Track not found")
+    entries = _entries(db, playlist)
+    existing_ids = {entry.track_id for entry in entries}
+    new_ids = [track_id for track_id in deduped if track_id not in existing_ids]
+    skipped = len(deduped) - len(new_ids)
+    if new_ids:
+        insert_at = len(entries) if position is None else max(0, min(position, len(entries)))
+        now = utcnow()
+        new_entries = [
+            PlaylistTrack(
+                playlist_id=playlist.id,
+                track_id=track_id,
+                position=0,
+                added_by=user.id,
+                added_at=now,
+            )
+            for track_id in new_ids
+        ]
+        db.add_all(new_entries)
+        merged = entries[:insert_at] + new_entries + entries[insert_at:]
+        for index, entry in enumerate(merged):
+            entry.position = index
+    touch(playlist)
+    db.commit()
+    return len(new_ids), skipped
+
+
+def remove_tracks(db: Session, playlist: Playlist, track_ids: list[int], user: User) -> None:
+    ids = set(track_ids)
+    if not ids:
+        return
+    entries = list(
+        db.scalars(
+            select(PlaylistTrack).where(
+                PlaylistTrack.playlist_id == playlist.id, PlaylistTrack.track_id.in_(ids)
+            )
+        )
+    )
+    for entry in entries:
+        if not can_remove_entry(playlist, entry, user):
+            raise AppError(403, "forbidden", "You cannot remove this track from the playlist")
+    for entry in entries:
+        db.delete(entry)
+    db.flush()
+    renumber(db, playlist)
+    touch(playlist)
+    db.commit()
+
+
+def reorder_tracks(db: Session, playlist: Playlist, track_ids: list[int]) -> None:
+    entries = {entry.track_id: entry for entry in _entries(db, playlist)}
+    if len(track_ids) != len(entries) or set(track_ids) != set(entries):
+        raise AppError(400, "order_mismatch", "The new order must contain exactly the current tracks")
+    for position, track_id in enumerate(track_ids):
+        entries[track_id].position = position
+    touch(playlist)
+    db.commit()
+
+
 class PlaylistOut(ApiModel):
     id: int
     name: str
