@@ -1,6 +1,6 @@
 # 006 Catalog: names, artists, albums, search index
 
-Status: open
+Status: in review
 Depends on: 001
 Milestone: M1
 
@@ -42,19 +42,19 @@ removing artists/albums without tracks. Every later write path uses it.
 
 ## Acceptance criteria
 
-- [ ] `normalize_name("  Beyoncé ")` → `beyonce`; `normalize_name("AC/DC")` → `ac dc`; `normalize_name("Sigur Rós!!")`
+- [x] `normalize_name("  Beyoncé ")` → `beyonce`; `normalize_name("AC/DC")` → `ac dc`; `normalize_name("Sigur Rós!!")`
       → `sigur ros`; `normalize_name("---")` → `""`
-- [ ] `get_or_create_artist(db, "Beyoncé")` then `get_or_create_artist(db, "beyonce")` → same row, name stays `Beyoncé`
-- [ ] `get_or_create_artist(db, "  ")` → `ValueError`
-- [ ] Same album title for two different artists → two albums; same artist + `"Album"`/`"album "` → one album; year is
+- [x] `get_or_create_artist(db, "Beyoncé")` then `get_or_create_artist(db, "beyonce")` → same row, name stays `Beyoncé`
+- [x] `get_or_create_artist(db, "  ")` → `ValueError`
+- [x] Same album title for two different artists → two albums; same artist + `"Album"`/`"album "` → one album; year is
       filled in once and not overwritten
-- [ ] After `reindex_tracks`, `search_track_ids(db, "beyo hal", 10)` finds a track "Halo" by "Beyoncé";
+- [x] After `reindex_tracks`, `search_track_ids(db, "beyo hal", 10)` finds a track "Halo" by "Beyoncé";
       `search_track_ids(db, "AC/DC", 10)` finds a track by "AC/DC" and does not raise; `search_track_ids(db, '"', 10)` → `[]`
-- [ ] After renaming a track's title in the DB and calling `reindex_tracks` again, the old title no longer matches and the
+- [x] After renaming a track's title in the DB and calling `reindex_tracks` again, the old title no longer matches and the
       new one does; calling it twice does not create duplicate rows (`SELECT count(*) FROM tracks_fts`)
-- [ ] `remove_from_index` removes the row; `delete_orphans` removes an artist whose only track was deleted and keeps
+- [x] `remove_from_index` removes the row; `delete_orphans` removes an artist whose only track was deleted and keeps
       artists that still have tracks
-- [ ] `scripts/check.sh` green
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -69,7 +69,41 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+**Changed files**
+
+- `backend/src/betterspotify/catalog.py` (new): `normalize_name`, `get_or_create_artist`, `get_or_create_album`,
+  `reindex_tracks`, `remove_from_index`, `delete_orphans`, `fts_query`, `search_track_ids`; FTS statements use
+  `sqlalchemy.text` with bound parameters; no function commits.
+- `backend/tests/test_catalog.py` (new): 16 tests covering every acceptance criterion.
+
+**Checks**
+
+- `scripts/check.sh`: green — backend ruff format/check and mypy clean, 115 passed; frontend typecheck, 5 tests and
+  build green.
+
+**Acceptance criteria**: all 8 met (checked above).
+
+- `normalize_name`: parametrized test covers `"  Beyoncé "`, `"AC/DC"`, `"Sigur Rós!!"`, `"---"`.
+- Artist get-or-create matches by `name_normalized`, stored name stays `Beyoncé`; `"  "` raises `ValueError`.
+- Albums match by (artist, normalized title): same title for two artists gives two rows; `"Renaissance"`/`"renaissance "`
+  for one artist gives one row; year is filled once and never overwritten.
+- FTS: after `reindex_tracks`, `"beyo hal"` finds "Halo" by "Beyoncé"; `"AC/DC"` finds the AC/DC track without
+  raising; `'"'` and empty input give `[]`; renaming plus re-indexing replaces the row; repeated re-indexing keeps
+  `SELECT count(*) FROM tracks_fts` unchanged; a track without album is indexed with album `''`.
+- `remove_from_index` drops the row; `delete_orphans` removes the artist whose only track was deleted (and its empty
+  album) and keeps artists that still have tracks.
+
+**Deviations / decisions**
+
+- `get_or_create_artist` flushes after insert so `artist.id` is usable immediately; `get_or_create_album` matches by
+  `artist_id`, which needs it for a freshly created artist. Flush only, no commit.
+- `get_or_create_album` raises `ValueError` for an empty normalized title, symmetric with artists; the task only
+  specified that for artists.
+- `search_track_ids` applies the limit in SQL (`LIMIT :limit`), ordered by `bm25` best-first.
+- The query parameter is named `text` as in the task signature; inside those functions SQLAlchemy's helper is
+  referenced as `sqlalchemy.text` to avoid shadowing.
+
+**Open questions**: none.
 
 ## Review
 
