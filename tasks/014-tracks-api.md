@@ -1,6 +1,6 @@
 # 014 Track list, track detail, streaming and covers
 
-Status: in review
+Status: rework
 Depends on: 012
 Milestone: M1
 
@@ -150,3 +150,8 @@ Checks: scripts/check.sh green, backend 249 passed (1 network deselected), front
 
 - [x] `backend/src/betterspotify/api/tracks.py:126` (`list_tracks`, `sort=album` and `sort=duration`): `order=desc` is ignored for these two sorts — `nulls_last(Album.title)` and `nulls_last(Track.duration_s)` always sort ascending. Expected: `GET /api/tracks?sort=album&order=desc` with albums "Alpha Hits", "Zebra Hits", and `null` returns `["Zebra Hits", "Alpha Hits", None]`; `GET /api/tracks?sort=duration&order=desc` with durations `100`, `200`, `null` returns `[200, 100, None]` (NULLs stay last). Apply the direction to the primary key too (e.g. `nulls_last(desc(Album.title))` / `nulls_last(desc(Track.duration_s))` when descending) and add tests for both `order=desc` cases. — Fixed: the sort direction is now applied to the primary key (`nulls_last(Album.title.desc())` / `nulls_last(Track.duration_s.desc())` when descending, NULLs stay last), covered by `test_sort_album_desc_puts_nulls_last` and `test_sort_duration_desc_puts_nulls_last`.
 - [x] `backend/src/betterspotify/api/tracks.py:48` (`_decode_cursor`): a cursor that decodes to a positive integer larger than SQLite's signed 64-bit offset (e.g. base64url of `999999999999999999999999999999`) passes validation and then raises `OverflowError: Python int too large to convert to SQLite INTEGER` in `statement.offset(...)` on line 135, returning 500. Expected: 400 `bad_request`. Reject offsets outside `0..2**63-1` in `_decode_cursor` and add a test case. — Fixed: `_decode_cursor` now rejects offsets outside `0..2**63-1` with 400 `bad_request`, covered by `test_cursor_out_of_range_is_rejected`.
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 252 passed (1 network deselected), frontend 5 passed, build OK
+
+- [ ] `backend/src/betterspotify/api/tracks.py:73-74,95-98,149-152,159-160,174` (`list_tracks` filters and `ids`, `get_track`, `stream_track`): integers outside SQLite's signed 64-bit range reach SQLite bindings and raise `OverflowError`, returning 500. Confirmed with `GET /api/tracks?ids=999999999999999999999999999999` and `GET /api/tracks/999999999999999999999999999999` (and `/stream`); `artist_id`/`album_id` with the same value have the same problem. Expected: constrain integer ids to `0..2**63-1` and return `422 validation_error` for out-of-range values: use `Query(ge=0, le=2**63 - 1)` for `artist_id`/`album_id`, `Path(ge=0, le=2**63 - 1)` for `{track_id}` in both routes, and reject any parsed `ids` value outside `0..2**63-1` with `AppError(422, "validation_error", ...)`. Add tests for `ids`, `artist_id`, `album_id` and `{track_id}`/`{track_id}/stream` with `999999999999999999999999999999` asserting 422 `validation_error`.
