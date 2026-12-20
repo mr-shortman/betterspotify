@@ -8,6 +8,7 @@ import { AppLayout } from "./layout/AppLayout";
 import { ImportPage } from "./import/ImportPage";
 import { LibraryPage } from "./library/LibraryPage";
 import { ComingSoon } from "./pages/ComingSoon";
+import { PlaylistPage } from "./playlists/PlaylistPage";
 
 function AdminGuard() {
   const me = useMe();
@@ -27,6 +28,7 @@ export const routes: RouteObject[] = [
           { index: true, element: <ComingSoon /> },
           { path: "search", element: <ComingSoon /> },
           { path: "library/:tab?", element: <LibraryPage /> },
+          { path: "playlists/:id", element: <PlaylistPage /> },
           { path: "import", element: <ImportPage /> },
           { path: "settings", element: <ComingSoon /> },
           {
