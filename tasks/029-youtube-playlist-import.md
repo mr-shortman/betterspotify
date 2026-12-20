@@ -1,6 +1,6 @@
 # 029 Import YouTube playlists and import into a target playlist
 
-Status: open
+Status: in review
 Depends on: 027, 013
 Milestone: M2
 
@@ -41,18 +41,18 @@ private app playlist with them; single videos can be imported straight into an e
 
 ## Acceptance criteria
 
-- [ ] Fake playlist with 4 entries (one `[Private video]`, one already `ready` in the library, two new) → job
+- [x] Fake playlist with 4 entries (one `[Private video]`, one already `ready` in the library, two new) → job
       `type: "playlist"`, `total: 4`, items: 1 `skipped`, 1 `reused`, 2 `queued`; a new private playlist named like the
       YouTube playlist with 3 entries in YouTube order; the job's `playlist_id` points to it
-- [ ] After `run_until_idle` the job is `done` with `done: 3`, `skipped: 1`
-- [ ] A new track created from a flat entry titled `Artist X - Song Y (Official Video)` has `needs_metadata` true; after
+- [x] After `run_until_idle` the job is `done` with `done: 3`, `skipped: 1`
+- [x] A new track created from a flat entry titled `Artist X - Song Y (Official Video)` has `needs_metadata` true; after
       the download, with full info `{"track": "Song Y", "artists": ["Artist X"], "album": "Album Z"}` its title is
       `Song Y`, album `Album Z`, `needs_metadata` false
-- [ ] A track without `needs_metadata` keeps an edited title after a re-download (retry)
-- [ ] Video into own playlist → track added; video into A's shared playlist by B → 403 and no job/track created;
+- [x] A track without `needs_metadata` keeps an edited title after a re-download (retry)
+- [x] Video into own playlist → track added; video into A's shared playlist by B → 403 and no job/track created;
       into A's private playlist → 404
-- [ ] Video into a collaborative playlist of A by B → added with `added_by` B
-- [ ] `scripts/check.sh` green
+- [x] Video into a collaborative playlist of A by B → added with `added_by` B
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -69,6 +69,56 @@ scripts/check.sh
 ## Report
 
 (written by the implementer)
+
+### Changed files
+
+- `backend/src/betterspotify/importer.py`: `create_import` split into a video branch (now with target playlist support)
+  and a new playlist branch (`_create_playlist_import`, `_track_from_playlist_entry`, `_tracks_by_youtube_id`); the two
+  temporary `bad_request` answers removed; target playlist checked with `get_visible_playlist`/`can_add` before anything
+  is created, `playlist_id` ignored in playlist mode.
+- `backend/src/betterspotify/worker.py`: `process_item` applies `extract_metadata(result.info.raw)` (title, artist,
+  album, year, `needs_metadata = False`, `delete_orphans`, `reindex_tracks`) via `_apply_full_metadata` after a
+  successful download of a track with `needs_metadata`; tracks without the flag keep their metadata.
+- `backend/tests/test_playlist_import.py` (new): 10 tests from the acceptance criteria plus the 500-entry limit,
+  the ignored `playlist_id` in playlist mode and the no-`video_info`-per-entry rule.
+- `backend/tests/test_import_jobs.py`: the two task-011 `bad_request` tests adjusted — playlist mode on a video URL now
+  expects 400 `unsupported_url` (`test_playlist_mode_on_video_url_returns_400`), and an unknown `playlist_id` now
+  expects 404 `playlist_not_found` (`test_target_playlist_not_found`).
+
+### Check commands
+
+- `scripts/check.sh`: green (backend ruff/mypy/pytest 321 passed, frontend typecheck, 77 passed, build)
+
+### Acceptance criteria
+
+- 4-entry playlist job: met — `test_playlist_import_creates_playlist_and_queued_job` asserts type, total 4, item
+  statuses `skipped/reused/queued/queued`, the new private playlist named "My Mix" with the 3 entries in YouTube order
+  and `job.playlist_id` pointing at it; no `video_info` calls happen at import time.
+- Worker completes the job: met — `test_playlist_import_worker_completes_job` asserts `done: 3`, `skipped: 1`,
+  status `done` after `run_until_idle`.
+- `needs_metadata` re-derivation: met — `test_playlist_entry_metadata_applied_after_download` asserts the flag is true
+  at creation and title `Song Y`, album `Album Z`, flag false after the download with the full info.
+- Edited title survives re-download: met — `test_track_without_needs_metadata_keeps_edited_title_on_retry` (failed
+  track reset, re-imported, worker downloads; title and artist unchanged).
+- Target playlist permissions: met — own playlist adds the track
+  (`test_video_import_into_own_playlist_adds_track`); B into A's shared playlist gets 403 with no job, no track and no
+  downloader call (`test_video_import_into_shared_playlist_of_other_user_is_forbidden`); A's private playlist gives 404
+  (`test_video_import_into_private_playlist_of_other_user_is_not_found`).
+- Collaborative playlist: met — `test_video_import_into_collaborative_playlist_added_by_collaborator` asserts the entry
+  has `added_by` B.
+- `scripts/check.sh` green: met (see above).
+
+### Deviations and open questions
+
+- At job creation the reused item already counts toward `done` (existing `refresh_job` behavior), so a playlist job
+  with one reused entry starts at `done: 1, skipped: 1` and ends at `done: 3, skipped: 1` — consistent with the
+  acceptance criterion for the finished job.
+- The `entry.title` / `info.channel` fallbacks for title/artist are implemented as `metadata.title or entry.title` /
+  `metadata.artist or info.channel`. `extract_metadata` never returns empty strings (it falls back to
+  "Unknown title"/"Unknown artist"), so the fallbacks only matter if a flat entry lacks a title; real yt-dlp flat
+  entries always carry `title` and `channel`/`uploader`, so the extracted values are used in practice.
+- No frontend changes were needed; the import endpoint already publishes job/track events and wakes the worker for
+  playlist jobs.
 
 ## Review
 
