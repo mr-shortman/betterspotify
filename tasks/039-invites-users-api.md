@@ -1,6 +1,6 @@
 # 039 Invites, registration and user management API
 
-Status: in review
+Status: done
 Depends on: 026, 029
 Milestone: M3
 
@@ -121,3 +121,7 @@ All nine met; see the checked boxes above and the tests in `backend/tests/test_i
 Checks: scripts/check.sh green, backend 352 passed (1 deselected), frontend 238 passed (30 files), mypy/ruff clean, build green
 - [x] `backend/tests/test_invites_users.py:42` `test_invite_lookup_public_and_invalid_cases`: the test does not prove the "without login" part of the second acceptance criterion. It takes `admin_client` and `client`, which pytest resolves to the same `TestClient` already logged in as admin by the `/api/auth/setup` call in the `admin_client` fixture, so a regression that required authentication on `GET /api/auth/invite/{token}` would still pass. Expected: do the 200 lookup with an unauthenticated client, e.g. `anon = TestClient(admin_client.app, headers={"Origin": "http://testserver"})` and `anon.get(f"/api/auth/invite/{token}")`, or clear the cookies after creating the invite, and assert 200 with `{expires_at}`. The implementation itself is public (verified manually with a fresh client), this is a test fix only.
   Fixed: the 200 lookup now runs on a fresh unauthenticated `TestClient(app, headers={"Origin": …})`, so a regression that required authentication would fail; the remaining 404 cases still use the admin `client`.
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 352 passed (1 deselected), frontend 238 passed (30 files), mypy/ruff clean, build green
+- No findings. `test_invite_lookup_public_and_invalid_cases` now performs the 200 lookup with a fresh unauthenticated `TestClient(app, ...)`, so the "without login" part of the criterion is actually covered; all acceptance criteria remain met.
