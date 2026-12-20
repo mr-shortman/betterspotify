@@ -29,7 +29,7 @@ const messages = defineMessages({
   },
   de: {
     label: "Suche",
-    placeholder: "Titel, Künstler, Alben und Playlists throughsuchen",
+    placeholder: "Titel, Künstler, Alben und Playlists durchsuchen",
     tracks: "Titel",
     artists: "Künstler",
     albums: "Alben",
@@ -81,7 +81,7 @@ export function SearchPage() {
     placeholderData: keepPreviousData,
   });
 
-  const result = query.data;
+  const result = urlQuery.trim() ? query.data : undefined;
   const tracks = result?.tracks.slice(0, 20) ?? [];
   const hasResults =
     result !== undefined &&

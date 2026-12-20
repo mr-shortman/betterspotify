@@ -1,6 +1,6 @@
 # 037 Frontend: search page, link detection, global paste
 
-Status: rework
+Status: in review
 Depends on: 036, 026
 Milestone: M2
 
@@ -78,6 +78,14 @@ All met (checked above). Debounce verified with fake timers: three keystrokes pr
 elapse, then exactly one request with `q=hal`; further typing within the window resets the timer. Paste test asserts
 the exact encoded URL `/import?url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ`.
 
+### Rework 1
+
+Changed `frontend/src/search/SearchPage.tsx` (result is undefined when the trimmed URL query is empty, so no result
+sections or YouTube card stay visible after clearing the input; German placeholder "throughsuchen" → "durchsuchen") and
+`frontend/src/search/search.test.tsx` (new test: search "hal" shows "Song 1", clearing the input removes it and the
+"Tracks" section). `scripts/check.sh`: green — backend 339 passed, frontend 216 passed (28 files), mypy and ruff clean,
+frontend build ok.
+
 ### Deviations and open questions
 
 - The task says the query goes into the URL with a *replaced* history entry "so back/forward works"; replaced
@@ -91,5 +99,5 @@ the exact encoded URL `/import?url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ`.
 
 ### Round 1 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 339 passed (1 deselected), frontend 215 passed (28 files), build green
-- [ ] `frontend/src/search/SearchPage.tsx:81` `placeholderData: keepPreviousData`: after clearing the search input (query becomes empty, e.g. from `/search?q=hal` to `/search`), the disabled `["search", ""]` query still receives the previous query's data through `keepPreviousData`, so the old track/artist/album/playlist sections stay visible with an empty input. Expected: when `urlQuery.trim()` is empty, no result sections (and no YouTube card) are rendered. Concrete test: render `/search`, search "hal" with track result "Song 1", clear the input, advance 200 ms, assert "Song 1"/"Tracks" is gone. Fix: treat result as undefined when `urlQuery.trim().length === 0` (e.g. `const result = urlQuery.trim() ? query.data : undefined;`).
-- [ ] `frontend/src/search/SearchPage.tsx:32` German placeholder: `"Titel, Künstler, Alben und Playlists throughsuchen"` contains the non-word "throughsuchen". Expected: `"Titel, Künstler, Alben und Playlists durchsuchen"`.
+- [x] `frontend/src/search/SearchPage.tsx:81` `placeholderData: keepPreviousData`: after clearing the search input (query becomes empty, e.g. from `/search?q=hal` to `/search`), the disabled `["search", ""]` query still receives the previous query's data through `keepPreviousData`, so the old track/artist/album/playlist sections stay visible with an empty input. Expected: when `urlQuery.trim()` is empty, no result sections (and no YouTube card) are rendered. Concrete test: render `/search`, search "hal" with track result "Song 1", clear the input, advance 200 ms, assert "Song 1"/"Tracks" is gone. Fix: treat result as undefined when `urlQuery.trim().length === 0` (e.g. `const result = urlQuery.trim() ? query.data : undefined;`). Fixed: result is now undefined for an empty query, so no sections or YouTube card render; added the requested test (search "hal", clear input, assert "Song 1"/"Tracks" gone).
+- [x] `frontend/src/search/SearchPage.tsx:32` German placeholder: `"Titel, Künstler, Alben und Playlists throughsuchen"` contains the non-word "throughsuchen". Expected: `"Titel, Künstler, Alben und Playlists durchsuchen"`. Fixed: placeholder corrected to "durchsuchen".

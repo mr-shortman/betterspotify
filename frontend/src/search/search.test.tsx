@@ -153,6 +153,19 @@ describe("SearchPage", () => {
     expect(urls).toHaveLength(0);
   });
 
+  it("clears results when the input is emptied", async () => {
+    stubSearchFetch(() => emptyResult({ tracks: [track(1)] }));
+    renderSearch("/search");
+
+    const input = screen.getByLabelText("Search");
+    fireEvent.change(input, { target: { value: "hal" } });
+    await waitFor(() => expect(screen.queryByText("Song 1")).not.toBeNull());
+
+    fireEvent.change(input, { target: { value: "" } });
+    await waitFor(() => expect(screen.queryByText("Song 1")).toBeNull());
+    expect(screen.queryByText("Tracks")).toBeNull();
+  });
+
   it("plays track results with context {type: \"search\", id: null}", async () => {
     stubSearchFetch(() => emptyResult({ tracks: [track(1), track(2)] }));
     renderSearch("/search?q=hal");
