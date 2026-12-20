@@ -1,6 +1,6 @@
 # 010 Import preview endpoint
 
-Status: open
+Status: in review
 Depends on: 004, 005, 006, 008, 009
 Milestone: M1
 
@@ -58,19 +58,19 @@ applied), a playlist with its entries, or "needs a choice" for video+playlist li
 
 ## Acceptance criteria
 
-- [ ] Video link → `{"kind": "video", "video": {...}}` with `title` `Fake Song`, `artist` `Fake Artist`,
+- [x] Video link → `{"kind": "video", "video": {...}}` with `title` `Fake Song`, `artist` `Fake Artist`,
       `source_channel` `FakeArtistVEVO`, `existing_track_id` null
-- [ ] Same request again → answered from the cache (`FakeDownloader.calls` has one `video_info` call); after the TTL
+- [x] Same request again → answered from the cache (`FakeDownloader.calls` has one `video_info` call); after the TTL
       (fake clock) the downloader is called again
-- [ ] `watch?v=…&list=PL…` without mode → `needs_choice` with both IDs and no downloader call; with `mode: "playlist"` →
+- [x] `watch?v=…&list=PL…` without mode → `needs_choice` with both IDs and no downloader call; with `mode: "playlist"` →
       playlist preview; with `mode: "video"` → video preview
-- [ ] Playlist with 3 entries, one titled `[Private video]` → `count` 3, that entry `available: false`, `truncated: false`
-- [ ] Playlist with 501 entries → 500 entries, `truncated: true`
-- [ ] A video that already exists as a track → `existing_track_id` is its id
-- [ ] `hello` → 400 `invalid_url`; `https://vimeo.com/1` → 400 `unsupported_url`; fake raising
+- [x] Playlist with 3 entries, one titled `[Private video]` → `count` 3, that entry `available: false`, `truncated: false`
+- [x] Playlist with 501 entries → 500 entries, `truncated: true`
+- [x] A video that already exists as a track → `existing_track_id` is its id
+- [x] `hello` → 400 `invalid_url`; `https://vimeo.com/1` → 400 `unsupported_url`; fake raising
       `DownloadError("video_private", ...)` → 422 `video_private`
-- [ ] Without login → 401
-- [ ] `scripts/check.sh` green
+- [x] Without login → 401
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -85,7 +85,54 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+**Changed files**
+
+- `backend/src/betterspotify/importer.py` (new): `PreviewCache` (10-minute TTL, injectable clock), cache-first
+  `get_video_info`/`get_playlist_info` (playlist fetched with `PLAYLIST_LIMIT + 1` so truncation is detectable), the
+  appendix B preview models, and `preview()` which parses/resolves the URL, fetches metadata and maps
+  `UrlError`→400 / `DownloadError`→422.
+- `backend/src/betterspotify/api/imports.py` (new): `/api/import` router with `get_downloader`/`get_preview_cache`
+  dependencies (read from `app.state` per request) and auth-required `POST /preview`.
+- `backend/src/betterspotify/main.py`: `create_app` now sets `app.state.downloader = YtDlpDownloader(settings)` and
+  `app.state.preview_cache = PreviewCache()`.
+- `backend/tests/test_import_preview.py` (new): 16 tests for every acceptance criterion, using `FakeDownloader` and
+  `fake_video` (no network); local `app_for` helper follows the `cast(FastAPI, client.app)` pattern from test_models.
+
+**Check commands**
+
+- `scripts/check.sh`: green — backend ruff format/check/mypy clean, 181 pytest passed (1 network test deselected);
+  frontend typecheck, 5 tests passed, build OK.
+
+**Acceptance criteria** — all met:
+
+- Video link → `video` preview with `Fake Song` / `Fake Artist` / `FakeArtistVEVO`, `existing_track_id` null →
+  `test_video_preview_returns_metadata_and_no_existing_track`.
+- Second request served from cache (one `video_info` call); downloader called again after the TTL with a fake clock →
+  `test_preview_is_cached_and_expires_after_ttl`.
+- `watch?v=…&list=PL…` without mode → `needs_choice` with both IDs and no downloader call; `mode: "playlist"` → playlist
+  preview; `mode: "video"` → video preview → `test_watch_with_list_without_mode_needs_choice`,
+  `test_watch_with_list_mode_playlist`, `test_watch_with_list_mode_video`.
+- Playlist with 3 entries incl. `[Private video]` → `count` 3, that entry `available: false`, `truncated: false` →
+  `test_playlist_preview_marks_private_entry_unavailable`.
+- Playlist with 501 entries → 500 kept, `truncated: true` → `test_playlist_preview_truncates_over_limit`; the extra
+  fetch slot is asserted by `test_get_playlist_info_requests_one_extra_entry` (`limit == 501`).
+- Existing track → `existing_track_id` is its id, for any status → `test_existing_track_id_for_any_status`
+  (pending/ready/failed) and `test_playlist_entries_get_existing_track_id` (playlist ids via one query).
+- `hello` → 400 `invalid_url`; `https://vimeo.com/1` → 400 `unsupported_url`; `DownloadError("video_private", …)` → 422
+  `video_private` → `test_invalid_url_returns_400`, `test_unsupported_url_returns_400`,
+  `test_download_error_returns_422_with_code`.
+- Without login → 401 → `test_preview_requires_login`.
+- `scripts/check.sh` green → see above.
+
+**Deviations and open questions**
+
+- The error mapping (`UrlError`→`AppError(400, code, message)`, `DownloadError`→`AppError(422, code, detail)`) lives in
+  `preview()` in `importer.py` rather than in the endpoint, keeping the router thin; the task did not fix a location.
+- `get_playlist_info` caches the fetched `PlaylistInfo` (up to 501 entries); the "keep the first 500" and `truncated`
+  decision is made in `_playlist_preview`, so the flag survives the cache. Task 011/029 reuses the cache and trims to
+  500 entries itself.
+- `cast(str, ref.video_id / ref.playlist_id)` is used where `parse_youtube_url`/`resolve_mode` guarantee a non-`None` id
+  for the resolved kind (mypy does not narrow the `YoutubeRef` dataclass fields).
 
 ## Review
 
