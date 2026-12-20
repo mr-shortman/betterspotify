@@ -1,6 +1,6 @@
 # 043 Home API
 
-Status: in review
+Status: done
 Depends on: 042, 030
 Milestone: M3
 
