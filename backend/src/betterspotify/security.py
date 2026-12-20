@@ -1,0 +1,139 @@
+"""Passwords, sessions and auth dependencies (SPEC section 8)."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import re
+import secrets
+from datetime import timedelta
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from fastapi import Depends, Request, Response
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
+
+from betterspotify.config import Settings
+from betterspotify.db import get_db
+from betterspotify.errors import AppError
+from betterspotify.models import User, UserSession, utcnow
+
+SESSION_COOKIE = "bs_session"
+SESSION_DAYS = 30
+SESSION_MAX_AGE = SESSION_DAYS * 24 * 60 * 60
+
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
+_hasher = PasswordHasher()
+
+
+def hash_password(password: str) -> str:
+    return _hasher.hash(password)
+
+
+def verify_password(password_hash: str, password: str) -> bool:
+    try:
+        return _hasher.verify(password_hash, password)
+    except (InvalidHashError, VerificationError):
+        return False
+
+
+def validate_username(username: str) -> str:
+    stripped = username.strip()
+    if not _USERNAME_RE.fullmatch(stripped):
+        raise AppError(
+            422,
+            "invalid_username",
+            "Username must be 3-32 characters using letters, digits, '.', '_' or '-'",
+        )
+    return stripped
+
+
+def validate_password(password: str) -> None:
+    if len(password) < 8:
+        raise AppError(422, "password_too_short", "Password must be at least 8 characters")
+
+
+def session_id_for(token: str, secret: str) -> str:
+    return hmac.new(secret.encode("utf-8"), token.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def create_session(db: Session, settings: Settings, user: User, user_agent: str | None) -> str:
+    token = secrets.token_urlsafe(32)
+    now = utcnow()
+    db.add(
+        UserSession(
+            id=session_id_for(token, settings.session_secret),
+            user_id=user.id,
+            created_at=now,
+            last_seen_at=now,
+            expires_at=now + timedelta(days=SESSION_DAYS),
+            user_agent=user_agent[:300] if user_agent else None,
+        )
+    )
+    db.commit()
+    return token
+
+
+def set_session_cookie(response: Response, settings: Settings, token: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=token,
+        max_age=SESSION_MAX_AGE,
+        httponly=True,
+        samesite="lax",
+        path="/",
+        secure=settings.secure_cookies,
+    )
+
+
+def clear_session_cookie(response: Response, settings: Settings) -> None:
+    response.delete_cookie(
+        key=SESSION_COOKIE,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=settings.secure_cookies,
+    )
+
+
+def _settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+def current_session(request: Request, db: Session = Depends(get_db)) -> UserSession:
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        raise AppError(401, "not_authenticated", "Not authenticated")
+    session_id = session_id_for(token, _settings(request).session_secret)
+    user_session = db.get(UserSession, session_id)
+    now = utcnow()
+    if user_session is None or user_session.expires_at <= now:
+        raise AppError(401, "not_authenticated", "Not authenticated")
+    if user_session.last_seen_at < now - timedelta(hours=1):
+        user_session.last_seen_at = now
+        user_session.expires_at = now + timedelta(days=SESSION_DAYS)
+        db.commit()
+    return user_session
+
+
+def current_user(session: UserSession = Depends(current_session), db: Session = Depends(get_db)) -> User:
+    user = db.get(User, session.user_id)
+    if user is None:
+        raise AppError(401, "not_authenticated", "Not authenticated")
+    return user
+
+
+def require_admin(user: User = Depends(current_user)) -> User:
+    if user.role != "admin":
+        raise AppError(403, "forbidden", "Admin access required")
+    return user
+
+
+def delete_user_sessions(db: Session, user_id: int, except_id: str | None = None) -> None:
+    statement = delete(UserSession).where(UserSession.user_id == user_id)
+    if except_id is not None:
+        statement = statement.where(UserSession.id != except_id)
+    db.execute(statement)
+    db.commit()

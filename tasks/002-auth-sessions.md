@@ -1,6 +1,6 @@
 # 002 Passwords, sessions, setup and login
 
-Status: open
+Status: in review
 Depends on: 001
 Milestone: M1
 
@@ -49,18 +49,18 @@ The first account can be created via `/api/auth/setup`, users can log in and out
 
 ## Acceptance criteria
 
-- [ ] `GET /api/auth/status` → `{"setup_required": true}` before setup, `false` after
-- [ ] Setup → 201, `Me` with role `admin`, `Set-Cookie` contains `bs_session=`, `HttpOnly`, `SameSite=lax`, `Path=/`,
+- [x] `GET /api/auth/status` → `{"setup_required": true}` before setup, `false` after
+- [x] Setup → 201, `Me` with role `admin`, `Set-Cookie` contains `bs_session=`, `HttpOnly`, `SameSite=lax`, `Path=/`,
       no `Secure` with `public_url=http://testserver`; with `public_url="https://x.example"` the cookie has `Secure`
-- [ ] Second setup → 409 `setup_done`
-- [ ] Login with wrong password and with an unknown user → 401 `invalid_credentials`; login as `ADMIN` (other case) works
-- [ ] After login `GET /api/auth/me` → 200; after logout → 401 `not_authenticated` and the session row is gone
-- [ ] A session with `expires_at` in the past → 401; a session with `last_seen_at` 2 h ago gets `expires_at` ≈ now + 30 d
+- [x] Second setup → 409 `setup_done`
+- [x] Login with wrong password and with an unknown user → 401 `invalid_credentials`; login as `ADMIN` (other case) works
+- [x] After login `GET /api/auth/me` → 200; after logout → 401 `not_authenticated` and the session row is gone
+- [x] A session with `expires_at` in the past → 401; a session with `last_seen_at` 2 h ago gets `expires_at` ≈ now + 30 d
       after one request
-- [ ] Setup with username `a` → 422 `invalid_username`; password `short` → 422 `password_too_short`
-- [ ] A test route `Depends(require_admin)` added in the test → 403 `forbidden` for a user, 200 for an admin
-- [ ] `sessions.id` is not the cookie token (DB holds the HMAC)
-- [ ] `scripts/check.sh` green
+- [x] Setup with username `a` → 422 `invalid_username`; password `short` → 422 `password_too_short`
+- [x] A test route `Depends(require_admin)` added in the test → 403 `forbidden` for a user, 200 for an admin
+- [x] `sessions.id` is not the cookie token (DB holds the HMAC)
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -76,7 +76,21 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+Implemented on branch `task/002` (based on `task/001`, since 001 is still in review and not merged to `develop`).
+`scripts/check.sh` green.
+
+- `backend/src/betterspotify/security.py`: password hashing/verification (argon2-cffi defaults, invalid or mismatching
+  hashes return `False`), username/password validation, HMAC session ids, session creation with sliding expiry, cookie
+  helpers, `current_session` / `current_user` / `require_admin` dependencies and `delete_user_sessions`.
+- `backend/src/betterspotify/api/auth.py`: `GET /api/auth/status`, `POST /api/auth/setup`, `POST /api/auth/login`
+  (dummy-hash verification for unknown users, case-insensitive username lookup via the column collation),
+  `POST /api/auth/logout`, `GET /api/auth/me`.
+- `backend/tests/conftest.py`: `app`, `client`, `admin_client`, `client_factory`; test clients carry the required
+  `Origin` header.
+- `backend/tests/helpers.py`: `create_user`, `db_session`.
+- `backend/tests/test_auth.py`: all acceptance cases including Secure cookie with an `https://` public URL, validation
+  errors, expired and sliding sessions, HMAC session id, logout removal and admin dependency.
+
 
 ## Review
 
