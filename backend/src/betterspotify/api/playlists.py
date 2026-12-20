@@ -1,4 +1,4 @@
-"""Playlist CRUD, visibility and follow endpoints (SPEC §2, appendix B "Playlists")."""
+"""Playlist CRUD, visibility, follow and track-entry endpoints (SPEC §2, appendix B "Playlists")."""
 
 from __future__ import annotations
 
@@ -15,12 +15,18 @@ from betterspotify.models import Playlist, PlaylistFollow, User, utcnow
 from betterspotify.playlists import (
     PlaylistDetailOut,
     PlaylistOut,
+    add_tracks,
+    can_add,
+    can_reorder,
     get_visible_playlist,
     playlist_detail_out,
     playlist_outs,
+    remove_tracks,
+    reorder_tracks,
     require_owner,
     touch,
 )
+from betterspotify.schemas import ApiModel
 from betterspotify.security import current_user
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
@@ -162,6 +168,60 @@ def delete_playlist(
     require_owner(playlist, user)
     db.delete(playlist)
     db.commit()
+
+
+class PlaylistAddTracks(BaseModel):
+    track_ids: list[int]
+    position: int | None = None
+
+
+class PlaylistTracks(BaseModel):
+    track_ids: list[int]
+
+
+class PlaylistTracksChangeOut(ApiModel):
+    added: int
+    skipped: int
+
+
+@router.post("/{playlist_id}/tracks", response_model=PlaylistTracksChangeOut)
+def add_playlist_tracks(
+    body: PlaylistAddTracks,
+    playlist_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> PlaylistTracksChangeOut:
+    playlist = get_visible_playlist(db, playlist_id, user)
+    if not can_add(playlist, user):
+        raise AppError(403, "forbidden", "You cannot add tracks to this playlist")
+    added, skipped = add_tracks(db, playlist, body.track_ids, user, body.position)
+    return PlaylistTracksChangeOut(added=added, skipped=skipped)
+
+
+@router.delete("/{playlist_id}/tracks", status_code=204)
+def remove_playlist_tracks(
+    body: PlaylistTracks,
+    playlist_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> None:
+    playlist = get_visible_playlist(db, playlist_id, user)
+    if playlist.owner_id != user.id and playlist.visibility != "collaborative":
+        raise AppError(403, "forbidden", "You cannot remove tracks from this playlist")
+    remove_tracks(db, playlist, body.track_ids, user)
+
+
+@router.patch("/{playlist_id}/tracks/order", status_code=204)
+def reorder_playlist_tracks(
+    body: PlaylistTracks,
+    playlist_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> None:
+    playlist = get_visible_playlist(db, playlist_id, user)
+    if not can_reorder(playlist, user):
+        raise AppError(403, "forbidden", "You cannot reorder this playlist")
+    reorder_tracks(db, playlist, body.track_ids)
 
 
 @router.put("/{playlist_id}/follow", status_code=204)
