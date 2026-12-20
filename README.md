@@ -59,4 +59,45 @@ scripts pass `--approve`).
 
 ## Deployment
 
-Docker image, compose file and Tailscale setup: added by task 022 (see `tasks/022-*.md`).
+Requirements: Docker (with Compose) and Tailscale installed on the host. betterspotify is meant to be reachable only
+through your tailnet.
+
+1. Copy the example environment file and set `PUBLIC_URL` to the URL you will open and a random `SESSION_SECRET`:
+
+   ```sh
+   cp .env.example .env
+   openssl rand -hex 32   # paste into SESSION_SECRET
+   ```
+
+2. Build and start the container:
+
+   ```sh
+   docker compose up -d --build
+   ```
+
+3. Expose the app on your tailnet with HTTPS:
+
+   ```sh
+   sudo tailscale serve --bg 8000
+   ```
+
+4. Open `https://<host>.<tailnet>.ts.net`. The first account you create in the setup flow is the admin.
+
+Multi-arch image build (linux/amd64 and linux/arm64):
+
+```sh
+docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
+  -t <registry>/betterspotify:latest --push .
+```
+
+Update to a newer version:
+
+```sh
+git pull && docker compose up -d --build
+```
+
+Database backups are written daily to `data/backups/` (the 7 newest are kept); audio files are not backed up because
+they can be downloaded again.
+
+> Legal note: downloading YouTube content violates YouTube's terms of service and can be relevant under copyright law.
+> Run betterspotify exclusively for private use in a closed circle and never expose it publicly.

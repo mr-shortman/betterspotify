@@ -1,0 +1,14 @@
+.git
+**/node_modules
+**/.venv
+frontend/dist
+data
+backend/data
+**/__pycache__
+.env*
+!.env.example
+tasks
+.pi
+.mypy_cache
+.pytest_cache
+.ruff_cache

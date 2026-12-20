@@ -1,6 +1,6 @@
 # 022 Docker image, compose file, deployment docs
 
-Status: open
+Status: in review
 Depends on: 013, 021
 Milestone: M1
 
@@ -76,7 +76,22 @@ docker build -f docker/Dockerfile -t betterspotify:test .
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `docker/Dockerfile`: multi-stage web + runtime image with ffmpeg, Deno, uv, Python 3.12, non-root user 1000 and healthcheck.
+  - `docker/entrypoint.sh`: best-effort yt-dlp upgrade at start, then starts the server (executable).
+  - `compose.yaml`: single betterspotify service with bind-mounted `./data`, loopback port and `.env`.
+  - `.dockerignore`: excludes git, node_modules, venvs, build output, data, caches, `.env*` except `.env.example`, tasks and `.pi`.
+  - `README.md`: Deployment section with Tailscale setup, multi-arch build, updates, backups and legal note.
+- Checks: `scripts/check.sh`: green (backend 253 passed, frontend 77 passed, build green). `sh -n docker/entrypoint.sh`: ok.
+- Acceptance criteria:
+  - [ ] `docker build -f docker/Dockerfile -t betterspotify:test .` succeeds on this machine (amd64) — not run: `docker` is not installed in this environment (`docker --version` not found).
+  - [ ] `docker run --rm --entrypoint sh ...` check — not run: `docker` is not installed.
+  - [ ] `docker run -d ...` health/SPA/log/uid check — not run: `docker` is not installed.
+  - [ ] The container runs as uid 1000 — implemented in Dockerfile (`USER app`, uid 1000), not runtime-verified because `docker` is not installed.
+  - [ ] `docker compose config` is valid — not run: Docker Compose is not installed; YAML follows the requested service structure.
+  - [ ] `docker buildx build --platform linux/arm64 ...` — not run: Docker/buildx/QEMU are not available on this machine.
+  - [x] `scripts/check.sh` green
+- Deviations: none in the files; the Docker-dependent checks could not be executed in this environment. Please re-run the Docker checks on a machine with Docker before deploying.
 
 ## Review
 
