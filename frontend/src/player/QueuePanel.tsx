@@ -130,7 +130,7 @@ export function QueuePanel({ open, onClose }: QueuePanelProps) {
   return (
     <aside
       aria-label={t("title")}
-      className="fixed right-0 top-0 bottom-20 z-40 flex w-[360px] flex-col border-l border-surface-hover bg-surface-raised"
+      className="fixed inset-x-0 bottom-0 z-40 flex max-h-[70vh] flex-col rounded-t-2xl border-t border-surface-hover bg-surface-raised md:inset-x-auto md:right-0 md:top-0 md:bottom-20 md:max-h-none md:w-[360px] md:rounded-none md:border-l md:border-t-0"
     >
       <div className="flex items-center justify-between border-b border-surface-hover px-4 py-3">
         <h2 className="text-sm font-semibold">{t("title")}</h2>

@@ -86,7 +86,7 @@ export function Sidebar() {
   }
 
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-surface-hover bg-surface-raised p-4">
+    <aside className="hidden w-60 shrink-0 flex-col border-r border-surface-hover bg-surface-raised p-4 md:flex">
       <div className="mb-6 flex items-center gap-2 px-2">
         <img src="/icon.svg" alt="" className="h-8 w-8" />
         <span className="text-lg font-bold">{t("appName")}</span>

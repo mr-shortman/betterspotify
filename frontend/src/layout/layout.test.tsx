@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocation, useRoutes } from "react-router";
 import { useLocale } from "../i18n";
@@ -50,13 +50,15 @@ describe("AppLayout and Sidebar", () => {
       "GET /api/auth/me": () => me({ role: "user" }),
     });
     renderWithProviders(<AppWithProbe />, { route: "/" });
-    await screen.findByRole("link", { name: "Home" });
-    expect(screen.getByRole("link", { name: "Search" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Library" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Import" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Log out" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
+    // The sidebar (complementary) and the mobile tab bar both carry the main navigation.
+    const sidebar = await screen.findByRole("complementary");
+    await within(sidebar).findByRole("link", { name: "Home" });
+    expect(within(sidebar).getByRole("link", { name: "Search" })).toBeTruthy();
+    expect(within(sidebar).getByRole("link", { name: "Library" })).toBeTruthy();
+    expect(within(sidebar).getByRole("link", { name: "Import" })).toBeTruthy();
+    expect(within(sidebar).getByRole("link", { name: "Settings" })).toBeTruthy();
+    expect(within(sidebar).getByRole("button", { name: "Log out" })).toBeTruthy();
+    expect(within(sidebar).queryByRole("link", { name: "Admin" })).toBeNull();
   });
 
   it("shows Admin for an admin and translates labels to German", async () => {
@@ -66,13 +68,14 @@ describe("AppLayout and Sidebar", () => {
     });
     useLocale.setState({ locale: "de" });
     renderWithProviders(<AppWithProbe />, { route: "/" });
-    await screen.findByRole("link", { name: "Startseite" });
-    expect(screen.getByRole("link", { name: "Suche" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Bibliothek" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Importieren" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Einstellungen" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Admin" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Abmelden" })).toBeTruthy();
+    const sidebar = await screen.findByRole("complementary");
+    await within(sidebar).findByRole("link", { name: "Startseite" });
+    expect(within(sidebar).getByRole("link", { name: "Suche" })).toBeTruthy();
+    expect(within(sidebar).getByRole("link", { name: "Bibliothek" })).toBeTruthy();
+    expect(within(sidebar).getByRole("link", { name: "Importieren" })).toBeTruthy();
+    expect(within(sidebar).getByRole("link", { name: "Einstellungen" })).toBeTruthy();
+    expect(within(sidebar).getByRole("link", { name: "Admin" })).toBeTruthy();
+    expect(within(sidebar).getByRole("button", { name: "Abmelden" })).toBeTruthy();
   });
 
   it("redirects a normal user from /admin to /", async () => {
