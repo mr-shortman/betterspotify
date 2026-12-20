@@ -1,19 +1,22 @@
-"""Import preview (SPEC §3.1, §3.2, appendix B "Import"): parse the pasted link, fetch video or playlist
-metadata through the `Downloader` with a 10-minute cache, and map the result to the preview response shapes.
-Nothing is downloaded and no tracks or jobs are created here (task 011 does that, reusing the cache)."""
+"""Import (SPEC §3.1, §3.2, appendix B "Import"): parse the pasted link, fetch video or playlist metadata
+through the `Downloader` with a 10-minute cache, map the preview response, and create import jobs for single
+videos (reuse an existing track by YouTube id or create a pending track). Nothing is downloaded here
+(task 012 does that)."""
 
 import time
 from collections.abc import Callable, Sequence
 from typing import Literal, cast
 
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from betterspotify.catalog import get_or_create_album, get_or_create_artist, reindex_tracks
 from betterspotify.downloader import Downloader, DownloadError, PlaylistInfo, VideoInfo
 from betterspotify.errors import AppError
 from betterspotify.metadata import extract_metadata
-from betterspotify.models import Track
-from betterspotify.schemas import ApiModel
+from betterspotify.models import ImportJob, ImportJobItem, Track, User, utcnow
+from betterspotify.schemas import ApiModel, UserRefOut, UtcDateTime
 from betterspotify.youtube_url import UrlError, parse_youtube_url, resolve_mode
 
 PLAYLIST_LIMIT = 500
@@ -191,3 +194,168 @@ def preview(
         return PlaylistPreviewResponse(kind="playlist", playlist=_playlist_preview(db, playlist))
     except DownloadError as exc:
         raise AppError(422, exc.code, exc.detail) from exc
+
+
+class JobItemOut(ApiModel):
+    id: int
+    position: int
+    youtube_id: str
+    title: str
+    status: Literal["queued", "downloading", "processing", "done", "reused", "failed", "skipped"]
+    progress: float
+    attempts: int
+    error_code: str | None
+    error: str | None
+    track_id: int | None
+
+
+class JobOut(ApiModel):
+    id: int
+    url: str
+    type: Literal["video", "playlist"]
+    title: str
+    status: Literal["queued", "running", "done", "failed"]
+    total: int
+    done: int
+    failed: int
+    skipped: int
+    playlist_id: int | None
+    created_at: UtcDateTime
+    finished_at: UtcDateTime | None
+    user: UserRefOut
+
+
+class JobDetailOut(JobOut):
+    items: list[JobItemOut]
+
+
+def job_out(job: ImportJob) -> JobOut:
+    return JobOut.model_validate(job)
+
+
+def job_detail_out(job: ImportJob) -> JobDetailOut:
+    return JobDetailOut.model_validate(job)
+
+
+class ImportRequest(BaseModel):
+    url: str
+    mode: Literal["video", "playlist"]
+    playlist_id: int | None = None
+    title: str | None = None
+    artist: str | None = None
+
+
+def refresh_job(job: ImportJob) -> None:
+    """Recount the items and set the job status per appendix A: `queued` while no item has started, `running`
+    while an item is active and at least one has started, `done`/`failed` once none is active (`failed` when
+    every non-skipped item failed or there are no non-skipped items). `finished_at` is set when the job ends
+    and cleared when it becomes active again."""
+    statuses = [item.status for item in job.items]
+    job.total = len(statuses)
+    job.done = sum(1 for status in statuses if status in ("done", "reused"))
+    job.failed = sum(1 for status in statuses if status == "failed")
+    job.skipped = sum(1 for status in statuses if status == "skipped")
+
+    active = ("queued", "downloading", "processing")
+    started = ("downloading", "processing", "done", "failed")
+    if any(status in active for status in statuses):
+        job.status = "running" if any(status in started for status in statuses) else "queued"
+        job.finished_at = None
+        return
+    non_skipped = [status for status in statuses if status != "skipped"]
+    ended = "failed" if not non_skipped or all(status == "failed" for status in non_skipped) else "done"
+    if job.status != ended:
+        job.finished_at = utcnow()
+    job.status = ended
+
+
+def _override(value: str | None) -> str | None:
+    """A request override that counts: stripped and non-empty, else None (appendix B "Import")."""
+    if value is None:
+        return None
+    return value.strip() or None
+
+
+def create_import(
+    db: Session,
+    downloader: Downloader,
+    cache: PreviewCache,
+    user: User,
+    req: ImportRequest,
+) -> tuple[ImportJob, list[Track]]:
+    """Create an import job for a single video (SPEC §3.2): reuse an existing track (item `reused`), reset a
+    failed one to `pending` or create a new `pending` track, then queue one item and refresh the job.
+    Commits; returns the job and the tracks that were created or reset (for track events). Playlist import
+    and target playlists come with task 029."""
+    if req.mode == "playlist":
+        raise AppError(400, "bad_request", "Playlist import is not available yet")
+    if req.playlist_id is not None:
+        raise AppError(400, "bad_request", "Target playlists are not available yet")
+    try:
+        ref = resolve_mode(parse_youtube_url(req.url), req.mode)
+    except UrlError as exc:
+        raise AppError(400, exc.code, str(exc)) from exc
+    try:
+        info = get_video_info(downloader, cache, cast(str, ref.video_id))
+    except DownloadError as exc:
+        raise AppError(422, exc.code, exc.detail) from exc
+
+    video_id = info.youtube_id
+    metadata = extract_metadata(info.raw)
+    track = db.scalar(select(Track).where(Track.youtube_id == video_id))
+    created_or_reset: list[Track] = []
+    if track is None:
+        title = _override(req.title) or metadata.title
+        artist = get_or_create_artist(db, _override(req.artist) or metadata.artist)
+        album = get_or_create_album(db, artist, metadata.album, metadata.year) if metadata.album else None
+        track = Track(
+            youtube_id=video_id,
+            title=title,
+            artist=artist,
+            album=album,
+            year=metadata.year,
+            duration_s=info.duration_s,
+            status="pending",
+            source_title=info.title,
+            source_channel=info.channel,
+            added_by=user.id,
+            added_at=utcnow(),
+        )
+        db.add(track)
+        db.flush()
+        reindex_tracks(db, [track.id])
+        created_or_reset.append(track)
+        item_status = "queued"
+    elif track.status == "failed":
+        track.status = "pending"
+        track.error_code = None
+        track.error = None
+        created_or_reset.append(track)
+        item_status = "queued"
+    else:
+        item_status = "reused"
+
+    job = ImportJob(
+        user_id=user.id,
+        url=ref.canonical_url(),
+        type="video",
+        title=track.title,
+        status="queued",
+        created_at=utcnow(),
+    )
+    db.add(job)
+    db.flush()
+    db.add(
+        ImportJobItem(
+            job_id=job.id,
+            position=0,
+            youtube_id=video_id,
+            title=track.title,
+            track_id=track.id,
+            status=item_status,
+        )
+    )
+    db.flush()
+    refresh_job(job)
+    db.commit()
+    return job, created_or_reset
