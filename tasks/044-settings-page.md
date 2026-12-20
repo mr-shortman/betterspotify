@@ -1,6 +1,6 @@
 # 044 Frontend: settings page
 
-Status: in review
+Status: rework
 Depends on: 038, 040
 Milestone: M3
 
@@ -85,3 +85,7 @@ scripts/check.sh
 ## Review
 
 (written by the reviewer)
+
+### Round 1 (DeepSeek, 2026-02-14)
+Checks: scripts/check.sh green, backend 394 passed (1 deselected), frontend 249 passed in 32 files
+- [ ] `frontend/src/settings/SettingsPage.tsx:107` `changePassword.onSuccess`: changing the password ends all other sessions on the server (SPEC §8, appendix B `POST /api/me/password`), but the cached `["sessions"]` query is not invalidated, so the page keeps listing the deleted sessions with "Sign out" buttons (which then get 404 `session_not_found`). Expected: after a successful password change, `["sessions"]` is invalidated/refetched so only the current session remains. Add `void queryClient.invalidateQueries({ queryKey: ["sessions"] });` in `onSuccess` and extend the success case in `settings.test.tsx` to assert the sessions are refetched and the old session disappears.
