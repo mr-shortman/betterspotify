@@ -1,6 +1,6 @@
 # 014 Track list, track detail, streaming and covers
 
-Status: rework
+Status: in review
 Depends on: 012
 Milestone: M1
 
@@ -143,6 +143,18 @@ scripts/check.sh
 - `scripts/check.sh`: green — backend ruff clean, mypy clean, 252 passed (1 network deselected); frontend typecheck,
   5 passed, build green.
 
+**Rework 2**
+
+- `backend/src/betterspotify/api/tracks.py`: integer ids are constrained to SQLite's signed 64-bit range —
+  `artist_id`/`album_id` use `Query(ge=0, le=MAX_ID)`, `{track_id}` in `get_track` and `stream_track` uses
+  `Path(ge=0, le=MAX_ID)` (FastAPI validation errors already map to 422 `validation_error`), and `_list_by_ids`
+  rejects any parsed `ids` value outside `0..2**63-1` with 422 `validation_error`; no more `OverflowError` 500s.
+- `backend/tests/test_tracks_api.py`: added `test_out_of_range_integers_are_rejected` asserting 422
+  `validation_error` for `ids`, `artist_id`, `album_id`, `{track_id}` and `{track_id}/stream` with
+  `999999999999999999999999999999`.
+- `scripts/check.sh`: green — backend ruff clean, mypy clean, 253 passed (1 network deselected); frontend typecheck,
+  5 passed, build green.
+
 ## Review
 
 ### Round 1 (DeepSeek, 2026-12-20)
@@ -154,4 +166,4 @@ Checks: scripts/check.sh green, backend 249 passed (1 network deselected), front
 ### Round 2 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 252 passed (1 network deselected), frontend 5 passed, build OK
 
-- [ ] `backend/src/betterspotify/api/tracks.py:73-74,95-98,149-152,159-160,174` (`list_tracks` filters and `ids`, `get_track`, `stream_track`): integers outside SQLite's signed 64-bit range reach SQLite bindings and raise `OverflowError`, returning 500. Confirmed with `GET /api/tracks?ids=999999999999999999999999999999` and `GET /api/tracks/999999999999999999999999999999` (and `/stream`); `artist_id`/`album_id` with the same value have the same problem. Expected: constrain integer ids to `0..2**63-1` and return `422 validation_error` for out-of-range values: use `Query(ge=0, le=2**63 - 1)` for `artist_id`/`album_id`, `Path(ge=0, le=2**63 - 1)` for `{track_id}` in both routes, and reject any parsed `ids` value outside `0..2**63-1` with `AppError(422, "validation_error", ...)`. Add tests for `ids`, `artist_id`, `album_id` and `{track_id}`/`{track_id}/stream` with `999999999999999999999999999999` asserting 422 `validation_error`.
+- [x] `backend/src/betterspotify/api/tracks.py:73-74,95-98,149-152,159-160,174` (`list_tracks` filters and `ids`, `get_track`, `stream_track`): integers outside SQLite's signed 64-bit range reach SQLite bindings and raise `OverflowError`, returning 500. Confirmed with `GET /api/tracks?ids=999999999999999999999999999999` and `GET /api/tracks/999999999999999999999999999999` (and `/stream`); `artist_id`/`album_id` with the same value have the same problem. Expected: constrain integer ids to `0..2**63-1` and return `422 validation_error` for out-of-range values: use `Query(ge=0, le=2**63 - 1)` for `artist_id`/`album_id`, `Path(ge=0, le=2**63 - 1)` for `{track_id}` in both routes, and reject any parsed `ids` value outside `0..2**63-1` with `AppError(422, "validation_error", ...)`. Add tests for `ids`, `artist_id`, `album_id` and `{track_id}`/`{track_id}/stream` with `999999999999999999999999999999` asserting 422 `validation_error`. — Fixed: `artist_id`/`album_id` use `Query(ge=0, le=MAX_ID)` and `{track_id}` in both routes `Path(ge=0, le=MAX_ID)` (FastAPI validation errors map to 422 `validation_error`), `_list_by_ids` rejects any parsed id outside `0..2**63-1`, covered by `test_out_of_range_integers_are_rejected` for all five parameters.

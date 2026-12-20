@@ -261,6 +261,21 @@ def test_ids_validation(admin_client: TestClient) -> None:
     assert response.json()["error"]["code"] == "validation_error"
 
 
+def test_out_of_range_integers_are_rejected(admin_client: TestClient) -> None:
+    huge = "999999999999999999999999999999"
+
+    for url in (
+        f"/api/tracks?ids={huge}",
+        f"/api/tracks?artist_id={huge}",
+        f"/api/tracks?album_id={huge}",
+        f"/api/tracks/{huge}",
+        f"/api/tracks/{huge}/stream",
+    ):
+        response = admin_client.get(url)
+        assert response.status_code == 422, url
+        assert response.json()["error"]["code"] == "validation_error", url
+
+
 def test_liked_flag_per_user(admin_client: TestClient, client_factory, db: Session) -> None:
     settings = app_for(admin_client).state.settings
     bob_client = client_factory("bob")

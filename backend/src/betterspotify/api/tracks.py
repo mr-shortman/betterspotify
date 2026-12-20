@@ -6,7 +6,7 @@ import base64
 import logging
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import asc, desc, nulls_last, select
@@ -28,6 +28,8 @@ SearchSort = Literal["added_at", "title", "artist", "album", "duration"]
 # The FTS id filter and the `ids` parameter are both capped at 1000 (appendix B).
 SEARCH_LIMIT = 1000
 MAX_IDS = 1000
+# SQLite binds signed 64-bit integers only; larger values would raise OverflowError (500).
+MAX_ID = 2**63 - 1
 STREAM_CACHE_CONTROL = "private, max-age=31536000, immutable"
 
 
@@ -70,8 +72,8 @@ def list_tracks(
     query: str | None = None,
     sort: SearchSort | None = None,
     order: Literal["asc", "desc"] | None = None,
-    artist_id: int | None = None,
-    album_id: int | None = None,
+    artist_id: int | None = Query(default=None, ge=0, le=MAX_ID),
+    album_id: int | None = Query(default=None, ge=0, le=MAX_ID),
     added_by: Literal["me"] | None = None,
     status: Literal["all", "ready"] = "all",
     limit: int = Query(default=50, ge=1, le=200),
@@ -149,6 +151,8 @@ def _list_by_ids(db: Session, ids: str, user: User) -> TrackPage:
         track_ids = [int(value) for value in raw_ids]
     except ValueError:
         raise AppError(422, "validation_error", "ids must be a comma-separated list of integers") from None
+    if any(track_id < 0 or track_id > MAX_ID for track_id in track_ids):
+        raise AppError(422, "validation_error", f"ids must be within 0..{MAX_ID}")
     tracks = db.scalars(select(Track).where(Track.id.in_(track_ids)).options(*_track_options())).all()
     by_id = {track.id: track for track in tracks}
     ordered = [by_id[track_id] for track_id in track_ids if track_id in by_id]
@@ -156,7 +160,11 @@ def _list_by_ids(db: Session, ids: str, user: User) -> TrackPage:
 
 
 @router.get("/{track_id}", response_model=TrackOut)
-def get_track(track_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)) -> TrackOut:
+def get_track(
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> TrackOut:
     track = db.get(Track, track_id)
     if track is None:
         raise AppError(404, "track_not_found", "Track not found")
@@ -165,8 +173,8 @@ def get_track(track_id: int, db: Session = Depends(get_db), user: User = Depends
 
 @router.get("/{track_id}/stream")
 def stream_track(
-    track_id: int,
     request: Request,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
     _user: User = Depends(current_user),
 ) -> FileResponse:
