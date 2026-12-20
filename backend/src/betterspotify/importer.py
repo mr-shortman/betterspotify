@@ -1,7 +1,8 @@
-"""Import (SPEC §3.1, §3.2, appendix B "Import"): parse the pasted link, fetch video or playlist metadata
-through the `Downloader` with a 10-minute cache, map the preview response, and create import jobs for single
-videos (reuse an existing track by YouTube id or create a pending track). Nothing is downloaded here
-(task 012 does that)."""
+"""Import (SPEC §3.1, §3.2, §3.3, appendix B "Import"): parse the pasted link, fetch video or playlist
+metadata through the `Downloader` with a 10-minute cache, map the preview response, and create import jobs:
+one job for a single video (reuse an existing track by YouTube id or create a pending track, optionally
+appended to a target playlist) or one job for a playlist whose first entries become a new private playlist
+(decision 22). Nothing is downloaded here (task 012 does that)."""
 
 import time
 from collections.abc import Callable, Sequence
@@ -12,12 +13,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from betterspotify.catalog import get_or_create_album, get_or_create_artist, reindex_tracks
-from betterspotify.downloader import Downloader, DownloadError, PlaylistInfo, VideoInfo
+from betterspotify.downloader import (
+    Downloader,
+    DownloadError,
+    PlaylistEntry,
+    PlaylistInfo,
+    VideoInfo,
+)
 from betterspotify.errors import AppError
 from betterspotify.metadata import extract_metadata
-from betterspotify.models import ImportJob, ImportJobItem, Track, User, utcnow
+from betterspotify.models import ImportJob, ImportJobItem, Playlist, Track, User, utcnow
+from betterspotify.playlists import add_tracks, can_add, get_visible_playlist
 from betterspotify.schemas import ApiModel, UserRefOut, UtcDateTime
-from betterspotify.youtube_url import UrlError, parse_youtube_url, resolve_mode
+from betterspotify.youtube_url import UrlError, YoutubeRef, parse_youtube_url, resolve_mode
 
 PLAYLIST_LIMIT = 500
 PREVIEW_TTL_S = 600
@@ -276,6 +284,43 @@ def _override(value: str | None) -> str | None:
     return value.strip() or None
 
 
+def _tracks_by_youtube_id(db: Session, youtube_ids: Sequence[str]) -> dict[str, Track]:
+    """The `tracks` row per YouTube id, any status; one query for all ids."""
+    unique = list(dict.fromkeys(youtube_ids))
+    if not unique:
+        return {}
+    tracks = db.scalars(select(Track).where(Track.youtube_id.in_(unique))).all()
+    return {track.youtube_id: track for track in tracks}
+
+
+def _track_from_playlist_entry(db: Session, user: User, entry: PlaylistEntry, info: PlaylistInfo) -> Track:
+    """A pending track from a flat playlist entry (SPEC §3.3, decision 22): flat entries carry no
+    YouTube Music fields, so the track gets `needs_metadata = True` and the worker re-derives it
+    after the download."""
+    metadata = extract_metadata(entry.raw)
+    title = entry.title if metadata.title == "Unknown title" else metadata.title
+    artist_name = info.channel if metadata.artist == "Unknown artist" else metadata.artist
+    artist = get_or_create_artist(db, artist_name)
+    album = get_or_create_album(db, artist, metadata.album, metadata.year) if metadata.album else None
+    track = Track(
+        youtube_id=entry.youtube_id,
+        title=title,
+        artist=artist,
+        album=album,
+        year=metadata.year,
+        duration_s=entry.duration_s,
+        status="pending",
+        needs_metadata=True,
+        source_title=entry.title,
+        source_channel=entry.raw.get("channel") or entry.raw.get("uploader") or info.channel,
+        added_by=user.id,
+        added_at=utcnow(),
+    )
+    db.add(track)
+    db.flush()
+    return track
+
+
 def create_import(
     db: Session,
     downloader: Downloader,
@@ -283,18 +328,37 @@ def create_import(
     user: User,
     req: ImportRequest,
 ) -> tuple[ImportJob, list[Track]]:
-    """Create an import job for a single video (SPEC §3.2): reuse an existing track (item `reused`), reset a
-    failed one to `pending` or create a new `pending` track, then queue one item and refresh the job.
-    Commits; returns the job and the tracks that were created or reset (for track events). Playlist import
-    and target playlists come with task 029."""
-    if req.mode == "playlist":
-        raise AppError(400, "bad_request", "Playlist import is not available yet")
-    if req.playlist_id is not None:
-        raise AppError(400, "bad_request", "Target playlists are not available yet")
+    """Create an import job (SPEC §3.2, §3.3, appendix B "Import"): a playlist link becomes one job whose
+    first `PLAYLIST_LIMIT` entries fill a new private playlist, a video becomes one job that reuses an
+    existing track (item `reused`), resets a failed one to `pending` or creates a new `pending` track.
+    A video with `playlist_id` is appended to that playlist (checked before anything is created); a
+    `playlist_id` with `mode: "playlist"` is ignored. Commits; returns the job and the tracks that were
+    created or reset (for track events)."""
     try:
         ref = resolve_mode(parse_youtube_url(req.url), req.mode)
     except UrlError as exc:
         raise AppError(400, exc.code, str(exc)) from exc
+
+    target_playlist: Playlist | None = None
+    if req.mode == "video" and req.playlist_id is not None:
+        target_playlist = get_visible_playlist(db, req.playlist_id, user)
+        if not can_add(target_playlist, user):
+            raise AppError(403, "forbidden", "You cannot add tracks to this playlist")
+
+    if ref.kind == "playlist":
+        return _create_playlist_import(db, downloader, cache, user, ref)
+    return _create_video_import(db, downloader, cache, user, ref, req, target_playlist)
+
+
+def _create_video_import(
+    db: Session,
+    downloader: Downloader,
+    cache: PreviewCache,
+    user: User,
+    ref: YoutubeRef,
+    req: ImportRequest,
+    target_playlist: Playlist | None,
+) -> tuple[ImportJob, list[Track]]:
     try:
         info = get_video_info(downloader, cache, cast(str, ref.video_id))
     except DownloadError as exc:
@@ -341,6 +405,7 @@ def create_import(
         type="video",
         title=track.title,
         status="queued",
+        playlist_id=target_playlist.id if target_playlist is not None else None,
         created_at=utcnow(),
     )
     db.add(job)
@@ -356,6 +421,93 @@ def create_import(
         )
     )
     db.flush()
+    if target_playlist is not None:
+        add_tracks(db, target_playlist, [track.id], user)
     refresh_job(job)
+    db.commit()
+    return job, created_or_reset
+
+
+def _create_playlist_import(
+    db: Session,
+    downloader: Downloader,
+    cache: PreviewCache,
+    user: User,
+    ref: YoutubeRef,
+) -> tuple[ImportJob, list[Track]]:
+    """Playlist import (SPEC §3.3, appendix B "Import"): one job for the first `PLAYLIST_LIMIT` entries,
+    a new private playlist named like the YouTube playlist, one item per entry in YouTube order; every
+    non-skipped entry joins the playlist (duplicates are skipped by `add_tracks`)."""
+    try:
+        info = get_playlist_info(downloader, cache, cast(str, ref.playlist_id))
+    except DownloadError as exc:
+        raise AppError(422, exc.code, exc.detail) from exc
+
+    entries = info.entries[:PLAYLIST_LIMIT]
+    playlist = Playlist(
+        owner_id=user.id,
+        name=info.title[:100] or "YouTube playlist",
+        visibility="private",
+        source_youtube_playlist_id=info.playlist_id,
+        created_at=utcnow(),
+        updated_at=utcnow(),
+    )
+    db.add(playlist)
+    db.flush()
+    job = ImportJob(
+        user_id=user.id,
+        url=ref.canonical_url(),
+        type="playlist",
+        title=info.title,
+        status="queued",
+        playlist_id=playlist.id,
+        created_at=utcnow(),
+    )
+    db.add(job)
+    db.flush()
+
+    existing = _tracks_by_youtube_id(db, [entry.youtube_id for entry in entries])
+    created_or_reset: list[Track] = []
+    playlist_track_ids: list[int] = []
+    for position, entry in enumerate(entries):
+        track = existing.get(entry.youtube_id)
+        track_id: int | None
+        if not entry.available:
+            item_status = "skipped"
+            track_id = None
+        elif track is None:
+            track = _track_from_playlist_entry(db, user, entry, info)
+            created_or_reset.append(track)
+            item_status = "queued"
+            track_id = track.id
+        elif track.status == "failed":
+            track.status = "pending"
+            track.error_code = None
+            track.error = None
+            created_or_reset.append(track)
+            item_status = "queued"
+            track_id = track.id
+        else:
+            item_status = "reused"
+            track_id = track.id
+        if track is not None:
+            existing[entry.youtube_id] = track
+        if track_id is not None:
+            playlist_track_ids.append(track_id)
+        db.add(
+            ImportJobItem(
+                job_id=job.id,
+                position=position,
+                youtube_id=entry.youtube_id,
+                title=entry.title,
+                track_id=track_id,
+                status=item_status,
+            )
+        )
+    db.flush()
+    if playlist_track_ids:
+        add_tracks(db, playlist, playlist_track_ids, user)
+    refresh_job(job)
+    reindex_tracks(db, [track.id for track in created_or_reset])
     db.commit()
     return job, created_or_reset

@@ -246,22 +246,27 @@ def test_video_mode_on_playlist_url_returns_400(admin_client: TestClient) -> Non
     assert fake.calls == []
 
 
-def test_playlist_mode_not_available(admin_client: TestClient) -> None:
+def test_playlist_mode_on_video_url_returns_400(admin_client: TestClient) -> None:
+    fake = FakeDownloader()
+    app_for(admin_client).state.downloader = fake
+
     response = admin_client.post("/api/import", json={"url": VIDEO_URL, "mode": "playlist"})
 
     assert response.status_code == 400
-    error = response.json()["error"]
-    assert error["code"] == "bad_request"
-    assert error["message"] == "Playlist import is not available yet"
+    assert response.json()["error"]["code"] == "unsupported_url"
+    assert fake.calls == []
 
 
-def test_target_playlist_not_available(admin_client: TestClient) -> None:
+def test_target_playlist_not_found(admin_client: TestClient) -> None:
+    fake = FakeDownloader()
+    fake.videos[VIDEO_ID] = fake_video(VIDEO_ID)
+    app_for(admin_client).state.downloader = fake
+
     response = admin_client.post("/api/import", json={"url": VIDEO_URL, "mode": "video", "playlist_id": 1})
 
-    assert response.status_code == 400
-    error = response.json()["error"]
-    assert error["code"] == "bad_request"
-    assert error["message"] == "Target playlists are not available yet"
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "playlist_not_found"
+    assert fake.calls == []
 
 
 @pytest.mark.parametrize(
