@@ -1,6 +1,6 @@
 # 024 Artists and albums API: list, detail, rename, merge
 
-Status: in review
+Status: rework
 Depends on: 023
 Milestone: M2
 
@@ -87,4 +87,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 268 passed (1 deselected), frontend 77 passed, build green
+- [ ] `backend/tests/test_artists_albums.py:247` `test_merge_artists_moves_albums_tracks_events_and_reindexes`: the FTS assertion does not prove that the moved tracks were reindexed under the target name. `catalog.search_track_ids(db, "Beatles", 10)` would also match tracks still indexed under the source name "The Beatles", so the test passes even if `reindex_tracks` is not called in `merge_artists`. Expected: add an assertion that the old source name is gone, e.g. `assert not set(moved_ids) & set(catalog.search_track_ids(db, "The", 10))` (no title or album of these tracks contains "The").
