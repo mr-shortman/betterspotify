@@ -1,6 +1,6 @@
 # 016 Frontend: desktop layout, navigation, UI primitives
 
-Status: in review
+Status: rework
 Depends on: 015
 Milestone: M1
 
@@ -82,4 +82,8 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+
+Checks: `scripts/check.sh` green, backend 253 passed, frontend 24 passed
+
+- [ ] `frontend/src/ui/Menu.tsx:37` and `frontend/src/ui/Menu.tsx:68-81` (`focusEnabled`): item refs are stored by compact index (separators skipped, lines 94/109-116), but `focusEnabled` and the initial focus lookup use raw `items` indexes including separators. With a separator in `items`, initial focus is skipped when the separator precedes the first item, and ArrowUp/ArrowDown jump to `undefined` refs and do not move focus. Expected: keyboard navigation and initial focus work with separators, e.g. items `[{label:"First",…}, {separator:true}, {label:"Second",…}]`: opening focuses "First", ArrowDown focuses "Second", ArrowUp focuses "First". Fix by using the same compact non-separator index everywhere (e.g. compute `position` for enabled items in `focusEnabled` and for `firstEnabled`).
