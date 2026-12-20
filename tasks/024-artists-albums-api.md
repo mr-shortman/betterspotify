@@ -1,6 +1,6 @@
 # 024 Artists and albums API: list, detail, rename, merge
 
-Status: open
+Status: in review
 Depends on: 023
 Milestone: M2
 
@@ -67,7 +67,23 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `backend/src/betterspotify/schemas.py`: `ArtistOut`, `AlbumOut`, artist/album detail models and grouped `artist_outs`/`album_outs` helpers.
+  - `backend/src/betterspotify/catalog.py`: `merge_artists` with album merging, track moves, source deletion and FTS reindexing.
+  - `backend/src/betterspotify/api/artists.py`: artist list/detail/rename/merge endpoints and track events on merge.
+  - `backend/src/betterspotify/api/albums.py`: album list/detail endpoints with sorting.
+  - `backend/tests/test_artists_albums.py`: coverage for sorting, details, covers, rename conflicts, merge and events.
+- Checks: `scripts/check.sh`: green (backend all passed, frontend 77 passed, build green).
+- Acceptance criteria:
+  - [x] `GET /api/artists` lists two artists with correct `track_count`, by name case-insensitive; `sort=track_count` orders by count descending, then name
+  - [x] Artist detail: tracks by `added_at` ascending, `duration_s` = sum of ready tracks only, albums listed
+  - [x] Album with a cover-less first track and a second track with cover → `cover_youtube_id` of the second
+  - [x] Rename "beyonce" → "Beyoncé" (same normalized name) → 200, name changed; rename to the name of another artist → 409 `artist_exists` with `other_id`
+  - [x] Merge "The Beatles" (album "Abbey Road", 2 tracks; album "Help!", 1 track) into "Beatles" (album "abbey road", 1 track) → target has 4 tracks, albums "abbey road" (3 tracks) and "Help!"; the source artist and its "Abbey Road" album are gone; FTS finds the moved tracks under the target name
+  - [x] Merge into itself → 400 `merge_into_self`; unknown target → 404 `artist_not_found`
+  - [x] `GET /api/albums?sort=year` and album detail work; unknown album → 404 `album_not_found`
+  - [x] `scripts/check.sh` green
+- Deviations: `catalog.merge_artists` returns moved track ids per the Files signature (the Background sentence says target `Artist`; the ids are needed to publish per-track events).
 
 ## Review
 
