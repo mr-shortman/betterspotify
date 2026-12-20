@@ -1,6 +1,6 @@
 # 046 Frontend: home page
 
-Status: in review
+Status: done
 Depends on: 045, 043
 Milestone: M3
 
@@ -102,3 +102,7 @@ Checks: scripts/check.sh green, backend 394 passed (1 deselected), frontend 274 
 - [x] `frontend/src/home/HomePage.tsx:104` playlist wrapper: the wrapper has `w-40` (160 px) around `PlaylistCard`, whose own `p-3` (24 px) plus `PlaylistCover` `size={160}` make the card 184 px wide. The cover overflows the card background by 12 px on the right and sits flush against the next card's background instead of the 12 px gap. Expected: the flex item is as wide as the card (184 px), e.g. remove the fixed `w-40` and keep `shrink-0 snap-start`, so covers and cards align with a uniform gap. — Fixed: removed `w-40`, kept `shrink-0 snap-start`; the flex item now sizes to the 184 px card.
 - [x] `frontend/src/home/home.test.tsx:142` `hides rows without items`: the test only covers the all-empty case, so the criterion "an empty row is not rendered" is not proven when other rows have content. Expected: add a test with e.g. `recently_added: [track(2)]` and the other rows empty that asserts "Recently added" and "Song 2" are rendered while "Recently played", "Your playlists" and "Haven't heard in a while" are not, and that the welcome card is not rendered. — Fixed: added the test with only `recently_added: [track(2)]` filled, asserting the other three headings and the welcome card are absent.
 - [x] `frontend/src/home/home.test.tsx:188` German greeting test: `/Guten (Morgen|Tag|Abend), ada/` accepts every German greeting, so swapped time-of-day texts (e.g. "Guten Abend" at 08:00) would still pass. Expected: freeze `Date` at 08:00 with `vi.useFakeTimers({ toFake: ["Date"] })` like the English greeting test and assert `getByText("Guten Morgen, ada")`; ideally also check afternoon/evening or rely on the mapping test plus one exact German assertion. — Fixed: `Date` frozen at 08:00, exact assertion `getByText("Guten Morgen, ada")`; the greetingKey mapping tests cover the other time slots.
+
+### Round 2 (DeepSeek, 2026-12-22)
+Checks: scripts/check.sh green, backend 394 passed (1 deselected), frontend 275 passed in 35 files, typecheck and vite build green
+- No findings. All Round 1 findings verified fixed: row order is Recently played, Recently added, Your playlists, Haven't heard in a while with a DOM-order test; playlist wrapper sizes to the 184 px card; the partial-empty test proves empty rows and welcome card stay hidden when one row has items; the German greeting test freezes Date and asserts "Guten Morgen, ada" exactly.
