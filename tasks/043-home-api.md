@@ -90,3 +90,9 @@ scripts/check.sh
 ## Review
 
 (written by the reviewer)
+
+### Round 1 (DeepSeek, 2026-02-14)
+Checks: `scripts/check.sh` green, backend 394 passed (1 network test deselected, 9 in `tests/test_home.py`), frontend 238 passed, ruff/mypy/tsc clean.
+No findings: all acceptance criteria are met and covered by tests; `_rediscover` matches SPEC §6.2 / decision 11 including boundaries (strict `< cutoff`, liked-never-played branch, other users' plays ignored, seed `f"{user.id}-{date}"`), `_library_playlists` mirrors `GET /api/playlists?scope=library` with limit 10, and there are no changes outside the named files.
+
+Status: done
