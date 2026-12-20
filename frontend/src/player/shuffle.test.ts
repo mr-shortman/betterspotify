@@ -155,6 +155,22 @@ describe("removeFromQueue", () => {
     usePlayer.getState().removeFromQueue(5);
     expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3]);
   });
+
+  it("keeps the removal when shuffle is turned off again", () => {
+    usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
+    usePlayer.getState().toggleShuffle();
+    const shuffled = usePlayer.getState();
+    const removedId = shuffled.queue[1]?.id;
+    expect(removedId).toBeDefined();
+    usePlayer.getState().removeFromQueue(1);
+    expect(usePlayer.getState().queue).toHaveLength(2);
+
+    usePlayer.getState().toggleShuffle();
+    const state = usePlayer.getState();
+    expect(state.queue).toHaveLength(2);
+    expect(state.queue.map((item) => item.id)).not.toContain(removedId);
+    expect(currentTrack(state)?.id).toBe(1);
+  });
 });
 
 describe("removeTrackEverywhere", () => {
@@ -185,5 +201,35 @@ describe("removeTrackEverywhere", () => {
     expect(state.index).toBe(0);
     expect(currentTrack(state)?.id).toBe(1);
     expect(state.isPlaying).toBe(false);
+  });
+
+  it("empties the queue and stops when only copies of the current track remain", () => {
+    usePlayer.getState().playContext([track(1), track(1)], 0, ctx);
+    usePlayer.getState().removeTrackEverywhere(1);
+    const state = usePlayer.getState();
+    expect(state.queue).toEqual([]);
+    expect(state.index).toBe(-1);
+    expect(state.isPlaying).toBe(false);
+  });
+
+  it("stops on the last remaining track when duplicate copies of the current one follow", () => {
+    usePlayer.getState().playContext([track(2), track(1), track(1)], 1, ctx);
+    usePlayer.getState().removeTrackEverywhere(1);
+    const state = usePlayer.getState();
+    expect(state.queue.map((item) => item.id)).toEqual([2]);
+    expect(state.index).toBe(0);
+    expect(currentTrack(state)?.id).toBe(2);
+    expect(state.isPlaying).toBe(false);
+  });
+
+  it("wraps to a remaining track when repeat is all", () => {
+    usePlayer.getState().playContext([track(2), track(1), track(1)], 1, ctx);
+    usePlayer.getState().cycleRepeat();
+    usePlayer.getState().removeTrackEverywhere(1);
+    const state = usePlayer.getState();
+    expect(state.queue.map((item) => item.id)).toEqual([2]);
+    expect(state.index).toBe(0);
+    expect(currentTrack(state)?.id).toBe(2);
+    expect(state.isPlaying).toBe(true);
   });
 });

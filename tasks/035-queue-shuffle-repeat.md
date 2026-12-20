@@ -115,7 +115,8 @@ scripts/check.sh
   duplicating the stubs in a new file.
 - `moveInQueue` and `removeFromQueue` only change `queue`, not `originalQueue` (task names queue indices only); a
   reorder while shuffled is therefore lost when shuffle is turned off again. Removing a track via
-  `removeTrackEverywhere` filters both queues.
+  `removeTrackEverywhere` filters both queues. (Rework 1: `removeFromQueue` now also drops the removed track from
+  `originalQueue`, so removals survive turning shuffle off; reorders still do not.)
 - `removeTrackEverywhere` on the current track when there is no next track (repeat off): playback stops, the last
   remaining track stays as current (paused), mirroring `next()`; if the queue becomes empty, index is -1.
 - `playContext` resets shuffle to off (a new context starts fresh); the page Shuffle buttons then call `toggleShuffle()`
@@ -123,11 +124,27 @@ scripts/check.sh
 - The queue button is always enabled (panel shows its empty state); shuffle/repeat buttons are disabled without a
   track, like the other transport controls.
 
+**Rework 1**
+
+- Changed files: `frontend/src/player/store.ts` — `removeFromQueue` now also drops one occurrence of the removed
+  track's id from `originalQueue` (finding 1); `removeTrackEverywhere` derives the new index by scanning forward from
+  `index + 1` for the first track that is not the deleted id, skipping all copies, wrapping only for `repeat: "all"`,
+  and mapping the found position into the filtered queue; when no track remains it stops (`isPlaying: false`, index -1
+  or the last remaining track) (finding 2). `frontend/src/player/shuffle.test.ts`: four regression tests (removal
+  survives shuffle off; duplicate-only queue empties and stops; duplicate copies after the current track fall back to
+  the last remaining track; `repeat: "all"` wraps to a remaining track).
+- Check commands: `scripts/check.sh` green — backend 339 passed (1 deselected), ruff/mypy clean, frontend typecheck
+  clean, 177 frontend tests passed (23 files), build ok.
+- Note on finding 2: review case (2) expected `isPlaying` unchanged, but with repeat off no track follows the deleted
+  current track, so per the finding's own fix rule ("stop with `isPlaying: false` when no remaining track follows")
+  playback stops — matching `next()` and the existing last-track test; the keep-playing variant applies only with
+  `repeat: "all"` (wrapped scan), which the new test covers.
+
 ## Review
 
 (written by the reviewer)
 
 ### Round 1 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 339 passed (1 deselected), frontend 173 passed (23 files), build ok
-- [ ] `frontend/src/player/store.ts:139` `removeFromQueue`: with shuffle on, the removed track stays in `originalQueue`, so turning shuffle off brings it back. Test case: `playContext([a, b, c], 0, ctx)`, `toggleShuffle()`, `removeFromQueue(1)`, `toggleShuffle()` → expect `queue` to contain neither the removed track (only `a` and one of the remaining tracks), currently all three are back. Fix: when `state.originalQueue` is set, also drop the removed track from it (by id, one occurrence) so the removal survives turning shuffle off.
-- [ ] `frontend/src/player/store.ts:145` `removeTrackEverywhere`: when the current track is deleted and a duplicate of it is the next entry, the computed index can point past the end of the filtered queue while `isPlaying` stays true. Test cases: (1) `playContext([track(1), track(1)], 0, ctx)` then `removeTrackEverywhere(1)` → expect empty queue, `index === -1`, `isPlaying === false`; currently `queue` is `[]`, `index === 0`, `isPlaying === true`. (2) `playContext([track(2), track(1), track(1)], 1, ctx)` then `removeTrackEverywhere(1)` → expect `index === 0`, current `track(2)`, `isPlaying` unchanged; currently `index === 1` (out of range). Fix: derive the new index from the filtered queue, skipping all copies of the deleted id (scan forward from `state.index + 1`, wrapping only for `repeat === "all"`; stop with `isPlaying: false` when no remaining track follows).
+- [x] `frontend/src/player/store.ts:139` `removeFromQueue`: with shuffle on, the removed track stays in `originalQueue`, so turning shuffle off brings it back. Test case: `playContext([a, b, c], 0, ctx)`, `toggleShuffle()`, `removeFromQueue(1)`, `toggleShuffle()` → expect `queue` to contain neither the removed track (only `a` and one of the remaining tracks), currently all three are back. Fix: when `state.originalQueue` is set, also drop the removed track from it (by id, one occurrence) so the removal survives turning shuffle off. — Fixed: `removeFromQueue` drops one occurrence of the removed id from `originalQueue`; regression test "keeps the removal when shuffle is turned off again".
+- [x] `frontend/src/player/store.ts:145` `removeTrackEverywhere`: when the current track is deleted and a duplicate of it is the next entry, the computed index can point past the end of the filtered queue while `isPlaying` stays true. Test cases: (1) `playContext([track(1), track(1)], 0, ctx)` then `removeTrackEverywhere(1)` → expect empty queue, `index === -1`, `isPlaying === false`; currently `queue` is `[]`, `index === 0`, `isPlaying === true`. (2) `playContext([track(2), track(1), track(1)], 1, ctx)` then `removeTrackEverywhere(1)` → expect `index === 0`, current `track(2)`, `isPlaying` unchanged; currently `index === 1` (out of range). Fix: derive the new index from the filtered queue, skipping all copies of the deleted id (scan forward from `state.index + 1`, wrapping only for `repeat === "all"`; stop with `isPlaying: false` when no remaining track follows). — Fixed: scan forward skipping all copies of the deleted id (wrap only for `repeat: "all"`), map the found position into the filtered queue, stop when nothing remains; see the Rework 1 note on case (2)'s `isPlaying`.

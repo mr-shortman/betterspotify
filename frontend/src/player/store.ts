@@ -139,7 +139,19 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
   removeFromQueue: (index) => {
     const state = get();
     if (index < 0 || index >= state.queue.length || index === state.index) return;
-    set({ queue: state.queue.filter((_, position) => position !== index) });
+    const removed = state.queue[index];
+    let originalQueue = state.originalQueue;
+    if (originalQueue && removed) {
+      let dropped = false;
+      originalQueue = originalQueue.filter((track) => {
+        if (!dropped && track.id === removed.id) {
+          dropped = true;
+          return false;
+        }
+        return true;
+      });
+    }
+    set({ queue: state.queue.filter((_, position) => position !== index), originalQueue });
   },
 
   removeTrackEverywhere: (trackId) => {
@@ -151,15 +163,26 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     let positionMs: number;
     let durationMs: number;
     if (current?.id === trackId) {
-      const next = nextIndex(state.queue.length, state.index, state.repeat);
-      if (next === null) {
+      let found = -1;
+      for (let step = 0; step < state.queue.length; step += 1) {
+        let position = state.index + 1 + step;
+        if (position >= state.queue.length) {
+          if (state.repeat !== "all") break;
+          position -= state.queue.length;
+        }
+        const candidate = state.queue[position];
+        if (!candidate || candidate.id === trackId) continue;
+        found = position;
+        break;
+      }
+      if (found < 0) {
         index = queue.length > 0 ? queue.length - 1 : -1;
         isPlaying = false;
       } else {
         const removedBefore = state.queue
-          .slice(0, next)
+          .slice(0, found)
           .filter((track) => track.id === trackId).length;
-        index = next - removedBefore;
+        index = found - removedBefore;
         isPlaying = state.isPlaying;
       }
       positionMs = 0;
