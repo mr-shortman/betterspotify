@@ -1,6 +1,6 @@
 # 045 Frontend: admin area and registration page
 
-Status: in review
+Status: rework
 Depends on: 044, 041, 039
 Milestone: M3
 
@@ -92,3 +92,8 @@ scripts/check.sh
 ## Review
 
 (written by the reviewer)
+
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 394 passed (1 deselected), frontend 264 passed in 34 files
+- [ ] `frontend/src/admin/InvitesSection.tsx:73` `handleCopy`: `navigator.clipboard.writeText(...)` is called unconditionally, but in an insecure origin `navigator.clipboard` is `undefined`, so it throws a synchronous `TypeError` instead of entering `.catch`; the input is not selected and "Press Ctrl+C to copy" is never shown (the comment even names insecure origins). Expected: when `navigator.clipboard` is absent (or `writeText` throws), select the link input and show the fallback message. Fix: guard with `if (!navigator.clipboard) { select + fallback; return; }` (or wrap in `try` and route both paths through the same fallback function), and add a test in `admin.test.tsx` that deletes `navigator.clipboard`, clicks Copy, and asserts "Press Ctrl+C to copy" and the selected text.
+- [ ] `frontend/src/admin/InvitesSection.tsx:62` `revokeInvite`: a failed revoke (e.g. `404 invite_invalid` when the invite expired meanwhile) is silently ignored — `revokeInvite.isError` is never rendered, so the invite stays listed and the admin gets no feedback. Expected: render `errorMessage(revokeInvite.error, locale)` in an alert like the create error, and cover it with a test (stub `DELETE /api/invites/tok123` returning `404 invite_invalid`, click Revoke, assert the translated `invite_invalid` text appears).
