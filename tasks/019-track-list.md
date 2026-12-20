@@ -1,6 +1,6 @@
 # 019 Frontend: track table and "All tracks"
 
-Status: open
+Status: in review
 Depends on: 018, 014
 Milestone: M1
 
@@ -62,7 +62,22 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `frontend/src/tracks/Cover.tsx`: lazy cover image with placeholder fallback.
+  - `frontend/src/tracks/TrackTable.tsx`: reusable track table with hover play, keyboard/double-click play, links, statuses and actions column.
+  - `frontend/src/library/AllTracksPage.tsx`: infinite track list with sort, order, added-by-me and status filters.
+  - `frontend/src/routes.tsx`: `/library/:tab?` renders `AllTracksPage`.
+  - `frontend/src/tracks/TrackTable.test.tsx`, `frontend/src/library/AllTracksPage.test.tsx`: tests.
+- Checks: `scripts/check.sh`: green (backend 253 passed, frontend 49 passed, build green).
+- Acceptance criteria:
+  - [x] A `pending` track row is greyed, shows the translated status and does not call `onPlay` on double-click; a ready row calls `onPlay(track, index)`
+  - [x] `Cover` with `hasCover: false` renders the placeholder icon and no `<img>`
+  - [x] The artist name links to `/artists/{artist.id}`
+  - [x] `AllTracksPage` requests `/api/tracks?sort=added_at&order=desc&limit=50` first; toggling "Added by me" requests with `added_by=me`; changing sort to Title requests `sort=title&order=asc`
+  - [x] With `next_cursor` set, the next request carries `cursor=<value>` when the sentinel intersects (mock `IntersectionObserver` in the test)
+  - [x] Texts in both languages
+  - [x] `scripts/check.sh` green
+- Deviations: none.
 
 ## Review
 
