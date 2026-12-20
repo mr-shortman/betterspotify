@@ -21,10 +21,18 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
 from betterspotify import media, paths
+from betterspotify.catalog import delete_orphans, get_or_create_album, get_or_create_artist, reindex_tracks
 from betterspotify.config import Settings
-from betterspotify.downloader import TRANSIENT_CODES, Downloader, DownloadError, ProgressCallback
+from betterspotify.downloader import (
+    TRANSIENT_CODES,
+    Downloader,
+    DownloadError,
+    DownloadResult,
+    ProgressCallback,
+)
 from betterspotify.events import Event, EventPublisher
 from betterspotify.importer import JobItemOut, job_out, refresh_job
+from betterspotify.metadata import extract_metadata
 from betterspotify.models import ImportJob, ImportJobItem, Track, set_server_state, utcnow
 
 logger = logging.getLogger(__name__)
@@ -209,6 +217,8 @@ class Worker:
                     track.has_cover = has_cover
                     track.error_code = None
                     track.error = None
+                    if track.needs_metadata:
+                        self._apply_full_metadata(db, track, result)
                 item.status = "done"
                 item.progress = 1.0
                 item.error_code = None
@@ -273,6 +283,22 @@ class Worker:
             logger.warning("Cover creation failed for %s", youtube_id, exc_info=True)
             return False
         return True
+
+    def _apply_full_metadata(self, db: Session, track: Track, result: DownloadResult) -> None:
+        """Re-derive title, artist, album and year from the full info after the download and clear the
+        flag (SPEC §3.3, decision 22); tracks without the flag keep their metadata, so user edits are
+        never overwritten."""
+        metadata = extract_metadata(result.info.raw)
+        track.title = metadata.title
+        artist = get_or_create_artist(db, metadata.artist)
+        track.artist = artist
+        track.album = (
+            get_or_create_album(db, artist, metadata.album, metadata.year) if metadata.album else None
+        )
+        track.year = metadata.year
+        track.needs_metadata = False
+        delete_orphans(db)
+        reindex_tracks(db, [track.id])
 
     def _fail(
         self,
