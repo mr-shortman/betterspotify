@@ -1,6 +1,6 @@
 # 023 Edit track metadata and delete tracks
 
-Status: in review
+Status: done
 Depends on: 014
 Milestone: M2
 
@@ -84,3 +84,6 @@ scripts/check.sh
 ### Round 1 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 261 passed (1 deselected), frontend 77 passed, build green
 - [x] `backend/src/betterspotify/api/tracks.py:51` `TrackPatch._strip_name`/`_strip_album` and `update_track`: names that pass the strip check but normalize to an empty string crash the request with `ValueError` from `catalog.get_or_create_artist`/`get_or_create_album` (500 instead of 422). Examples: `PATCH {"artist": "!!!"}` and `PATCH {"artist": "Old", "album": "---"}`. Expected: 422 `validation_error`. Fix: reject values where `catalog.normalize_name(stripped) == ""` in the field validators (or catch and map to `AppError(422, "validation_error", ...)`), and add tests for both payloads. (Fixed: Pydantic validation rejects artist/album names that normalize to empty; tests added.)
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 261 passed (1 deselected), frontend 77 passed, build green
+No findings. Round 1 finding is fixed: invalid artist/album names that normalize to empty are rejected with 422 `validation_error` by `TrackPatch` field validators and covered by `test_patch_rejects_invalid_values`.
