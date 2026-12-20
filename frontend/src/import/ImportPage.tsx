@@ -210,7 +210,7 @@ export function ImportPage() {
           ))}
         </div>
       </section>
-      <JobList />
+      <JobList scope="mine" />
     </div>
   );
 }

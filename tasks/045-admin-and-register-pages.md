@@ -1,6 +1,6 @@
 # 045 Frontend: admin area and registration page
 
-Status: open
+Status: in review
 Depends on: 044, 041, 039
 Milestone: M3
 
@@ -43,14 +43,14 @@ create their account on `/register?token=…`.
 
 ## Acceptance criteria
 
-- [ ] `formatBytes(0)` → `0 B`, `1536` → `1.5 KB`, `5 * 1024 ** 3` → `5.0 GB`
-- [ ] Creating an invite shows its URL; Copy calls `navigator.clipboard.writeText` with it
-- [ ] Changing a role sends `PATCH /api/users/{id} {"role": "admin"}`; a 409 `last_admin` shows the translated text
-- [ ] The admin's own row has no delete button
-- [ ] Update yt-dlp shows the new version and the restart note when `restart_pending`
-- [ ] Register with an invalid token shows the invalid-invite message; a valid flow posts and navigates to `/`
-- [ ] Texts in both languages
-- [ ] `scripts/check.sh` green
+- [x] `formatBytes(0)` → `0 B`, `1536` → `1.5 KB`, `5 * 1024 ** 3` → `5.0 GB` — implemented in `lib/format.ts`, tested in `format.test.ts`
+- [x] Creating an invite shows its URL; Copy calls `navigator.clipboard.writeText` with it — tested in `admin.test.tsx` (incl. fallback when the clipboard rejects)
+- [x] Changing a role sends `PATCH /api/users/{id} {"role": "admin"}`; a 409 `last_admin` shows the translated text — tested in `admin.test.tsx`
+- [x] The admin's own row has no delete button — tested in `admin.test.tsx`; delete asks via `ConfirmDialog` first
+- [x] Update yt-dlp shows the new version and the restart note when `restart_pending` — tested in `admin.test.tsx`
+- [x] Register with an invalid token shows the invalid-invite message; a valid flow posts and navigates to `/` — tested in `register.test.tsx`
+- [x] Texts in both languages — every component uses `defineMessages` with en and de keys
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -64,7 +64,30 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+**Changed files**
+
+- `frontend/src/lib/format.ts`: added `formatBytes` (base 1024, one decimal above bytes, clamped at 0).
+- `frontend/src/lib/format.test.ts`: added `formatBytes` cases (`0 B`, `512 B`, `1.0 KB`, `1.5 KB`, `5.0 GB`, `3.0 TB`).
+- `frontend/src/import/JobList.tsx`: new required prop `scope: "mine" | "all"`; query key `["jobs", scope]`, fetch `?scope=…`, retry invalidates the same key; shows `job.user.username` when `all` (the `Job` type already had `user`).
+- `frontend/src/import/ImportPage.tsx`: passes `scope="mine"`.
+- `frontend/src/admin/AdminPage.tsx` (new): fetches `["admin", "stats"]` from `/api/admin/stats`; renders Users, Invites, Storage, yt-dlp, Cookies, all jobs (`JobList scope="all"`) and an inline Server section (max parallel downloads, public URL, last backup).
+- `frontend/src/admin/UsersSection.tsx` (new): user table (username, role select, tracks, created); role change via `PATCH /api/users/{id}`, delete via `ConfirmDialog` explaining playlists/likes/history are deleted and tracks stay; own row has no delete button; `last_admin`/`cannot_delete_self` shown translated.
+- `frontend/src/admin/InvitesSection.tsx` (new): create invite shows the URL in a read-only input; Copy uses `navigator.clipboard.writeText`, on failure selects the input text and shows "Press Ctrl+C to copy"; open invites listed with expiry and revoke.
+- `frontend/src/admin/StorageSection.tsx` (new): audio/covers/database/backups sizes via `formatBytes`, disk free/total, usage bar as a div (no chart library), track counts by status.
+- `frontend/src/admin/YtdlpSection.tsx` (new): version, last check/update, last successful download, update button showing `{old} → {new}` plus the restart note when `restart_pending`, restart-pending badge.
+- `frontend/src/admin/CookiesSection.tsx` (new): status and uploaded-at, `<input type="file" accept=".txt,text/plain">` uploaded as `FormData` via `PUT`, remove button, hint about age restriction and bot check.
+- `frontend/src/auth/RegisterPage.tsx` (new): checks `GET /api/auth/invite/{token}`; invalid (or missing) token shows the translated `invite_invalid` message with a link to `/login`; valid shows username/password/repeat form, posts to `/api/auth/register?token=…`, sets `["me"]` and `["auth-status"]` and navigates to `/`.
+- `frontend/src/routes.tsx`: `/admin` renders `AdminPage` inside the existing `AdminGuard`; `/register` added as a public route.
+- `frontend/src/admin/admin.test.tsx`, `frontend/src/auth/register.test.tsx` (new): cover the acceptance criteria.
+
+**Check results**
+
+- `scripts/check.sh`: green — backend ruff/mypy/pytest passed, frontend typecheck, 264 tests passed (34 files), build ok.
+
+**Deviations and notes**
+
+- None from the task. Small choices: the register page also checks password match and minimum length client-side (like the settings page); API 422s are still translated via `errors.ts`. `formatBytes` clamps negative input to `0 B` (stats never go negative). The Server section lives inline in `AdminPage` because the task lists no separate file for it.
+- No backend or dependency changes were needed; `AdminStats`, `AdminUser` and `Invite` types already existed.
 
 ## Review
 

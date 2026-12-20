@@ -2,8 +2,10 @@ import type { RouteObject } from "react-router";
 import { Navigate, Outlet } from "react-router";
 import { AuthGate } from "./auth/AuthGate";
 import { LoginPage } from "./auth/LoginPage";
+import { RegisterPage } from "./auth/RegisterPage";
 import { SetupPage } from "./auth/SetupPage";
 import { useMe } from "./auth/useMe";
+import { AdminPage } from "./admin/AdminPage";
 import { AlbumPage } from "./albums/AlbumPage";
 import { ArtistPage } from "./artists/ArtistPage";
 import { AppLayout } from "./layout/AppLayout";
@@ -23,6 +25,7 @@ function AdminGuard() {
 export const routes: RouteObject[] = [
   { path: "/setup", element: <SetupPage /> },
   { path: "/login", element: <LoginPage /> },
+  { path: "/register", element: <RegisterPage /> },
   {
     element: <AuthGate />,
     children: [
@@ -39,7 +42,7 @@ export const routes: RouteObject[] = [
           { path: "settings", element: <SettingsPage /> },
           {
             element: <AdminGuard />,
-            children: [{ path: "admin", element: <ComingSoon /> }],
+            children: [{ path: "admin", element: <AdminPage /> }],
           },
           { path: "*", element: <ComingSoon /> },
         ],

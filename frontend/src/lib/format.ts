@@ -12,6 +12,21 @@ export function formatDuration(seconds: number | null): string {
   return `${minutes}:${String(secs).padStart(2, "0")}`;
 }
 
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
+
+/** Human-readable size, base 1024, one decimal above bytes (`0 B`, `1.5 KB`, `5.0 GB`). */
+export function formatBytes(bytes: number): string {
+  const value = Math.max(0, bytes);
+  if (value < 1024) return `${value} B`;
+  let scaled = value;
+  let unit = 0;
+  while (scaled >= 1024 && unit < BYTE_UNITS.length - 1) {
+    scaled /= 1024;
+    unit += 1;
+  }
+  return `${scaled.toFixed(1)} ${BYTE_UNITS[unit]}`;
+}
+
 function intlLocale(locale: Locale): string {
   return locale === "de" ? "de-DE" : "en-US";
 }

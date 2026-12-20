@@ -40,7 +40,7 @@ function ProgressBar({ value }: { value: number }) {
   );
 }
 
-function JobRow({ job }: { job: Job }) {
+function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const queryClient = useQueryClient();
@@ -54,7 +54,7 @@ function JobRow({ job }: { job: Job }) {
     mutationFn: () => api.post<JobDetail>(`/api/import/jobs/${job.id}/retry`),
     onSuccess: (data) => {
       queryClient.setQueryData(["job", job.id], data);
-      void queryClient.invalidateQueries({ queryKey: ["jobs", "mine"] });
+      void queryClient.invalidateQueries({ queryKey: ["jobs", scope] });
     },
   });
 
@@ -87,6 +87,7 @@ function JobRow({ job }: { job: Job }) {
             </div>
             <div className="mt-0.5 text-xs text-text-muted">
               {formatDateTime(job.created_at, locale)}
+              {scope === "all" && <span> · {job.user.username}</span>}
             </div>
           </div>
         </button>
@@ -156,12 +157,12 @@ function JobRow({ job }: { job: Job }) {
   );
 }
 
-export function JobList() {
+export function JobList({ scope }: { scope: "mine" | "all" }) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const jobs = useQuery({
-    queryKey: ["jobs", "mine"],
-    queryFn: () => api.get<Job[]>("/api/import/jobs?scope=mine"),
+    queryKey: ["jobs", scope],
+    queryFn: () => api.get<Job[]>(`/api/import/jobs?scope=${scope}`),
   });
 
   const sorted = jobs.data
@@ -178,7 +179,7 @@ export function JobList() {
       {jobs.isError && <p className="text-sm text-red-400">{errorMessage(jobs.error, locale)}</p>}
       {jobs.data && sorted.length === 0 && <p className="text-sm text-text-muted">{t("empty")}</p>}
       {sorted.map((job) => (
-        <JobRow key={job.id} job={job} />
+        <JobRow key={job.id} job={job} scope={scope} />
       ))}
     </section>
   );
