@@ -1,6 +1,6 @@
 # 025 Playlists API: CRUD, visibility, follow
 
-Status: open
+Status: in review
 Depends on: 014
 Milestone: M2
 
@@ -72,7 +72,21 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `backend/src/betterspotify/playlists.py`: permission helpers, visibility lookup, owner check, touch, playlist/entry output models and grouped output queries.
+  - `backend/src/betterspotify/api/playlists.py`: list/create/get/patch/delete/follow/unfollow endpoints with validation and private-follow cleanup.
+  - `backend/tests/test_playlists_api.py`: CRUD, parametrized permission matrix, scopes, follow rules, output aggregation, validation and delete tests.
+- Checks: `scripts/check.sh`: green (backend all passed, frontend 77 passed, build green).
+- Acceptance criteria:
+  - [x] Create → 201 with `visibility: "private"`, `is_owner: true`, `can_add: true`, `track_count: 0`
+  - [x] Permission matrix for user B on A's playlist: private → GET 404; shared → GET 200, `can_add` false, `can_reorder` false, PATCH 403; collaborative → `can_add` and `can_reorder` true, PATCH 403, DELETE 403
+  - [x] `scope=library` for B lists B's playlists and the ones B follows; `scope=discover` lists A's shared and collaborative playlists not followed by B, never A's private ones
+  - [x] Follow A's shared playlist → appears in B's library with `followed: true`; following own or private → 400 `cannot_follow`; A sets it to private → B's follow is gone
+  - [x] `cover_youtube_ids` has at most 4 entries in position order and skips tracks without cover (insert entries directly in the test); `duration_s` counts only ready tracks
+  - [x] Name `""` → 422; name of 101 chars → 422
+  - [x] DELETE by owner → 204 and entries/follows are gone
+  - [x] `scripts/check.sh` green
+- Deviations: for `PUT /api/playlists/{id}/follow`, another user's private playlist returns 400 `cannot_follow` (SPEC appendix B and the follow acceptance criterion); GET/PATCH/DELETE/unfollow still hide other users' private playlists with 404 `playlist_not_found`, and unknown ids are always 404.
 
 ## Review
 
