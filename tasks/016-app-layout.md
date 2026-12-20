@@ -1,6 +1,6 @@
 # 016 Frontend: desktop layout, navigation, UI primitives
 
-Status: open
+Status: done
 Depends on: 015
 Milestone: M1
 
@@ -39,13 +39,13 @@ at the bottom. Shared UI primitives (button, dialog, menu, spinner) exist for al
 
 ## Acceptance criteria
 
-- [ ] Sidebar shows Home, Search, Library, Import, Settings, Log out; Admin only for an admin `me`
-- [ ] A user navigating to `/admin` ends on `/`
-- [ ] Clicking Log out calls `POST /api/auth/logout` and shows the login route
-- [ ] `Dialog` closes on Escape and backdrop click, not on a click inside; `ConfirmDialog` calls `onConfirm` once
-- [ ] `Menu` opens on click, selecting an item calls `onSelect` and closes the menu, Escape closes it
-- [ ] Labels in English and German
-- [ ] `scripts/check.sh` green
+- [x] Sidebar shows Home, Search, Library, Import, Settings, Log out; Admin only for an admin `me`
+- [x] A user navigating to `/admin` ends on `/`
+- [x] Clicking Log out calls `POST /api/auth/logout` and shows the login route
+- [x] `Dialog` closes on Escape and backdrop click, not on a click inside; `ConfirmDialog` calls `onConfirm` once
+- [x] `Menu` opens on click, selecting an item calls `onSelect` and closes the menu, Escape closes it
+- [x] Labels in English and German
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -60,8 +60,36 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `frontend/src/ui/Button.tsx`: `Button` variants/sizes and `IconButton` with accessible label/title.
+  - `frontend/src/ui/Dialog.tsx`: `Dialog` modal with focus handling, Escape/backdrop close; `ConfirmDialog`.
+  - `frontend/src/ui/Menu.tsx`: `Menu` popover with selection, outside click, Escape and arrow key navigation.
+  - `frontend/src/ui/Spinner.tsx`: localized accessible spinner.
+  - `frontend/src/layout/AppLayout.tsx`, `frontend/src/layout/Sidebar.tsx`: desktop layout, navigation, admin link, logout.
+  - `frontend/src/pages/ComingSoon.tsx`: localized placeholder for upcoming routes; removed `Placeholder.tsx`.
+  - `frontend/src/routes.tsx`: protected routes under `AppLayout`, admin guard for `/admin`.
+  - `frontend/src/ui/ui.test.tsx`, `frontend/src/layout/layout.test.tsx`: primitive and layout tests.
+- Checks: `scripts/check.sh`: green (backend all passed, frontend 24 passed, build green).
+- Acceptance criteria:
+  - [x] Sidebar shows Home, Search, Library, Import, Settings, Log out; Admin only for an admin `me`
+  - [x] A user navigating to `/admin` ends on `/`
+  - [x] Clicking Log out calls `POST /api/auth/logout` and shows the login route
+  - [x] `Dialog` closes on Escape and backdrop click, not on a click inside; `ConfirmDialog` calls `onConfirm` once
+  - [x] `Menu` opens on click, selecting an item calls `onSelect` and closes the menu, Escape closes it
+  - [x] Labels in English and German
+  - [x] `scripts/check.sh` green
+- Deviations: none.
+- Rework 1: fixed `Menu` keyboard focus with separators by using compact indices consistently; extended the menu test with a separator.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+
+Checks: `scripts/check.sh` green, backend 253 passed, frontend 24 passed
+
+- [x] `frontend/src/ui/Menu.tsx:37` and `frontend/src/ui/Menu.tsx:68-81` (`focusEnabled`): item refs are stored by compact index (separators skipped, lines 94/109-116), but `focusEnabled` and the initial focus lookup use raw `items` indexes including separators. With a separator in `items`, initial focus is skipped when the separator precedes the first item, and ArrowUp/ArrowDown jump to `undefined` refs and do not move focus. Expected: keyboard navigation and initial focus work with separators, e.g. items `[{label:"First",…}, {separator:true}, {label:"Second",…}]`: opening focuses "First", ArrowDown focuses "Second", ArrowUp focuses "First". Fix by using the same compact non-separator index everywhere (e.g. compute `position` for enabled items in `focusEnabled` and for `firstEnabled`).
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: `scripts/check.sh` green, backend 253 passed, frontend 24 passed, build green
+
+- No findings. Round 1 finding is fixed: `Menu` initial focus and ArrowUp/ArrowDown navigation now use compact non-separator indexes consistently, covered by the menu test with separator, disabled item and wrap-around navigation.
