@@ -1,16 +1,19 @@
-"""Setup, login, logout and current-user endpoints (SPEC appendix B "Auth")."""
+"""Setup, login, register, invite lookup and current-user endpoints (SPEC appendix B "Auth")."""
+
+from typing import Any, cast
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
-from betterspotify.models import User, UserSession, utcnow
+from betterspotify.models import Invite, User, UserSession, utcnow
 from betterspotify.ratelimit import login_rate_limit
-from betterspotify.schemas import MeOut
+from betterspotify.schemas import MeOut, UtcDateTime
 from betterspotify.security import (
     clear_session_cookie,
     create_session,
@@ -31,6 +34,10 @@ _DUMMY_HASH = hash_password("dummy-password-not-used-for-login")
 class Credentials(BaseModel):
     username: str
     password: str
+
+
+class InviteInfo(BaseModel):
+    expires_at: UtcDateTime
 
 
 def _settings(request: Request) -> Settings:
@@ -89,6 +96,69 @@ def login(
         raise AppError(401, "invalid_credentials", "Invalid username or password")
     token = create_session(db, _settings(request), user, _user_agent(request))
     set_session_cookie(response, _settings(request), token)
+    return MeOut.model_validate(user)
+
+
+def _valid_invite(db: Session, token: str) -> Invite:
+    """An invite is valid while unused and unexpired; unknown, used and expired all get the same 404."""
+    invite = db.get(Invite, token)
+    if (
+        invite is None
+        or invite.used_by is not None
+        or invite.used_at is not None
+        or invite.expires_at <= utcnow()
+    ):
+        raise AppError(404, "invite_invalid", "Invalid or expired invite")
+    return invite
+
+
+@router.get("/invite/{token}", response_model=InviteInfo)
+def invite_info(token: str, db: Session = Depends(get_db)) -> InviteInfo:
+    """Public invite check (SPEC appendix B "Auth")."""
+    return InviteInfo(expires_at=_valid_invite(db, token).expires_at)
+
+
+@router.post("/register", status_code=201, response_model=MeOut)
+def register(
+    token: str,
+    credentials: Credentials,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    _rate_limit: None = Depends(login_rate_limit),
+) -> MeOut:
+    _valid_invite(db, token)
+    username = validate_username(credentials.username)
+    validate_password(credentials.password)
+    if db.scalar(select(User.id).where(User.username == username)) is not None:
+        raise AppError(409, "username_taken", "Username is already taken")
+    settings = _settings(request)
+    now = utcnow()
+    user = User(
+        username=username,
+        password_hash=hash_password(credentials.password),
+        role="user",
+        created_at=now,
+    )
+    db.add(user)
+    db.flush()
+    # Mark the invite used with a conditional update so it cannot be used twice; the commit below
+    # makes user creation and invite consumption one transaction.
+    result = db.execute(
+        update(Invite)
+        .where(
+            Invite.token == token,
+            Invite.used_by.is_(None),
+            Invite.used_at.is_(None),
+            Invite.expires_at > now,
+        )
+        .values(used_by=user.id, used_at=now)
+    )
+    if not cast(CursorResult[Any], result).rowcount:
+        db.rollback()
+        raise AppError(404, "invite_invalid", "Invalid or expired invite")
+    session_token = create_session(db, settings, user, _user_agent(request))
+    set_session_cookie(response, settings, session_token)
     return MeOut.model_validate(user)
 
 

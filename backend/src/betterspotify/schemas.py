@@ -38,6 +38,21 @@ class MeOut(UserOut):
     normalize_volume: bool
 
 
+class InviteOut(ApiModel):
+    token: str
+    url: str
+    created_at: UtcDateTime
+    expires_at: UtcDateTime
+
+
+class AdminInviteOut(InviteOut):
+    created_by: UserRefOut
+
+
+class AdminUserOut(UserOut):
+    track_count: int
+
+
 class ArtistRefOut(ApiModel):
     id: int
     name: str
