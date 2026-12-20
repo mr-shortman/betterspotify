@@ -1,0 +1,142 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { PlayerContext, Track } from "../lib/types";
+import { insertAfter, nextIndex, readyOnly, streamUrl } from "./queue";
+import { currentTrack, resetPlayer, usePlayer } from "./store";
+
+function track(id: number, overrides: Partial<Track> = {}): Track {
+  return {
+    id,
+    youtube_id: `vid0000000${id}`,
+    title: `Song ${id}`,
+    artist: { id: 1, name: "Artist" },
+    album: null,
+    year: null,
+    duration_s: 180,
+    status: "ready",
+    error_code: null,
+    error: null,
+    has_cover: false,
+    gain_db: null,
+    added_by: null,
+    added_at: "2026-01-01T00:00:00Z",
+    liked: false,
+    can_delete: false,
+    ...overrides,
+  };
+}
+
+const ctx: PlayerContext = { type: "tracks", id: null };
+
+beforeEach(() => {
+  resetPlayer();
+});
+
+describe("queue helpers", () => {
+  it("computes next indexes", () => {
+    expect(nextIndex(3, 2, "off")).toBeNull();
+    expect(nextIndex(3, 2, "all")).toBe(0);
+    expect(nextIndex(3, 0, "off")).toBe(1);
+    expect(nextIndex(3, 1, "one")).toBe(2);
+  });
+
+  it("filters ready tracks and inserts after an index", () => {
+    const a = track(1, { status: "pending" });
+    const b = track(2);
+    expect(readyOnly([a, b])).toEqual([b]);
+    expect(insertAfter(["A", "B"], 0, ["X"])).toEqual(["A", "X", "B"]);
+    expect(streamUrl(7)).toBe("/api/tracks/7/stream");
+  });
+});
+
+describe("player store", () => {
+  it("starts a context at the clicked ready track", () => {
+    const pending = track(1, { status: "pending", title: "A" });
+    const b = track(2, { title: "B" });
+    const c = track(3, { title: "C" });
+    usePlayer.getState().playContext([pending, b, c], 2, ctx);
+    const state = usePlayer.getState();
+    expect(state.queue.map((item) => item.id)).toEqual([2, 3]);
+    expect(state.index).toBe(1);
+    expect(state.isPlaying).toBe(true);
+    expect(state.originalQueue).toBeNull();
+    expect(state.positionMs).toBe(0);
+    expect(state.context).toEqual(ctx);
+    expect(currentTrack(state)?.id).toBe(3);
+  });
+
+  it("restarts after 3 seconds and goes back otherwise", () => {
+    const a = track(1);
+    const b = track(2);
+    const c = track(3);
+    usePlayer.getState().playContext([a, b, c], 0, ctx);
+    usePlayer.setState({ index: 2, positionMs: 5000 });
+    usePlayer.getState().previous();
+    expect(usePlayer.getState().index).toBe(2);
+    expect(usePlayer.getState().positionMs).toBe(0);
+    expect(usePlayer.getState().seekRequest).toBe(0);
+
+    usePlayer.setState({ positionMs: 1000 });
+    usePlayer.getState().previous();
+    expect(usePlayer.getState().index).toBe(1);
+    expect(usePlayer.getState().positionMs).toBe(0);
+  });
+
+  it("inserts play-next and appends to the queue, starting empty ones", () => {
+    const a = track(1);
+    const b = track(2);
+    const x = track(3);
+    const y = track(4);
+    usePlayer.getState().playContext([a, b], 0, ctx);
+    usePlayer.getState().playNext([x]);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 2]);
+    usePlayer.getState().addToQueue([y]);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 2, 4]);
+
+    resetPlayer();
+    usePlayer.getState().addToQueue([y]);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([4]);
+    expect(usePlayer.getState().index).toBe(0);
+    expect(usePlayer.getState().isPlaying).toBe(true);
+  });
+
+  it("handles end of queue for repeat modes", () => {
+    const a = track(1);
+    const b = track(2);
+    usePlayer.getState().playContext([a, b], 0, ctx);
+    usePlayer.setState({ index: 1, positionMs: 1000, repeat: "one" });
+    usePlayer.getState().ended();
+    expect(usePlayer.getState().index).toBe(1);
+    expect(usePlayer.getState().positionMs).toBe(0);
+    expect(usePlayer.getState().isPlaying).toBe(true);
+
+    usePlayer.setState({ repeat: "off", positionMs: 1000 });
+    usePlayer.getState().ended();
+    expect(usePlayer.getState().isPlaying).toBe(false);
+    expect(usePlayer.getState().index).toBe(1);
+
+    usePlayer.setState({ repeat: "all", isPlaying: true });
+    usePlayer.getState().ended();
+    expect(usePlayer.getState().index).toBe(0);
+    expect(usePlayer.getState().isPlaying).toBe(true);
+  });
+
+  it("updates seek, volume and playback flags", () => {
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    usePlayer.getState().seek(4200);
+    expect(usePlayer.getState().seekRequest).toBe(4200);
+    usePlayer.getState().consumeSeek();
+    expect(usePlayer.getState().seekRequest).toBeNull();
+    usePlayer.getState().setVolume(2);
+    expect(usePlayer.getState().volume).toBe(1);
+    usePlayer.getState().setVolume(-1);
+    expect(usePlayer.getState().volume).toBe(0);
+    usePlayer.getState().toggle();
+    expect(usePlayer.getState().isPlaying).toBe(false);
+    usePlayer.getState().toggle();
+    expect(usePlayer.getState().isPlaying).toBe(true);
+    usePlayer.getState().pause();
+    expect(usePlayer.getState().isPlaying).toBe(false);
+    usePlayer.getState().play();
+    expect(usePlayer.getState().isPlaying).toBe(true);
+  });
+});
