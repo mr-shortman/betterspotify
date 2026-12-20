@@ -1,0 +1,83 @@
+/** TanStack mutations for track actions (task 031). Invalidations follow the query keys of AGENTS.md. */
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { api } from "../lib/api";
+import type { Playlist, Track } from "../lib/types";
+
+export type TrackEditChanges = {
+  title?: string;
+  artist?: string;
+  album?: string | null;
+  year?: number | null;
+};
+
+export interface AddToPlaylistVariables {
+  playlistId: number;
+  trackIds: number[];
+}
+
+/** Caches that embed track data: lists, detail, likes, playlist entries, album/artist tracks, search, home. */
+function invalidateTrackCaches(queryClient: QueryClient, trackId: number): void {
+  const keys = [
+    ["tracks"],
+    ["track", trackId],
+    ["likes"],
+    ["playlist"],
+    ["album"],
+    ["artist"],
+    ["search"],
+    ["home"],
+  ];
+  for (const queryKey of keys) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
+
+export function useLikeTrack() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (track: Track) => {
+      if (track.liked) await api.delete(`/api/likes/${track.id}`);
+      else await api.put(`/api/likes/${track.id}`);
+    },
+    onSuccess: (_data, track) => invalidateTrackCaches(queryClient, track.id),
+  });
+}
+
+export function useDeleteTrack() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (trackId: number) => api.delete<void>(`/api/tracks/${trackId}`),
+    onSuccess: (_data, trackId) => invalidateTrackCaches(queryClient, trackId),
+  });
+}
+
+export function useEditTrack() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ trackId, changes }: { trackId: number; changes: TrackEditChanges }) =>
+      api.patch<Track>(`/api/tracks/${trackId}`, changes),
+    onSuccess: (_data, { trackId }) => invalidateTrackCaches(queryClient, trackId),
+  });
+}
+
+export function useAddToPlaylist() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ playlistId, trackIds }: AddToPlaylistVariables) =>
+      api.post<{ added: number; skipped: number }>(`/api/playlists/${playlistId}/tracks`, { track_ids: trackIds }),
+    onSuccess: (_data, { playlistId }) => {
+      void queryClient.invalidateQueries({ queryKey: ["playlists"] });
+      void queryClient.invalidateQueries({ queryKey: ["playlist", playlistId] });
+    },
+  });
+}
+
+export function useCreatePlaylist() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => api.post<Playlist>("/api/playlists", { name }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["playlists"] });
+    },
+  });
+}

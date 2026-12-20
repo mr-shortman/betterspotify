@@ -1,6 +1,6 @@
 # 031 Frontend: track context menu, like, edit, delete, add to playlist
 
-Status: open
+Status: in review
 Depends on: 022, 023, 027, 030
 Milestone: M2
 
@@ -44,15 +44,15 @@ add to playlist (incl. new playlist), like/unlike, edit metadata, go to artist/a
 
 ## Acceptance criteria
 
-- [ ] Menu of a ready track contains the items above; "Delete" only when `can_delete`; "Go to album" only with an album
-- [ ] "Play next" puts the track right after the current one in the player store
-- [ ] Heart click sends `PUT /api/likes/{id}` for an unliked and `DELETE` for a liked track
-- [ ] Edit dialog: changing only the year sends `{"year": 1999}`; clearing the album sends `{"album": null}`
-- [ ] Add to playlist "Mix 1" sends `POST /api/playlists/{id}/tracks` with `{"track_ids": [id]}` and shows "Added to
+- [x] Menu of a ready track contains the items above; "Delete" only when `can_delete`; "Go to album" only with an album
+- [x] "Play next" puts the track right after the current one in the player store
+- [x] Heart click sends `PUT /api/likes/{id}` for an unliked and `DELETE` for a liked track
+- [x] Edit dialog: changing only the year sends `{"year": 1999}`; clearing the album sends `{"album": null}`
+- [x] Add to playlist "Mix 1" sends `POST /api/playlists/{id}/tracks` with `{"track_ids": [id]}` and shows "Added to
       Mix 1" (or the German text); `skipped: 1` shows "Already in Mix 1"
-- [ ] Delete asks for confirmation (dialog, no `window.confirm`) and shows `track_busy` translated on 409
-- [ ] Texts in both languages
-- [ ] `scripts/check.sh` green
+- [x] Delete asks for confirmation (dialog, no `window.confirm`) and shows `track_busy` translated on 409
+- [x] Texts in both languages
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -67,7 +67,72 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+### Changed files
+
+- `frontend/src/ui/Toast.tsx` (new): zustand store `useToast()` (`show(message)`, `dismiss`, auto-hide after 3 s) and
+  `<ToastViewport />` fixed at the bottom right, `role="status"`.
+- `frontend/src/tracks/mutations.ts` (new): `useLikeTrack` (PUT/DELETE `/api/likes/{id}`), `useDeleteTrack`
+  (DELETE `/api/tracks/{id}`), `useEditTrack` (PATCH with only changed fields), `useAddToPlaylist`
+  (POST `/api/playlists/{id}/tracks`), `useCreatePlaylist` (POST `/api/playlists`); invalidations
+  `["tracks"]`, `["track", id]`, `["likes"]`, `["playlist"]`, `["album"]`, `["artist"]`, `["search"]`, `["home"]`
+  for track changes, `["playlists"]` + `["playlist", id]` for playlist changes.
+- `frontend/src/tracks/TrackMenu.tsx` (new): `TrackMenu({track, extraItems?, contextPoint?, onContextClose?})` using
+  `ui/Menu`: play next, add to queue (both disabled for non-ready), add to playlist, like/unlike, edit details,
+  go to artist, go to album (only with album), open on YouTube (`window.open(..., "noopener,noreferrer")`), extra
+  items, separator, delete (danger, only `can_delete`) with `ConfirmDialog`; `contextPoint` renders the right-click
+  menu in a fixed portal.
+- `frontend/src/tracks/AddToPlaylistDialog.tsx` (new): lists `["playlists", "library"]` (disabled when `!can_add`),
+  adds the track, "New playlist" name input creates then adds; toasts "Added to {name}" / "Already in {name}";
+  translated API errors.
+- `frontend/src/tracks/EditTrackDialog.tsx` (new): title, artist, album (empty = none), year (empty = none);
+  sends only changed fields via PATCH; translated API errors; save disabled for empty title/artist or invalid year.
+- `frontend/src/tracks/TrackTable.tsx`: like button column (lucide `Heart`, filled when liked) before the duration;
+  `onContextMenu` prevents default and opens the row's `TrackMenu` at the pointer; default `renderActions` is
+  `TrackMenu`; the actions column is now always rendered.
+- `frontend/src/layout/AppLayout.tsx`: mounted `<ToastViewport />`.
+- `frontend/src/tracks/TrackMenu.test.tsx` (new): 22 tests covering every acceptance criterion.
+
+### Check commands
+
+- `scripts/check.sh`: green — backend: ruff format check, ruff check, mypy, pytest all pass; frontend: typecheck,
+  99 tests (17 files) pass, build succeeds.
+
+### Acceptance criteria
+
+- Menu items / Delete only with `can_delete` / Go to album only with album: met — tests "shows all actions of a ready
+  track", "hides Delete without can_delete and Go to album without an album", "disables Play next and Add to queue
+  for non-ready tracks", "offers unlike instead of like for a liked track".
+- Play next after the current track: met — test "play next puts the track right after the current one" (queue `[1, 2]`,
+  index unchanged); "add to queue appends at the end of the queue" covers addToQueue.
+- Heart PUT/DELETE: met — tests "sends PUT /api/likes/{id} for an unliked track", "sends DELETE /api/likes/{id} for a
+  liked track".
+- Edit dialog changed-fields-only: met — tests "sends only the changed year" (`{"year": 1999}`) and "sends album null
+  when the album is cleared" (`{"album": null}`).
+- Add to playlist: met — test "adds the track and shows a toast" (`{"track_ids": [1]}`, toast "Added to Mix 1"),
+  "shows the already-in message when the track is skipped" (`skipped: 1` → "Already in Mix 1"), "creates a new playlist
+  and adds the track to it"; German texts "Zu {name} hinzugefügt" / "{name} enthält den Titel schon".
+- Delete confirmation: met — test "asks for confirmation, never window.confirm, and deletes on 204" (spy on
+  `window.confirm` never called) and "shows the translated track_busy error on 409" (error stays visible in the dialog).
+- Both languages: met — all texts via `defineMessages` with en+de; test "translates the menu to German".
+- `scripts/check.sh` green: met (see above).
+
+### Deviations and open questions
+
+1. Context menu: `ui/Menu` only opens from a visible trigger click, so the right-click menu renders a second `Menu`
+   inside a `fixed` portal at the pointer, with a hidden 0×0 button that clicks itself once on mount
+   (`AutoOpenTrigger` in `TrackMenu.tsx`). The dropdown is right-aligned (`right-0`), so it grows leftwards from the
+   pointer and can hang off-screen for right-clicks near the left edge. `ui/Menu` was not changed (not in the file
+   list); an `align`/controlled-`open` prop on `Menu` would be the clean fix if exact pointer anchoring is wanted.
+2. Delete confirmation: `ConfirmDialog` closes itself right after confirming and offers no error slot, so the
+   confirmation stays open while the mutation is running or failed (a `deleting` ref guards `onClose`) to show the
+   translated `track_busy`/`forbidden` inside the dialog. `ui/Dialog` was not changed.
+3. `TrackRowProps.renderActions` became required because `TrackTable` always renders the actions column (default
+   `TrackMenu`); callers passing a custom `renderActions` keep working unchanged.
+4. The like column header uses `sr-only` text ("Like"/"Gefällt mir") for accessibility; the button itself carries the
+   same aria-label as the menu item.
+5. "Open on YouTube" uses `window.open(url, "_blank", "noopener,noreferrer")` because menu items are buttons, not
+   anchors; the window features are the equivalent of `rel="noopener noreferrer"`.
+6. No optimistic `liked` update (explicitly not required); caches are invalidated after success instead.
 
 ## Review
 

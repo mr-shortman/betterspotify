@@ -1,12 +1,14 @@
-import type { MouseEvent, ReactNode } from "react";
-import { Play } from "lucide-react";
+import { useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Heart, Play } from "lucide-react";
 import { Link } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { formatDuration, formatRelative } from "../lib/format";
 import type { Track } from "../lib/types";
 import { trackStatusLabel } from "../import/statusLabels";
+import { useLikeTrack } from "./mutations";
 import { Cover } from "./Cover";
+import { TrackMenu } from "./TrackMenu";
 
 const messages = defineMessages({
   en: {
@@ -17,6 +19,8 @@ const messages = defineMessages({
     added: "Added",
     duration: "Duration",
     play: "Play",
+    like: "Like",
+    unlike: "Remove from liked songs",
   },
   de: {
     number: "#",
@@ -26,8 +30,37 @@ const messages = defineMessages({
     added: "Hinzugefügt",
     duration: "Dauer",
     play: "Abspielen",
+    like: "Gefällt mir",
+    unlike: "Aus den Favoriten entfernen",
   },
 });
+
+export interface ContextMenuPoint {
+  trackId: number;
+  x: number;
+  y: number;
+  seq: number;
+}
+
+function LikeButton({ track }: { track: Track }) {
+  const t = useT(messages);
+  const like = useLikeTrack();
+  return (
+    <button
+      type="button"
+      aria-label={track.liked ? t("unlike") : t("like")}
+      aria-pressed={track.liked}
+      disabled={like.isPending}
+      className={`rounded-full p-1.5 ${track.liked ? "text-accent" : "text-text-muted hover:text-text"}`}
+      onClick={(event) => {
+        event.stopPropagation();
+        like.mutate(track);
+      }}
+    >
+      <Heart size={16} fill={track.liked ? "currentColor" : "none"} aria-hidden="true" />
+    </button>
+  );
+}
 
 interface TrackTableProps {
   tracks: Track[];
@@ -49,9 +82,10 @@ interface TrackRowProps {
   number: number;
   onPlay: (track: Track, index: number) => void;
   currentTrackId: number | null;
-  renderActions?: (track: Track, index: number) => ReactNode;
+  renderActions: (track: Track, index: number) => ReactNode;
   showAlbum: boolean;
   showAdded: boolean;
+  onOpenContextMenu: (trackId: number, x: number, y: number) => void;
 }
 
 function TrackRow({
@@ -63,6 +97,7 @@ function TrackRow({
   renderActions,
   showAlbum,
   showAdded,
+  onOpenContextMenu,
 }: TrackRowProps) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
@@ -90,6 +125,10 @@ function TrackRow({
         if (event.target !== event.currentTarget || isInteractiveTarget(event.target)) return;
         event.preventDefault();
         onPlay(track, index);
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onOpenContextMenu(track.id, event.clientX, event.clientY);
       }}
     >
       <td className="px-2 py-1 text-right text-text-muted">
@@ -140,6 +179,9 @@ function TrackRow({
       {showAdded && (
         <td className="px-2 py-1 text-text-muted">{formatRelative(track.added_at, locale)}</td>
       )}
+      <td className="px-2 py-1 text-right">
+        <LikeButton track={track} />
+      </td>
       <td className="px-2 py-1 text-right text-text-muted">
         {ready ? (
           formatDuration(track.duration_s)
@@ -156,7 +198,7 @@ function TrackRow({
           </span>
         )}
       </td>
-      {renderActions && <td className="px-2 py-1 text-right">{renderActions(track, index)}</td>}
+      <td className="px-2 py-1 text-right">{renderActions(track, index)}</td>
     </tr>
   );
 }
@@ -171,6 +213,27 @@ export function TrackTable({
   startIndex = 0,
 }: TrackTableProps) {
   const t = useT(messages);
+  const [contextPoint, setContextPoint] = useState<ContextMenuPoint | null>(null);
+  const contextSeq = useRef(0);
+
+  function openContextMenu(trackId: number, x: number, y: number) {
+    contextSeq.current += 1;
+    setContextPoint({ trackId, x, y, seq: contextSeq.current });
+  }
+
+  function closeContextMenu() {
+    setContextPoint(null);
+  }
+
+  const renderRowActions =
+    renderActions ??
+    ((track: Track) => (
+      <TrackMenu
+        track={track}
+        contextPoint={contextPoint?.trackId === track.id ? contextPoint : null}
+        onContextClose={closeContextMenu}
+      />
+    ));
 
   return (
     <table className="w-full border-collapse text-left text-sm">
@@ -181,8 +244,11 @@ export function TrackTable({
           <th className="px-2 py-2">{t("title")}</th>
           {showAlbum && <th className="px-2 py-2">{t("album")}</th>}
           {showAdded && <th className="px-2 py-2">{t("added")}</th>}
+          <th className="w-10 px-2 py-2">
+            <span className="sr-only">{t("like")}</span>
+          </th>
           <th className="px-2 py-2 text-right">{t("duration")}</th>
-          {renderActions && <th className="w-12 px-2 py-2" />}
+          <th className="w-12 px-2 py-2" />
         </tr>
       </thead>
       <tbody>
@@ -194,9 +260,10 @@ export function TrackTable({
             number={startIndex + index + 1}
             onPlay={onPlay}
             currentTrackId={currentTrackId}
-            renderActions={renderActions}
+            renderActions={renderRowActions}
             showAlbum={showAlbum}
             showAdded={showAdded}
+            onOpenContextMenu={openContextMenu}
           />
         ))}
       </tbody>
