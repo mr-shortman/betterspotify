@@ -1,6 +1,6 @@
 # 018 Frontend: import page with preview and live job list
 
-Status: open
+Status: in review
 Depends on: 017, 013
 Milestone: M1
 
@@ -71,7 +71,27 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `frontend/src/lib/youtube.ts`: YouTube URL detection and link splitting.
+  - `frontend/src/lib/format.ts`: duration, date/time and relative time formatting.
+  - `frontend/src/import/statusLabels.ts`: translated track, job and item status labels.
+  - `frontend/src/import/PreviewCard.tsx`: video, playlist, choice and error preview cards.
+  - `frontend/src/import/JobList.tsx`: live job list, progress, reports, expandable items and retry.
+  - `frontend/src/import/ImportPage.tsx`: link input, sequential preview flow, import action and `?url=` auto preview.
+  - `frontend/src/routes.tsx`: `/import` renders `ImportPage`.
+  - `frontend/src/lib/youtube.test.ts`, `frontend/src/lib/format.test.ts`, `frontend/src/import/import.test.tsx`: tests.
+- Checks: `scripts/check.sh`: green (backend 253 passed, frontend 40 passed, build green).
+- Acceptance criteria:
+  - [x] `splitLinks(" a \n\nb\na ")` → `["a", "b"]`; `looksLikeYoutubeUrl("see https://youtu.be/x")` → true, `looksLikeYoutubeUrl("https://vimeo.com/1")` → false
+  - [x] `formatDuration(185)` → `3:05`, `formatDuration(3723)` → `1:02:03`, `formatDuration(null)` → `–`
+  - [x] Pasting two video links and clicking Preview shows two video cards with editable title/artist
+  - [x] A `needs_choice` answer shows both buttons; "Whole playlist" re-posts the preview with `mode: "playlist"`
+  - [x] Import sends `POST /api/import` with `mode: "video"` and, only when edited, `title`/`artist`
+  - [x] Job list shows the report line for a finished playlist job and the translated error of a failed item ("The video is private.")
+  - [x] Retry button posts to `/api/import/jobs/{id}/retry`
+  - [x] `/import?url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ` triggers the preview automatically
+  - [x] `scripts/check.sh` green
+- Deviations: none.
 
 ## Review
 
