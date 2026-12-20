@@ -1,8 +1,17 @@
 import type { RouteObject } from "react-router";
+import { Navigate, Outlet } from "react-router";
 import { AuthGate } from "./auth/AuthGate";
 import { LoginPage } from "./auth/LoginPage";
 import { SetupPage } from "./auth/SetupPage";
-import { Placeholder } from "./pages/Placeholder";
+import { useMe } from "./auth/useMe";
+import { AppLayout } from "./layout/AppLayout";
+import { ComingSoon } from "./pages/ComingSoon";
+
+function AdminGuard() {
+  const me = useMe();
+  if (me.data?.role !== "admin") return <Navigate to="/" replace />;
+  return <Outlet />;
+}
 
 export const routes: RouteObject[] = [
   { path: "/setup", element: <SetupPage /> },
@@ -10,8 +19,21 @@ export const routes: RouteObject[] = [
   {
     element: <AuthGate />,
     children: [
-      { index: true, element: <Placeholder /> },
-      { path: "*", element: <Placeholder /> },
+      {
+        element: <AppLayout />,
+        children: [
+          { index: true, element: <ComingSoon /> },
+          { path: "search", element: <ComingSoon /> },
+          { path: "library/:tab?", element: <ComingSoon /> },
+          { path: "import", element: <ComingSoon /> },
+          { path: "settings", element: <ComingSoon /> },
+          {
+            element: <AdminGuard />,
+            children: [{ path: "admin", element: <ComingSoon /> }],
+          },
+          { path: "*", element: <ComingSoon /> },
+        ],
+      },
     ],
   },
 ];

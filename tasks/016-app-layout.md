@@ -1,6 +1,6 @@
 # 016 Frontend: desktop layout, navigation, UI primitives
 
-Status: open
+Status: in review
 Depends on: 015
 Milestone: M1
 
@@ -60,7 +60,25 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `frontend/src/ui/Button.tsx`: `Button` variants/sizes and `IconButton` with accessible label/title.
+  - `frontend/src/ui/Dialog.tsx`: `Dialog` modal with focus handling, Escape/backdrop close; `ConfirmDialog`.
+  - `frontend/src/ui/Menu.tsx`: `Menu` popover with selection, outside click, Escape and arrow key navigation.
+  - `frontend/src/ui/Spinner.tsx`: localized accessible spinner.
+  - `frontend/src/layout/AppLayout.tsx`, `frontend/src/layout/Sidebar.tsx`: desktop layout, navigation, admin link, logout.
+  - `frontend/src/pages/ComingSoon.tsx`: localized placeholder for upcoming routes; removed `Placeholder.tsx`.
+  - `frontend/src/routes.tsx`: protected routes under `AppLayout`, admin guard for `/admin`.
+  - `frontend/src/ui/ui.test.tsx`, `frontend/src/layout/layout.test.tsx`: primitive and layout tests.
+- Checks: `scripts/check.sh`: green (backend all passed, frontend 24 passed, build green).
+- Acceptance criteria:
+  - [x] Sidebar shows Home, Search, Library, Import, Settings, Log out; Admin only for an admin `me`
+  - [x] A user navigating to `/admin` ends on `/`
+  - [x] Clicking Log out calls `POST /api/auth/logout` and shows the login route
+  - [x] `Dialog` closes on Escape and backdrop click, not on a click inside; `ConfirmDialog` calls `onConfirm` once
+  - [x] `Menu` opens on click, selecting an item calls `onSelect` and closes the menu, Escape closes it
+  - [x] Labels in English and German
+  - [x] `scripts/check.sh` green
+- Deviations: none.
 
 ## Review
 
