@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { PlayerContext, RepeatMode, Track } from "../lib/types";
-import { insertAfter, nextIndex, readyOnly } from "./queue";
+import { insertAfter, moveItem, nextIndex, readyOnly, shuffleRest } from "./queue";
 
 export interface PlayerStoreState {
   queue: Track[];
@@ -20,6 +20,11 @@ export interface PlayerStore extends PlayerStoreState {
   playContext: (tracks: Track[], startIndex: number, context: PlayerContext) => void;
   playNext: (tracks: Track[]) => void;
   addToQueue: (tracks: Track[]) => void;
+  toggleShuffle: () => void;
+  cycleRepeat: () => void;
+  moveInQueue: (from: number, to: number) => void;
+  removeFromQueue: (index: number) => void;
+  removeTrackEverywhere: (trackId: number) => void;
   play: () => void;
   pause: () => void;
   toggle: () => void;
@@ -66,6 +71,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       positionMs: 0,
       durationMs: 0,
       seekRequest: null,
+      shuffle: false,
     });
   },
 
@@ -74,10 +80,19 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     if (ready.length === 0) return;
     const state = get();
     if (state.queue.length === 0) {
-      set({ queue: ready, index: 0, positionMs: 0, durationMs: 0, isPlaying: true });
+      set({ queue: ready, index: 0, positionMs: 0, durationMs: 0, isPlaying: true, originalQueue: null, shuffle: false });
       return;
     }
-    set({ queue: insertAfter(state.queue, state.index, ready) });
+    const queue = insertAfter(state.queue, state.index, ready);
+    if (state.shuffle && state.originalQueue) {
+      const current = currentTrack(state);
+      const at = current
+        ? Math.max(0, state.originalQueue.findIndex((track) => track.id === current.id))
+        : state.index;
+      set({ queue, originalQueue: insertAfter(state.originalQueue, at, ready) });
+    } else {
+      set({ queue });
+    }
   },
 
   addToQueue: (tracks) => {
@@ -85,10 +100,113 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     if (ready.length === 0) return;
     const state = get();
     if (state.queue.length === 0) {
-      set({ queue: ready, index: 0, positionMs: 0, durationMs: 0, isPlaying: true });
+      set({ queue: ready, index: 0, positionMs: 0, durationMs: 0, isPlaying: true, originalQueue: null, shuffle: false });
       return;
     }
-    set({ queue: [...state.queue, ...ready] });
+    if (state.shuffle && state.originalQueue) {
+      set({ queue: [...state.queue, ...ready], originalQueue: [...state.originalQueue, ...ready] });
+    } else {
+      set({ queue: [...state.queue, ...ready] });
+    }
+  },
+
+  toggleShuffle: () => {
+    const state = get();
+    if (state.shuffle) {
+      const original = state.originalQueue ?? state.queue;
+      const current = currentTrack(state);
+      let index = current ? original.findIndex((track) => track.id === current.id) : -1;
+      if (index < 0) index = Math.min(Math.max(state.index, -1), original.length - 1);
+      set({ queue: original, index, originalQueue: null, shuffle: false });
+      return;
+    }
+    set({ originalQueue: state.queue, shuffle: true, queue: shuffleRest(state.queue, state.index) });
+  },
+
+  cycleRepeat: () => {
+    const order: RepeatMode[] = ["off", "all", "one"];
+    const state = get();
+    set({ repeat: order[(order.indexOf(state.repeat) + 1) % order.length] });
+  },
+
+  moveInQueue: (from, to) => {
+    const state = get();
+    if (from === to || from < 0 || to < 0 || from >= state.queue.length || to >= state.queue.length) return;
+    if (state.index >= 0 && (from <= state.index || to <= state.index)) return;
+    set({ queue: moveItem(state.queue, from, to) });
+  },
+
+  removeFromQueue: (index) => {
+    const state = get();
+    if (index < 0 || index >= state.queue.length || index === state.index) return;
+    const removed = state.queue[index];
+    let originalQueue = state.originalQueue;
+    if (originalQueue && removed) {
+      let dropped = false;
+      originalQueue = originalQueue.filter((track) => {
+        if (!dropped && track.id === removed.id) {
+          dropped = true;
+          return false;
+        }
+        return true;
+      });
+    }
+    set({ queue: state.queue.filter((_, position) => position !== index), originalQueue });
+  },
+
+  removeTrackEverywhere: (trackId) => {
+    const state = get();
+    const current = currentTrack(state);
+    const queue = state.queue.filter((track) => track.id !== trackId);
+    let index: number;
+    let isPlaying: boolean;
+    let positionMs: number;
+    let durationMs: number;
+    if (current?.id === trackId) {
+      let found = -1;
+      for (let step = 0; step < state.queue.length; step += 1) {
+        let position = state.index + 1 + step;
+        if (position >= state.queue.length) {
+          if (state.repeat !== "all") break;
+          position -= state.queue.length;
+        }
+        const candidate = state.queue[position];
+        if (!candidate || candidate.id === trackId) continue;
+        found = position;
+        break;
+      }
+      if (found < 0) {
+        index = queue.length > 0 ? queue.length - 1 : -1;
+        isPlaying = false;
+      } else {
+        const removedBefore = state.queue
+          .slice(0, found)
+          .filter((track) => track.id === trackId).length;
+        index = found - removedBefore;
+        isPlaying = state.isPlaying;
+      }
+      positionMs = 0;
+      durationMs = 0;
+    } else {
+      const removedBefore =
+        state.index >= 0
+          ? state.queue.slice(0, state.index).filter((track) => track.id === trackId).length
+          : 0;
+      index = state.index >= 0 ? state.index - removedBefore : -1;
+      isPlaying = state.isPlaying;
+      positionMs = state.positionMs;
+      durationMs = state.durationMs;
+    }
+    set({
+      queue,
+      originalQueue: state.originalQueue
+        ? state.originalQueue.filter((track) => track.id !== trackId)
+        : null,
+      index,
+      isPlaying,
+      positionMs,
+      durationMs,
+    });
   },
 
   play: () => {

@@ -16,6 +16,31 @@ export function insertAfter<T>(list: T[], index: number, items: T[]): T[] {
   return [...list.slice(0, at), ...items, ...list.slice(at)];
 }
 
+/** Fisher–Yates over everything after `index`; the head stays in place. `index < 0` shuffles the whole list. */
+export function shuffleRest<T>(list: T[], index: number, random: () => number = Math.random): T[] {
+  if (list.length <= 1) return [...list];
+  const split = Math.min(Math.max(index, -1), list.length - 1);
+  const rest = list.slice(split + 1);
+  for (let i = rest.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    const a = rest[i];
+    const b = rest[j];
+    if (a === undefined || b === undefined) continue;
+    rest[i] = b;
+    rest[j] = a;
+  }
+  return [...list.slice(0, split + 1), ...rest];
+}
+
+export function moveItem<T>(list: T[], from: number, to: number): T[] {
+  if (from === to || from < 0 || from >= list.length || to < 0 || to >= list.length) return list;
+  const next = [...list];
+  const item = next.splice(from, 1)[0];
+  if (item === undefined) return list;
+  next.splice(to, 0, item);
+  return next;
+}
+
 export function streamUrl(trackId: number): string {
   return `/api/tracks/${trackId}/stream`;
 }

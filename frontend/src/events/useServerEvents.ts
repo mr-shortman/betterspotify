@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import type { ServerEvent } from "../lib/types";
+import { usePlayer } from "../player/store";
 import { applyServerEvent } from "./applyServerEvent";
 
 const BATCH_MS = 500;
@@ -50,7 +51,23 @@ export function useServerEvents() {
 
     const onJob = listener("job");
     const onJobItem = listener("job_item");
-    const onTrack = listener("track");
+
+    function onTrack(message: Event) {
+      errorCount = 0;
+      if (!(message instanceof MessageEvent)) return;
+      let data: unknown;
+      try {
+        data = JSON.parse(String(message.data));
+      } catch {
+        return;
+      }
+      applyServerEvent(queryClient, { type: "track", data } as ServerEvent, scheduleInvalidate);
+      const track = data as { id?: unknown; status?: unknown };
+      if (track.status === "deleted" && typeof track.id === "number") {
+        usePlayer.getState().removeTrackEverywhere(track.id);
+      }
+    }
+
     function onError() {
       errorCount += 1;
       if (errorCount >= 3) {

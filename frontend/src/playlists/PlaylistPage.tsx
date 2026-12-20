@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
-import { ListX, Play } from "lucide-react";
+import { ListX, Play, Shuffle } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
@@ -26,6 +26,7 @@ const messages = defineMessages({
     collaborative: "Collaborative",
     trackCount: "{count} tracks",
     play: "Play",
+    shuffle: "Shuffle",
     follow: "Follow",
     following: "Following",
     edit: "Edit",
@@ -42,6 +43,7 @@ const messages = defineMessages({
     collaborative: "Gemeinsam",
     trackCount: "{count} Titel",
     play: "Abspielen",
+    shuffle: "Zufallswiedergabe",
     follow: "Folgen",
     following: "Gefolgt",
     edit: "Bearbeiten",
@@ -63,6 +65,7 @@ export function PlaylistPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const playContext = usePlayer((state) => state.playContext);
+  const toggleShuffle = usePlayer((state) => state.toggleShuffle);
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
 
   const detailQuery = useQuery({
@@ -127,6 +130,13 @@ export function PlaylistPage() {
     playContext(tracks, 0, { type: "playlist", id: playlistId });
   }
 
+  function shufflePlay() {
+    const ready = tracks.filter((track) => track.status === "ready");
+    if (ready.length === 0) return;
+    playContext(ready, Math.floor(Math.random() * ready.length), { type: "playlist", id: playlistId });
+    toggleShuffle();
+  }
+
   function playFromRow(_track: Track, index: number) {
     playContext(tracks, index, { type: "playlist", id: playlistId });
   }
@@ -169,6 +179,14 @@ export function PlaylistPage() {
             >
               <Play size={16} aria-hidden="true" />
               {t("play")}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!tracks.some((track) => track.status === "ready")}
+              onClick={shufflePlay}
+            >
+              <Shuffle size={16} aria-hidden="true" />
+              {t("shuffle")}
             </Button>
             {!detail.is_owner && (
               <Button
