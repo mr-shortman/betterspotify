@@ -1,6 +1,7 @@
 """App factory. Routers are discovered automatically: every module in betterspotify.api that defines
 `router: APIRouter` is included, so feature tasks never edit this file to register endpoints."""
 
+import asyncio
 import importlib
 import pkgutil
 import shutil
@@ -16,6 +17,7 @@ from betterspotify import api, paths
 from betterspotify.config import Settings, get_settings
 from betterspotify.db import make_engine, make_sessionmaker
 from betterspotify.errors import install_error_handlers
+from betterspotify.events import EventBus
 from betterspotify.logging_setup import setup_logging
 from betterspotify.middleware import OriginCheckMiddleware, origin_of
 from betterspotify.migrate import upgrade_to_head
@@ -53,6 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.events.bind_loop(asyncio.get_running_loop())
         upgrade_to_head(app.state.engine)
         tmp = paths.tmp_dir(settings)
         shutil.rmtree(tmp, ignore_errors=True)
@@ -67,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = make_engine(settings.db_path)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
     app.state.login_limiter = RateLimiter()
+    app.state.events = EventBus()
 
     install_error_handlers(app)
     app.add_middleware(OriginCheckMiddleware, allowed_origin=origin_of(settings.public_url))
