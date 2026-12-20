@@ -1,6 +1,6 @@
 # 044 Frontend: settings page
 
-Status: open
+Status: in review
 Depends on: 038, 040
 Milestone: M3
 
@@ -32,15 +32,15 @@ revoke their active sessions.
 
 ## Acceptance criteria
 
-- [ ] `describeUserAgent` for a Firefox-on-Linux, Chrome-on-Android, Safari-on-iPhone and Edge-on-Windows UA string →
+- [x] `describeUserAgent` for a Firefox-on-Linux, Chrome-on-Android, Safari-on-iPhone and Edge-on-Windows UA string →
       the right browser and OS; null → null
-- [ ] Switching the theme to Light sets class `light` on `<html>` and sends `PATCH /api/me {"theme": "light"}`
-- [ ] Choosing Deutsch switches the UI texts to German at once and sends `{"locale": "de"}`
-- [ ] Password form with mismatching new passwords shows an error and sends nothing; a 403 shows the translated
+- [x] Switching the theme to Light sets class `light` on `<html>` and sends `PATCH /api/me {"theme": "light"}`
+- [x] Choosing Deutsch switches the UI texts to German at once and sends `{"locale": "de"}`
+- [x] Password form with mismatching new passwords shows an error and sends nothing; a 403 shows the translated
       `wrong_password`
-- [ ] The current session has no sign-out button; another session's button sends the DELETE
-- [ ] Texts in both languages
-- [ ] `scripts/check.sh` green
+- [x] The current session has no sign-out button; another session's button sends the DELETE
+- [x] Texts in both languages
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -55,6 +55,32 @@ scripts/check.sh
 ## Report
 
 (written by the implementer)
+
+**Changed files**
+
+- `frontend/src/settings/userAgent.ts` (new): `describeUserAgent` with ordered regex lists (Edge before Chrome,
+  Android/iPhone/iPad before Linux/macOS); `null` for `null` or unknown agents.
+- `frontend/src/settings/SettingsPage.tsx` (new): appearance (theme buttons Dark/Light, language select with
+  "Browser default" = `locale: null`), playback switch with hint, password form with client-side match/length check,
+  session list with `describeUserAgent` device names, relative last seen, "This device" badge and sign-out.
+- `frontend/src/settings/settings.test.tsx`, `frontend/src/settings/userAgent.test.ts` (new): tests for all
+  acceptance criteria.
+- `frontend/src/routes.tsx`: `/settings` renders `SettingsPage` instead of `ComingSoon`.
+
+**Checks**
+
+- `scripts/check.sh`: green (backend ruff/mypy/pytest and frontend typecheck/test/build all pass; frontend 249 tests
+  in 32 files, including the 11 new settings tests).
+
+**Acceptance criteria**: all met (checked above).
+
+**Deviations / notes**
+
+- No `types.ts` change was needed: `SessionInfo` already mirrors the sessions endpoint.
+- The sessions query key is `["sessions"]` (not listed in AGENTS.md, but follows the "resource name first" rule).
+- Theme and locale are applied immediately on interaction (html class / locale store) and re-synced from the `PATCH`
+  answer, which replaces `["me"]`; `AppLayout` picks up `normalize_volume` from the updated `["me"]`.
+- "Browser default" sends `{"locale": null}` and applies `detectLocale(null, navigator.language)` to the store.
 
 ## Review
 
