@@ -9,6 +9,7 @@ from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
 from betterspotify.models import User, UserSession, utcnow
+from betterspotify.ratelimit import login_rate_limit
 from betterspotify.schemas import MeOut
 from betterspotify.security import (
     clear_session_cookie,
@@ -53,6 +54,7 @@ def setup(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
+    _rate_limit: None = Depends(login_rate_limit),
 ) -> MeOut:
     if db.scalar(select(User.id).limit(1)) is not None:
         raise AppError(409, "setup_done", "Setup has already been completed")
@@ -77,6 +79,7 @@ def login(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
+    _rate_limit: None = Depends(login_rate_limit),
 ) -> MeOut:
     username = credentials.username.strip()
     user = db.scalar(select(User).where(User.username == username))

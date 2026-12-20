@@ -1,0 +1,45 @@
+"""Pure ASGI middleware refusing state-changing API requests from foreign origins (SPEC section 8)."""
+
+from urllib.parse import urlsplit
+
+from starlette.datastructures import Headers
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from betterspotify.errors import error_body
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def origin_of(url: str) -> str:
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    port = parts.port
+    if port is None or port == _DEFAULT_PORTS.get(scheme):
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{port}"
+
+
+class OriginCheckMiddleware:
+    def __init__(self, app: ASGIApp, allowed_origin: str) -> None:
+        self.app = app
+        self.allowed_origin = allowed_origin
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            method = scope["method"]
+            path = scope["path"]
+            if path.startswith("/api/") and method not in _SAFE_METHODS:
+                origin = Headers(scope=scope).get("origin")
+                if origin != self.allowed_origin:
+                    response = JSONResponse(
+                        error_body("bad_origin", "Cross-origin request refused"),
+                        status_code=403,
+                    )
+                    await response(scope, receive, send)
+                    return
+        await self.app(scope, receive, send)

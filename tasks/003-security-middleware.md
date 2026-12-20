@@ -1,6 +1,6 @@
 # 003 Origin check, login rate limit, startup safety
 
-Status: open
+Status: in review
 Depends on: 002
 Milestone: M1
 
@@ -35,17 +35,17 @@ IP, and the app refuses to start over HTTPS with the development session secret.
 
 ## Acceptance criteria
 
-- [ ] `origin_of("https://music.example.ts.net/")` → `"https://music.example.ts.net"`,
+- [x] `origin_of("https://music.example.ts.net/")` → `"https://music.example.ts.net"`,
       `origin_of("http://localhost:5173/x")` → `"http://localhost:5173"`, `origin_of("https://a.b:443")` → `"https://a.b"`
-- [ ] POST `/api/auth/login` without `Origin` → 403 `bad_origin`; with `Origin: http://evil.example` → 403; with the
+- [x] POST `/api/auth/login` without `Origin` → 403 `bad_origin`; with `Origin: http://evil.example` → 403; with the
       right origin → normal answer (401 for bad credentials)
-- [ ] GET `/api/auth/status` without `Origin` → 200
-- [ ] `RateLimiter(limit=2, window_s=60, clock=fake)`: 3rd hit at t=1 → False; at t=61.5 → True again
-- [ ] 6th login attempt within a minute from the same client → 429 `rate_limited` (also when the password is right)
-- [ ] `create_app(Settings(public_url="https://x.example"))` with the default secret → `RuntimeError`; with another
+- [x] GET `/api/auth/status` without `Origin` → 200
+- [x] `RateLimiter(limit=2, window_s=60, clock=fake)`: 3rd hit at t=1 → False; at t=61.5 → True again
+- [x] 6th login attempt within a minute from the same client → 429 `rate_limited` (also when the password is right)
+- [x] `create_app(Settings(public_url="https://x.example"))` with the default secret → `RuntimeError`; with another
       secret → works
-- [ ] All existing tests still green without changes to their assertions
-- [ ] `scripts/check.sh` green
+- [x] All existing tests still green without changes to their assertions
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -61,7 +61,20 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+Implemented on branch `task/003` (based on `task/002`, since `002` is still in review and not merged to
+`develop`). `scripts/check.sh` green.
+
+- `backend/src/betterspotify/ratelimit.py`: `RateLimiter` with per-key timestamp deques and sliding window,
+  `login_rate_limit` FastAPI dependency using `request.client.host` and `app.state.login_limiter`, raising
+  `AppError(429, "rate_limited", ...)`.
+- `backend/src/betterspotify/middleware.py`: `origin_of` (drops default ports), pure ASGI `OriginCheckMiddleware`
+  that refuses unsafe methods under `/api/` whose `Origin` header does not match `allowed_origin` with 403
+  `bad_origin` and message `Cross-origin request refused`.
+- `backend/src/betterspotify/main.py`: startup `RuntimeError` for HTTPS `PUBLIC_URL` with the development
+  session secret, registered middleware, created `app.state.login_limiter`.
+- `backend/src/betterspotify/api/auth.py`: `Depends(login_rate_limit)` on setup and login.
+- `backend/tests/test_security.py`: origin parsing, sliding-window limiter, origin check on login/status, sixth
+  login attempt with correct password returns 429, HTTPS startup secret checks.
 
 ## Review
 
