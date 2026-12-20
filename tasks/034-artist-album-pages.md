@@ -1,6 +1,6 @@
 # 034 Frontend: artist and album pages, rename and merge artists
 
-Status: in review
+Status: rework
 Depends on: 033
 Milestone: M2
 
@@ -97,3 +97,11 @@ scripts/check.sh
 ## Review
 
 (written by the reviewer)
+
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: `scripts/check.sh` green — backend 339 passed (1 deselected), ruff/mypy clean; frontend 151 passed (21 files), typecheck and build ok.
+
+- [ ] `frontend/src/artists/RenameArtistDialog.tsx:72-75` `merge.onSuccess`: after a successful merge it only calls `onChanged()` and `navigate("/artists/{otherId}", { replace: true })`, never `onClose()`. The `/artists/:id` route keeps the same `ArtistPage` instance mounted when the param changes, so `renameOpen` stays `true` and the dialog remains open on the target artist page (the open effect then resets it to the rename form if the target name differs). Expected: after confirming the merge question the dialog closes and the target artist page is shown without any dialog. Fix: call `onClose()` in `merge.onSuccess` (before/next to `navigate`), and add a test asserting `screen.queryByRole("dialog")` is null after the target artist heading appears.
+- [ ] `frontend/src/artists/MergeArtistDialog.tsx:69-72` `merge.onSuccess`: same issue — navigates to the target artist without calling `onClose()`, so the merge dialog stays open over the target artist page (with `mergeOpen` still true in the mounted `ArtistPage`). Expected: the dialog closes after the merge and navigation. Fix: call `onClose()` in `onSuccess`; extend the merge test to assert `screen.queryByRole("dialog")` is null after the target artist heading appears.
+- [ ] `frontend/src/artists/RenameArtistDialog.tsx:46-50` open `useEffect`: it resets `name` and `conflict` but not the mutation state. After a rename fails with 409 `artist_exists`, closing the dialog (Cancel) and reopening Rename shows the stale red alert "An artist with this name already exists." before the user has done anything, because `rename.error` is still set (`rename.isPending`/error persist while the always-mounted component is closed). Expected: reopening the dialog shows a clean form without an error. Fix: call `rename.reset(); merge.reset();` in the open effect; add a test that triggers the 409, cancels, reopens Rename and asserts no `role="alert"` is present.
+- [ ] `frontend/src/albums/AlbumPage.tsx:82` header `Cover`: `className="h-48 w-48 shrink-0"` renders 12rem = 192 px, but the task requires a 200 px cover ("Album page: `Cover` 200 px from `cover_youtube_id`"), as on the playlist page (`PlaylistCover size={200}`). Expected: the album cover is 200×200 px. Fix: use `h-[200px] w-[200px]` (or `style={{ width: 200, height: 200 }}`) so the rendered size is exactly 200 px.
