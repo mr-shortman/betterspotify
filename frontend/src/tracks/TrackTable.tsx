@@ -1,4 +1,12 @@
-import { useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { Heart, Play } from "lucide-react";
 import { Link } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
@@ -68,22 +76,15 @@ export interface TrackActionsContext {
   onContextClose: () => void;
 }
 
-interface TrackTableProps {
-  tracks: Track[];
-  onPlay: (track: Track, index: number) => void;
-  currentTrackId?: number | null;
-  renderActions?: (track: Track, index: number, context: TrackActionsContext) => ReactNode;
-  extraItems?: (track: Track) => MenuItem[];
-  showAlbum?: boolean;
-  showAdded?: boolean;
-  startIndex?: number;
+/** Drag & drop props a row wrapper attaches to a row via cloneElement (task 033, SortableTrackTable). */
+export interface TrackRowDragProps {
+  rowRef?: Ref<HTMLTableRowElement>;
+  rowStyle?: CSSProperties;
+  rowClassName?: string;
+  dragHandle?: ReactNode;
 }
 
-function isInteractiveTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest("a, button, input, select, textarea") !== null;
-}
-
-interface TrackRowProps {
+export interface TrackRowProps extends TrackRowDragProps {
   track: Track;
   index: number;
   number: number;
@@ -95,6 +96,25 @@ interface TrackRowProps {
   contextPoint: ContextMenuPoint | null;
   onContextClose: () => void;
   onOpenContextMenu: (trackId: number, x: number, y: number) => void;
+}
+
+interface TrackTableProps {
+  tracks: Track[];
+  onPlay: (track: Track, index: number) => void;
+  currentTrackId?: number | null;
+  renderActions?: (track: Track, index: number, context: TrackActionsContext) => ReactNode;
+  extraItems?: (track: Track) => MenuItem[];
+  showAlbum?: boolean;
+  showAdded?: boolean;
+  startIndex?: number;
+  /** Wraps every rendered row; SortableTrackTable (task 033) uses it to attach dnd-kit props. */
+  rowWrapper?: (track: Track, index: number, row: ReactElement<TrackRowProps>) => ReactElement;
+  /** Shows a leading column for the drag handles of the wrapped rows (task 033). */
+  dragColumn?: boolean;
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("a, button, input, select, textarea") !== null;
 }
 
 function TrackRow({
@@ -109,6 +129,10 @@ function TrackRow({
   contextPoint,
   onContextClose,
   onOpenContextMenu,
+  rowRef,
+  rowStyle,
+  rowClassName,
+  dragHandle,
 }: TrackRowProps) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
@@ -123,10 +147,12 @@ function TrackRow({
 
   return (
     <tr
+      ref={rowRef}
+      style={rowStyle}
       tabIndex={0}
       className={`group h-14 border-b border-surface-hover/60 outline-none focus-visible:bg-surface-hover ${
         isCurrent ? "bg-accent/10" : ""
-      } ${ready ? "" : "opacity-50"}`}
+      } ${ready ? "" : "opacity-50"} ${rowClassName ?? ""}`}
       onDoubleClick={(event) => {
         if (!ready || isInteractiveTarget(event.target)) return;
         onPlay(track, index);
@@ -142,6 +168,7 @@ function TrackRow({
         onOpenContextMenu(track.id, event.clientX, event.clientY);
       }}
     >
+      {dragHandle !== undefined && <td className="w-8 px-2 py-1 align-middle">{dragHandle}</td>}
       <td className="px-2 py-1 text-right text-text-muted">
         {ready ? (
           <>
@@ -225,6 +252,8 @@ export function TrackTable({
   showAlbum = true,
   showAdded = true,
   startIndex = 0,
+  rowWrapper,
+  dragColumn = false,
 }: TrackTableProps) {
   const t = useT(messages);
   const [contextPoint, setContextPoint] = useState<ContextMenuPoint | null>(null);
@@ -254,6 +283,7 @@ export function TrackTable({
     <table className="w-full border-collapse text-left text-sm">
       <thead>
         <tr className="border-b border-surface-hover text-xs uppercase text-text-muted">
+          {dragColumn && <th className="w-8 px-2 py-2" />}
           <th className="w-10 px-2 py-2 text-right">{t("number")}</th>
           <th className="w-12 px-2 py-2">{t("cover")}</th>
           <th className="px-2 py-2">{t("title")}</th>
@@ -267,22 +297,25 @@ export function TrackTable({
         </tr>
       </thead>
       <tbody>
-        {tracks.map((track, index) => (
-          <TrackRow
-            key={track.id}
-            track={track}
-            index={index}
-            number={startIndex + index + 1}
-            onPlay={onPlay}
-            currentTrackId={currentTrackId}
-            renderActions={renderRowActions}
-            showAlbum={showAlbum}
-            showAdded={showAdded}
-            contextPoint={contextPoint?.trackId === track.id ? contextPoint : null}
-            onContextClose={closeContextMenu}
-            onOpenContextMenu={openContextMenu}
-          />
-        ))}
+        {tracks.map((track, index) => {
+          const row = (
+            <TrackRow
+              key={track.id}
+              track={track}
+              index={index}
+              number={startIndex + index + 1}
+              onPlay={onPlay}
+              currentTrackId={currentTrackId}
+              renderActions={renderRowActions}
+              showAlbum={showAlbum}
+              showAdded={showAdded}
+              contextPoint={contextPoint?.trackId === track.id ? contextPoint : null}
+              onContextClose={closeContextMenu}
+              onOpenContextMenu={openContextMenu}
+            />
+          );
+          return rowWrapper ? rowWrapper(track, index, row) : row;
+        })}
       </tbody>
     </table>
   );

@@ -2,7 +2,7 @@ import { Trash2 } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { formatDuration } from "../lib/format";
-import type { PlaylistPreview, VideoPreview } from "../lib/types";
+import type { Playlist, PlaylistPreview, VideoPreview } from "../lib/types";
 import { Button, IconButton } from "../ui/Button";
 
 const messages = defineMessages({
@@ -18,6 +18,8 @@ const messages = defineMessages({
     onlyVideo: "Only this video",
     wholePlaylist: "Whole playlist",
     previewError: "Preview failed",
+    addToPlaylist: "Add to playlist",
+    noPlaylist: "None",
   },
   de: {
     title: "Titel",
@@ -31,6 +33,8 @@ const messages = defineMessages({
     onlyVideo: "Nur dieses Video",
     wholePlaylist: "Ganze Playlist",
     previewError: "Vorschau fehlgeschlagen",
+    addToPlaylist: "Zu Playlist hinzufügen",
+    noPlaylist: "Keine",
   },
 });
 
@@ -43,6 +47,7 @@ export type PreviewCardState =
       checked: boolean;
       title: string;
       artist: string;
+      playlistId: number | null;
     }
   | { id: string; url: string; kind: "playlist"; preview: PlaylistPreview; checked: boolean }
   | {
@@ -59,9 +64,11 @@ interface PreviewCardProps {
   onChange: (card: PreviewCardState) => void;
   onRemove: (id: string) => void;
   onChoose: (card: PreviewCardState, mode: "video" | "playlist") => void;
+  /** Library playlists for the target-playlist select of video cards (task 033). */
+  playlists?: Playlist[];
 }
 
-export function PreviewCard({ card, onChange, onRemove, onChoose }: PreviewCardProps) {
+export function PreviewCard({ card, onChange, onRemove, onChoose, playlists }: PreviewCardProps) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
 
@@ -115,6 +122,27 @@ export function PreviewCard({ card, onChange, onRemove, onChoose }: PreviewCardP
                 />
               </label>
             </div>
+            {playlists !== undefined && (
+              <label className="block text-sm">
+                <span className="text-text-muted">{t("addToPlaylist")}</span>
+                <select
+                  className="mt-1 w-full rounded border border-surface-hover bg-surface px-2 py-1.5"
+                  value={card.playlistId === null ? "" : String(card.playlistId)}
+                  onChange={(event) =>
+                    onChange({ ...card, playlistId: event.target.value === "" ? null : Number(event.target.value) })
+                  }
+                >
+                  <option value="">{t("noPlaylist")}</option>
+                  {playlists
+                    .filter((playlist) => playlist.can_add)
+                    .map((playlist) => (
+                      <option key={playlist.id} value={playlist.id}>
+                        {playlist.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
             <div className="flex flex-wrap items-center gap-3 text-sm text-text-muted">
               <span>{formatDuration(card.preview.duration_s)}</span>
               <span>{card.preview.source_channel}</span>

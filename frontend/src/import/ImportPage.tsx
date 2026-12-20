@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import type { JobDetail, Preview } from "../lib/types";
+import type { JobDetail, Playlist, Preview } from "../lib/types";
 import { splitLinks } from "../lib/youtube";
 import { Button } from "../ui/Button";
 import { JobList } from "./JobList";
@@ -46,6 +46,7 @@ function cardFromPreview(id: string, url: string, preview: Preview): PreviewCard
       checked: true,
       title: preview.video.title,
       artist: preview.video.artist,
+      playlistId: null,
     };
   }
   return { id, url, kind: "playlist", preview: preview.playlist, checked: true };
@@ -55,6 +56,10 @@ export function ImportPage() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const queryClient = useQueryClient();
+  const playlistsQuery = useQuery({
+    queryKey: ["playlists", "library"],
+    queryFn: () => api.get<Playlist[]>("/api/playlists?scope=library"),
+  });
   const [searchParams] = useSearchParams();
   const [input, setInput] = useState("");
   const [cards, setCards] = useState<PreviewCardState[]>([]);
@@ -142,6 +147,7 @@ export function ImportPage() {
         body = { url: card.url, mode: "video" };
         if (card.title !== card.preview.title) body.title = card.title;
         if (card.artist !== card.preview.artist) body.artist = card.artist;
+        if (card.playlistId !== null) body.playlist_id = card.playlistId;
       } else {
         body = { url: card.url, mode: "playlist" };
       }
@@ -199,6 +205,7 @@ export function ImportPage() {
               onChange={updateCard}
               onRemove={removeCard}
               onChoose={(target, mode) => void chooseMode(target, mode)}
+              playlists={playlistsQuery.data}
             />
           ))}
         </div>
