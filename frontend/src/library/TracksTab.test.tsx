@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
 import type { Track } from "../lib/types";
 import { renderWithProviders } from "../test/render";
-import { AllTracksPage } from "./AllTracksPage";
+import { TracksTab } from "./TracksTab";
 import { resetPlayer, usePlayer } from "../player/store";
 
 function track(id: number, overrides: Partial<Track> = {}): Track {
@@ -86,10 +86,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("AllTracksPage", () => {
+describe("TracksTab", () => {
   it("requests tracks sorted by date added and applies the added-by-me filter", async () => {
     const urls = stubTracksFetch(() => ({ items: [track(1)], next_cursor: null }));
-    renderWithProviders(<AllTracksPage />, { route: "/library" });
+    renderWithProviders(<TracksTab />, { route: "/library" });
     await screen.findByText("Song 1");
     expect(urls[0]).toBe("/api/tracks?sort=added_at&order=desc&limit=50");
 
@@ -102,7 +102,7 @@ describe("AllTracksPage", () => {
 
   it("requests title sort ascending when the sort changes to Title", async () => {
     const urls = stubTracksFetch(() => ({ items: [track(1)], next_cursor: null }));
-    renderWithProviders(<AllTracksPage />, { route: "/library" });
+    renderWithProviders(<TracksTab />, { route: "/library" });
     await screen.findByText("Song 1");
     fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "title" } });
     await waitFor(() => expect(urls.length).toBe(2));
@@ -115,7 +115,7 @@ describe("AllTracksPage", () => {
         ? { items: [track(2)], next_cursor: null }
         : { items: [track(1)], next_cursor: "next-page" },
     );
-    renderWithProviders(<AllTracksPage />, { route: "/library" });
+    renderWithProviders(<TracksTab />, { route: "/library" });
     await screen.findByText("Song 1");
     await waitFor(() => expect(FakeIntersectionObserver.instances.length).toBeGreaterThan(0));
     act(() => {
@@ -130,7 +130,7 @@ describe("AllTracksPage", () => {
   it("starts playback of the loaded list on double-click", async () => {
     resetPlayer();
     stubTracksFetch(() => ({ items: [track(1), track(2)], next_cursor: null }));
-    renderWithProviders(<AllTracksPage />, { route: "/library" });
+    renderWithProviders(<TracksTab />, { route: "/library" });
     await screen.findByText("Song 1");
     fireEvent.doubleClick(screen.getByText("Song 2").closest("tr")!);
     const state = usePlayer.getState();
@@ -148,14 +148,14 @@ describe("AllTracksPage", () => {
           headers: { "Content-Type": "application/json" },
         }),
     );
-    renderWithProviders(<AllTracksPage />, { route: "/library" });
+    renderWithProviders(<TracksTab />, { route: "/library" });
     await screen.findByText("Something went wrong.");
     expect(screen.queryByText("No tracks yet.")).toBeNull();
   });
 
   it("shows an empty state linking to the import page", async () => {
     stubTracksFetch(() => ({ items: [], next_cursor: null }));
-    renderWithProviders(<AllTracksPage />, { route: "/library" });
+    renderWithProviders(<TracksTab />, { route: "/library" });
     const link = await screen.findByRole("link", { name: "Import tracks" });
     expect(link.getAttribute("href")).toBe("/import");
   });

@@ -1,0 +1,296 @@
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useLocation } from "react-router";
+import { useLocale } from "../i18n";
+import type { Album, Artist, Me, Playlist, Track } from "../lib/types";
+import { mockFetch, renderWithProviders } from "../test/render";
+import { Sidebar } from "../layout/Sidebar";
+import { LibraryPage } from "./LibraryPage";
+import { PlaylistCover } from "../playlists/PlaylistCover";
+import { NewPlaylistDialog } from "../playlists/NewPlaylistDialog";
+
+function playlist(id: number, overrides: Partial<Playlist> = {}): Playlist {
+  return {
+    id,
+    name: `Playlist ${id}`,
+    description: "",
+    visibility: "private",
+    owner: { id: 1, username: "ada" },
+    track_count: 0,
+    duration_s: 0,
+    cover_youtube_ids: [],
+    has_custom_cover: false,
+    followed: false,
+    is_owner: true,
+    can_add: true,
+    can_reorder: true,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-02T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function track(id: number, overrides: Partial<Track> = {}): Track {
+  return {
+    id,
+    youtube_id: `vid0000000${id}`,
+    title: `Song ${id}`,
+    artist: { id: 1, name: "Artist" },
+    album: null,
+    year: null,
+    duration_s: 180,
+    status: "ready",
+    error_code: null,
+    error: null,
+    has_cover: false,
+    gain_db: null,
+    added_by: null,
+    added_at: "2026-01-01T00:00:00Z",
+    liked: true,
+    can_delete: false,
+    ...overrides,
+  };
+}
+
+function artist(id: number, name: string, trackCount: number): Artist {
+  return { id, name, track_count: trackCount };
+}
+
+function album(id: number, overrides: Partial<Album> = {}): Album {
+  return {
+    id,
+    title: `Album ${id}`,
+    year: 2020,
+    artist: { id: 1, name: "Artist" },
+    track_count: 5,
+    cover_youtube_id: null,
+    ...overrides,
+  };
+}
+
+function me(overrides: Partial<Me> = {}): Me {
+  return {
+    id: 1,
+    username: "ada",
+    role: "user",
+    created_at: "2026-01-01T00:00:00Z",
+    locale: null,
+    theme: "dark",
+    normalize_volume: true,
+    ...overrides,
+  };
+}
+
+function jsonResponse(value: unknown) {
+  return new Response(JSON.stringify(value), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+/** Stubs fetch and answers `/api/playlists` per `scope` parameter and `/api/likes`, 404 for everything else. */
+function stubPlaylists(library: Playlist[], discover: Playlist[], likes?: Track[]) {
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const parsed = new URL(url, "http://localhost");
+    if (parsed.pathname === "/api/playlists") {
+      return jsonResponse(parsed.searchParams.get("scope") === "discover" ? discover : library);
+    }
+    if (parsed.pathname === "/api/likes" && likes) {
+      return jsonResponse(likes);
+    }
+    return new Response(JSON.stringify({ error: { code: "not_found", message: "unmatched" } }), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+}
+
+function renderLibrary(route: string) {
+  return renderWithProviders(<LibraryPage />, { route, path: "/library/:tab?" });
+}
+
+beforeEach(() => {
+  useLocale.setState({ locale: "en" });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("LibraryPage", () => {
+  it("shows the Playlists tab for /library and the liked songs for /library/liked", async () => {
+    stubPlaylists([playlist(1, { name: "Chill" })], []);
+    renderLibrary("/library");
+    await screen.findByRole("link", { name: /Chill/ });
+
+    cleanup();
+    mockFetch({ "GET /api/likes": () => [track(1, { title: "Favorited" })] });
+    renderLibrary("/library/liked");
+    await screen.findByText("Favorited");
+    expect(screen.queryByRole("link", { name: /Chill/ })).toBeNull();
+  });
+
+  it("switches the tab when a tab link is clicked", async () => {
+    stubPlaylists([playlist(1, { name: "Chill" })], [], [track(1, { title: "Favorited" })]);
+    renderLibrary("/library");
+    await screen.findByRole("link", { name: /Chill/ });
+    fireEvent.click(screen.getByRole("link", { name: "Liked songs" }));
+    await screen.findByText("Favorited");
+    expect(screen.queryByRole("link", { name: /Chill/ })).toBeNull();
+  });
+
+  it("lists discover playlists under Shared by others and hides the section when empty", async () => {
+    stubPlaylists([playlist(1, { name: "Chill" })], [playlist(2, { name: "Party mix" })]);
+    renderLibrary("/library");
+    await screen.findByRole("heading", { name: "Shared by others" });
+    expect(screen.getByRole("link", { name: /Party mix/ })).toBeTruthy();
+
+    cleanup();
+    stubPlaylists([playlist(1, { name: "Chill" })], []);
+    renderLibrary("/library");
+    await screen.findByRole("link", { name: /Chill/ });
+    expect(screen.queryByRole("heading", { name: "Shared by others" })).toBeNull();
+  });
+
+  it("filters playlist names case- and accent-insensitively", async () => {
+    stubPlaylists([playlist(1, { name: "Café Chill" }), playlist(2, { name: "Rock" })], []);
+    renderLibrary("/library");
+    await screen.findByRole("link", { name: /Café Chill/ });
+    fireEvent.change(screen.getByLabelText("Filter"), { target: { value: "cafe" } });
+    expect(screen.getByRole("link", { name: /Café Chill/ })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Rock/ })).toBeNull();
+  });
+
+  it("renders album covers with title, artist and year and filters them", async () => {
+    mockFetch({
+      "GET /api/albums": () => [
+        album(1, { title: "Abbey Road", artist: { id: 2, name: "The Beatles" } }),
+        album(2, { title: "The Wall", artist: { id: 3, name: "Pink Floyd" } }),
+      ],
+    });
+    renderLibrary("/library/albums");
+    await screen.findByRole("link", { name: /Abbey Road/ });
+    expect(screen.getByText("The Beatles · 2020")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Filter"), { target: { value: "beatles" } });
+    expect(screen.getByRole("link", { name: /Abbey Road/ })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /The Wall/ })).toBeNull();
+  });
+
+  it("shows the tabs and buttons in German", async () => {
+    stubPlaylists([playlist(1, { name: "Chill" })], [playlist(2, { name: "Party mix" })]);
+    useLocale.setState({ locale: "de" });
+    renderLibrary("/library");
+    await screen.findByRole("link", { name: /Chill/ });
+    expect(screen.getByRole("link", { name: "Favoriten" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Alle Titel" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Neue Playlist" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Von anderen geteilt" })).toBeTruthy();
+  });
+});
+
+describe("ArtistsTab", () => {
+  it("sorted by track count shows the artist with more tracks first", async () => {
+    mockFetch({
+      "GET /api/artists": () => [artist(1, "Zebra", 10), artist(2, "Apple", 3)],
+    });
+    renderLibrary("/library/artists");
+    await screen.findByRole("link", { name: /Apple/ });
+    const links = screen.getAllByRole("link").filter((link) => /Zebra|Apple/.test(link.textContent ?? ""));
+    expect(links[0]?.textContent).toContain("Apple");
+
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "track_count" } });
+    const sorted = screen.getAllByRole("link").filter((link) => /Zebra|Apple/.test(link.textContent ?? ""));
+    expect(sorted[0]?.textContent).toContain("Zebra");
+    expect(sorted[0]?.getAttribute("href")).toBe("/artists/1");
+  });
+});
+
+describe("LikedTab", () => {
+  it("filters liked songs by title, artist and album", async () => {
+    mockFetch({
+      "GET /api/likes": () => [
+        track(1, { title: "Beyoncé", artist: { id: 2, name: "Beyoncé" } }),
+        track(2, { title: "Rolling in the Deep", artist: { id: 3, name: "Adele" } }),
+      ],
+    });
+    renderLibrary("/library/liked");
+    await screen.findAllByText("Beyoncé");
+    fireEvent.change(screen.getByLabelText("Filter"), { target: { value: "ad" } });
+    expect(screen.getByText("Rolling in the Deep")).toBeTruthy();
+    expect(screen.queryAllByText("Beyoncé")).toHaveLength(0);
+  });
+});
+
+describe("PlaylistCover", () => {
+  it("renders a 2x2 collage of four images", () => {
+    renderWithProviders(
+      <PlaylistCover playlist={playlist(1, { cover_youtube_ids: ["a", "b", "c", "d"] })} size={160} />,
+    );
+    expect(document.querySelectorAll("img")).toHaveLength(4);
+    expect(document.querySelector("img")?.getAttribute("src")).toBe("/api/covers/a?size=120");
+  });
+
+  it("renders the first cover full size when there are fewer than four ids", () => {
+    renderWithProviders(<PlaylistCover playlist={playlist(1, { cover_youtube_ids: ["a"] })} size={160} />);
+    const images = document.querySelectorAll("img");
+    expect(images).toHaveLength(1);
+    expect(images[0]?.getAttribute("src")).toBe("/api/covers/a?size=600");
+  });
+
+  it("renders one image with the cover URL when there is a custom cover", () => {
+    renderWithProviders(
+      <PlaylistCover playlist={playlist(1, { has_custom_cover: true, updated_at: "2026-03-04T05:06:07Z" })} size={160} />,
+    );
+    const images = document.querySelectorAll("img");
+    expect(images).toHaveLength(1);
+    expect(images[0]?.getAttribute("src")).toBe("/api/playlists/1/cover?v=2026-03-04T05:06:07Z");
+  });
+
+  it("renders a placeholder without covers", () => {
+    renderWithProviders(<PlaylistCover playlist={playlist(1)} size={160} />);
+    expect(document.querySelectorAll("img")).toHaveLength(0);
+  });
+});
+
+describe("Sidebar playlists", () => {
+  it("lists the library playlists and links to them", async () => {
+    mockFetch({
+      "GET /api/auth/me": () => me(),
+      "GET /api/playlists": () => [playlist(7, { name: "Road trip" })],
+    });
+    renderWithProviders(<Sidebar />, { route: "/" });
+    const link = await screen.findByRole("link", { name: /Road trip/ });
+    expect(link.getAttribute("href")).toBe("/playlists/7");
+    expect(screen.getByText("Playlists")).toBeTruthy();
+  });
+});
+
+function NewPlaylistHarness() {
+  const location = useLocation();
+  return (
+    <>
+      <NewPlaylistDialog open onClose={() => {}} />
+      <div data-testid="location">{location.pathname}</div>
+    </>
+  );
+}
+
+describe("NewPlaylistDialog", () => {
+  it("posts the name and navigates to the new playlist", async () => {
+    let postedBody: unknown = null;
+    mockFetch({
+      "POST /api/playlists": (init) => {
+        postedBody = JSON.parse(String(init?.body));
+        return playlist(9, { name: "My mix" });
+      },
+    });
+    renderWithProviders(<NewPlaylistHarness />, { route: "/library" });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "My mix" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await screen.findByTestId("location");
+    expect(postedBody).toEqual({ name: "My mix" });
+    expect(screen.getByTestId("location").textContent).toBe("/playlists/9");
+  });
+});

@@ -50,7 +50,8 @@ const messages = defineMessages({
 
 type TrackSort = "added_at" | "title" | "artist" | "album" | "duration";
 
-export function AllTracksPage() {
+/** Content of the library "All tracks" tab: server-side sorted track list with infinite scroll. */
+export function TracksTab() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const [sort, setSort] = useState<TrackSort>("added_at");
