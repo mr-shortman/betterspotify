@@ -59,13 +59,14 @@ const messages = defineMessages({
 });
 
 /** Opens the menu on mount (used for the right-click context menu, which has no visible trigger). */
-function AutoOpenTrigger({ onClick }: { onClick: () => void }) {
+function AutoOpenTrigger({ onClick, onOpened }: { onClick: () => void; onOpened: () => void }) {
   const ref = useRef<HTMLButtonElement>(null);
   const clicked = useRef(false);
   useEffect(() => {
     if (clicked.current) return;
     clicked.current = true;
     ref.current?.click();
+    onOpened();
   });
   return (
     <button ref={ref} type="button" onClick={onClick} tabIndex={-1} aria-hidden="true" className="h-0 w-0 border-0 p-0" />
@@ -110,6 +111,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   const deleting = useRef(false);
   const anchorRef = useRef<HTMLDivElement>(null);
   const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
+  const [openTick, setOpenTick] = useState(0);
 
   const ready = track.status === "ready";
   const album = track.album;
@@ -162,9 +164,9 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       onSelect: () => window.open(`https://www.youtube.com/watch?v=${track.youtube_id}`, "_blank", "noopener,noreferrer"),
     },
     ...(extraItems ?? []),
-    { separator: true },
     ...(track.can_delete
-      ? [
+      ? ([
+          { separator: true },
           {
             label: t("delete"),
             icon: <Trash2 size={16} aria-hidden="true" />,
@@ -174,7 +176,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
               setConfirmOpen(true);
             },
           },
-        ]
+        ] satisfies MenuItem[])
       : []),
   ];
 
@@ -186,12 +188,14 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
     const menu = anchorRef.current?.querySelector<HTMLElement>('[role="menu"]');
     if (!menu) return;
     const rect = menu.getBoundingClientRect();
-    const width = rect.width || menu.offsetWidth;
+    const availableWidth = Math.max(0, window.innerWidth - VIEWPORT_MARGIN * 2);
+    if (rect.width > availableWidth) menu.style.maxWidth = `${availableWidth}px`;
+    const width = Math.min(rect.width || menu.offsetWidth, availableWidth);
     const height = rect.height || menu.offsetHeight;
     if (width <= 0 || height <= 0) return;
     if (measuredSize?.width === width && measuredSize?.height === height) return;
     setMeasuredSize({ width, height });
-  }, [contextPoint, measuredSize]);
+  }, [contextPoint, openTick, measuredSize]);
 
   const fallbackSize = estimateMenuSize(items);
   const menuWidth = measuredSize?.width ?? fallbackSize.width;
@@ -264,7 +268,13 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
             style={{ left: clampedLeft, top: clampedTop }}
             data-testid="track-context-menu"
           >
-            <Menu key={contextPoint.seq} trigger={(props) => <AutoOpenTrigger onClick={props.onClick} />} items={items} />
+            <Menu
+              key={contextPoint.seq}
+              trigger={(props) => (
+                <AutoOpenTrigger onClick={props.onClick} onOpened={() => setOpenTick((tick) => tick + 1)} />
+              )}
+              items={items}
+            />
           </div>,
           document.body,
         )}

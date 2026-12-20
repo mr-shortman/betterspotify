@@ -108,6 +108,7 @@ describe("TrackMenu", () => {
     openMenu();
     expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Go to album" })).toBeNull();
+    expect(screen.queryByRole("separator")).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Go to artist" })).toBeTruthy();
   });
 
@@ -160,7 +161,10 @@ describe("TrackMenu", () => {
 
   it("shows the extra items before the separator", () => {
     renderWithProviders(
-      <TrackMenu track={track()} extraItems={[{ label: "Remove from this playlist", onSelect: () => {} }]} />,
+      <TrackMenu
+        track={track({ can_delete: true })}
+        extraItems={[{ label: "Remove from this playlist", onSelect: () => {} }]}
+      />,
     );
     openMenu();
     expect(screen.getByRole("menuitem", { name: "Remove from this playlist" })).toBeTruthy();
@@ -331,6 +335,27 @@ describe("AddToPlaylistDialog", () => {
     expect(bodies).toEqual([{ name: "Fresh" }]);
   });
 
+  it("sends only one create request when Enter is pressed twice while pending", async () => {
+    let creates = 0;
+    mockFetch({
+      "GET /api/playlists": () => [],
+      "POST /api/playlists": () => {
+        creates += 1;
+        return new Promise<Response>(() => {});
+      },
+    });
+    renderWithProviders(<TrackMenu track={track()} />);
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to playlist" }));
+    const input = await screen.findByLabelText("New playlist");
+    fireEvent.change(input, { target: { value: "Fresh" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(creates).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(creates).toBe(1);
+  });
+
   it("clears a stale add error when reopened", async () => {
     mockFetch({
       "GET /api/playlists": () => [playlist()],
@@ -419,6 +444,64 @@ describe("context menu", () => {
     expect(left).toBeLessThanOrEqual(window.innerWidth);
     expect(top).toBeGreaterThanOrEqual(0);
     expect(top).toBeLessThanOrEqual(window.innerHeight - 176);
+  });
+
+  it("measures the rendered menu and clamps a wide, tall context menu inside the viewport", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute("role") === "menu") {
+        return {
+          x: 0,
+          y: 0,
+          width: 260,
+          height: 400,
+          top: 0,
+          left: 0,
+          right: 260,
+          bottom: 400,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    renderWithProviders(<TrackTable tracks={[track()]} onPlay={vi.fn()} />);
+    const row = screen.getByText("Song A").closest("tr")!;
+    fireEvent.contextMenu(row, { clientX: 10, clientY: window.innerHeight - 10 });
+    await screen.findByRole("menu");
+    const anchor = screen.getByTestId("track-context-menu");
+    await waitFor(() => expect(parseFloat(anchor.style.left)).toBeGreaterThanOrEqual(260 + 8));
+    const left = parseFloat(anchor.style.left);
+    const top = parseFloat(anchor.style.top);
+    expect(left).toBeLessThanOrEqual(window.innerWidth - 8);
+    expect(top).toBeGreaterThanOrEqual(8);
+    expect(top).toBeLessThanOrEqual(window.innerHeight - 400 - 8);
+  });
+
+  it("caps a context menu wider than the viewport to the viewport width", async () => {
+    const wide = window.innerWidth + 200;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute("role") === "menu") {
+        return {
+          x: 0,
+          y: 0,
+          width: wide,
+          height: 200,
+          top: 0,
+          left: 0,
+          right: wide,
+          bottom: 200,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    renderWithProviders(<TrackTable tracks={[track()]} onPlay={vi.fn()} />);
+    const row = screen.getByText("Song A").closest("tr")!;
+    fireEvent.contextMenu(row, { clientX: 10, clientY: 100 });
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => expect(menu.style.maxWidth).toBe(`${window.innerWidth - 16}px`));
+    const anchor = screen.getByTestId("track-context-menu");
+    expect(parseFloat(anchor.style.left)).toBeGreaterThanOrEqual(window.innerWidth - 8);
+    expect(parseFloat(anchor.style.left)).toBeLessThanOrEqual(window.innerWidth - 8);
   });
 
   it("includes caller extra items in the context menu", async () => {

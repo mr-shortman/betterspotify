@@ -1,6 +1,6 @@
 # 031 Frontend: track context menu, like, edit, delete, add to playlist
 
-Status: rework
+Status: in review
 Depends on: 022, 023, 027, 030
 Milestone: M2
 
@@ -142,6 +142,14 @@ estimated menu size), `frontend/src/tracks/EditTrackDialog.tsx` and `frontend/sr
 mutations when opening), and `frontend/src/tracks/TrackMenu.test.tsx` (extra items in context menu, custom
 `renderActions` context, bottom-left viewport clamp, stale edit/add errors). `scripts/check.sh` green.
 
+### Rework 2
+
+Changed `frontend/src/tracks/TrackMenu.tsx` (notify `TrackMenu` when `AutoOpenTrigger` opens the menu so the layout effect
+measures the actual `[role="menu"]`, cap menus wider than the viewport to `innerWidth - 16`, only include the separator
+with Delete), `frontend/src/tracks/AddToPlaylistDialog.tsx` (guard `createAndAdd` against pending mutations and re-entry)
+and `frontend/src/tracks/TrackMenu.test.tsx` (wide/tall clamp test, viewport-width cap test, no-separator assertion,
+extra-items test with deletable track, double-Enter pending test). `scripts/check.sh` green.
+
 ## Review
 
 ### Round 1 (DeepSeek, 2026-12-20)
@@ -177,7 +185,7 @@ Checks: `scripts/check.sh` green; backend 339 passed (1 deselected), frontend 10
 Round 1 fixes verified: `extraItems`/`TrackActionsContext` work for right-click, dialogs reset stale errors. The context
 menu clamp is still incomplete (finding below).
 
-- [ ] `frontend/src/tracks/TrackMenu.tsx:181-198` `useLayoutEffect` / `measuredSize`: the measurement effect only runs
+- [x] `frontend/src/tracks/TrackMenu.tsx:181-198` `useLayoutEffect` / `measuredSize`: the measurement effect only runs
   when `TrackMenu` re-renders with changed `[contextPoint, measuredSize]`. The dropdown is opened by state inside `Menu`
   (`AutoOpenTrigger` clicks the hidden trigger in a passive effect), which re-renders `Menu` but not `TrackMenu`, so the
   layout effect never sees `[role="menu"]` and `measuredSize` stays `null`. Clamping therefore always uses the guessed
@@ -188,13 +196,18 @@ menu clamp is still incomplete (finding below).
   so the layout effect runs with the dropdown already in the DOM, or observe the portal subtree with a MutationObserver),
   and the menu is capped to the viewport width if it is wider than `innerWidth - 16`. Add a test that mocks the menu's
   `getBoundingClientRect` to a wide/tall rect (e.g. 260×400), right-clicks at `(10, innerHeight - 10)`, and asserts
-  `left >= 260 + 8` and `top <= innerHeight - 400 - 8`.
-- [ ] `frontend/src/tracks/TrackMenu.tsx:165` `items`: `{ separator: true }` is always included even when
+  `left >= 260 + 8` and `top <= innerHeight - 400 - 8`. — `AutoOpenTrigger` now calls `onOpened` to bump an `openTick`
+  state so `TrackMenu` re-renders with the dropdown in the DOM, the layout effect measures the real rect and caps wide
+  menus with `max-width: innerWidth - 16`; wide/tall clamp and viewport-cap tests added.
+- [x] `frontend/src/tracks/TrackMenu.tsx:165` `items`: `{ separator: true }` is always included even when
   `track.can_delete` is false, so every non-deletable track's menu ends with a dangling divider. Expected: the separator
   is only rendered when the Delete item (or another item after it) is present; add an assertion in "hides Delete without
-  can_delete" that `queryByRole("separator")` is `null`.
-- [ ] `frontend/src/tracks/AddToPlaylistDialog.tsx:74-79,116-120` `createAndAdd` / Enter handler: pressing Enter in the
+  can_delete" that `queryByRole("separator")` is `null`. — The separator is now part of the `track.can_delete` branch,
+  the hides-Delete test asserts no separator and the extra-items test uses a deletable track.
+- [x] `frontend/src/tracks/AddToPlaylistDialog.tsx:74-79,116-120` `createAndAdd` / Enter handler: pressing Enter in the
   "New playlist" input calls `createAndAdd()` without checking `create.isPending` / `add.isPending` (the Create button is
   disabled while pending, but the key handler is not). Pressing Enter twice quickly creates two playlists. Expected:
   `createAndAdd` returns early when `create.isPending || add.isPending`; add a test with a pending `POST /api/playlists`
-  response where two Enter presses send exactly one `POST /api/playlists`.
+  response where two Enter presses send exactly one `POST /api/playlists`. — `createAndAdd` now returns early for
+  pending mutations and an in-flight ref guard, reset on open/create error/add settle; a double-Enter pending test was
+  added.

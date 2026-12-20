@@ -1,5 +1,5 @@
 /** Dialog that lists the library playlists and adds a track to the chosen one, or to a new playlist. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -45,11 +45,13 @@ export function AddToPlaylistDialog({ open, onClose, track }: AddToPlaylistDialo
   const add = useAddToPlaylist();
   const create = useCreatePlaylist();
   const [newName, setNewName] = useState("");
+  const creating = useRef(false);
 
   useEffect(() => {
     if (!open) return;
     add.reset();
     create.reset();
+    creating.current = false;
     setNewName("");
   }, [open]);
 
@@ -67,14 +69,24 @@ export function AddToPlaylistDialog({ open, onClose, track }: AddToPlaylistDialo
           show(result.skipped > 0 ? t("alreadyIn", { name: playlist.name }) : t("added", { name: playlist.name }));
           onClose();
         },
+        onSettled: () => {
+          creating.current = false;
+        },
       },
     );
   }
 
   function createAndAdd() {
+    if (creating.current || create.isPending || add.isPending) return;
     const name = newName.trim();
     if (name === "") return;
-    create.mutate(name, { onSuccess: (playlist) => addTo(playlist) });
+    creating.current = true;
+    create.mutate(name, {
+      onSuccess: (playlist) => addTo(playlist),
+      onError: () => {
+        creating.current = false;
+      },
+    });
   }
 
   const error = add.error ?? create.error;
