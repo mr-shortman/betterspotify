@@ -1,6 +1,6 @@
 # 007 Media processing with ffmpeg
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M1
 
@@ -117,4 +117,10 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 126 passed, frontend 5 passed
+
+No findings. All acceptance criteria are met and proven by `backend/tests/test_media.py`; the ffmpeg/ffprobe wrappers
+match SPEC §3.3 (AAC remux vs 160k AAC transcode, `+faststart`, `.part` + `os.replace`, loudnorm `input_i` with
+`-inf` → -70.0, centered 600/120 covers) and the reported `probe_audio` `-show_entries` adjustment is a minimal,
+sensible deviation to fill `AudioInfo`. Only the named files were added, no dependencies or existing tests touched.
