@@ -1,6 +1,6 @@
 # 009 Event bus and SSE endpoint
 
-Status: in review
+Status: done
 Depends on: 003
 Milestone: M1
 
@@ -126,4 +126,5 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2025-12-20)
+Checks: scripts/check.sh green, backend 165 passed (1 deselected network), frontend 5 passed, ruff/mypy/tsc/build clean
