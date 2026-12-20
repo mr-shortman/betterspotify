@@ -1,6 +1,6 @@
 # 047 PWA: manifest, service worker, share target
 
-Status: open
+Status: in review
 Depends on: 046, 022
 Milestone: M3
 
@@ -43,14 +43,14 @@ betterspotify is installable as a PWA (manifest, icons, service worker with an o
 
 ## Acceptance criteria
 
-- [ ] `pnpm build` produces `dist/manifest.webmanifest` (with `share_target` and three icons) and `dist/sw.js`
-- [ ] `extractYoutubeUrl({url: "", text: "Check this https://youtu.be/dQw4w9WgXcQ.", title: ""})` →
+- [x] `pnpm build` produces `dist/manifest.webmanifest` (with `share_target` and three icons) and `dist/sw.js`
+- [x] `extractYoutubeUrl({url: "", text: "Check this https://youtu.be/dQw4w9WgXcQ.", title: ""})` →
       `https://youtu.be/dQw4w9WgXcQ`; `{url: "https://www.youtube.com/watch?v=x", text: "…"}` → the `url` value; nothing →
       null
-- [ ] `/share?text=…youtu.be…` navigates to `/import?url=…` (replace)
-- [ ] `GET /sw.js` from the backend serving a built `dist` returns the file with `Cache-Control: no-cache`
-- [ ] Texts in both languages
-- [ ] `scripts/check.sh` green
+- [x] `/share?text=…youtu.be…` navigates to `/import?url=…` (replace)
+- [x] `GET /sw.js` from the backend serving a built `dist` returns the file with `Cache-Control: no-cache`
+- [x] Texts in both languages
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -66,6 +66,39 @@ scripts/check.sh
 ## Report
 
 (written by the implementer)
+
+### Changed files
+
+- `frontend/vite.config.ts`: `VitePWA` with generateSW/autoUpdate, manifest (icons, share_target) and Workbox config.
+- `frontend/index.html`: apple-touch-icon link and the two apple-mobile-web-app meta tags.
+- `frontend/src/share/extractYoutubeUrl.ts` (new): first YouTube URL from `url`, then `text`, then `title`, trailing
+  punctuation stripped.
+- `frontend/src/share/SharePage.tsx` (new): navigates to `/import?url=…` (replace) or shows a message with a link to
+  `/import`.
+- `frontend/src/routes.tsx`: `/share` route inside `AuthGate` (so logged-out users return via `next`).
+- `frontend/src/share/share.test.ts` (new): unit tests for `extractYoutubeUrl` and component tests for the
+  navigation and the no-link message.
+- `backend/src/betterspotify/main.py`: `_mount_frontend` serves `sw.js` and `registerSW.js` with
+  `Cache-Control: no-cache` (the header was missing; the one allowed backend change).
+- `backend/tests/test_spa.py`: assertions for the `no-cache` header on `sw.js`/`registerSW.js` and its absence on
+  other files.
+
+### Check commands
+
+- `scripts/check.sh`: green — backend 98 passed, mypy clean, ruff clean, frontend typecheck clean, frontend 278
+  passed, frontend build ok.
+
+### Acceptance criteria
+
+- All met; see the checked boxes. The build produces `dist/manifest.webmanifest` (share_target, three icons) and
+  `dist/sw.js` + `dist/registerSW.js` (injected into `dist/index.html`). The `no-cache` header was verified against a
+  built `dist` served by the backend before the change was made.
+
+### Deviations and open questions
+
+- `share.test.ts` is a `.ts` file as the task lists it, so it uses `createElement` instead of JSX (`.tsx` would have
+  been the idiomatic choice; kept the listed filename).
+- No other deviations; `vite-plugin-pwa` was already in `frontend/package.json` devDependencies, no dependency change.
 
 ## Review
 

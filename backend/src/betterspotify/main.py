@@ -49,7 +49,9 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
             raise HTTPException(status_code=404)
         candidate = (dist / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(dist.resolve()):
-            return FileResponse(candidate)
+            # Service worker and its registration must always be revalidated (SPEC §6.4).
+            headers = {"Cache-Control": "no-cache"} if path in ("sw.js", "registerSW.js") else None
+            return FileResponse(candidate, headers=headers)
         return FileResponse(dist / "index.html")
 
 
