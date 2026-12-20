@@ -1,6 +1,6 @@
 # 034 Frontend: artist and album pages, rename and merge artists
 
-Status: rework
+Status: done
 Depends on: 033
 Milestone: M2
 
@@ -113,3 +113,14 @@ Checks: `scripts/check.sh` green — backend 339 passed (1 deselected), ruff/myp
 - [x] `frontend/src/artists/MergeArtistDialog.tsx:69-72` `merge.onSuccess`: same issue — navigates to the target artist without calling `onClose()`, so the merge dialog stays open over the target artist page (with `mergeOpen` still true in the mounted `ArtistPage`). Expected: the dialog closes after the merge and navigation. Fix: call `onClose()` in `onSuccess`; extend the merge test to assert `screen.queryByRole("dialog")` is null after the target artist heading appears. — Fixed: `onSuccess` now calls `onClose()`; the merge test asserts no dialog remains after the target heading appears.
 - [x] `frontend/src/artists/RenameArtistDialog.tsx:46-50` open `useEffect`: it resets `name` and `conflict` but not the mutation state. After a rename fails with 409 `artist_exists`, closing the dialog (Cancel) and reopening Rename shows the stale red alert "An artist with this name already exists." before the user has done anything, because `rename.error` is still set (`rename.isPending`/error persist while the always-mounted component is closed). Expected: reopening the dialog shows a clean form without an error. Fix: call `rename.reset(); merge.reset();` in the open effect; add a test that triggers the 409, cancels, reopens Rename and asserts no `role="alert"` is present. — Fixed: the open effect now calls `rename.reset()` and `merge.reset()`; a new test triggers the 409, cancels, reopens and asserts no alert and the original name.
 - [x] `frontend/src/albums/AlbumPage.tsx:82` header `Cover`: `className="h-48 w-48 shrink-0"` renders 12rem = 192 px, but the task requires a 200 px cover ("Album page: `Cover` 200 px from `cover_youtube_id`"), as on the playlist page (`PlaylistCover size={200}`). Expected: the album cover is 200×200 px. Fix: use `h-[200px] w-[200px]` (or `style={{ width: 200, height: 200 }}`) so the rendered size is exactly 200 px. — Fixed: the cover uses `h-[200px] w-[200px]`, so it renders exactly 200 px.
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: `scripts/check.sh` green — backend 339 passed (1 deselected), ruff/mypy clean; frontend 152 passed (21 files), typecheck and build ok.
+
+All round-1 findings verified fixed:
+- `RenameArtistDialog.tsx` `merge.onSuccess` calls `onClose()` before navigating; the 409 test asserts no dialog remains on the target page.
+- `MergeArtistDialog.tsx` `onSuccess` calls `onClose()` before navigating; the merge test asserts no dialog remains.
+- `RenameArtistDialog.tsx` open effect resets `name`, `conflict`, `rename` and `merge`; the new cancel/reopen test asserts no alert and the original name.
+- `AlbumPage.tsx` cover uses `h-[200px] w-[200px]` (200 px).
+
+No new findings. All acceptance criteria met.
