@@ -1,6 +1,6 @@
 # 036 Frontend: remember playback state, record plays, volume normalization
 
-Status: in review
+Status: done
 Depends on: 035, 030
 Milestone: M2
 
@@ -127,4 +127,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 339 passed, frontend 205 passed (26 files), build green
+No findings. All acceptance criteria are met and covered by tests; the reported deviations (`.tsx` test files, additive engine tests, normalization setting store, lenient PUT response handling) are acceptable.
