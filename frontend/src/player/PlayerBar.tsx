@@ -89,7 +89,7 @@ export function PlayerBar() {
   }
 
   return (
-    <div className="flex h-full items-center gap-4 px-4">
+    <div className="hidden h-full items-center gap-4 px-4 md:flex">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {track && (
           <>

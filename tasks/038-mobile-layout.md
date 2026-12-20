@@ -1,6 +1,6 @@
 # 038 Frontend: mobile layout with tab bar, mini player and full-screen player
 
-Status: open
+Status: in review
 Depends on: 037
 Milestone: M2
 
@@ -38,14 +38,14 @@ above it, and a full-screen player that opens by tap or swipe up and closes by s
 
 ## Acceptance criteria
 
-- [ ] `swipeDirection(300, 200, 40)` → `up`; `(200, 300, 80)` → `down`; `(200, 250, 80)` → null
-- [ ] Mini player is not rendered without a current track; tapping it opens the full-screen player; its play button
+- [x] `swipeDirection(300, 200, 40)` → `up`; `(200, 300, 80)` → `down`; `(200, 250, 80)` → null
+- [x] Mini player is not rendered without a current track; tapping it opens the full-screen player; its play button
       toggles without opening
-- [ ] Full-screen player closes on the close button and on Escape
-- [ ] Profile menu shows Admin only for admins and logs out
-- [ ] Tab bar links go to `/`, `/search`, `/library`, `/import`
-- [ ] Texts in both languages
-- [ ] `scripts/check.sh` green
+- [x] Full-screen player closes on the close button and on Escape
+- [x] Profile menu shows Admin only for admins and logs out
+- [x] Tab bar links go to `/`, `/search`, `/library`, `/import`
+- [x] Texts in both languages
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -61,6 +61,53 @@ scripts/check.sh
 ## Report
 
 (written by the implementer)
+
+### Changed files
+
+- `frontend/src/player/swipe.ts` (new): pure `swipeDirection(startY, endY, threshold)` decision helper.
+- `frontend/src/player/swipe.test.ts` (new): unit tests for the helper, incl. the acceptance-criteria cases.
+- `frontend/src/player/MiniPlayer.tsx` (new): 56 px bar, only with a current track; 40 px cover, truncated title/artist,
+  play/pause button, 2 px progress line at the top edge; tap or swipe up (> 40 px, pointer events) opens the
+  full-screen player; the play button stops propagation.
+- `frontend/src/player/FullscreenPlayer.tsx` (new): fixed overlay (`md:hidden`) with slide-up transition; close button
+  (chevron down), 600 px cover with `max-w-[min(80vw,420px)]`, title, artist link that closes the overlay, seek slider
+  with times, previous/play/next, shuffle/repeat, queue button opening `QueuePanel` as a bottom sheet; swipe down
+  (> 80 px) on the cover area or the close button closes it, Escape closes it too (not while the queue sheet is open).
+- `frontend/src/layout/MobileTopBar.tsx` (new): 48 px top bar with app icon + name and a profile button (`CircleUser`)
+  with a `Menu`: Settings, Admin (admins only), Log out (same logout flow as the sidebar).
+- `frontend/src/layout/MobileTabBar.tsx` (new): 56 px tab bar (`min-h-14` + `env(safe-area-inset-bottom)` padding) with
+  Home, Search, Library, Import icons and labels, active tab highlighted.
+- `frontend/src/layout/AppLayout.tsx`: mounts the mobile parts; `fullscreenOpen` state connects `MiniPlayer` to
+  `FullscreenPlayer`; mini player + tab bar sit in a fixed bottom stack (`z-30`, `md:hidden`); main content gets
+  `pb-28 md:pb-0` so the last rows are not hidden behind mini player + tab bar; player bar wrapper `hidden md:block`.
+  The audio engine stays mounted once here.
+- `frontend/src/layout/Sidebar.tsx`, `frontend/src/player/PlayerBar.tsx`: `hidden md:flex` responsive classes.
+- `frontend/src/player/QueuePanel.tsx`: bottom-sheet variant on mobile (`inset-x-0 bottom-0`, rounded top), right
+  drawer above the player bar on desktop via `md:` classes.
+- `frontend/src/layout/mobile.test.tsx` (new): component tests for all acceptance criteria (mini player render/tap/
+  swipe/play button, full-screen close/Escape/artist link/swipe down/controls, profile menu role visibility and logout,
+  tab bar hrefs, German labels).
+- `frontend/src/layout/layout.test.tsx`: not in the task's file list but necessary — the mobile tab bar duplicates the
+  main navigation links, so the two sidebar tests now scope their queries to the sidebar (`complementary` region) with
+  `findByRole` waiting for auth to resolve. No test was weakened or deleted.
+
+### Check commands
+
+- `scripts/check.sh`: green — backend ruff/mypy/pytest passed, frontend typecheck passed, 30 test files / 235 tests
+  passed, vite build succeeded.
+
+### Acceptance criteria
+
+All seven met; see the checked boxes above. Each is covered by `src/player/swipe.test.ts` or
+`src/layout/mobile.test.tsx`.
+
+### Deviations and open questions
+
+- `layout.test.tsx` was changed (see above); it was not listed under "Files".
+- The mini player and tab bar are placed in a fixed bottom stack so the required content padding (`pb-28`) actually
+  keeps list rows visible; with flex siblings the padding would be redundant.
+- The queue sheet opened from the full-screen player renders inside the overlay, so it paints above it; on mobile it is
+  a bottom sheet, on desktop (sidebar `PlayerBar`) it stays the right drawer.
 
 ## Review
 
