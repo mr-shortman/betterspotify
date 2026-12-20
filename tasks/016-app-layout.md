@@ -1,0 +1,67 @@
+# 016 Frontend: desktop layout, navigation, UI primitives
+
+Status: open
+Depends on: 015
+Milestone: M1
+
+## Goal
+
+Logged-in users see the desktop layout of SPEC §6.1: sidebar left, content in the middle, a fixed slot for the player bar
+at the bottom. Shared UI primitives (button, dialog, menu, spinner) exist for all later tasks.
+
+## Background
+
+- SPEC §6.1 and §7.2. Routes of later tasks already exist and show a "coming soon" page until their task replaces them:
+  `/` (Home), `/search`, `/library/:tab?`, `/import`, `/settings`, `/admin` (admin only: non-admins are redirected to `/`).
+- Sidebar: app name + icon; nav links Home, Search, Library, Import (lucide icons `Home`, `Search`, `Library`,
+  `Download`); bottom: Settings, Admin (only `role === "admin"`), Log out. Active link highlighted (`NavLink`).
+  A section "Playlists" is added by task 032.
+- Log out: `POST /api/auth/logout`, `queryClient.clear()`, navigate to `/login`.
+- Player slot: `<div id="player-bar">` area, 80 px high, empty until task 021.
+- The mobile layout comes in task 038; until then the same layout is used on small screens.
+- Dialog: modal with backdrop, closes on Escape and backdrop click, focus moves into the dialog and back to the trigger,
+  `role="dialog"`, `aria-modal`, title. Menu: button opens a popover list, closes on Escape/outside click/selection,
+  keyboard up/down.
+
+## Files
+
+- `frontend/src/ui/Button.tsx` (new): `Button` with variants `primary | secondary | ghost | danger`, sizes `sm | md`,
+  `IconButton` (icon only, required `label` used as `aria-label` and `title`)
+- `frontend/src/ui/Dialog.tsx` (new): `Dialog({open, onClose, title, children, footer?})`, `ConfirmDialog({open, title,
+  message, confirmLabel, danger?, onConfirm, onClose})`
+- `frontend/src/ui/Menu.tsx` (new): `Menu({trigger: (props) => ReactNode, items: MenuItem[]})` with
+  `MenuItem = {label, icon?, onSelect, danger?, disabled?} | {separator: true}`
+- `frontend/src/ui/Spinner.tsx` (new)
+- `frontend/src/layout/AppLayout.tsx`, `frontend/src/layout/Sidebar.tsx` (new)
+- `frontend/src/pages/ComingSoon.tsx` (new), `frontend/src/pages/Placeholder.tsx` (delete)
+- `frontend/src/routes.tsx`: protected routes inside `AppLayout`, admin guard for `/admin`
+- `frontend/src/ui/ui.test.tsx`, `frontend/src/layout/layout.test.tsx` (new)
+
+## Acceptance criteria
+
+- [ ] Sidebar shows Home, Search, Library, Import, Settings, Log out; Admin only for an admin `me`
+- [ ] A user navigating to `/admin` ends on `/`
+- [ ] Clicking Log out calls `POST /api/auth/logout` and shows the login route
+- [ ] `Dialog` closes on Escape and backdrop click, not on a click inside; `ConfirmDialog` calls `onConfirm` once
+- [ ] `Menu` opens on click, selecting an item calls `onSelect` and closes the menu, Escape closes it
+- [ ] Labels in English and German
+- [ ] `scripts/check.sh` green
+
+## Check commands
+
+```sh
+scripts/check.sh
+```
+
+## Do not
+
+- No UI component library (Radix, Headless UI …): not a dependency.
+- No mobile tab bar yet (task 038).
+
+## Report
+
+(written by the implementer)
+
+## Review
+
+(written by the reviewer)

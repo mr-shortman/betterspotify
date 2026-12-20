@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+/* Dark is the default; the light theme sets class "light" on <html> (settings task). */
+@custom-variant light (&:where(.light, .light *));
+
+@theme {
+  --color-surface: #121212;
+  --color-surface-raised: #1e1e1e;
+  --color-surface-hover: #2a2a2a;
+  --color-text: #f5f5f5;
+  --color-text-muted: #a3a3a3;
+  --color-accent: #1db954;
+}
+
+html.light {
+  --color-surface: #ffffff;
+  --color-surface-raised: #f4f4f5;
+  --color-surface-hover: #e4e4e7;
+  --color-text: #18181b;
+  --color-text-muted: #52525b;
+}
+
+body {
+  @apply bg-surface text-text antialiased;
+}

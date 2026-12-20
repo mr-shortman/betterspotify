@@ -1,0 +1,284 @@
+/** API types. Mirror of SPEC appendix B; change both together. Timestamps are ISO 8601 UTC strings. */
+
+export type Role = "admin" | "user";
+export type Locale = "en" | "de";
+export type Theme = "dark" | "light";
+export type TrackStatus = "pending" | "downloading" | "processing" | "ready" | "failed";
+export type Visibility = "private" | "shared" | "collaborative";
+export type JobStatus = "queued" | "running" | "done" | "failed";
+export type JobItemStatus = "queued" | "downloading" | "processing" | "done" | "reused" | "failed" | "skipped";
+export type RepeatMode = "off" | "all" | "one";
+export type ContextType = "playlist" | "album" | "artist" | "liked" | "tracks" | "search";
+
+export interface UserRef {
+  id: number;
+  username: string;
+}
+
+export interface User extends UserRef {
+  role: Role;
+  created_at: string;
+}
+
+export interface Me extends User {
+  locale: Locale | null;
+  theme: Theme;
+  normalize_volume: boolean;
+}
+
+export interface ArtistRef {
+  id: number;
+  name: string;
+}
+
+export interface AlbumRef {
+  id: number;
+  title: string;
+}
+
+export interface Track {
+  id: number;
+  youtube_id: string;
+  title: string;
+  artist: ArtistRef;
+  album: AlbumRef | null;
+  year: number | null;
+  duration_s: number | null;
+  status: TrackStatus;
+  error_code: string | null;
+  error: string | null;
+  has_cover: boolean;
+  gain_db: number | null;
+  added_by: UserRef | null;
+  added_at: string;
+  liked: boolean;
+  can_delete: boolean;
+}
+
+export interface Page<T> {
+  items: T[];
+  next_cursor: string | null;
+}
+
+export interface Artist {
+  id: number;
+  name: string;
+  track_count: number;
+}
+
+export interface ArtistDetail extends Artist {
+  albums: Album[];
+  tracks: Track[];
+  duration_s: number;
+}
+
+export interface Album {
+  id: number;
+  title: string;
+  year: number | null;
+  artist: ArtistRef;
+  track_count: number;
+  cover_youtube_id: string | null;
+}
+
+export interface AlbumDetail extends Album {
+  tracks: Track[];
+  duration_s: number;
+}
+
+export interface Playlist {
+  id: number;
+  name: string;
+  description: string;
+  visibility: Visibility;
+  owner: UserRef;
+  track_count: number;
+  duration_s: number;
+  cover_youtube_ids: string[];
+  has_custom_cover: boolean;
+  followed: boolean;
+  is_owner: boolean;
+  can_add: boolean;
+  can_reorder: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlaylistEntry {
+  track: Track;
+  position: number;
+  added_by: UserRef | null;
+  added_at: string;
+  can_remove: boolean;
+}
+
+export interface PlaylistDetail extends Playlist {
+  entries: PlaylistEntry[];
+}
+
+export interface JobItem {
+  id: number;
+  position: number;
+  youtube_id: string;
+  title: string;
+  status: JobItemStatus;
+  progress: number;
+  attempts: number;
+  error_code: string | null;
+  error: string | null;
+  track_id: number | null;
+}
+
+export interface Job {
+  id: number;
+  url: string;
+  type: "video" | "playlist";
+  title: string;
+  status: JobStatus;
+  total: number;
+  done: number;
+  failed: number;
+  skipped: number;
+  playlist_id: number | null;
+  created_at: string;
+  finished_at: string | null;
+  user: UserRef;
+}
+
+export interface JobDetail extends Job {
+  items: JobItem[];
+}
+
+export interface VideoPreview {
+  youtube_id: string;
+  title: string;
+  artist: string;
+  album: string | null;
+  year: number | null;
+  duration_s: number | null;
+  thumbnail_url: string | null;
+  source_title: string;
+  source_channel: string;
+  existing_track_id: number | null;
+}
+
+export interface PlaylistPreviewEntry {
+  youtube_id: string;
+  title: string;
+  duration_s: number | null;
+  available: boolean;
+  existing_track_id: number | null;
+}
+
+export interface PlaylistPreview {
+  youtube_playlist_id: string;
+  title: string;
+  channel: string;
+  count: number;
+  truncated: boolean;
+  entries: PlaylistPreviewEntry[];
+}
+
+export type Preview =
+  | { kind: "needs_choice"; video_id: string; playlist_id: string }
+  | { kind: "video"; video: VideoPreview }
+  | { kind: "playlist"; playlist: PlaylistPreview };
+
+export interface ImportRequest {
+  url: string;
+  mode: "video" | "playlist";
+  playlist_id?: number;
+  title?: string;
+  artist?: string;
+}
+
+export interface YoutubeMatch {
+  kind: "video" | "playlist" | "needs_choice";
+  video_id: string | null;
+  playlist_id: string | null;
+}
+
+export interface SearchResult {
+  youtube: YoutubeMatch | null;
+  tracks: Track[];
+  artists: Artist[];
+  albums: Album[];
+  playlists: Playlist[];
+}
+
+export interface HistoryEntry {
+  track: Track;
+  played_at: string;
+}
+
+export interface PlayerContext {
+  type: ContextType | null;
+  id: number | null;
+}
+
+export interface PlayerState {
+  queue: number[];
+  original_queue: number[] | null;
+  index: number;
+  position_ms: number;
+  context: PlayerContext;
+  shuffle: boolean;
+  repeat: RepeatMode;
+  volume: number;
+}
+
+export interface PlayerStateEnvelope {
+  state: PlayerState | null;
+  updated_at: string | null;
+}
+
+export interface SessionInfo {
+  id: string;
+  user_agent: string | null;
+  created_at: string;
+  last_seen_at: string;
+  current: boolean;
+}
+
+export interface Invite {
+  token: string;
+  url: string;
+  created_by?: UserRef;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface AdminUser extends User {
+  track_count: number;
+}
+
+export interface HomeData {
+  recently_played: Track[];
+  recently_added: Track[];
+  playlists: Playlist[];
+  rediscover: Track[];
+}
+
+export interface AdminStats {
+  tracks: { total: number; ready: number; failed: number; pending: number };
+  users: number;
+  storage: {
+    audio_bytes: number;
+    covers_bytes: number;
+    db_bytes: number;
+    backups_bytes: number;
+    disk_free_bytes: number;
+    disk_total_bytes: number;
+  };
+  ytdlp: { version: string; last_check_at: string | null; last_update_at: string | null; restart_pending: boolean };
+  last_download_success_at: string | null;
+  last_backup_at: string | null;
+  cookies: { present: boolean; uploaded_at: string | null };
+  config: { max_parallel_downloads: number; public_url: string };
+  jobs_active: number;
+}
+
+export type ServerEvent =
+  | { type: "job"; data: Job }
+  | { type: "job_item"; data: { job_id: number; item: JobItem } }
+  | { type: "track"; data: { id: number; youtube_id: string; status: TrackStatus | "deleted" } };
