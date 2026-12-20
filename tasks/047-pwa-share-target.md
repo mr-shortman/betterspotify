@@ -1,6 +1,6 @@
 # 047 PWA: manifest, service worker, share target
 
-Status: in review
+Status: done
 Depends on: 046, 022
 Milestone: M3
 
@@ -114,3 +114,7 @@ tests in 36 files, frontend build. No other finding was open.
 ### Round 1 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 394 passed (1 deselected), mypy/ruff clean, frontend typecheck clean, frontend 278 passed in 36 files, vite build green; `dist/manifest.webmanifest` has `share_target` and the three icons, `dist/sw.js` uses the `/index.html` fallback with denylist `/^\/api\//` and no runtime caching route.
 - [x] `frontend/src/share/share.test.ts:45` `navigates to /import with the extracted url (replace)`: the test only asserts the resulting location, so it also passes if `SharePage` uses a push instead of `{ replace: true }`; the criterion explicitly requires replace. Expected: prove the replace navigation, e.g. make `LocationProbe` also render `useNavigationType()` and assert `"REPLACE"`, or start `MemoryRouter` with `initialEntries: ["/start", "/share?..."]` and `initialIndex: 1`, then call `navigate(-1)` after the redirect and assert the location is `/start`, not `/share?...`. Keep the existing location assertion. — Fixed: `LocationProbe` now also renders `useNavigationType()` and the test asserts `"REPLACE"`; the location assertion is kept.
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 394 passed (1 deselected), mypy/ruff clean, frontend typecheck clean, frontend 278 passed in 36 files, vite build green
+- No new findings; round 1 finding is fixed (the replace navigation test now asserts `useNavigationType() === "REPLACE"` in addition to the location).
