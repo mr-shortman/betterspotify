@@ -1,6 +1,6 @@
 # 033 Frontend: playlist page, editing, sharing, reorder; import target playlist
 
-Status: in review
+Status: rework
 Depends on: 032, 028, 029
 Milestone: M2
 
@@ -124,3 +124,10 @@ scripts/check.sh
 ## Review
 
 (written by the reviewer)
+
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: `scripts/check.sh` green — backend 339 passed (1 deselected), mypy/ruff clean; frontend 139 passed (20 files), typecheck and build ok.
+
+- [ ] `frontend/src/playlists/EditPlaylistDialog.tsx:64-69` `useEffect` and mutations (`save`, `updateCover`, `removeCover`): the open effect resets name/description/visibility but never calls `.reset()` on the three mutations, so an error from a previous attempt stays visible after closing and reopening the dialog (same bug class fixed for `EditTrackDialog`/`AddToPlaylistDialog` in task 031). Expected: opening the dialog shows no stale error. Fix: call `save.reset(); updateCover.reset(); removeCover.reset();` in the `open` effect; add a test that fails a PATCH, closes, reopens and expects the error text to be gone.
+- [ ] `frontend/src/playlists/EditPlaylistDialog.tsx:64-69` `useEffect` dependency `[open, playlist]`: `playlist` is a fresh object on every query refetch, and cover upload/remove invalidates `["playlist", id]` while the dialog stays open. After a refetch the effect overwrites the form fields, discarding unsaved name/description/visibility edits (e.g. type a new name, upload a cover -> name reverts). Expected: unsaved field edits survive a playlist update/refetch while the dialog is open; the fields reset only when the dialog opens (or when `playlist.id` changes). Fix: depend on `open` and `playlist.id`, and/or seed from the response instead of resetting on every `playlist` reference change; add a test that edits the name, uploads a cover, lets the playlist refetch, and asserts the name input still holds the typed value.
+- [ ] `frontend/src/playlists/PlaylistPage.tsx:96-102` `deletePlaylist.onSuccess`: only `["playlists"]` is invalidated, not `["playlist", playlistId]` as required by "Invalidate `["playlist", id]`, `["playlists"]` after changes". Because the app uses `staleTime: 30_000`, navigating back to the deleted playlist route within 30 s serves the cached detail and shows the deleted playlist instead of refetching. Expected: the deleted playlist's detail cache is removed/invalidated on delete success (e.g. `queryClient.removeQueries({ queryKey: ["playlist", playlistId] })` or invalidate both keys); add a test asserting the `["playlist", 1]` cache is gone/invalidated after confirming Delete.
