@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator, model_validator
 from sqlalchemy import asc, desc, nulls_last, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -16,7 +16,9 @@ from betterspotify import catalog, paths
 from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
-from betterspotify.models import Album, Artist, Track, User
+from betterspotify.events import Event, EventBus
+from betterspotify.importer import refresh_job
+from betterspotify.models import Album, Artist, ImportJob, ImportJobItem, Track, User
 from betterspotify.schemas import TrackOut, track_out, track_outs
 from betterspotify.security import current_user
 
@@ -36,6 +38,51 @@ STREAM_CACHE_CONTROL = "private, max-age=31536000, immutable"
 class TrackPage(BaseModel):
     items: list[TrackOut]
     next_cursor: str | None
+
+
+class TrackPatch(BaseModel):
+    title: str | None = None
+    artist: str | None = None
+    album: str | None = None
+    year: int | None = None
+
+    @field_validator("title", "artist")
+    @classmethod
+    def _strip_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not 1 <= len(stripped) <= 200:
+            raise ValueError("must be 1-200 characters")
+        if not catalog.normalize_name(stripped):
+            raise ValueError("name has no searchable characters")
+        return stripped
+
+    @field_validator("album")
+    @classmethod
+    def _strip_album(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            return None
+        if not catalog.normalize_name(stripped):
+            raise ValueError("album has no searchable characters")
+        return stripped
+
+    @field_validator("year")
+    @classmethod
+    def _validate_year(cls, value: int | None) -> int | None:
+        if value is not None and not 1900 <= value <= 2100:
+            raise ValueError("year must be between 1900 and 2100")
+        return value
+
+    @model_validator(mode="after")
+    def _non_null_required_fields(self) -> TrackPatch:
+        for name in ("title", "artist"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} must not be null")
+        return self
 
 
 def _settings(request: Request) -> Settings:
@@ -192,3 +239,102 @@ def stream_track(
         logger.error("Track %s file is missing: %s", track_id, file_path)
         raise AppError(404, "track_not_found", "Track file not found")
     return FileResponse(file_path, media_type="audio/mp4", headers={"Cache-Control": STREAM_CACHE_CONTROL})
+
+
+@router.patch("/{track_id}", response_model=TrackOut)
+def update_track(
+    body: TrackPatch,
+    request: Request,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> TrackOut:
+    track = db.get(Track, track_id)
+    if track is None:
+        raise AppError(404, "track_not_found", "Track not found")
+    fields = body.model_fields_set
+
+    if "title" in fields and body.title is not None:
+        track.title = body.title
+
+    if "artist" in fields and body.artist is not None:
+        new_artist = catalog.get_or_create_artist(db, body.artist)
+        if new_artist.id != track.artist_id:
+            old_album = track.album
+            track.artist = new_artist
+            if "album" not in fields and old_album is not None:
+                track.album = catalog.get_or_create_album(db, new_artist, old_album.title, old_album.year)
+
+    if "album" in fields:
+        if body.album is None:
+            track.album = None
+        else:
+            year = body.year if "year" in fields else None
+            track.album = catalog.get_or_create_album(db, track.artist, body.album, year)
+
+    if "year" in fields:
+        track.year = body.year
+
+    catalog.delete_orphans(db)
+    catalog.reindex_tracks(db, [track.id])
+    db.commit()
+
+    bus: EventBus = request.app.state.events
+    bus.publish(
+        Event(
+            type="track",
+            data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status},
+        )
+    )
+    return track_out(db, track, user)
+
+
+@router.delete("/{track_id}", status_code=204)
+def delete_track(
+    request: Request,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> None:
+    track = db.get(Track, track_id)
+    if track is None:
+        raise AppError(404, "track_not_found", "Track not found")
+    if user.role != "admin" and track.added_by != user.id:
+        raise AppError(403, "forbidden", "Only the importer or an admin can delete this track")
+    if track.status in ("downloading", "processing"):
+        raise AppError(409, "track_busy", "Track is being downloaded")
+
+    queued_items = db.scalars(
+        select(ImportJobItem).where(ImportJobItem.track_id == track.id, ImportJobItem.status == "queued")
+    ).all()
+    job_ids: set[int] = set()
+    for item in queued_items:
+        item.status = "skipped"
+        job_ids.add(item.job_id)
+    db.flush()
+    for job_id in job_ids:
+        job = db.get(ImportJob, job_id)
+        if job is not None:
+            refresh_job(job)
+
+    settings = _settings(request)
+    youtube_id = track.youtube_id
+    deleted_id = track.id
+    if track.file_path is not None:
+        paths.absolute(settings, track.file_path).unlink(missing_ok=True)
+    for size in paths.COVER_SIZES:
+        paths.absolute(settings, paths.cover_rel_path(youtube_id, size)).unlink(missing_ok=True)
+
+    catalog.remove_from_index(db, [deleted_id])
+    db.delete(track)
+    db.flush()
+    catalog.delete_orphans(db)
+    db.commit()
+
+    bus: EventBus = request.app.state.events
+    bus.publish(
+        Event(
+            type="track",
+            data={"id": deleted_id, "youtube_id": youtube_id, "status": "deleted"},
+        )
+    )
