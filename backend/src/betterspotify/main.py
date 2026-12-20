@@ -17,7 +17,9 @@ from betterspotify.config import Settings, get_settings
 from betterspotify.db import make_engine, make_sessionmaker
 from betterspotify.errors import install_error_handlers
 from betterspotify.logging_setup import setup_logging
+from betterspotify.middleware import OriginCheckMiddleware, origin_of
 from betterspotify.migrate import upgrade_to_head
+from betterspotify.ratelimit import RateLimiter
 
 
 def _include_routers(app: FastAPI) -> None:
@@ -45,6 +47,8 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    if settings.public_url.startswith("https://") and settings.session_secret == "dev-insecure-change-me":
+        raise RuntimeError("SESSION_SECRET must be changed when PUBLIC_URL is https")
     setup_logging(settings.log_level)
 
     @asynccontextmanager
@@ -62,8 +66,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = make_engine(settings.db_path)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
+    app.state.login_limiter = RateLimiter()
 
     install_error_handlers(app)
+    app.add_middleware(OriginCheckMiddleware, allowed_origin=origin_of(settings.public_url))
     _include_routers(app)
     if settings.frontend_dist is not None and (settings.frontend_dist / "index.html").is_file():
         _mount_frontend(app, settings.frontend_dist)
