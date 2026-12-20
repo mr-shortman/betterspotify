@@ -1,6 +1,6 @@
 # 025 Playlists API: CRUD, visibility, follow
 
-Status: in review
+Status: done
 Depends on: 014
 Milestone: M2
 
@@ -47,18 +47,18 @@ Users can create, read, update and delete their playlists, set them private/shar
 
 ## Acceptance criteria
 
-- [ ] Create → 201 with `visibility: "private"`, `is_owner: true`, `can_add: true`, `track_count: 0`
-- [ ] Permission matrix for user B on A's playlist: private → GET 404; shared → GET 200, `can_add` false,
+- [x] Create → 201 with `visibility: "private"`, `is_owner: true`, `can_add: true`, `track_count: 0`
+- [x] Permission matrix for user B on A's playlist: private → GET 404; shared → GET 200, `can_add` false,
       `can_reorder` false, PATCH 403; collaborative → `can_add` and `can_reorder` true, PATCH 403, DELETE 403
-- [ ] `scope=library` for B lists B's playlists and the ones B follows; `scope=discover` lists A's shared and
+- [x] `scope=library` for B lists B's playlists and the ones B follows; `scope=discover` lists A's shared and
       collaborative playlists not followed by B, never A's private ones
-- [ ] Follow A's shared playlist → appears in B's library with `followed: true`; following own or private → 400
+- [x] Follow A's shared playlist → appears in B's library with `followed: true`; following own or private → 400
       `cannot_follow`; A sets it to private → B's follow is gone
-- [ ] `cover_youtube_ids` has at most 4 entries in position order and skips tracks without cover (insert entries directly
+- [x] `cover_youtube_ids` has at most 4 entries in position order and skips tracks without cover (insert entries directly
       in the test); `duration_s` counts only ready tracks
-- [ ] Name `""` → 422; name of 101 chars → 422
-- [ ] DELETE by owner → 204 and entries/follows are gone
-- [ ] `scripts/check.sh` green
+- [x] Name `""` → 422; name of 101 chars → 422
+- [x] DELETE by owner → 204 and entries/follows are gone
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -90,4 +90,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 279 passed (1 deselected, network), frontend 77 passed, build green
+- No findings. All acceptance criteria met and covered by `backend/tests/test_playlists_api.py`; implementation matches SPEC §2, appendix A/B/C (including the documented `cannot_follow` exception for private playlists on follow).
