@@ -1,6 +1,6 @@
 # 012 Download worker and processing pipeline
 
-Status: in review
+Status: done
 Depends on: 007, 011
 Milestone: M1
 
@@ -139,4 +139,7 @@ All met, see checked boxes above; covered by `tests/test_worker.py`:
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 210 passed (1 deselected), frontend 5 passed
+
+No findings. All acceptance criteria are met and covered by tests.
