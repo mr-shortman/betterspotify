@@ -24,6 +24,7 @@ from betterspotify.importer import (
 )
 from betterspotify.models import ImportJob, User
 from betterspotify.security import current_user
+from betterspotify.worker import Worker
 
 router = APIRouter(prefix="/api/import", tags=["import"])
 
@@ -70,6 +71,8 @@ def create_import_job(
         bus.publish(
             Event(type="track", data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status})
         )
+    worker: Worker = request.app.state.worker
+    worker.wake()
     return job_detail_out(job)
 
 
