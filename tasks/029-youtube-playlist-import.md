@@ -1,6 +1,6 @@
 # 029 Import YouTube playlists and import into a target playlist
 
-Status: rework
+Status: done
 Depends on: 027, 013
 Milestone: M2
 
@@ -130,3 +130,9 @@ Changed `backend/src/betterspotify/importer.py` (deduplicate repeated YouTube pl
 Checks: scripts/check.sh green, backend 337 passed, frontend 77 passed
 - [x] `backend/src/betterspotify/importer.py:467-477` `_create_playlist_import`: the `existing` map is queried once before the loop and never updated when `_track_from_playlist_entry` creates a new track. If a YouTube playlist contains the same new video twice, the second entry calls `_track_from_playlist_entry` again and `db.flush()` fails on the unique `tracks.youtube_id` constraint (500). Expected: duplicate entries in the YouTube playlist are handled (task background: duplicates are skipped by `playlists.add_tracks`). Concrete test: playlist with two entries for the same new `youtube_id` → `POST /api/import` returns 201, one `Track` row, job has two items (`queued`, `reused`), playlist has one entry. Fix: set `existing[entry.youtube_id] = track` after creating (and resetting, if desired) a track. — Fixed: the loop now records every resolved track in `existing`, so later duplicate entries reuse it; added `test_playlist_import_handles_duplicate_new_entries`.
 - [x] `backend/src/betterspotify/importer.py:300-305` `_track_from_playlist_entry`: the required fallbacks `entry.title` / `info.channel` are dead because `extract_metadata` never returns empty strings — it returns `"Unknown title"` / `"Unknown artist"`, so a flat entry whose `raw` lacks title/channel gets those placeholders instead of the fallbacks. Expected: when extraction yields `"Unknown title"` / `"Unknown artist"`, use `entry.title` / `info.channel`. Concrete test: `PlaylistEntry(title="Song Z", raw={"id": ...})` in a playlist with `PlaylistInfo(channel="Some Channel", ...)` → new track title `"Song Z"`, artist `"Some Channel"`. Fix: treat the `Unknown ...` placeholders as missing (or pass `entry.title` / `info.channel` into the raw dict before `extract_metadata`). — Fixed: `_track_from_playlist_entry` maps the `Unknown title` / `Unknown artist` placeholders to `entry.title` / `info.channel`; added `test_playlist_entry_fallbacks_use_entry_title_and_playlist_channel`.
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 339 passed (1 deselected), frontend 77 passed, build green
+- [x] Round 1 finding 1 (duplicate new entries) verified fixed: `_create_playlist_import` stores every resolved track in `existing` before the next iteration, so a repeated `youtube_id` becomes `reused` and `add_tracks` deduplicates it; `test_playlist_import_handles_duplicate_new_entries` covers it.
+- [x] Round 1 finding 2 (`entry.title`/`info.channel` fallbacks) verified fixed: `_track_from_playlist_entry` replaces the `Unknown title`/`Unknown artist` placeholders with `entry.title`/`info.channel`; `test_playlist_entry_fallbacks_use_entry_title_and_playlist_channel` covers it.
+
+No new findings. All acceptance criteria met and covered by tests; target playlist permission checks run before any download or row creation (404/403 leave no job, track or downloader call); playlist mode ignores `playlist_id`; worker re-derives metadata only when `needs_metadata` is set, so edited titles survive retries.
