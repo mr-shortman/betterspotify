@@ -116,6 +116,19 @@ def test_history_thresholds(client_factory, client) -> None:
     assert unknown.json()["error"]["code"] == "track_not_found"
 
 
+def test_history_oversized_values_are_422(client_factory, client) -> None:
+    alice = client_factory("alice")
+    track = make_track(client, client.app.state.settings, 1)
+
+    big_track_id = alice.post("/api/history", json={"track_id": 2**63, "played_ms": 30000})
+    assert big_track_id.status_code == 422
+    assert big_track_id.json()["error"]["code"] == "validation_error"
+
+    big_played_ms = alice.post("/api/history", json={"track_id": track.id, "played_ms": 2**63})
+    assert big_played_ms.status_code == 422
+    assert big_played_ms.json()["error"]["code"] == "validation_error"
+
+
 def test_history_without_duration_needs_30s(client_factory, client) -> None:
     alice = client_factory("alice")
     track = make_track(client, client.app.state.settings, 1)
@@ -237,6 +250,19 @@ def test_player_state_body_too_large_is_413(client_factory) -> None:
     alice = client_factory("alice")
     body = {
         "state": _state([1]),
+        "updated_at": "2026-12-20T10:00:00",
+        "padding": "x" * (256 * 1024),
+    }
+
+    response = alice.put("/api/player-state", json=body)
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "too_large"
+
+
+def test_player_state_oversized_invalid_body_is_413_not_422(client_factory) -> None:
+    alice = client_factory("alice")
+    body = {
+        "state": {**_state([1]), "repeat": "sometimes"},
         "updated_at": "2026-12-20T10:00:00",
         "padding": "x" * (256 * 1024),
     }

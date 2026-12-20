@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -16,7 +18,21 @@ from betterspotify.models import User
 from betterspotify.schemas import UtcDateTime
 from betterspotify.security import current_user
 
-router = APIRouter(prefix="/api/player-state", tags=["player-state"])
+
+class _BodyLimitRoute(APIRoute):
+    """Reject oversized bodies from `content-length` before FastAPI parses or validates them."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        original = super().get_route_handler()
+
+        async def route_handler(request: Request) -> Response:
+            _reject_oversized_body(request)
+            return await original(request)
+
+        return route_handler
+
+
+router = APIRouter(prefix="/api/player-state", tags=["player-state"], route_class=_BodyLimitRoute)
 # Appendix B caps the queue at 1000 track ids; the request body may not exceed 256 KB.
 MAX_QUEUE = 1000
 MAX_BODY_BYTES = 256 * 1024
@@ -84,14 +100,12 @@ def get_player_state(
 
 @router.put("", response_model=PlayerStateEnvelope)
 def put_player_state(
-    request: Request,
     body: PlayerStatePut,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> PlayerStateEnvelope:
     """Store the state only when it is at least as new as what is stored; always answer with what is
     stored (decision 17: newest `updated_at` wins)."""
-    _reject_oversized_body(request)
     row = db.get(PlayerStateRow, user.id)
     if row is None:
         row = PlayerStateRow(

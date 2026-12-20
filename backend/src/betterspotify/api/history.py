@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -22,8 +22,9 @@ MIN_PLAY_MS = 30000
 
 
 class HistoryIn(BaseModel):
-    track_id: int
-    played_ms: int
+    track_id: int = Field(ge=0, le=MAX_ID)
+    # Negative values stay valid here so they reach the 400 `play_too_short` check.
+    played_ms: int = Field(le=MAX_ID)
 
 
 class HistoryEntryOut(BaseModel):

@@ -1,6 +1,6 @@
 # 030 Likes, play history and player state API
 
-Status: rework
+Status: in review
 Depends on: 014
 Milestone: M2
 
@@ -89,9 +89,21 @@ scripts/check.sh
   `content-length` is not rejected. Matches the task's "check `content-length`" instruction.
 - Re-liking keeps the original `created_at` ("inserts if missing"), so "newest like first" is by first like time.
 
+**Rework 1** (2026-12-20)
+
+Changed files: `backend/src/betterspotify/api/history.py` (bounded `HistoryIn` ints via `Field` guards → 422
+`validation_error` instead of 500), `backend/src/betterspotify/api/player_state.py` (the 413 check moved into a
+`_BodyLimitRoute` `route_class` so it runs before body parsing/validation; handler check removed),
+`backend/tests/test_likes_history_state.py` (two new tests: oversized history values → 422; oversized body with an
+invalid state → 413). Check commands: `scripts/check.sh` green — backend tests pass, mypy/ruff clean, frontend
+typecheck/tests/build OK. Status: in review.
+
 ## Review
 
 ### Round 1 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 316 passed (1 network deselected), mypy/ruff clean, frontend 77 passed (16 files), build green
 - [ ] `backend/src/betterspotify/api/history.py:24` `HistoryIn` (`track_id`, `played_ms`): unbounded ints overflow SQLite's signed 64-bit Integer bindings and return 500. Verified: `POST /api/history {"track_id": 9223372036854775808, "played_ms": 30000}` → 500, and `{"track_id": <existing>, "played_ms": 9223372036854775808}` → 500. Expected: 422 `validation_error` (like the `Path(..., ge=0, le=MAX_ID)` guards in `tracks.py`/`likes.py`), not 500. Fix: `track_id: int = Field(ge=0, le=MAX_ID)`, `played_ms: int = Field(le=MAX_ID)` (keep negatives passing validation so they still get 400 `play_too_short`), and add tests for both oversized values.
+      Fixed: added `Field(ge=0, le=MAX_ID)` on `track_id` and `Field(le=MAX_ID)` on `played_ms`; new test `test_history_oversized_values_are_422`.
 - [ ] `backend/src/betterspotify/api/player_state.py:94` `put_player_state` / `_reject_oversized_body`: the `content-length` check runs inside the handler after FastAPI has already parsed and validated the body, so an oversized body with an invalid state returns 422 instead of 413. Verified: `PUT /api/player-state` with 256 KB padding and `"repeat": "sometimes"` → 422 `validation_error`. Task requires any request body larger than 256 KB to return 413 `too_large` (check `content-length`). Fix: check `content-length` before body parsing/validation, e.g. a small `APIRoute` subclass passed as `route_class` to this module's `APIRouter` (wrapping `get_route_handler`) that raises `AppError(413, "too_large", ...)` before delegating, and remove the handler check. Add a test with an oversized body plus an invalid state (`repeat: "sometimes"`) expecting 413 `too_large`.
+      Fixed: `_BodyLimitRoute(APIRoute)` as `route_class` wraps `get_route_handler` and raises 413 before body
+      parsing; handler check removed; new test `test_player_state_oversized_invalid_body_is_413_not_422`.
