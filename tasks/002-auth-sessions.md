@@ -1,6 +1,6 @@
 # 002 Passwords, sessions, setup and login
 
-Status: in review
+Status: done
 Depends on: 001
 Milestone: M1
 
@@ -94,4 +94,7 @@ Implemented on branch `task/002` (based on `task/001`, since 001 is still in rev
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 32 passed, frontend 5 passed
+No findings. All acceptance criteria are met and covered by tests; the diff stays within the named files, adds no
+ dependencies and matches SPEC appendix A/B/C.
