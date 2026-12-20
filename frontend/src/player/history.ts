@@ -1,0 +1,77 @@
+/** Play history (SPEC §4): count listened time while playing and post a play once per play. */
+import { useEffect } from "react";
+import { api } from "../lib/api";
+import { currentTrack, usePlayer } from "./store";
+
+/** A play to post once it reached the threshold: `POST /api/history` (SPEC appendix B). */
+export type Play = {
+  track_id: number;
+  played_ms: number;
+};
+
+/** A play counts at 30 s or 50 % of the track, whichever comes first (SPEC §4). */
+export const MIN_PLAY_MS = 30000;
+
+/** Only real playback counts: a timeupdate step above this is a seek (SPEC §4). */
+const MAX_STEP_MS = 2000;
+
+/**
+ * Counts listened time per play. Pure: no timers, no network. Feed it the current position while
+ * playing; it returns the play to post once the threshold is reached.
+ */
+export class PlayTracker {
+  trackId: number | null = null;
+  private durationMs = 0;
+  private playedMs = 0;
+  private lastMs = 0;
+  private posted = false;
+
+  /** Start a new play; call on every track change and on a restart of the same track. */
+  onTrackStart(trackId: number, durationMs: number): void {
+    this.trackId = trackId;
+    this.durationMs = durationMs;
+    this.playedMs = 0;
+    this.lastMs = 0;
+    this.posted = false;
+  }
+
+  /** Feed the current position while playing; returns the play to post once, or null. */
+  onTime(ms: number): Play | null {
+    if (this.trackId === null || this.posted) return null;
+    const step = ms - this.lastMs;
+    this.lastMs = ms;
+    // Seeks (jumps and backwards steps) do not count (SPEC §4).
+    if (step > 0 && step <= MAX_STEP_MS) this.playedMs += step;
+    if (this.playedMs < this.threshold()) return null;
+    this.posted = true;
+    return { track_id: this.trackId, played_ms: Math.round(this.playedMs) };
+  }
+
+  private threshold(): number {
+    if (this.durationMs > 0) return Math.min(MIN_PLAY_MS, Math.floor(this.durationMs / 2));
+    return MIN_PLAY_MS;
+  }
+}
+
+export function usePlayHistory(): void {
+  useEffect(() => {
+    const tracker = new PlayTracker();
+    return usePlayer.subscribe((state, prev) => {
+      const track = currentTrack(state);
+      if (track === null) {
+        tracker.trackId = null;
+        return;
+      }
+      const durationMs = track.duration_s !== null ? track.duration_s * 1000 : 0;
+      if (tracker.trackId !== track.id) {
+        tracker.onTrackStart(track.id, durationMs);
+      } else if (state.positionMs === 0 && prev.positionMs > MAX_STEP_MS) {
+        // The track restarted from the beginning (repeat one, previous): a new play (SPEC §4).
+        tracker.onTrackStart(track.id, durationMs);
+      }
+      if (!state.isPlaying) return;
+      const play = tracker.onTime(state.positionMs);
+      if (play !== null) void api.post("/api/history", play).catch(() => {});
+    });
+  }, []);
+}
