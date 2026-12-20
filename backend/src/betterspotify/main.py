@@ -61,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.events.bind_loop(asyncio.get_running_loop())
         upgrade_to_head(app.state.engine)
+        app.state.worker.recover()
         tmp = paths.tmp_dir(settings)
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True, exist_ok=True)

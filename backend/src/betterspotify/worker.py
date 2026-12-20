@@ -2,8 +2,9 @@
 
 A background loop claims queued job items, downloads the audio, converts it to fast-start m4a, measures
 loudness, makes covers and marks the track `ready`. Blocking work (yt-dlp, ffmpeg, pipeline DB writes) runs
-in threads via `asyncio.to_thread`; each thread uses its own session from the sessionmaker. Retries and
-restart recovery come with task 013."""
+in threads via `asyncio.to_thread`; each thread uses its own session from the sessionmaker. Transient
+download errors re-queue the item with a backoff (`next_attempt_at`), and `recover()` resets items
+interrupted by a restart (SPEC §3.3)."""
 
 import asyncio
 import contextlib
@@ -11,6 +12,7 @@ import logging
 import shutil
 import time
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -20,7 +22,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from betterspotify import media, paths
 from betterspotify.config import Settings
-from betterspotify.downloader import Downloader, DownloadError, ProgressCallback
+from betterspotify.downloader import TRANSIENT_CODES, Downloader, DownloadError, ProgressCallback
 from betterspotify.events import Event, EventPublisher
 from betterspotify.importer import JobItemOut, job_out, refresh_job
 from betterspotify.models import ImportJob, ImportJobItem, Track, set_server_state, utcnow
@@ -29,13 +31,15 @@ logger = logging.getLogger(__name__)
 
 # Appendix B "Events": progress updates of an item are sent at most once per second per item.
 PROGRESS_PUBLISH_INTERVAL_S = 1.0
+# SPEC §3.3: transient errors are retried up to 3 attempts in total.
+MAX_ATTEMPTS = 3
 
 
 class Worker:
     """Claims queued items and processes them with at most `max_parallel_downloads` in flight.
 
     `get_downloader` is called per item so tests can swap `app.state.downloader` after startup.
-    `retry_delays` is a public attribute task 013 changes for transient-error retries."""
+    `retry_delays` is public so tests can shorten the backoff between transient-error retries."""
 
     def __init__(
         self,
@@ -95,10 +99,37 @@ class Worker:
                 task.result()
 
     def wake(self) -> None:
-        """Thread-safe: hand the wakeup to the loop; a no-op before `run` bound one."""
+        """Thread-safe and never raises: hand the wakeup to the loop; a no-op before `run` bound one or
+        once the bound loop is closed."""
         loop = self._loop
         if loop is not None:
-            loop.call_soon_threadsafe(self._wakeup.set)
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(self._wakeup.set)
+
+    def recover(self) -> int:
+        """Restart recovery (SPEC §3.3 "Restart"): items left `downloading`/`processing` go back to
+        `queued` with attempts unchanged, no scheduled attempt and progress 0, their tracks to `pending`,
+        and the affected jobs refreshed. Returns the number of items reset; called at startup before the
+        worker runs."""
+        with self._sessionmaker() as db:
+            items = db.scalars(
+                select(ImportJobItem).where(ImportJobItem.status.in_(("downloading", "processing")))
+            ).all()
+            for item in items:
+                item.status = "queued"
+                item.next_attempt_at = None
+                item.progress = 0.0
+                if item.track_id is not None:
+                    track = db.get(Track, item.track_id)
+                    if track is not None:
+                        track.status = "pending"
+                job = db.get(ImportJob, item.job_id)
+                if job is not None:
+                    refresh_job(job)
+            db.commit()
+        if items:
+            logger.info("Recovered %s interrupted job items after restart", len(items))
+        return len(items)
 
     def claim_next(self) -> int | None:
         """Claim the first queued item in one transaction (appendix A): item `downloading`, attempts + 1,
@@ -140,7 +171,7 @@ class Worker:
 
     def process_item(self, item_id: int) -> None:
         """Download and process one claimed item (SPEC §3.3): m4a, loudness, covers, track `ready`.
-        Always deletes the work directory. Retries come with task 013."""
+        Always deletes the work directory; transient errors re-queue the item with a backoff."""
         work_dir = paths.tmp_dir(self._settings) / str(item_id)
         with self._sessionmaker() as db:
             item = db.get(ImportJobItem, item_id)
@@ -252,6 +283,9 @@ class Worker:
         code: str,
         message: str,
     ) -> None:
+        if code in TRANSIENT_CODES and item.attempts < MAX_ATTEMPTS:
+            self._requeue_for_retry(db, item, track, job, code, message)
+            return
         item.status = "failed"
         item.error_code = code
         item.error = message
@@ -265,6 +299,28 @@ class Worker:
             self._publish_track(track)
         self._publish_item(job, item)
         self._publish_job(job)
+
+    def _requeue_for_retry(
+        self,
+        db: Session,
+        item: ImportJobItem,
+        track: Track | None,
+        job: ImportJob,
+        code: str,
+        message: str,
+    ) -> None:
+        """A transient error with attempts left (SPEC §3.3): item back to `queued` with the backoff delay,
+        its error kept for display, track back to `pending`. The job stays active, so no `job` event."""
+        item.status = "queued"
+        item.next_attempt_at = utcnow() + timedelta(seconds=self.retry_delays[item.attempts - 1])
+        item.error_code = code
+        item.error = message
+        if track is not None:
+            track.status = "pending"
+        db.commit()
+        self._publish_item(job, item)
+        if track is not None:
+            self._publish_track(track)
 
     def _publish_item(self, job: ImportJob, item: ImportJobItem) -> None:
         self._events.publish(
