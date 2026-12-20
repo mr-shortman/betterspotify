@@ -1,6 +1,6 @@
 # 015 Frontend: setup, login, auth gate
 
-Status: in review
+Status: done
 Depends on: 003
 Milestone: M1
 
@@ -125,4 +125,7 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 253 passed (1 deselected), frontend 16 passed (3 files), vite build successful
+- No findings. All acceptance criteria are met and covered by tests: setup redirect, login redirect with `next`, translated invalid-credentials error (en/de), safe `next` navigation, theme/locale applied, and all visible texts via `defineMessages`. The diff only touches the named files, adds no dependencies, and keeps existing tests intact.
+
