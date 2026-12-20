@@ -85,8 +85,8 @@ describe("TrackTable", () => {
     const onPlay = vi.fn();
     renderWithProviders(<TrackTable tracks={[track()]} onPlay={onPlay} />);
     const button = screen.getByRole("button", { name: "Play" });
-    fireEvent.click(button);
-    fireEvent.click(button);
+    fireEvent.click(button, { detail: 1 });
+    fireEvent.click(button, { detail: 2 });
     fireEvent.doubleClick(button);
     expect(onPlay).toHaveBeenCalledTimes(1);
   });

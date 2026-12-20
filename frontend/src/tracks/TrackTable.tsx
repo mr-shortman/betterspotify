@@ -1,4 +1,4 @@
-import { useRef, type MouseEvent, type ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Play } from "lucide-react";
 import { Link } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
@@ -66,16 +66,12 @@ function TrackRow({
 }: TrackRowProps) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
-  const lastPlayAt = useRef(0);
   const ready = track.status === "ready";
   const isCurrent = currentTrackId === track.id;
 
   function playFromButton(event: MouseEvent<HTMLButtonElement>) {
     event.stopPropagation();
-    if (event.type === "click" && event.detail > 1) return;
-    const now = Date.now();
-    if (now - lastPlayAt.current < 300) return;
-    lastPlayAt.current = now;
+    if (event.detail > 1) return;
     onPlay(track, index);
   }
 
@@ -105,7 +101,6 @@ function TrackRow({
               aria-label={t("play")}
               className="hidden rounded-full bg-accent p-1.5 text-white group-hover:inline-flex"
               onClick={playFromButton}
-              onDoubleClick={playFromButton}
             >
               <Play size={12} aria-hidden="true" />
             </button>

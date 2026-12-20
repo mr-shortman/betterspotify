@@ -1,6 +1,6 @@
 # 019 Frontend: track table and "All tracks"
 
-Status: rework
+Status: in review
 Depends on: 018, 014
 Milestone: M1
 
@@ -79,6 +79,7 @@ scripts/check.sh
   - [x] `scripts/check.sh` green
 - Deviations: none.
 - Rework 1: prevented row handlers from reacting to events from links/buttons, deduplicated double-click on the play button, and hid the empty state on request errors; added tests.
+- Rework 2: removed the play button `onDoubleClick` handler and time-based guard; double-click is deduplicated solely by `event.detail > 1`.
 
 ## Review
 
@@ -91,4 +92,4 @@ Checks: scripts/check.sh green, backend 253 passed, frontend 49 passed, build gr
 ### Round 2 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 253 passed, frontend 52 passed, build green
 
-- [ ] `frontend/src/tracks/TrackTable.tsx:72-79,108` (`playFromButton` + `onDoubleClick` on the play button): the play button still handles `dblclick`, and the duplicate guard relies on a hardcoded 300 ms `Date.now()` window. A real browser double-click may take up to ~500 ms, so the second click is ignored via `event.detail > 1` but the `dblclick` then passes the 300 ms check and calls `onPlay` a second time. Expected: double-clicking the play button calls `onPlay` exactly once regardless of click timing. Remove `onDoubleClick` from the button (the row handler already ignores interactive targets) and rely only on `onClick` with `event.detail > 1`; drop the `Date.now()` guard. Update the test to use `fireEvent.click(button, { detail: 1 })`, `fireEvent.click(button, { detail: 2 })`, `fireEvent.doubleClick(button)` and assert one call (optionally with a mocked `Date.now` gap > 300 ms).
+- [x] `frontend/src/tracks/TrackTable.tsx:72-79,108` (`playFromButton` + `onDoubleClick` on the play button): the play button still handles `dblclick`, and the duplicate guard relies on a hardcoded 300 ms `Date.now()` window. A real browser double-click may take up to ~500 ms, so the second click is ignored via `event.detail > 1` but the `dblclick` then passes the 300 ms check and calls `onPlay` a second time. Expected: double-clicking the play button calls `onPlay` exactly once regardless of click timing. Remove `onDoubleClick` from the button (the row handler already ignores interactive targets) and rely only on `onClick` with `event.detail > 1`; drop the `Date.now()` guard. Update the test to use `fireEvent.click(button, { detail: 1 })`, `fireEvent.click(button, { detail: 2 })`, `fireEvent.doubleClick(button)` and assert one call (optionally with a mocked `Date.now` gap > 300 ms). (Fixed: removed button `onDoubleClick` and time guard; only `onClick` with `event.detail > 1`; test updated.)
