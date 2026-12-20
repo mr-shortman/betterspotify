@@ -3,6 +3,7 @@
 
 import importlib
 import pkgutil
+import shutil
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -11,11 +12,12 @@ from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from betterspotify import api
+from betterspotify import api, paths
 from betterspotify.config import Settings, get_settings
 from betterspotify.db import make_engine, make_sessionmaker
 from betterspotify.errors import install_error_handlers
 from betterspotify.logging_setup import setup_logging
+from betterspotify.migrate import upgrade_to_head
 
 
 def _include_routers(app: FastAPI) -> None:
@@ -47,7 +49,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        # Startup hooks (migrations, worker, daily jobs) are added here by later tasks.
+        upgrade_to_head(app.state.engine)
+        tmp = paths.tmp_dir(settings)
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True, exist_ok=True)
+        for directory in (settings.audio_dir, settings.covers_dir, settings.backups_dir):
+            directory.mkdir(parents=True, exist_ok=True)
         yield
         app.state.engine.dispose()
 

@@ -1,7 +1,279 @@
-"""ORM models. The full schema is defined in SPEC appendix A and added by task 001."""
+"""ORM models for the full schema (SPEC appendix A). Tables are created only by Alembic migrations."""
 
-from sqlalchemy.orm import DeclarativeBase
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
+
+
+def utcnow() -> datetime:
+    """Current time as naive UTC; the API serializes it with a trailing Z (schemas.UtcDateTime)."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+ROLES = ("admin", "user")
+THEMES = ("dark", "light")
+LOCALES = ("en", "de")
+TRACK_STATUSES = ("pending", "downloading", "processing", "ready", "failed")
+VISIBILITIES = ("private", "shared", "collaborative")
+JOB_TYPES = ("video", "playlist")
+JOB_STATUSES = ("queued", "running", "done", "failed")
+ITEM_STATUSES = ("queued", "downloading", "processing", "done", "reused", "failed", "skipped")
+
+
+def _in_check(column: str, values: tuple[str, ...], name: str) -> CheckConstraint:
+    allowed = ", ".join(f"'{value}'" for value in values)
+    return CheckConstraint(f"{column} IN ({allowed})", name=name)
 
 
 class Base(DeclarativeBase):
     pass
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        _in_check("role", ROLES, "ck_users_role"),
+        _in_check("locale", LOCALES, "ck_users_locale"),
+        _in_check("theme", THEMES, "ck_users_theme"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(32, collation="NOCASE"), unique=True)
+    password_hash: Mapped[str] = mapped_column(String)
+    role: Mapped[str] = mapped_column(String)
+    locale: Mapped[str | None] = mapped_column(String)
+    theme: Mapped[str] = mapped_column(String, default="dark", server_default=text("'dark'"))
+    normalize_volume: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Invite(Base):
+    __tablename__ = "invites"
+
+    token: Mapped[str] = mapped_column(String, primary_key=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class UserSession(Base):
+    __tablename__ = "sessions"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    user_agent: Mapped[str | None] = mapped_column(String(300))
+
+
+class Artist(Base):
+    __tablename__ = "artists"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+    name_normalized: Mapped[str] = mapped_column(String, unique=True)
+
+
+class Album(Base):
+    __tablename__ = "albums"
+    __table_args__ = (UniqueConstraint("artist_id", "title_normalized", name="uq_albums_artist_title"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String)
+    title_normalized: Mapped[str] = mapped_column(String)
+    artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id", ondelete="CASCADE"))
+    year: Mapped[int | None] = mapped_column(Integer)
+
+    artist: Mapped[Artist] = relationship()
+
+
+class Track(Base):
+    __tablename__ = "tracks"
+    __table_args__ = (
+        Index("ix_tracks_added_at", "added_at"),
+        Index("ix_tracks_artist_id", "artist_id"),
+        Index("ix_tracks_album_id", "album_id"),
+        _in_check("status", TRACK_STATUSES, "ck_tracks_status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    youtube_id: Mapped[str] = mapped_column(String, unique=True)
+    title: Mapped[str] = mapped_column(String)
+    artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id"))
+    album_id: Mapped[int | None] = mapped_column(ForeignKey("albums.id", ondelete="SET NULL"))
+    year: Mapped[int | None] = mapped_column(Integer)
+    duration_s: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String)
+    error_code: Mapped[str | None] = mapped_column(String)
+    error: Mapped[str | None] = mapped_column(String)
+    file_path: Mapped[str | None] = mapped_column(String)
+    file_size: Mapped[int | None] = mapped_column(Integer)
+    codec: Mapped[str | None] = mapped_column(String)
+    bitrate: Mapped[int | None] = mapped_column(Integer)
+    loudness_lufs: Mapped[float | None] = mapped_column(Float)
+    gain_db: Mapped[float | None] = mapped_column(Float)
+    has_cover: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    needs_metadata: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    source_title: Mapped[str] = mapped_column(String)
+    source_channel: Mapped[str] = mapped_column(String)
+    added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    added_at: Mapped[datetime] = mapped_column(DateTime)
+
+    artist: Mapped[Artist] = relationship()
+    album: Mapped[Album | None] = relationship()
+    added_by_user: Mapped[User | None] = relationship()
+
+
+class Playlist(Base):
+    __tablename__ = "playlists"
+    __table_args__ = (_in_check("visibility", VISIBILITIES, "ck_playlists_visibility"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(String(1000), default="", server_default=text("''"))
+    visibility: Mapped[str] = mapped_column(String, default="private", server_default=text("'private'"))
+    cover_path: Mapped[str | None] = mapped_column(String)
+    source_youtube_playlist_id: Mapped[str | None] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+    owner: Mapped[User] = relationship()
+
+
+class PlaylistTrack(Base):
+    __tablename__ = "playlist_tracks"
+    __table_args__ = (Index("ix_playlist_tracks_playlist_position", "playlist_id", "position"),)
+
+    playlist_id: Mapped[int] = mapped_column(ForeignKey("playlists.id", ondelete="CASCADE"), primary_key=True)
+    track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+    added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    added_at: Mapped[datetime] = mapped_column(DateTime)
+
+    track: Mapped[Track] = relationship()
+    added_by_user: Mapped[User | None] = relationship()
+
+
+class PlaylistFollow(Base):
+    __tablename__ = "playlist_follows"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    playlist_id: Mapped[int] = mapped_column(ForeignKey("playlists.id", ondelete="CASCADE"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Like(Base):
+    __tablename__ = "likes"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class PlayHistory(Base):
+    __tablename__ = "play_history"
+    __table_args__ = (Index("ix_play_history_user_played_at", "user_id", "played_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"))
+    played_at: Mapped[datetime] = mapped_column(DateTime)
+    played_ms: Mapped[int] = mapped_column(Integer)
+
+
+class PlayerState(Base):
+    __tablename__ = "player_state"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    state: Mapped[dict[str, Any]] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class ImportJob(Base):
+    __tablename__ = "import_jobs"
+    __table_args__ = (
+        _in_check("type", JOB_TYPES, "ck_import_jobs_type"),
+        _in_check("status", JOB_STATUSES, "ck_import_jobs_status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    url: Mapped[str] = mapped_column(String)
+    type: Mapped[str] = mapped_column(String)
+    title: Mapped[str] = mapped_column(String)
+    status: Mapped[str] = mapped_column(String)
+    total: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    done: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    failed: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    skipped: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    playlist_id: Mapped[int | None] = mapped_column(ForeignKey("playlists.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    user: Mapped[User] = relationship()
+    items: Mapped[list[ImportJobItem]] = relationship(
+        order_by="ImportJobItem.position", cascade="all, delete-orphan"
+    )
+
+
+class ImportJobItem(Base):
+    __tablename__ = "import_job_items"
+    __table_args__ = (
+        Index("ix_import_job_items_status_next_attempt_at", "status", "next_attempt_at"),
+        _in_check("status", ITEM_STATUSES, "ck_import_job_items_status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("import_jobs.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer)
+    youtube_id: Mapped[str] = mapped_column(String)
+    title: Mapped[str] = mapped_column(String)
+    track_id: Mapped[int | None] = mapped_column(ForeignKey("tracks.id", ondelete="SET NULL"))
+    status: Mapped[str] = mapped_column(String)
+    progress: Mapped[float] = mapped_column(Float, default=0.0, server_default=text("0"))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime)
+    error_code: Mapped[str | None] = mapped_column(String)
+    error: Mapped[str | None] = mapped_column(String)
+
+    track: Mapped[Track | None] = relationship()
+
+
+class ServerState(Base):
+    __tablename__ = "server_state"
+
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[str] = mapped_column(String)
+
+
+def get_server_state(db: Session, key: str) -> str | None:
+    row = db.get(ServerState, key)
+    return row.value if row is not None else None
+
+
+def set_server_state(db: Session, key: str, value: str) -> None:
+    row = db.get(ServerState, key)
+    if row is None:
+        db.add(ServerState(key=key, value=value))
+    else:
+        row.value = value
