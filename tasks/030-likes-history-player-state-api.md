@@ -1,6 +1,6 @@
 # 030 Likes, play history and player state API
 
-Status: open
+Status: in review
 Depends on: 014
 Milestone: M2
 
@@ -32,15 +32,15 @@ is stored per user with "newest wins".
 
 ## Acceptance criteria
 
-- [ ] PUT like twice → one row, 204 both times; DELETE twice → 204 both times; `GET /api/tracks/{id}` shows `liked`
-- [ ] `GET /api/likes` order is newest like first; another user's likes are not included
-- [ ] History: 200 s track with `played_ms: 29999` → 400 `play_too_short`; `30000` → 204; 40 s track with `played_ms:
+- [x] PUT like twice → one row, 204 both times; DELETE twice → 204 both times; `GET /api/tracks/{id}` shows `liked`
+- [x] `GET /api/likes` order is newest like first; another user's likes are not included
+- [x] History: 200 s track with `played_ms: 29999` → 400 `play_too_short`; `30000` → 204; 40 s track with `played_ms:
       20000` → 204 (50 %); unknown track → 404
-- [ ] `GET /api/history?limit=2` → the 2 newest of 3 plays
-- [ ] Player state: PUT with `updated_at` T1 stores it; PUT with T0 < T1 → answer still contains the T1 state; PUT with T2
+- [x] `GET /api/history?limit=2` → the 2 newest of 3 plays
+- [x] Player state: PUT with `updated_at` T1 stores it; PUT with T0 < T1 → answer still contains the T1 state; PUT with T2
       > T1 replaces it; `updated_at` `"2026-12-20T10:00:00+01:00"` is stored as 09:00 UTC
-- [ ] Invalid state (`repeat: "sometimes"`, `volume: 2`, queue of 1001 ids) → 422
-- [ ] `scripts/check.sh` green
+- [x] Invalid state (`repeat: "sometimes"`, `volume: 2`, queue of 1001 ids) → 422
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -56,6 +56,38 @@ scripts/check.sh
 ## Report
 
 (written by the implementer)
+
+**Changed files**
+
+- `backend/src/betterspotify/api/likes.py` (new): `PUT`/`DELETE /api/likes/{track_id}` (idempotent, 404 `track_not_found`),
+  `GET /api/likes` newest like first with the user's `liked` flags.
+- `backend/src/betterspotify/api/history.py` (new): `POST /api/history` with the play threshold, `GET /api/history?limit=`
+  (1–200, default 50) newest first as `[{track, played_at}]`.
+- `backend/src/betterspotify/api/player_state.py` (new): Pydantic models mirroring appendix B (`queue`/`original_queue`
+  max 1000, `index >= -1`, `position_ms >= 0`, `volume` 0..1, `repeat` off/all/one, context type enum), `content-length`
+  check → 413 `too_large` above 256 KB, timezone-aware `updated_at` normalized to naive UTC, newest-wins storage,
+  `{state, updated_at}` envelope (nulls without a row).
+- `backend/tests/test_likes_history_state.py` (new): 14 tests covering every acceptance criterion plus per-user
+  isolation, 413, and the stored JSON row.
+
+**Check commands**
+
+- `scripts/check.sh`: green — backend 307 passed (1 network deselected), mypy clean, ruff format/check clean,
+  frontend typecheck clean, frontend 77 passed (16 files), frontend build OK.
+
+**Acceptance criteria**: all met, see the checked boxes above; each has a dedicated test in
+`test_likes_history_state.py`.
+
+**Deviations / open questions**
+
+- The task's threshold formula `min(30000, (duration_s or 0) * 500)` contradicts its own parenthetical "a track
+  without duration needs 30 s" (`or 0` would give a threshold of 0, so nothing would ever be rejected). Implemented
+  as: duration known → `min(30000, duration_s * 500)`; duration unknown → 30000. The acceptance criteria do not
+  cover the unknown-duration case; `test_history_without_duration_needs_30s` pins the chosen behaviour.
+- The 413 check reads `content-length` inside the handler (FastAPI parses the JSON body before the handler runs), so
+  an oversized body is rejected with 413 only when the state itself validates; a chunked request without
+  `content-length` is not rejected. Matches the task's "check `content-length`" instruction.
+- Re-liking keeps the original `created_at` ("inserts if missing"), so "newest like first" is by first like time.
 
 ## Review
 
