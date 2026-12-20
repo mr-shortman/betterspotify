@@ -1,6 +1,6 @@
 # 047 PWA: manifest, service worker, share target
 
-Status: rework
+Status: in review
 Depends on: 046, 022
 Milestone: M3
 
@@ -100,10 +100,17 @@ scripts/check.sh
   been the idiomatic choice; kept the listed filename).
 - No other deviations; `vite-plugin-pwa` was already in `frontend/package.json` devDependencies, no dependency change.
 
+### Rework 1 (response to review round 1)
+
+Changed files: `frontend/src/share/share.test.ts` — `LocationProbe` also renders `useNavigationType()` and the replace
+navigation test additionally asserts `"REPLACE"`, so it now fails if `SharePage` used a push; the existing location
+assertion is kept. Check commands: `scripts/check.sh` green — backend tests, mypy/ruff, frontend typecheck and 278
+tests in 36 files, frontend build. No other finding was open.
+
 ## Review
 
 (written by the reviewer)
 
 ### Round 1 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 394 passed (1 deselected), mypy/ruff clean, frontend typecheck clean, frontend 278 passed in 36 files, vite build green; `dist/manifest.webmanifest` has `share_target` and the three icons, `dist/sw.js` uses the `/index.html` fallback with denylist `/^\/api\//` and no runtime caching route.
-- [ ] `frontend/src/share/share.test.ts:45` `navigates to /import with the extracted url (replace)`: the test only asserts the resulting location, so it also passes if `SharePage` uses a push instead of `{ replace: true }`; the criterion explicitly requires replace. Expected: prove the replace navigation, e.g. make `LocationProbe` also render `useNavigationType()` and assert `"REPLACE"`, or start `MemoryRouter` with `initialEntries: ["/start", "/share?..."]` and `initialIndex: 1`, then call `navigate(-1)` after the redirect and assert the location is `/start`, not `/share?...`. Keep the existing location assertion.
+- [x] `frontend/src/share/share.test.ts:45` `navigates to /import with the extracted url (replace)`: the test only asserts the resulting location, so it also passes if `SharePage` uses a push instead of `{ replace: true }`; the criterion explicitly requires replace. Expected: prove the replace navigation, e.g. make `LocationProbe` also render `useNavigationType()` and assert `"REPLACE"`, or start `MemoryRouter` with `initialEntries: ["/start", "/share?..."]` and `initialIndex: 1`, then call `navigate(-1)` after the redirect and assert the location is `/start`, not `/share?...`. Keep the existing location assertion. — Fixed: `LocationProbe` now also renders `useNavigationType()` and the test asserts `"REPLACE"`; the location assertion is kept.
