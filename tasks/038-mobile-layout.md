@@ -1,6 +1,6 @@
 # 038 Frontend: mobile layout with tab bar, mini player and full-screen player
 
-Status: in review
+Status: done
 Depends on: 037
 Milestone: M2
 
@@ -124,3 +124,8 @@ typecheck, 238 tests in 30 files, vite build).
 Checks: scripts/check.sh green, backend 339 passed (1 deselected), frontend 235 passed (30 files), mypy/ruff clean, build green
 - [x] `frontend/src/player/FullscreenPlayer.tsx:95-115` and `frontend/src/player/MiniPlayer.tsx:42-61`: the pointer-event swipe gestures are not robust. (1) Neither swipe surface has `touch-action: none`; on real touch devices a vertical drag on the full-screen cover at scroll top (pull-to-refresh) or on the mini player can make the browser take over the gesture and fire `pointercancel` instead of `pointermove`, so swipe up/down does not open/close the player. (2) `pointercancel` is not handled, so `swipeStartY` keeps a stale start value after a cancelled gesture; a later `pointermove` (e.g. a mouse hover over the mini player/cover) can then open or close the player without any pointerdown. (3) Pointer capture is missing: with mouse/pen on a narrow viewport, pointerdown on the small close button followed by moving down > 80 px leaves the button, so no `pointermove` reaches its handler and the required "swipe down on the close button closes it" never fires. Expected: swipes work for touch and mouse, and a cancelled gesture never triggers an open/close later. Fix: add `touch-none` (`touch-action: none`) to the swipe surfaces in both components, call `event.currentTarget.setPointerCapture(event.pointerId)` on pointerdown (or track the gesture on `window` while active), and reset `swipeStartY` on `onPointerCancel`. Add tests: pointerdown on the close button + pointermove on another element/window past 80 px closes the full-screen player; pointerdown + pointercancel + a later pointermove does not call `onOpen`/`onClose`.
   Fixed: the swipe surfaces (mini player bar, close button, cover area) got `touch-none`, the gesture is now tracked on `window` while active (pointermove/pointerup/pointercancel), so `swipeStartY` resets on cancel or release and a cancelled gesture can never trigger a later open/close. Added tests: swipe down started on the close button and moved over another element past 80 px closes; pointerdown + pointercancel + later pointermove does not call `onOpen`/`onClose` in both components.
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend tests passed, frontend 238 passed (30 files), mypy/ruff clean, build green
+- [x] Round 1 swipe gesture finding: verified fixed. `MiniPlayer` and `FullscreenPlayer` now add `touch-none` to the swipe surfaces, track pointermove/pointerup/pointercancel on `window` only while a gesture is active, and reset `swipeStartY` on cancel/end; the new tests cover a swipe down started on the close button and moved over another element, and pointerdown + pointercancel + later pointermove not opening/closing.
+No remaining findings. Acceptance criteria met.
