@@ -1,6 +1,6 @@
 # 005 Metadata heuristic
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M1
 
@@ -103,4 +103,10 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 99 passed, frontend 5 passed
+
+No findings. All acceptance criteria are met and proven by the parametrized cases in `backend/tests/test_metadata.py`;
+field rule order, earliest-separator split with empty-side invalidation, noise removal in `()`/`[]` while keeping other
+brackets, `clean_channel` (` - Topic`, case-insensitive `VEVO`, empty-result fallback), whitespace collapse and year
+bounds match SPEC §3.3 and the task. Only the named files were changed; no dependencies or existing tests were touched.
