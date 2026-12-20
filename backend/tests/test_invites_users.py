@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -39,10 +40,14 @@ def test_user_cannot_create_invite(admin_client: TestClient, client_factory) -> 
     assert response.json()["error"]["code"] == "forbidden"
 
 
-def test_invite_lookup_public_and_invalid_cases(admin_client: TestClient, client: TestClient) -> None:
+def test_invite_lookup_public_and_invalid_cases(
+    admin_client: TestClient, client: TestClient, app: FastAPI
+) -> None:
     invite = _create_invite(admin_client)
     token = invite["token"]
-    response = client.get(f"/api/auth/invite/{token}")
+    # The lookup is public: a fresh, unauthenticated client must get it without a login.
+    anon = TestClient(app, headers={"Origin": "http://testserver"})
+    response = anon.get(f"/api/auth/invite/{token}")
     assert response.status_code == 200
     assert set(response.json()) == {"expires_at"}
 
