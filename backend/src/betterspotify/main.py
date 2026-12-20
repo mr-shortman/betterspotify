@@ -25,6 +25,7 @@ from betterspotify.logging_setup import setup_logging
 from betterspotify.middleware import OriginCheckMiddleware, origin_of
 from betterspotify.migrate import upgrade_to_head
 from betterspotify.ratelimit import RateLimiter
+from betterspotify.scheduler import Scheduler
 from betterspotify.worker import Worker
 from betterspotify.ytdlp_admin import RestartController
 
@@ -69,14 +70,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         for directory in (settings.audio_dir, settings.covers_dir, settings.backups_dir):
             directory.mkdir(parents=True, exist_ok=True)
         worker_task: asyncio.Task[None] | None = None
+        scheduler_task: asyncio.Task[None] | None = None
         if settings.run_background_tasks:
             worker: Worker = app.state.worker
             worker_task = asyncio.create_task(worker.run())
+            scheduler_task = asyncio.create_task(app.state.scheduler.run())
         yield
         if worker_task is not None:
             worker_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await worker_task
+        if scheduler_task is not None:
+            scheduler_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await scheduler_task
         app.state.engine.dispose()
 
     app = FastAPI(title="betterspotify", lifespan=lifespan)
@@ -88,6 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.downloader = YtDlpDownloader(settings)
     app.state.preview_cache = PreviewCache()
     app.state.restart = RestartController()
+    app.state.scheduler = Scheduler(app.state)
     # The downloader is fetched through the lambda per item, so tests can replace app.state.downloader.
     app.state.worker = Worker(
         app.state.sessionmaker,
