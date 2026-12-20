@@ -1,6 +1,6 @@
 # 034 Frontend: artist and album pages, rename and merge artists
 
-Status: open
+Status: in review
 Depends on: 033
 Milestone: M2
 
@@ -35,15 +35,15 @@ the merge offered automatically when a rename collides with an existing artist.
 
 ## Acceptance criteria
 
-- [ ] Artist page lists albums and tracks; Play starts with context `{type: "artist", id}`
-- [ ] Rename to a free name sends `PATCH` and updates the header
-- [ ] Rename answered with 409 `artist_exists` (`other_id: 9`) shows the merge question; confirming posts
+- [x] Artist page lists albums and tracks; Play starts with context `{type: "artist", id}`
+- [x] Rename to a free name sends `PATCH` and updates the header
+- [x] Rename answered with 409 `artist_exists` (`other_id: 9`) shows the merge question; confirming posts
       `{into_id: 9}` and navigates to `/artists/9`
-- [ ] Merge dialog does not list the current artist; filtering by "bea" narrows the list
-- [ ] Album page shows year and artist link, Play uses context `{type: "album", id}`
-- [ ] 404 shows the not-found message
-- [ ] Texts in both languages
-- [ ] `scripts/check.sh` green
+- [x] Merge dialog does not list the current artist; filtering by "bea" narrows the list
+- [x] Album page shows year and artist link, Play uses context `{type: "album", id}`
+- [x] 404 shows the not-found message
+- [x] Texts in both languages
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -58,6 +58,41 @@ scripts/check.sh
 ## Report
 
 (written by the implementer)
+
+**Changed files**
+
+- `frontend/src/artists/ArtistPage.tsx` (new): header with `User` placeholder, artist label, track count, total
+  duration, Play (`{type: "artist", id}`) and an options menu with Rename and Merge into…; album grid (AlbumCard)
+  and `TrackTable`; 404 shows the translated error with a link back to the library; invalidates `artists`,
+  `artist`, `albums`, `album`, `tracks`, `search` after rename/merge.
+- `frontend/src/artists/RenameArtistDialog.tsx` (new): name input → `PATCH /api/artists/{id}`; on 409
+  `artist_exists` it reads `other_id` from the error, fetches the other artist's name and switches to the merge
+  question; Merge posts `{into_id}` and navigates to `/artists/{other_id}` with replace.
+- `frontend/src/artists/MergeArtistDialog.tsx` (new): text filter over `["artists"]` excluding the current artist,
+  pick one, confirm text "All tracks and albums of A move to B. A is removed.", merge, navigate to the target.
+- `frontend/src/albums/AlbumPage.tsx` (new): 200 px `Cover`, "Album" label, title, artist link, year, track count,
+  duration, Play (`{type: "album", id}`), `TrackTable` without the album column; 404 not-found with library link.
+- `frontend/src/albums/AlbumCard.tsx` (new): album card extracted from the library albums tab, reused in both places.
+- `frontend/src/library/AlbumsTab.tsx`: uses the extracted `AlbumCard` instead of the inline card markup.
+- `frontend/src/routes.tsx`: added `/artists/:id` and `/albums/:id`.
+- `frontend/src/artists/artists.test.tsx` (new): 9 tests from the acceptance criteria (English and German).
+- `frontend/src/lib/api.ts`: `ApiError` now keeps the extra fields of the error object in `details` (needed for
+  `other_id` on 409 `artist_exists`); deviation from the file list, no behaviour change for existing callers.
+
+**Check commands**
+
+- `scripts/check.sh`: green (backend format/lint/mypy/pytest passed, frontend typecheck, 151 tests passed, build ok).
+
+**Acceptance criteria**: all met, see the checkboxes above; the tests cover each one.
+
+**Deviations / open questions**
+
+- `frontend/src/lib/api.ts` is not in the file list but was needed: the 409 `artist_exists` carries `other_id` in the
+  error object (SPEC appendix B), and `ApiError` dropped extra fields. Added `details` to `ApiError`; existing
+  callers (`useMe`, `errors.ts`) are unaffected.
+- The merge question needs the other artist's name, which the 409 body does not carry (only `other_id`), so the
+  dialog fetches `GET /api/artists/{other_id}` once after the conflict.
+- Artist-page track list keeps the album column (the task only removes it on the album page).
 
 ## Review
 
