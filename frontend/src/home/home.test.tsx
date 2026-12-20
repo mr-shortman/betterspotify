@@ -137,6 +137,23 @@ describe("HomePage", () => {
     expect(screen.getByText("Recently added")).toBeTruthy();
     expect(screen.getByText("Your playlists")).toBeTruthy();
     expect(screen.getByText("Haven't heard in a while")).toBeTruthy();
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      "Recently played",
+      "Recently added",
+      "Your playlists",
+      "Haven't heard in a while",
+    ]);
+  });
+
+  it("hides rows without items when other rows have content", async () => {
+    mockHome(homeData({ recently_added: [track(2)] }));
+    renderWithProviders(<HomePage />);
+    expect(await screen.findByText("Song 2")).toBeTruthy();
+    expect(screen.getByText("Recently added")).toBeTruthy();
+    expect(screen.queryByText("Recently played")).toBeNull();
+    expect(screen.queryByText("Your playlists")).toBeNull();
+    expect(screen.queryByText("Haven't heard in a while")).toBeNull();
+    expect(screen.queryByText("Welcome to BetterSpotify")).toBeNull();
   });
 
   it("hides rows without items and shows a welcome card when everything is empty", async () => {
@@ -177,6 +194,8 @@ describe("HomePage", () => {
   });
 
   it("uses German texts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-01-01T08:00:00"));
     useLocale.setState({ locale: "de" });
     mockHome(
       homeData({
@@ -185,7 +204,7 @@ describe("HomePage", () => {
       }),
     );
     renderWithProviders(<HomePage />);
-    expect(await screen.findByText(/Guten (Morgen|Tag|Abend), ada/)).toBeTruthy();
+    expect(await screen.findByText("Guten Morgen, ada")).toBeTruthy();
     expect(screen.getByText("Zuletzt gehört")).toBeTruthy();
     expect(screen.getByText("Deine Playlists")).toBeTruthy();
   });

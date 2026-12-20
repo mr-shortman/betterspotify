@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMe } from "../auth/useMe";
@@ -57,16 +58,45 @@ export function HomePage() {
   }
 
   const data = home.data;
-  type TrackRowKey = "recentlyPlayed" | "recentlyAdded" | "rediscover";
-  const rows: { key: TrackRowKey; tracks: Track[] }[] = data
+  const rows: {
+    key: "recentlyPlayed" | "recentlyAdded" | "yourPlaylists" | "rediscover";
+    empty: boolean;
+    content: ReactNode;
+  }[] = data
     ? [
-        { key: "recentlyPlayed", tracks: data.recently_played },
-        { key: "recentlyAdded", tracks: data.recently_added },
-        { key: "rediscover", tracks: data.rediscover },
+        {
+          key: "recentlyPlayed",
+          empty: data.recently_played.length === 0,
+          content: data.recently_played.map((track, index) => (
+            <TrackCard key={track.id} track={track} onPlay={() => playRow(data.recently_played, index)} />
+          )),
+        },
+        {
+          key: "recentlyAdded",
+          empty: data.recently_added.length === 0,
+          content: data.recently_added.map((track, index) => (
+            <TrackCard key={track.id} track={track} onPlay={() => playRow(data.recently_added, index)} />
+          )),
+        },
+        {
+          key: "yourPlaylists",
+          empty: data.playlists.length === 0,
+          content: data.playlists.map((playlist) => (
+            <div key={playlist.id} className="shrink-0 snap-start">
+              <PlaylistCard playlist={playlist} />
+            </div>
+          )),
+        },
+        {
+          key: "rediscover",
+          empty: data.rediscover.length === 0,
+          content: data.rediscover.map((track, index) => (
+            <TrackCard key={track.id} track={track} onPlay={() => playRow(data.rediscover, index)} />
+          )),
+        },
       ]
     : [];
-  const playlists = data?.playlists ?? [];
-  const allEmpty = data !== undefined && rows.every((row) => row.tracks.length === 0) && playlists.length === 0;
+  const allEmpty = data !== undefined && rows.every((row) => row.empty);
 
   return (
     <div className="space-y-8 p-6">
@@ -90,23 +120,12 @@ export function HomePage() {
       {data !== undefined &&
         rows.map(
           (row) =>
-            row.tracks.length > 0 && (
+            !row.empty && (
               <Row key={row.key} title={t(row.key)}>
-                {row.tracks.map((track, index) => (
-                  <TrackCard key={track.id} track={track} onPlay={() => playRow(row.tracks, index)} />
-                ))}
+                {row.content}
               </Row>
             ),
         )}
-      {data !== undefined && playlists.length > 0 && (
-        <Row title={t("yourPlaylists")}>
-          {playlists.map((playlist) => (
-            <div key={playlist.id} className="w-40 shrink-0 snap-start">
-              <PlaylistCard playlist={playlist} />
-            </div>
-          ))}
-        </Row>
-      )}
     </div>
   );
 }

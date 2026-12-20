@@ -1,6 +1,6 @@
 # 046 Frontend: home page
 
-Status: rework
+Status: in review
 Depends on: 045, 043
 Milestone: M3
 
@@ -81,13 +81,24 @@ scripts/check.sh
 
 - None. Playlist cards are wrapped in a 160 px snap container so they align with the track cards in the row.
 
+**Rework 1 (review round 1)**
+
+- `frontend/src/home/HomePage.tsx`: the four rows are now built as one list in SPEC §6.2 order — Recently played,
+  Recently added, Your playlists, Haven't heard in a while — and rendered from that single list; the playlist wrapper
+  lost the fixed `w-40` (kept `shrink-0 snap-start`) so the flex item matches the 184 px `PlaylistCard` width.
+- `frontend/src/home/home.test.tsx`: the "renders the four rows" test asserts the DOM order of the four level-2
+  headings; a new test with only `recently_added` filled proves the other three rows and the welcome card stay hidden;
+  the German greeting test freezes `Date` at 08:00 and asserts "Guten Morgen, ada" exactly.
+- `scripts/check.sh`: green — backend 394 passed (1 deselected), frontend 275 passed (35 files), typecheck and vite
+  build green.
+
 ## Review
 
 (written by the reviewer)
 
 ### Round 1 (DeepSeek, 2026-12-21)
 Checks: scripts/check.sh green, backend 394 passed (1 deselected), frontend 274 passed in 35 files, typecheck and vite build green
-- [ ] `frontend/src/home/HomePage.tsx:62-109` row order: the playlists row is rendered after `rediscover`, so the order is Recently played, Recently added, Haven't heard in a while, Your playlists. Goal and SPEC §6.2 list the four rows as Recently played, Recently added, Your playlists, Haven't heard in a while. Expected: render "Your playlists" between "Recently added" and "Haven't heard in a while". Fix the render order (keep the `rows` order or render the playlist row after the `recentlyAdded` row and before `rediscover`) and extend the "renders the four rows" test to assert the DOM order of the four headings.
-- [ ] `frontend/src/home/HomePage.tsx:104` playlist wrapper: the wrapper has `w-40` (160 px) around `PlaylistCard`, whose own `p-3` (24 px) plus `PlaylistCover` `size={160}` make the card 184 px wide. The cover overflows the card background by 12 px on the right and sits flush against the next card's background instead of the 12 px gap. Expected: the flex item is as wide as the card (184 px), e.g. remove the fixed `w-40` and keep `shrink-0 snap-start`, so covers and cards align with a uniform gap.
-- [ ] `frontend/src/home/home.test.tsx:142` `hides rows without items`: the test only covers the all-empty case, so the criterion "an empty row is not rendered" is not proven when other rows have content. Expected: add a test with e.g. `recently_added: [track(2)]` and the other rows empty that asserts "Recently added" and "Song 2" are rendered while "Recently played", "Your playlists" and "Haven't heard in a while" are not, and that the welcome card is not rendered.
-- [ ] `frontend/src/home/home.test.tsx:188` German greeting test: `/Guten (Morgen|Tag|Abend), ada/` accepts every German greeting, so swapped time-of-day texts (e.g. "Guten Abend" at 08:00) would still pass. Expected: freeze `Date` at 08:00 with `vi.useFakeTimers({ toFake: ["Date"] })` like the English greeting test and assert `getByText("Guten Morgen, ada")`; ideally also check afternoon/evening or rely on the mapping test plus one exact German assertion.
+- [x] `frontend/src/home/HomePage.tsx:62-109` row order: the playlists row is rendered after `rediscover`, so the order is Recently played, Recently added, Haven't heard in a while, Your playlists. Goal and SPEC §6.2 list the four rows as Recently played, Recently added, Your playlists, Haven't heard in a while. Expected: render "Your playlists" between "Recently added" and "Haven't heard in a while". Fix the render order (keep the `rows` order or render the playlist row after the `recentlyAdded` row and before `rediscover`) and extend the "renders the four rows" test to assert the DOM order of the four headings. — Fixed: rows are built as one list in SPEC order (yourPlaylists between recentlyAdded and rediscover); the test asserts the DOM order of the four headings.
+- [x] `frontend/src/home/HomePage.tsx:104` playlist wrapper: the wrapper has `w-40` (160 px) around `PlaylistCard`, whose own `p-3` (24 px) plus `PlaylistCover` `size={160}` make the card 184 px wide. The cover overflows the card background by 12 px on the right and sits flush against the next card's background instead of the 12 px gap. Expected: the flex item is as wide as the card (184 px), e.g. remove the fixed `w-40` and keep `shrink-0 snap-start`, so covers and cards align with a uniform gap. — Fixed: removed `w-40`, kept `shrink-0 snap-start`; the flex item now sizes to the 184 px card.
+- [x] `frontend/src/home/home.test.tsx:142` `hides rows without items`: the test only covers the all-empty case, so the criterion "an empty row is not rendered" is not proven when other rows have content. Expected: add a test with e.g. `recently_added: [track(2)]` and the other rows empty that asserts "Recently added" and "Song 2" are rendered while "Recently played", "Your playlists" and "Haven't heard in a while" are not, and that the welcome card is not rendered. — Fixed: added the test with only `recently_added: [track(2)]` filled, asserting the other three headings and the welcome card are absent.
+- [x] `frontend/src/home/home.test.tsx:188` German greeting test: `/Guten (Morgen|Tag|Abend), ada/` accepts every German greeting, so swapped time-of-day texts (e.g. "Guten Abend" at 08:00) would still pass. Expected: freeze `Date` at 08:00 with `vi.useFakeTimers({ toFake: ["Date"] })` like the English greeting test and assert `getByText("Guten Morgen, ada")`; ideally also check afternoon/evening or rely on the mapping test plus one exact German assertion. — Fixed: `Date` frozen at 08:00, exact assertion `getByText("Guten Morgen, ada")`; the greetingKey mapping tests cover the other time slots.
