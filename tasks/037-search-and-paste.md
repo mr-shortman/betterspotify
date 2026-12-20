@@ -1,6 +1,6 @@
 # 037 Frontend: search page, link detection, global paste
 
-Status: in review
+Status: done
 Depends on: 036, 026
 Milestone: M2
 
@@ -101,3 +101,9 @@ frontend build ok.
 Checks: scripts/check.sh green, backend 339 passed (1 deselected), frontend 215 passed (28 files), build green
 - [x] `frontend/src/search/SearchPage.tsx:81` `placeholderData: keepPreviousData`: after clearing the search input (query becomes empty, e.g. from `/search?q=hal` to `/search`), the disabled `["search", ""]` query still receives the previous query's data through `keepPreviousData`, so the old track/artist/album/playlist sections stay visible with an empty input. Expected: when `urlQuery.trim()` is empty, no result sections (and no YouTube card) are rendered. Concrete test: render `/search`, search "hal" with track result "Song 1", clear the input, advance 200 ms, assert "Song 1"/"Tracks" is gone. Fix: treat result as undefined when `urlQuery.trim().length === 0` (e.g. `const result = urlQuery.trim() ? query.data : undefined;`). Fixed: result is now undefined for an empty query, so no sections or YouTube card render; added the requested test (search "hal", clear input, assert "Song 1"/"Tracks" gone).
 - [x] `frontend/src/search/SearchPage.tsx:32` German placeholder: `"Titel, Künstler, Alben und Playlists throughsuchen"` contains the non-word "throughsuchen". Expected: `"Titel, Künstler, Alben und Playlists durchsuchen"`. Fixed: placeholder corrected to "durchsuchen".
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 339 passed (1 deselected), frontend 216 passed (28 files), mypy/ruff clean, build green
+- [x] `frontend/src/search/SearchPage.tsx:84` `placeholderData: keepPreviousData`: old results stayed visible after clearing the input. Fixed: `result` is now `undefined` when `urlQuery.trim()` is empty, and the new test "clears results when the input is emptied" covers "hal" → clear → "Song 1"/"Tracks" gone.
+- [x] `frontend/src/search/SearchPage.tsx:32` German placeholder typo "throughsuchen". Fixed: now "durchsuchen".
+No remaining findings. Acceptance criteria met.
