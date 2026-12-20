@@ -16,8 +16,10 @@ from fastapi.staticfiles import StaticFiles
 from betterspotify import api, paths
 from betterspotify.config import Settings, get_settings
 from betterspotify.db import make_engine, make_sessionmaker
+from betterspotify.downloader import YtDlpDownloader
 from betterspotify.errors import install_error_handlers
 from betterspotify.events import EventBus
+from betterspotify.importer import PreviewCache
 from betterspotify.logging_setup import setup_logging
 from betterspotify.middleware import OriginCheckMiddleware, origin_of
 from betterspotify.migrate import upgrade_to_head
@@ -71,6 +73,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
     app.state.login_limiter = RateLimiter()
     app.state.events = EventBus()
+    app.state.downloader = YtDlpDownloader(settings)
+    app.state.preview_cache = PreviewCache()
 
     install_error_handlers(app)
     app.add_middleware(OriginCheckMiddleware, allowed_origin=origin_of(settings.public_url))
