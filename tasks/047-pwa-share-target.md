@@ -1,6 +1,6 @@
 # 047 PWA: manifest, service worker, share target
 
-Status: in review
+Status: rework
 Depends on: 046, 022
 Milestone: M3
 
@@ -103,3 +103,7 @@ scripts/check.sh
 ## Review
 
 (written by the reviewer)
+
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 394 passed (1 deselected), mypy/ruff clean, frontend typecheck clean, frontend 278 passed in 36 files, vite build green; `dist/manifest.webmanifest` has `share_target` and the three icons, `dist/sw.js` uses the `/index.html` fallback with denylist `/^\/api\//` and no runtime caching route.
+- [ ] `frontend/src/share/share.test.ts:43` `navigates to /import with the extracted url (replace)`: the test only asserts the resulting location, so it also passes if `SharePage` uses a push instead of `{ replace: true }`; the criterion explicitly requires replace. Expected: prove the replace navigation, e.g. make `LocationProbe` also render `useNavigationType()` and assert `"REPLACE"`, or start `MemoryRouter` with `initialEntries: ["/start", "/share?..."]` and `initialIndex: 1`, then call `navigate(-1)` after the redirect and assert the location is `/start`, not `/share?...`. Keep the existing location assertion.
