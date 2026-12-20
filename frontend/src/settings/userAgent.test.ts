@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { describeUserAgent } from "./userAgent";
+
+describe("describeUserAgent", () => {
+  it("recognizes Firefox on Linux", () => {
+    const ua = "Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0";
+    expect(describeUserAgent(ua)).toEqual({ browser: "Firefox", os: "Linux" });
+  });
+
+  it("recognizes Chrome on Android", () => {
+    const ua =
+      "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+    expect(describeUserAgent(ua)).toEqual({ browser: "Chrome", os: "Android" });
+  });
+
+  it("recognizes Safari on iPhone", () => {
+    const ua =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1";
+    expect(describeUserAgent(ua)).toEqual({ browser: "Safari", os: "iPhone" });
+  });
+
+  it("recognizes Edge on Windows", () => {
+    const ua =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0";
+    expect(describeUserAgent(ua)).toEqual({ browser: "Edge", os: "Windows" });
+  });
+
+  it("returns null for a missing or unknown agent", () => {
+    expect(describeUserAgent(null)).toBeNull();
+    expect(describeUserAgent("totally-not-a-browser")).toBeNull();
+  });
+});

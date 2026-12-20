@@ -1,0 +1,40 @@
+/** Readable browser and OS names from a user agent string (SPEC §6.2 sessions). No parsing library: a few regexes. */
+
+export interface UserAgentInfo {
+  browser: string;
+  os: string;
+}
+
+// Order matters: Edge UAs also contain "Chrome", Android UAs also contain "Linux", iPadOS UAs also contain
+// "Mac OS X". The first match wins.
+const BROWSERS: ReadonlyArray<[RegExp, string]> = [
+  [/Edg\/|Edge\//i, "Edge"],
+  [/Firefox|FxiOS/i, "Firefox"],
+  [/Chrome|CriOS/i, "Chrome"],
+  [/Safari/i, "Safari"],
+];
+
+const OPERATING_SYSTEMS: ReadonlyArray<[RegExp, string]> = [
+  [/Windows/i, "Windows"],
+  [/Android/i, "Android"],
+  [/iPhone/i, "iPhone"],
+  [/iPad/i, "iPad"],
+  [/Mac OS X|Macintosh/i, "macOS"],
+  [/Linux|X11/i, "Linux"],
+];
+
+function match(patterns: ReadonlyArray<[RegExp, string]>, ua: string): string | null {
+  for (const [pattern, name] of patterns) {
+    if (pattern.test(ua)) return name;
+  }
+  return null;
+}
+
+/** `{ browser, os }` for a recognizable user agent, `null` for `null` or an unknown agent. */
+export function describeUserAgent(ua: string | null): UserAgentInfo | null {
+  if (ua === null) return null;
+  const browser = match(BROWSERS, ua);
+  const os = match(OPERATING_SYSTEMS, ua);
+  if (browser === null || os === null) return null;
+  return { browser, os };
+}

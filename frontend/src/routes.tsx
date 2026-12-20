@@ -12,6 +12,7 @@ import { LibraryPage } from "./library/LibraryPage";
 import { ComingSoon } from "./pages/ComingSoon";
 import { PlaylistPage } from "./playlists/PlaylistPage";
 import { SearchPage } from "./search/SearchPage";
+import { SettingsPage } from "./settings/SettingsPage";
 
 function AdminGuard() {
   const me = useMe();
@@ -35,7 +36,7 @@ export const routes: RouteObject[] = [
           { path: "artists/:id", element: <ArtistPage /> },
           { path: "albums/:id", element: <AlbumPage /> },
           { path: "import", element: <ImportPage /> },
-          { path: "settings", element: <ComingSoon /> },
+          { path: "settings", element: <SettingsPage /> },
           {
             element: <AdminGuard />,
             children: [{ path: "admin", element: <ComingSoon /> }],
