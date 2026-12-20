@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Download,
   Home,
@@ -14,6 +14,8 @@ import { NavLink, useNavigate } from "react-router";
 import { useMe } from "../auth/useMe";
 import { defineMessages, useT } from "../i18n";
 import { api } from "../lib/api";
+import type { Playlist } from "../lib/types";
+import { PlaylistCover } from "../playlists/PlaylistCover";
 
 const messages = defineMessages({
   en: {
@@ -25,6 +27,7 @@ const messages = defineMessages({
     settings: "Settings",
     admin: "Admin",
     logout: "Log out",
+    playlists: "Playlists",
   },
   de: {
     appName: "betterspotify",
@@ -35,6 +38,7 @@ const messages = defineMessages({
     settings: "Einstellungen",
     admin: "Admin",
     logout: "Abmelden",
+    playlists: "Playlists",
   },
 });
 
@@ -64,6 +68,10 @@ export function Sidebar() {
   const queryClient = useQueryClient();
   const [loggingOut, setLoggingOut] = useState(false);
   const isAdmin = me.data?.role === "admin";
+  const playlists = useQuery({
+    queryKey: ["playlists", "library"],
+    queryFn: () => api.get<Playlist[]>("/api/playlists?scope=library"),
+  });
 
   async function handleLogout() {
     if (loggingOut) return;
@@ -91,6 +99,21 @@ export function Sidebar() {
           </NavLink>
         ))}
       </nav>
+      {playlists.data && playlists.data.length > 0 && (
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
+          <h2 className="px-3 pb-1 text-xs font-semibold uppercase text-text-muted">{t("playlists")}</h2>
+          <ul className="space-y-1">
+            {playlists.data.map((playlist) => (
+              <li key={playlist.id}>
+                <NavLink to={`/playlists/${playlist.id}`} className={linkClass}>
+                  <PlaylistCover playlist={playlist} size={24} />
+                  <span className="min-w-0 flex-1 truncate">{playlist.name}</span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="mt-auto flex flex-col gap-1 border-t border-surface-hover pt-3">
         <NavLink to="/settings" className={linkClass}>
           <SettingsIcon size={18} aria-hidden="true" />
