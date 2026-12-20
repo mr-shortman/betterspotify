@@ -1,6 +1,6 @@
 # 014 Track list, track detail, streaming and covers
 
-Status: in review
+Status: rework
 Depends on: 012
 Milestone: M1
 
@@ -135,4 +135,8 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 249 passed (1 network deselected), frontend 5 passed, build OK
+
+- [ ] `backend/src/betterspotify/api/tracks.py:126` (`list_tracks`, `sort=album` and `sort=duration`): `order=desc` is ignored for these two sorts — `nulls_last(Album.title)` and `nulls_last(Track.duration_s)` always sort ascending. Expected: `GET /api/tracks?sort=album&order=desc` with albums "Alpha Hits", "Zebra Hits", and `null` returns `["Zebra Hits", "Alpha Hits", None]`; `GET /api/tracks?sort=duration&order=desc` with durations `100`, `200`, `null` returns `[200, 100, None]` (NULLs stay last). Apply the direction to the primary key too (e.g. `nulls_last(desc(Album.title))` / `nulls_last(desc(Track.duration_s))` when descending) and add tests for both `order=desc` cases.
+- [ ] `backend/src/betterspotify/api/tracks.py:48` (`_decode_cursor`): a cursor that decodes to a positive integer larger than SQLite's signed 64-bit offset (e.g. base64url of `999999999999999999999999999999`) passes validation and then raises `OverflowError: Python int too large to convert to SQLite INTEGER` in `statement.offset(...)` on line 135, returning 500. Expected: 400 `bad_request`. Reject offsets outside `0..2**63-1` in `_decode_cursor` and add a test case.
