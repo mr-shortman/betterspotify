@@ -1,0 +1,76 @@
+import { useEffect } from "react";
+import { useQueryClient, type QueryKey } from "@tanstack/react-query";
+import type { ServerEvent } from "../lib/types";
+import { applyServerEvent } from "./applyServerEvent";
+
+const BATCH_MS = 500;
+
+function matchesPrefix(queryKey: QueryKey, prefix: QueryKey): boolean {
+  return prefix.every((part, index) => queryKey[index] === part);
+}
+
+export function useServerEvents() {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return;
+    const source = new EventSource("/api/events");
+    let errorCount = 0;
+    let pending = new Map<string, QueryKey>();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    function scheduleInvalidate(keys: QueryKey[]) {
+      for (const key of keys) pending.set(JSON.stringify(key), key);
+      if (timer !== null) return;
+      timer = setTimeout(() => {
+        const keysToInvalidate = [...pending.values()];
+        pending = new Map();
+        timer = null;
+        void queryClient.invalidateQueries({
+          predicate: (query) =>
+            keysToInvalidate.some((prefix) => matchesPrefix(query.queryKey, prefix)),
+          refetchType: "none",
+        });
+      }, BATCH_MS);
+    }
+
+    function listener(type: ServerEvent["type"]) {
+      return (message: Event) => {
+        errorCount = 0;
+        if (!(message instanceof MessageEvent)) return;
+        let data: unknown;
+        try {
+          data = JSON.parse(String(message.data));
+        } catch {
+          return;
+        }
+        applyServerEvent(queryClient, { type, data } as ServerEvent, scheduleInvalidate);
+      };
+    }
+
+    const onJob = listener("job");
+    const onJobItem = listener("job_item");
+    const onTrack = listener("track");
+    function onError() {
+      errorCount += 1;
+      if (errorCount >= 3) {
+        errorCount = 0;
+        void queryClient.invalidateQueries({ queryKey: ["me"] });
+      }
+    }
+
+    source.addEventListener("job", onJob);
+    source.addEventListener("job_item", onJobItem);
+    source.addEventListener("track", onTrack);
+    source.addEventListener("error", onError);
+
+    return () => {
+      source.removeEventListener("job", onJob);
+      source.removeEventListener("job_item", onJobItem);
+      source.removeEventListener("track", onTrack);
+      source.removeEventListener("error", onError);
+      source.close();
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [queryClient]);
+}

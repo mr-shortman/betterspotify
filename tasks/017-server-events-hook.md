@@ -1,6 +1,6 @@
 # 017 Frontend: live updates from /api/events
 
-Status: open
+Status: in review
 Depends on: 016, 009
 Milestone: M1
 
@@ -54,7 +54,19 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `frontend/src/events/applyServerEvent.ts`: pure cache updates for `job`, `job_item` and `track` events.
+  - `frontend/src/events/useServerEvents.ts`: `EventSource` lifecycle, 500 ms invalidation batching and 3-error `me` invalidation.
+  - `frontend/src/layout/AppLayout.tsx`: calls `useServerEvents()`.
+  - `frontend/src/events/applyServerEvent.test.ts`: unit and hook tests with fake event source and timers.
+- Checks: `scripts/check.sh`: green (backend 253 passed, frontend 30 passed, build green).
+- Acceptance criteria:
+  - [x] A `job` event for job 7 replaces job 7 in cached `["jobs", "mine"]` and keeps the other jobs and their order; an unknown job id is prepended
+  - [x] A `job` event merges into cached `["job", 7]` and keeps its `items`
+  - [x] A `job_item` event replaces the item with the same id in `["job", 7]`; nothing happens when `["job", 7]` is not cached
+  - [x] Two `track` events within 500 ms lead to one `invalidateQueries` round (fake timers) covering the prefixes above
+  - [x] `scripts/check.sh` green
+- Deviations: none.
 
 ## Review
 
