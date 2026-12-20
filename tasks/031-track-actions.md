@@ -134,29 +134,39 @@ scripts/check.sh
    anchors; the window features are the equivalent of `rel="noopener noreferrer"`.
 6. No optimistic `liked` update (explicitly not required); caches are invalidated after success instead.
 
+### Rework 1
+
+Changed `frontend/src/tracks/TrackTable.tsx` (`extraItems` prop and `TrackActionsContext` passed as third argument to
+`renderActions`), `frontend/src/tracks/TrackMenu.tsx` (clamp the context menu portal inside the viewport using measured or
+estimated menu size), `frontend/src/tracks/EditTrackDialog.tsx` and `frontend/src/tracks/AddToPlaylistDialog.tsx` (reset
+mutations when opening), and `frontend/src/tracks/TrackMenu.test.tsx` (extra items in context menu, custom
+`renderActions` context, bottom-left viewport clamp, stale edit/add errors). `scripts/check.sh` green.
+
 ## Review
 
 ### Round 1 (DeepSeek, 2026-12-20)
 
 Checks: `scripts/check.sh` green; backend 327 passed (1 deselected), frontend 99 passed (17 files), build ok.
 
-- [ ] `frontend/src/tracks/TrackTable.tsx:228` `renderRowActions` / `onContextMenu` (line 129): when a caller passes
+- [x] `frontend/src/tracks/TrackTable.tsx:228` `renderRowActions` / `onContextMenu` (line 129): when a caller passes
   `renderActions` (e.g. task 033's `<TrackMenu track={t} extraItems={[...]} />`), right-click still calls
   `event.preventDefault()` and sets `contextPoint`, but the custom actions never receive `contextPoint`/`onContextClose`,
   so no context menu appears (and the browser menu is suppressed). Expected: right-click works on every row and can carry
   caller extra items. Add an optional `extraItems?: (track: Track) => MenuItem[]` prop to `TrackTable` and pass it to the
   default `TrackMenu` (or pass `contextPoint`/`onContextClose` as extra args to `renderActions`), and add a test that
-  right-clicks a `TrackTable` with extra items and finds the extra `menuitem`.
-- [ ] `frontend/src/tracks/TrackMenu.tsx:214-220` context menu portal: the portal is placed at the raw pointer
+  right-clicks a `TrackTable` with extra items and finds the extra `menuitem`. — Added `extraItems` and a
+  `TrackActionsContext` third argument to `renderActions`; both right-click extra items and custom actions are tested.
+- [x] `frontend/src/tracks/TrackMenu.tsx:214-220` context menu portal: the portal is placed at the raw pointer
   `style={{ left: x, top: y }}` while the dropdown is right-aligned (`right-0`, `min-w-44` = 176px) and grows downward.
   A right-click near the bottom of the viewport (or with x < 176) puts most of the menu, including "Delete", outside the
   viewport and unreachable. Expected: the whole menu stays inside the viewport (clamp left to at least the menu width and
   top to at most `window.innerHeight - menuHeight`, flipping/clamping as needed). Add a test with a pointer near the
   bottom/left edge (e.g. `clientY = window.innerHeight - 10`, `clientX = 10`) asserting the portal position keeps the menu
-  in bounds.
-- [ ] `frontend/src/tracks/EditTrackDialog.tsx:50-56` and `frontend/src/tracks/AddToPlaylistDialog.tsx:49-51`: the
+  in bounds. — The portal now clamps left/top against the measured (or estimated) menu size and viewport bounds, with a
+  bottom-left edge test.
+- [x] `frontend/src/tracks/EditTrackDialog.tsx:50-56` and `frontend/src/tracks/AddToPlaylistDialog.tsx:49-51`: the
   mutation objects (`edit`, `add`, `create`) are not reset when the dialog opens/closes, so an error from a previous
   attempt stays visible when the dialog is reopened later (e.g. PATCH fails, close, open Edit details again -> old error
   shown before saving; same for a failed add). Expected: opening the dialog shows no stale error (`edit.reset()` /
   `add.reset(); create.reset()` in the `open` effect), with a test that fails a PATCH, closes and reopens and expects the
-  error text to be gone.
+  error text to be gone. — Both dialogs reset their mutations in the `open` effect, and reopen tests cover stale errors.

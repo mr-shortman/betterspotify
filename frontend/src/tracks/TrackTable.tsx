@@ -9,6 +9,7 @@ import { trackStatusLabel } from "../import/statusLabels";
 import { useLikeTrack } from "./mutations";
 import { Cover } from "./Cover";
 import { TrackMenu } from "./TrackMenu";
+import type { MenuItem } from "../ui/Menu";
 
 const messages = defineMessages({
   en: {
@@ -62,11 +63,17 @@ function LikeButton({ track }: { track: Track }) {
   );
 }
 
+export interface TrackActionsContext {
+  contextPoint: ContextMenuPoint | null;
+  onContextClose: () => void;
+}
+
 interface TrackTableProps {
   tracks: Track[];
   onPlay: (track: Track, index: number) => void;
   currentTrackId?: number | null;
-  renderActions?: (track: Track, index: number) => ReactNode;
+  renderActions?: (track: Track, index: number, context: TrackActionsContext) => ReactNode;
+  extraItems?: (track: Track) => MenuItem[];
   showAlbum?: boolean;
   showAdded?: boolean;
   startIndex?: number;
@@ -82,9 +89,11 @@ interface TrackRowProps {
   number: number;
   onPlay: (track: Track, index: number) => void;
   currentTrackId: number | null;
-  renderActions: (track: Track, index: number) => ReactNode;
+  renderActions: (track: Track, index: number, context: TrackActionsContext) => ReactNode;
   showAlbum: boolean;
   showAdded: boolean;
+  contextPoint: ContextMenuPoint | null;
+  onContextClose: () => void;
   onOpenContextMenu: (trackId: number, x: number, y: number) => void;
 }
 
@@ -97,6 +106,8 @@ function TrackRow({
   renderActions,
   showAlbum,
   showAdded,
+  contextPoint,
+  onContextClose,
   onOpenContextMenu,
 }: TrackRowProps) {
   const t = useT(messages);
@@ -198,7 +209,9 @@ function TrackRow({
           </span>
         )}
       </td>
-      <td className="px-2 py-1 text-right">{renderActions(track, index)}</td>
+      <td className="px-2 py-1 text-right">
+        {renderActions(track, index, { contextPoint, onContextClose })}
+      </td>
     </tr>
   );
 }
@@ -208,6 +221,7 @@ export function TrackTable({
   onPlay,
   currentTrackId = null,
   renderActions,
+  extraItems,
   showAlbum = true,
   showAdded = true,
   startIndex = 0,
@@ -227,11 +241,12 @@ export function TrackTable({
 
   const renderRowActions =
     renderActions ??
-    ((track: Track) => (
+    ((track: Track, _index: number, context: TrackActionsContext) => (
       <TrackMenu
         track={track}
-        contextPoint={contextPoint?.trackId === track.id ? contextPoint : null}
-        onContextClose={closeContextMenu}
+        extraItems={extraItems?.(track)}
+        contextPoint={context.contextPoint}
+        onContextClose={context.onContextClose}
       />
     ));
 
@@ -263,6 +278,8 @@ export function TrackTable({
             renderActions={renderRowActions}
             showAlbum={showAlbum}
             showAdded={showAdded}
+            contextPoint={contextPoint?.trackId === track.id ? contextPoint : null}
+            onContextClose={closeContextMenu}
             onOpenContextMenu={openContextMenu}
           />
         ))}

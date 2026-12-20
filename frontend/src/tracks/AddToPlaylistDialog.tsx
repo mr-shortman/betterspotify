@@ -47,7 +47,10 @@ export function AddToPlaylistDialog({ open, onClose, track }: AddToPlaylistDialo
   const [newName, setNewName] = useState("");
 
   useEffect(() => {
-    if (open) setNewName("");
+    if (!open) return;
+    add.reset();
+    create.reset();
+    setNewName("");
   }, [open]);
 
   const query = useQuery({

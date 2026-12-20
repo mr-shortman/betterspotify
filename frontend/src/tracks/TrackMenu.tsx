@@ -1,5 +1,5 @@
 /** Context menu for a track row (SPEC §6.2): button and right-click, with like, edit, delete, playlists. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Disc3,
@@ -72,6 +72,20 @@ function AutoOpenTrigger({ onClick }: { onClick: () => void }) {
   );
 }
 
+const VIEWPORT_MARGIN = 8;
+const FALLBACK_MENU_WIDTH = 176;
+const MENU_ITEM_HEIGHT = 32;
+const MENU_SEPARATOR_HEIGHT = 9;
+const MENU_VERTICAL_PADDING = 8;
+
+function estimateMenuSize(items: MenuItem[]): { width: number; height: number } {
+  const height = items.reduce(
+    (sum, item) => sum + ("separator" in item ? MENU_SEPARATOR_HEIGHT : MENU_ITEM_HEIGHT),
+    MENU_VERTICAL_PADDING,
+  );
+  return { width: FALLBACK_MENU_WIDTH, height };
+}
+
 export interface TrackMenuProps {
   track: Track;
   /** Extra items shown before the separator (task 033 adds "Remove from this playlist"). */
@@ -95,6 +109,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deleting = useRef(false);
   const anchorRef = useRef<HTMLDivElement>(null);
+  const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
 
   const ready = track.status === "ready";
   const album = track.album;
@@ -163,6 +178,36 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       : []),
   ];
 
+  useLayoutEffect(() => {
+    if (!contextPoint) {
+      setMeasuredSize(null);
+      return;
+    }
+    const menu = anchorRef.current?.querySelector<HTMLElement>('[role="menu"]');
+    if (!menu) return;
+    const rect = menu.getBoundingClientRect();
+    const width = rect.width || menu.offsetWidth;
+    const height = rect.height || menu.offsetHeight;
+    if (width <= 0 || height <= 0) return;
+    if (measuredSize?.width === width && measuredSize?.height === height) return;
+    setMeasuredSize({ width, height });
+  }, [contextPoint, measuredSize]);
+
+  const fallbackSize = estimateMenuSize(items);
+  const menuWidth = measuredSize?.width ?? fallbackSize.width;
+  const menuHeight = measuredSize?.height ?? fallbackSize.height;
+  const viewportWidth = typeof window === "undefined" ? 0 : window.innerWidth;
+  const viewportHeight = typeof window === "undefined" ? 0 : window.innerHeight;
+  const minLeft = VIEWPORT_MARGIN + menuWidth;
+  const maxLeft = Math.max(minLeft, viewportWidth - VIEWPORT_MARGIN);
+  const clampedLeft = contextPoint
+    ? Math.min(Math.max(contextPoint.x, minLeft), maxLeft)
+    : 0;
+  const maxTop = Math.max(VIEWPORT_MARGIN, viewportHeight - menuHeight - VIEWPORT_MARGIN);
+  const clampedTop = contextPoint
+    ? Math.min(Math.max(contextPoint.y, VIEWPORT_MARGIN), maxTop)
+    : 0;
+
   // Close the context menu when clicking outside of it or pressing Escape.
   useEffect(() => {
     if (!contextPoint) return;
@@ -216,7 +261,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
           <div
             ref={anchorRef}
             className="fixed z-50"
-            style={{ left: contextPoint.x, top: contextPoint.y }}
+            style={{ left: clampedLeft, top: clampedTop }}
             data-testid="track-context-menu"
           >
             <Menu key={contextPoint.seq} trigger={(props) => <AutoOpenTrigger onClick={props.onClick} />} items={items} />

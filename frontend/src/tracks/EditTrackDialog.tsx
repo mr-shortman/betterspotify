@@ -49,6 +49,7 @@ export function EditTrackDialog({ open, onClose, track }: EditTrackDialogProps) 
 
   useEffect(() => {
     if (!open) return;
+    edit.reset();
     setTitle(track.title);
     setArtist(track.artist.name);
     setAlbum(track.album?.title ?? "");

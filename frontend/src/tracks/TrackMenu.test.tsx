@@ -244,6 +244,27 @@ describe("EditTrackDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(bodies).toEqual([{ album: null }]));
   });
+
+  it("clears a stale save error when reopened", async () => {
+    mockFetch({
+      "PATCH /api/tracks/1": () =>
+        new Response(JSON.stringify({ error: { code: "forbidden", message: "no" } }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
+    });
+    renderWithProviders(<TrackMenu track={track()} />);
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit details" }));
+    fireEvent.change(screen.getByLabelText("Year"), { target: { value: "1999" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("You are not allowed to do that.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit details" }));
+    expect(screen.queryByText("You are not allowed to do that.")).toBeNull();
+  });
 });
 
 describe("AddToPlaylistDialog", () => {
@@ -309,6 +330,28 @@ describe("AddToPlaylistDialog", () => {
     await screen.findByText("Added to Fresh");
     expect(bodies).toEqual([{ name: "Fresh" }]);
   });
+
+  it("clears a stale add error when reopened", async () => {
+    mockFetch({
+      "GET /api/playlists": () => [playlist()],
+      "POST /api/playlists/7/tracks": () =>
+        new Response(JSON.stringify({ error: { code: "forbidden", message: "no" } }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
+    });
+    renderWithProviders(<TrackMenu track={track()} />);
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to playlist" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Mix 1/ }));
+    await screen.findByText("You are not allowed to do that.");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to playlist" }));
+    await screen.findByRole("button", { name: /Mix 1/ });
+    expect(screen.queryByText("You are not allowed to do that.")).toBeNull();
+  });
 });
 
 describe("Delete", () => {
@@ -355,19 +398,63 @@ describe("context menu", () => {
   it("opens the menu of the row at the pointer on right-click", async () => {
     renderWithProviders(<TrackTable tracks={[track()]} onPlay={vi.fn()} />);
     const row = screen.getByText("Song A").closest("tr")!;
-    const notDefault = fireEvent.contextMenu(row, { clientX: 120, clientY: 80 });
+    const notDefault = fireEvent.contextMenu(row, { clientX: 400, clientY: 100 });
     expect(notDefault).toBe(false);
     await screen.findByRole("menu");
     expect(screen.getByRole("menuitem", { name: "Play next" })).toBeTruthy();
     const anchor = screen.getByTestId("track-context-menu");
-    expect(anchor.style.left).toBe("120px");
-    expect(anchor.style.top).toBe("80px");
+    expect(anchor.style.left).toBe("400px");
+    expect(anchor.style.top).toBe("100px");
+  });
+
+  it("keeps the context menu inside the viewport near the bottom-left edge", async () => {
+    renderWithProviders(<TrackTable tracks={[track()]} onPlay={vi.fn()} />);
+    const row = screen.getByText("Song A").closest("tr")!;
+    fireEvent.contextMenu(row, { clientX: 10, clientY: window.innerHeight - 10 });
+    await screen.findByRole("menu");
+    const anchor = screen.getByTestId("track-context-menu");
+    const left = parseFloat(anchor.style.left);
+    const top = parseFloat(anchor.style.top);
+    expect(left).toBeGreaterThanOrEqual(176);
+    expect(left).toBeLessThanOrEqual(window.innerWidth);
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(top).toBeLessThanOrEqual(window.innerHeight - 176);
+  });
+
+  it("includes caller extra items in the context menu", async () => {
+    renderWithProviders(
+      <TrackTable
+        tracks={[track()]}
+        onPlay={vi.fn()}
+        extraItems={() => [{ label: "Remove from this playlist", onSelect: vi.fn() }]}
+      />,
+    );
+    const row = screen.getByText("Song A").closest("tr")!;
+    fireEvent.contextMenu(row, { clientX: 400, clientY: 100 });
+    await screen.findByRole("menu");
+    expect(screen.getByRole("menuitem", { name: "Remove from this playlist" })).toBeTruthy();
+  });
+
+  it("passes the context menu state to custom renderActions", async () => {
+    renderWithProviders(
+      <TrackTable
+        tracks={[track()]}
+        onPlay={vi.fn()}
+        renderActions={(item, _index, context) => (
+          <TrackMenu track={item} contextPoint={context.contextPoint} onContextClose={context.onContextClose} />
+        )}
+      />,
+    );
+    const row = screen.getByText("Song A").closest("tr")!;
+    fireEvent.contextMenu(row, { clientX: 400, clientY: 100 });
+    await screen.findByRole("menu");
+    expect(screen.getByRole("menuitem", { name: "Play next" })).toBeTruthy();
   });
 
   it("closes the context menu when clicking outside", async () => {
     renderWithProviders(<TrackTable tracks={[track()]} onPlay={vi.fn()} />);
     const row = screen.getByText("Song A").closest("tr")!;
-    fireEvent.contextMenu(row, { clientX: 10, clientY: 10 });
+    fireEvent.contextMenu(row, { clientX: 400, clientY: 100 });
     await screen.findByRole("menu");
     fireEvent.mouseDown(document.body);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
