@@ -1,6 +1,6 @@
 # 011 Create import jobs for single videos
 
-Status: in review
+Status: done
 Depends on: 010
 Milestone: M1
 
@@ -146,4 +146,7 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 203 passed (1 deselected), frontend 5 passed, build OK
+No findings. All acceptance criteria are met and proven by tests. The reported `refresh_job` reading (reused/skipped
+items do not count as started) is accepted; the six specified cases pass.
