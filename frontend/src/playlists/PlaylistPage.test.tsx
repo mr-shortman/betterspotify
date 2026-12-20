@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale } from "../i18n";
@@ -171,6 +171,27 @@ describe("PlaylistPage header", () => {
     await waitFor(() => expect(putCalls).toBe(1));
   });
 
+  it("removes the playlist detail cache when the playlist is deleted", async () => {
+    let deleteCalls = 0;
+    mockFetch({
+      "GET /api/playlists/1": () => detail(1, [entry(track(1))]),
+      "DELETE /api/playlists/1": () => {
+        deleteCalls += 1;
+        return null;
+      },
+    });
+    const { queryClient } = renderPage();
+    await screen.findByRole("button", { name: "Delete" });
+    expect(queryClient.getQueryData(["playlist", 1])).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => {
+      expect(deleteCalls).toBe(1);
+      expect(queryClient.getQueryData(["playlist", 1])).toBeUndefined();
+    });
+  });
+
   it("shows the empty-playlist hint without a track table", async () => {
     mockFetch({ "GET /api/playlists/1": () => detail(1, []) });
     renderPage();
@@ -219,6 +240,45 @@ describe("EditPlaylistDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(patchBodies).toHaveLength(1));
     expect(patchBodies[0]).toEqual({ name: "Renamed" });
+  });
+
+  it("shows no stale error after a failed save and reopening the dialog", async () => {
+    mockFetch({
+      "GET /api/playlists/1": () => detail(1, [entry(track(1))]),
+      "PATCH /api/playlists/1": () =>
+        new Response(JSON.stringify({ error: { code: "validation_error", message: "bad" } }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        }),
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Edit" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Please check your input.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByText("Please check your input.")).toBeNull();
+  });
+
+  it("keeps unsaved name edits when the playlist refetches while the dialog stays open", async () => {
+    let getCalls = 0;
+    mockFetch({
+      "GET /api/playlists/1": () => {
+        getCalls += 1;
+        return detail(1, [entry(track(1))], { has_custom_cover: getCalls > 1 });
+      },
+      "PUT /api/playlists/1/cover": () => detail(1, [entry(track(1))], { has_custom_cover: true }),
+    });
+    renderPage();
+    await screen.findByRole("button", { name: "Edit" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Unsaved name" } });
+    const cover = new File(["bytes"], "cover.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Cover"), { target: { files: [cover] } });
+    await waitFor(() => expect(getCalls).toBeGreaterThanOrEqual(2));
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Unsaved name");
   });
 
   it("choosing Collaborative sends visibility collaborative", async () => {

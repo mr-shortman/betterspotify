@@ -96,6 +96,7 @@ export function PlaylistPage() {
   const deletePlaylist = useMutation({
     mutationFn: () => api.delete<void>(`/api/playlists/${playlistId}`),
     onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ["playlist", playlistId] });
       void queryClient.invalidateQueries({ queryKey: ["playlists"] });
       navigate("/library");
     },

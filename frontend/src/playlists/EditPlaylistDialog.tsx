@@ -1,5 +1,5 @@
 /** Dialog for playlist owners (task 033): name, description, visibility and the custom cover. */
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -60,13 +60,7 @@ export function EditPlaylistDialog({ open, onClose, playlist }: EditPlaylistDial
   const [name, setName] = useState(playlist.name);
   const [description, setDescription] = useState(playlist.description);
   const [visibility, setVisibility] = useState<Visibility>(playlist.visibility);
-
-  useEffect(() => {
-    if (!open) return;
-    setName(playlist.name);
-    setDescription(playlist.description);
-    setVisibility(playlist.visibility);
-  }, [open, playlist]);
+  const seededPlaylistId = useRef<number | null>(null);
 
   const trimmedName = name.trim();
   const changes: { name?: string; description?: string; visibility?: Visibility } = {};
@@ -101,6 +95,23 @@ export function EditPlaylistDialog({ open, onClose, playlist }: EditPlaylistDial
     mutationFn: () => api.delete<void>(`/api/playlists/${playlist.id}/cover`),
     onSuccess: invalidate,
   });
+
+  // Seed the fields only when the dialog opens or another playlist is edited; a refetch of the
+  // same playlist (e.g. after a cover upload) must not discard unsaved edits.
+  useEffect(() => {
+    if (!open) {
+      seededPlaylistId.current = null;
+      return;
+    }
+    if (seededPlaylistId.current === playlist.id) return;
+    seededPlaylistId.current = playlist.id;
+    save.reset();
+    updateCover.reset();
+    removeCover.reset();
+    setName(playlist.name);
+    setDescription(playlist.description);
+    setVisibility(playlist.visibility);
+  }, [open, playlist, save, updateCover, removeCover]);
 
   const error = save.error ?? updateCover.error ?? removeCover.error;
 
