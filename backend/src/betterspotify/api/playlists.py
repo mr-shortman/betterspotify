@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, File, Path, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, field_validator, model_validator
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
+from betterspotify import paths
+from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
+from betterspotify.media import MediaError, square_jpeg
 from betterspotify.models import Playlist, PlaylistFollow, User, utcnow
 from betterspotify.playlists import (
     PlaylistDetailOut,
@@ -32,6 +37,35 @@ from betterspotify.security import current_user
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
 MAX_ID = 2**63 - 1
 Visibility = Literal["private", "shared", "collaborative"]
+
+# 5 MB covers; one byte more means the upload is too large (SPEC appendix B).
+MAX_COVER_BYTES = 5 * 1024 * 1024
+JPEG_MAGIC = b"\xff\xd8\xff"
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+WEBP_MAGIC = b"RIFF"
+
+
+def _settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+def _is_supported_image(data: bytes) -> bool:
+    """Magic bytes only; the declared content type and file name are never trusted."""
+    if data.startswith(JPEG_MAGIC) or data.startswith(PNG_MAGIC):
+        return True
+    return len(data) >= 12 and data.startswith(WEBP_MAGIC) and data[8:12] == b"WEBP"
+
+
+async def _read_cover(file: UploadFile) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await file.read(64 * 1024):
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > MAX_COVER_BYTES:
+            raise AppError(413, "too_large", "Cover image must be at most 5 MB")
+    return b"".join(chunks)
 
 
 class PlaylistCreate(BaseModel):
@@ -160,13 +194,79 @@ def update_playlist(
 
 @router.delete("/{playlist_id}", status_code=204)
 def delete_playlist(
+    request: Request,
     playlist_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> None:
     playlist = get_visible_playlist(db, playlist_id, user)
     require_owner(playlist, user)
+    if playlist.cover_path:
+        paths.absolute(_settings(request), playlist.cover_path).unlink(missing_ok=True)
     db.delete(playlist)
+    db.commit()
+
+
+@router.get("/{playlist_id}/cover")
+def get_playlist_cover(
+    request: Request,
+    playlist_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> FileResponse:
+    playlist = get_visible_playlist(db, playlist_id, user)
+    if playlist.cover_path is None:
+        raise AppError(404, "cover_not_found", "Playlist has no custom cover")
+    file_path = paths.absolute(_settings(request), playlist.cover_path)
+    if not file_path.is_file():
+        raise AppError(404, "cover_not_found", "Playlist has no custom cover")
+    return FileResponse(file_path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+
+
+@router.put("/{playlist_id}/cover", response_model=PlaylistOut)
+async def upload_playlist_cover(
+    request: Request,
+    playlist_id: int = Path(..., ge=0, le=MAX_ID),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> PlaylistOut:
+    playlist = get_visible_playlist(db, playlist_id, user)
+    require_owner(playlist, user)
+    data = await _read_cover(file)
+    if not _is_supported_image(data):
+        raise AppError(400, "invalid_image", "Cover must be a JPEG, PNG or WebP image")
+    settings = _settings(request)
+    tmp_dir = paths.tmp_dir(settings)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    tmp_path = tmp_dir / f"upload_{uuid.uuid4().hex}"
+    tmp_path.write_bytes(data)
+    dest = paths.absolute(settings, paths.playlist_cover_rel_path(playlist.id))
+    try:
+        square_jpeg(tmp_path, dest, 600)
+    except MediaError as exc:
+        raise AppError(400, "invalid_image", "Cover image could not be processed") from exc
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    playlist.cover_path = paths.playlist_cover_rel_path(playlist.id)
+    touch(playlist)
+    db.commit()
+    return playlist_outs(db, [playlist], user)[0]
+
+
+@router.delete("/{playlist_id}/cover", status_code=204)
+def delete_playlist_cover(
+    request: Request,
+    playlist_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> None:
+    playlist = get_visible_playlist(db, playlist_id, user)
+    require_owner(playlist, user)
+    if playlist.cover_path:
+        paths.absolute(_settings(request), playlist.cover_path).unlink(missing_ok=True)
+    playlist.cover_path = None
+    touch(playlist)
     db.commit()
 
 
