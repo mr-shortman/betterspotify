@@ -1,6 +1,6 @@
 # 018 Frontend: import page with preview and live job list
 
-Status: open
+Status: done
 Depends on: 017, 013
 Milestone: M1
 
@@ -46,17 +46,17 @@ video+playlist links), confirm, and then follow their imports live, with transla
 
 ## Acceptance criteria
 
-- [ ] `splitLinks(" a \n\nb\na ")` → `["a", "b"]`; `looksLikeYoutubeUrl("see https://youtu.be/x")` → true,
+- [x] `splitLinks(" a \n\nb\na ")` → `["a", "b"]`; `looksLikeYoutubeUrl("see https://youtu.be/x")` → true,
       `looksLikeYoutubeUrl("https://vimeo.com/1")` → false
-- [ ] `formatDuration(185)` → `3:05`, `formatDuration(3723)` → `1:02:03`, `formatDuration(null)` → `–`
-- [ ] Pasting two video links and clicking Preview shows two video cards with editable title/artist
-- [ ] A `needs_choice` answer shows both buttons; "Whole playlist" re-posts the preview with `mode: "playlist"`
-- [ ] Import sends `POST /api/import` with `mode: "video"` and, only when edited, `title`/`artist`
-- [ ] Job list shows the report line for a finished playlist job and the translated error of a failed item
+- [x] `formatDuration(185)` → `3:05`, `formatDuration(3723)` → `1:02:03`, `formatDuration(null)` → `–`
+- [x] Pasting two video links and clicking Preview shows two video cards with editable title/artist
+- [x] A `needs_choice` answer shows both buttons; "Whole playlist" re-posts the preview with `mode: "playlist"`
+- [x] Import sends `POST /api/import` with `mode: "video"` and, only when edited, `title`/`artist`
+- [x] Job list shows the report line for a finished playlist job and the translated error of a failed item
       ("The video is private.")
-- [ ] Retry button posts to `/api/import/jobs/{id}/retry`
-- [ ] `/import?url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ` triggers the preview automatically
-- [ ] `scripts/check.sh` green
+- [x] Retry button posts to `/api/import/jobs/{id}/retry`
+- [x] `/import?url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ` triggers the preview automatically
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -71,8 +71,30 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `frontend/src/lib/youtube.ts`: YouTube URL detection and link splitting.
+  - `frontend/src/lib/format.ts`: duration, date/time and relative time formatting.
+  - `frontend/src/import/statusLabels.ts`: translated track, job and item status labels.
+  - `frontend/src/import/PreviewCard.tsx`: video, playlist, choice and error preview cards.
+  - `frontend/src/import/JobList.tsx`: live job list, progress, reports, expandable items and retry.
+  - `frontend/src/import/ImportPage.tsx`: link input, sequential preview flow, import action and `?url=` auto preview.
+  - `frontend/src/routes.tsx`: `/import` renders `ImportPage`.
+  - `frontend/src/lib/youtube.test.ts`, `frontend/src/lib/format.test.ts`, `frontend/src/import/import.test.tsx`: tests.
+- Checks: `scripts/check.sh`: green (backend 253 passed, frontend 40 passed, build green).
+- Acceptance criteria:
+  - [x] `splitLinks(" a \n\nb\na ")` → `["a", "b"]`; `looksLikeYoutubeUrl("see https://youtu.be/x")` → true, `looksLikeYoutubeUrl("https://vimeo.com/1")` → false
+  - [x] `formatDuration(185)` → `3:05`, `formatDuration(3723)` → `1:02:03`, `formatDuration(null)` → `–`
+  - [x] Pasting two video links and clicking Preview shows two video cards with editable title/artist
+  - [x] A `needs_choice` answer shows both buttons; "Whole playlist" re-posts the preview with `mode: "playlist"`
+  - [x] Import sends `POST /api/import` with `mode: "video"` and, only when edited, `title`/`artist`
+  - [x] Job list shows the report line for a finished playlist job and the translated error of a failed item ("The video is private.")
+  - [x] Retry button posts to `/api/import/jobs/{id}/retry`
+  - [x] `/import?url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ` triggers the preview automatically
+  - [x] `scripts/check.sh` green
+- Deviations: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 253 passed, frontend 40 passed, build green
+- No findings. All acceptance criteria are implemented and covered by tests; diff matches SPEC §3.1–§3.3, §6.2 and appendix B/C. `jobs`/`job` queries integrate with the existing `applyServerEvent` SSE invalidation for live updates. No files changed outside the task list, no new dependencies.
