@@ -11,6 +11,7 @@ import { ArtistPage } from "./artists/ArtistPage";
 import { AppLayout } from "./layout/AppLayout";
 import { ImportPage } from "./import/ImportPage";
 import { LibraryPage } from "./library/LibraryPage";
+import { HomePage } from "./home/HomePage";
 import { ComingSoon } from "./pages/ComingSoon";
 import { PlaylistPage } from "./playlists/PlaylistPage";
 import { SearchPage } from "./search/SearchPage";
@@ -32,7 +33,7 @@ export const routes: RouteObject[] = [
       {
         element: <AppLayout />,
         children: [
-          { index: true, element: <ComingSoon /> },
+          { index: true, element: <HomePage /> },
           { path: "search", element: <SearchPage /> },
           { path: "library/:tab?", element: <LibraryPage /> },
           { path: "playlists/:id", element: <PlaylistPage /> },
