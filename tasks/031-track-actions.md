@@ -170,3 +170,31 @@ Checks: `scripts/check.sh` green; backend 327 passed (1 deselected), frontend 99
   shown before saving; same for a failed add). Expected: opening the dialog shows no stale error (`edit.reset()` /
   `add.reset(); create.reset()` in the `open` effect), with a test that fails a PATCH, closes and reopens and expects the
   error text to be gone. — Both dialogs reset their mutations in the `open` effect, and reopen tests cover stale errors.
+
+### Round 2 (DeepSeek, 2026-12-20)
+
+Checks: `scripts/check.sh` green; backend 339 passed (1 deselected), frontend 104 passed (17 files), build ok.
+Round 1 fixes verified: `extraItems`/`TrackActionsContext` work for right-click, dialogs reset stale errors. The context
+menu clamp is still incomplete (finding below).
+
+- [ ] `frontend/src/tracks/TrackMenu.tsx:181-198` `useLayoutEffect` / `measuredSize`: the measurement effect only runs
+  when `TrackMenu` re-renders with changed `[contextPoint, measuredSize]`. The dropdown is opened by state inside `Menu`
+  (`AutoOpenTrigger` clicks the hidden trigger in a passive effect), which re-renders `Menu` but not `TrackMenu`, so the
+  layout effect never sees `[role="menu"]` and `measuredSize` stays `null`. Clamping therefore always uses the guessed
+  width `176`, which is too narrow for longer labels (`"Zur Warteschlange hinzufügen"` ~250px, `"Remove from this
+  playlist"` ~230px): right-click at `clientX = 10` clamps `left` to `184` and the wider dropdown extends past the left
+  viewport edge, so the round-1 clamp finding is not fully fixed. Expected: the real rendered menu width/height is
+  measured after it opens and used for clamping (e.g. have `AutoOpenTrigger` bump a state in `TrackMenu` after clicking
+  so the layout effect runs with the dropdown already in the DOM, or observe the portal subtree with a MutationObserver),
+  and the menu is capped to the viewport width if it is wider than `innerWidth - 16`. Add a test that mocks the menu's
+  `getBoundingClientRect` to a wide/tall rect (e.g. 260×400), right-clicks at `(10, innerHeight - 10)`, and asserts
+  `left >= 260 + 8` and `top <= innerHeight - 400 - 8`.
+- [ ] `frontend/src/tracks/TrackMenu.tsx:165` `items`: `{ separator: true }` is always included even when
+  `track.can_delete` is false, so every non-deletable track's menu ends with a dangling divider. Expected: the separator
+  is only rendered when the Delete item (or another item after it) is present; add an assertion in "hides Delete without
+  can_delete" that `queryByRole("separator")` is `null`.
+- [ ] `frontend/src/tracks/AddToPlaylistDialog.tsx:74-79,116-120` `createAndAdd` / Enter handler: pressing Enter in the
+  "New playlist" input calls `createAndAdd()` without checking `create.isPending` / `add.isPending` (the Create button is
+  disabled while pending, but the key handler is not). Pressing Enter twice quickly creates two playlists. Expected:
+  `createAndAdd` returns early when `create.isPending || add.isPending`; add a test with a pending `POST /api/playlists`
+  response where two Enter presses send exactly one `POST /api/playlists`.
