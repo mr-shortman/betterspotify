@@ -1,6 +1,6 @@
 # 005 Metadata heuristic
 
-Status: open
+Status: in review
 Depends on: –
 Milestone: M1
 
@@ -47,19 +47,19 @@ A pure function derives title, artist, album and year from a yt-dlp info dict, f
 
 ## Acceptance criteria
 
-- [ ] `{"title": "Daft Punk - Get Lucky (Official Audio) ft. Pharrell Williams, Nile Rodgers", "channel": "DaftPunkVEVO"}`
-      → title `Get Lucky ft. Pharrell Williams, Nile Rodgers`, artist `Daft Punk`
-- [ ] `{"title": "Adele - Hello [HD]", "channel": "AdeleVEVO"}` → `Hello`, `Adele`
-- [ ] `{"title": "Bohemian Rhapsody (Remastered 2011)", "channel": "Queen - Topic", "track": "Bohemian Rhapsody (Remastered 2011)", "artists": ["Queen"], "album": "A Night at the Opera", "release_year": 1975}`
-      → `Bohemian Rhapsody (Remastered 2011)`, `Queen`, `A Night at the Opera`, 1975
-- [ ] `{"title": "Some Song", "channel": "Some Artist - Topic"}` → `Some Song`, `Some Artist`
-- [ ] `{"title": "Artist – Title – Extended Mix (Lyrics)", "channel": "x"}` → `Title – Extended Mix`, `Artist`
-- [ ] `{"title": "Live at Wembley (Live)", "uploader": "Band"}` → `Live at Wembley (Live)`, `Band`
-- [ ] `{"title": " - Title", "channel": "Chan"}` → split does not count → title `- Title`, artist `Chan`
-- [ ] `{"title": "A - B", "artist": "X, Y", "channel": "c"}` → artist `X`, title `B`
-- [ ] `{"title": "Song (Official Music Video)", "channel": "VEVO"}` → title `Song`, artist `VEVO`
-- [ ] `{"release_year": 3000, "title": "t", "channel": "c"}` → year None; `{}` → `Unknown title`, `Unknown artist`
-- [ ] `scripts/check.sh` green
+- [x] `{"title": "Daft Punk - Get Lucky (Official Audio) ft. Pharrell Williams, Nile Rodgers", "channel": "DaftPunkVEVO"}`
+      → title `Get Lucky ft. Pharrell Williams, Nile Rodgers`, artist `Daft Punk` — split at ` - `, `(Official Audio)` removed as noise, channel not needed
+- [x] `{"title": "Adele - Hello [HD]", "channel": "AdeleVEVO"}` → `Hello`, `Adele` — `[HD]` removed as noise
+- [x] `{"title": "Bohemian Rhapsody (Remastered 2011)", "channel": "Queen - Topic", "track": "Bohemian Rhapsody (Remastered 2011)", "artists": ["Queen"], "album": "A Night at the Opera", "release_year": 1975}`
+      → `Bohemian Rhapsody (Remastered 2011)`, `Queen`, `A Night at the Opera`, 1975 — `track`/`artists[0]`/`album`/`release_year` all win, `(Remastered 2011)` kept
+- [x] `{"title": "Some Song", "channel": "Some Artist - Topic"}` → `Some Song`, `Some Artist` — no split, `clean_channel` strips ` - Topic`
+- [x] `{"title": "Artist – Title – Extended Mix (Lyrics)", "channel": "x"}` → `Title – Extended Mix`, `Artist` — earliest separator is ` – `, `(Lyrics)` removed, second `–` kept
+- [x] `{"title": "Live at Wembley (Live)", "uploader": "Band"}` → `Live at Wembley (Live)`, `Band` — `(Live)` not a noise word, `uploader` fallback
+- [x] `{"title": " - Title", "channel": "Chan"}` → split does not count → title `- Title`, artist `Chan` — empty left side invalidates the split
+- [x] `{"title": "A - B", "artist": "X, Y", "channel": "c"}` → artist `X`, title `B` — `artist` rule beats split-left, split at ` - `
+- [x] `{"title": "Song (Official Music Video)", "channel": "VEVO"}` → title `Song`, artist `VEVO` — noise removed, `clean_channel("VEVO")` empty → original name
+- [x] `{"release_year": 3000, "title": "t", "channel": "c"}` → year None; `{}` → `Unknown title`, `Unknown artist` — year outside 1900–2100, empty info falls back to placeholders
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -74,7 +74,32 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+**Changed files**
+
+- `backend/src/betterspotify/metadata.py` (new): `TrackMetadata` dataclass plus `clean_title`, `clean_channel` and
+  `extract_metadata` implementing the SPEC §3.3 heuristic (rules per field, earliest-separator split, noise words in
+  brackets, channel cleanup, whitespace collapse).
+- `backend/tests/test_metadata.py` (new): parametrized tests for all acceptance-criteria cases plus direct cases for
+  `clean_title` and `clean_channel` edge cases (`DaftPunkVEVO`, `VEVO`, ` - Topic`, whitespace).
+- `tasks/005-metadata-heuristic.md`: status and report.
+
+**Check commands**
+
+- `scripts/check.sh`: green — backend ruff format/check clean, mypy clean, 99 passed; frontend typecheck, 5 passed,
+  build OK.
+
+**Acceptance criteria**: all met (see checked boxes above); every criterion is a test case in `test_metadata.py`.
+
+**Deviations and open questions**
+
+- `# noqa: RUF001` on the separator line and the two en-dash test lines: ruff's ambiguous-unicode rule conflicts with
+  the ` – `/` — ` separators the task requires; configuring ruff would mean editing `backend/pyproject.toml`, which is
+  off-limits.
+- Interpretations for cases the criteria do not cover: whitespace-only/empty `album` becomes `None`; if cleaning a
+  title candidate yields an empty string the next title rule applies (so a `track` of only noise words falls through to
+  the video title, and ultimately to `Unknown title`); `channel` falls back to `uploader` only when `channel` is
+  missing or `None` (an empty-string `channel` does not trigger the fallback); `album` is whitespace-collapsed like
+  every other cleaned value.
 
 ## Review
 
