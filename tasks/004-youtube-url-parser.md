@@ -1,6 +1,6 @@
 # 004 Parse and normalize YouTube links
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M1
 
@@ -110,4 +110,7 @@ Implemented on branch `task/004` (based on `origin/develop`). `scripts/check.sh`
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 66 passed, frontend 5 passed
+
+No findings. All acceptance criteria are met and covered by `backend/tests/test_youtube_url.py`; the parser uses `urllib.parse`, host/path/ID rules match the task and SPEC §3.1, and no existing tests or dependencies were changed.
