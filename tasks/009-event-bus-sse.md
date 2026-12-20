@@ -1,6 +1,6 @@
 # 009 Event bus and SSE endpoint
 
-Status: open
+Status: done
 Depends on: 003
 Milestone: M1
 
@@ -59,14 +59,14 @@ threads can publish events safely.
 
 ## Acceptance criteria
 
-- [ ] Event with `user_id=1` reaches subscriber (1, admin=False) and (2, admin=True), not (3, admin=False)
-- [ ] Event with `user_id=None` reaches all three
-- [ ] `publish` from a `threading.Thread` while the loop runs delivers the event (await `queue.get()` with a 1 s timeout)
-- [ ] Full queue: publishing 1001 events to one subscriber keeps 1000 and does not raise
-- [ ] `event_stream` yields `ServerSentEvent` with `event == "track"` and the data dict for a published event; after the
+- [x] Event with `user_id=1` reaches subscriber (1, admin=False) and (2, admin=True), not (3, admin=False)
+- [x] Event with `user_id=None` reaches all three
+- [x] `publish` from a `threading.Thread` while the loop runs delivers the event (await `queue.get()` with a 1 s timeout)
+- [x] Full queue: publishing 1001 events to one subscriber keeps 1000 and does not raise
+- [x] `event_stream` yields `ServerSentEvent` with `event == "track"` and the data dict for a published event; after the
       generator is closed (`aclose()`), the subscriber is no longer registered
-- [ ] `GET /api/events` without login → 401 `not_authenticated`
-- [ ] `scripts/check.sh` green
+- [x] `GET /api/events` without login → 401 `not_authenticated`
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -83,6 +83,48 @@ scripts/check.sh
 
 (written by the implementer)
 
+### Changed files
+
+- `backend/src/betterspotify/events.py` (new): `Event`, `EventPublisher` protocol, `Subscriber`, thread-safe `EventBus`
+  (`bind_loop`, `subscribe`, `unsubscribe`, `publish` via `call_soon_threadsafe`, queue-full drop with warning) and
+  `event_stream` that yields `ServerSentEvent`s and unsubscribes in `finally`.
+- `backend/src/betterspotify/api/events.py` (new): `GET /api/events` with `response_class=EventSourceResponse`, depends on
+  `current_user`, subscribes to `app.state.events` and delegates to `event_stream`.
+- `backend/src/betterspotify/main.py`: `app.state.events = EventBus()` in `create_app`; `bind_loop` in `lifespan`.
+- `backend/tests/test_events.py` (new): six tests, one per acceptance criterion except the two bus criteria covered by
+  two tests; `anyio_backend` fixture returning `"asyncio"`.
+
+### Check commands
+
+- `scripts/check.sh`: green — backend ruff/mypy clean, backend 165 passed (1 deselected network), frontend tsc + 5 vitest
+  tests + build ok.
+
+### Acceptance criteria
+
+- user_id=1 routing (owner + admins, not others): met — `test_user_event_reaches_owner_and_admins_not_others`.
+- user_id=None broadcast: met — `test_broadcast_event_reaches_every_subscriber`.
+- thread publish while loop runs: met — `test_publish_from_thread_while_loop_runs_delivers`, `asyncio.wait_for(..., 1.0)`.
+- full queue: met — `test_full_queue_drops_extra_events_without_raising` (1001 published, qsize 1000, warning logged).
+- event_stream yields and cleans up: met — `test_event_stream_yields_events_and_unsubscribes_on_close`; also verified
+  end-to-end over real HTTP (below).
+- 401 without login: met — `test_events_endpoint_requires_login`.
+- `scripts/check.sh` green: met (see above).
+
+### Deviations and open questions
+
+- The task sketch has the endpoint return `EventSourceResponse(event_stream(...))`. FastAPI 0.165 does not support that:
+  with `response_class=EventSourceResponse` the routing layer treats the endpoint's return value itself as the stream and
+  fails with `'EventSourceResponse' object is not iterable` (verified). The endpoint is therefore an async generator that
+  subscribes and delegates via `async for sse in event_stream(...)`. Verified end-to-end with a streaming TestClient
+  request (manual, not added to the suite because the stream is infinite): response 200 `text/event-stream`, wire output
+  `event: track` / `data: {"id": 1, ...}`, subscribers back to 0 after the response closes. `: ping` keep-alive comes from
+  FastAPI itself, no own ping loop.
+- `event_stream` keeps the spec signature `-> AsyncIterator[ServerSentEvent]`; the test casts to `AsyncGenerator` to call
+  `aclose()` (mypy has no `aclose` on `AsyncIterator`).
+- `publish` wraps everything in try/except and logs, per the "never raises" requirement; a closed/unrunning bound loop
+  silently drops the event instead of raising.
+
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2025-12-20)
+Checks: scripts/check.sh green, backend 165 passed (1 deselected network), frontend 5 passed, ruff/mypy/tsc/build clean
