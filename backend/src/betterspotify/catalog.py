@@ -13,7 +13,7 @@ import sqlalchemy
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify.models import Album, Artist
+from betterspotify.models import Album, Artist, Track
 
 
 def normalize_name(name: str) -> str:
@@ -107,6 +107,41 @@ def delete_orphans(db: Session) -> None:
             "AND id NOT IN (SELECT artist_id FROM albums)"
         )
     )
+
+
+def merge_artists(db: Session, source: Artist, target: Artist) -> list[int]:
+    """Move all albums and tracks of `source` to `target`, merging albums by normalized title and
+    deleting the source artist. Returns the ids of all moved tracks; does not commit."""
+    if source.id == target.id:
+        return []
+    source_albums = list(db.scalars(select(Album).where(Album.artist_id == source.id)))
+    for album in source_albums:
+        target_album = db.scalar(
+            select(Album).where(
+                Album.artist_id == target.id, Album.title_normalized == album.title_normalized
+            )
+        )
+        if target_album is not None:
+            if target_album.year is None and album.year is not None:
+                target_album.year = album.year
+            for track in db.scalars(select(Track).where(Track.album_id == album.id)):
+                track.album_id = target_album.id
+                track.album = target_album
+            db.delete(album)
+        else:
+            album.artist_id = target.id
+            album.artist = target
+    db.flush()
+    tracks = list(db.scalars(select(Track).where(Track.artist_id == source.id)))
+    moved_ids = [track.id for track in tracks]
+    for track in tracks:
+        track.artist_id = target.id
+        track.artist = target
+    db.flush()
+    db.delete(source)
+    db.flush()
+    reindex_tracks(db, moved_ids)
+    return moved_ids
 
 
 def fts_query(text: str) -> str | None:

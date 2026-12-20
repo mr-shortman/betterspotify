@@ -5,10 +5,10 @@ from datetime import datetime
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from betterspotify.models import Like, Track, User
+from betterspotify.models import Album, Artist, Like, Track, User
 
 
 def _utc_zulu(value: datetime) -> str:
@@ -109,3 +109,82 @@ def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
         liked=track.id in liked_ids,
         can_delete=user.role == "admin" or track.added_by == user.id,
     )
+
+
+class ArtistOut(ApiModel):
+    id: int
+    name: str
+    track_count: int
+
+
+class AlbumOut(ApiModel):
+    id: int
+    title: str
+    year: int | None
+    artist: ArtistRefOut
+    track_count: int
+    cover_youtube_id: str | None
+
+
+class ArtistDetailOut(ArtistOut):
+    albums: list[AlbumOut]
+    tracks: list[TrackOut]
+    duration_s: int
+
+
+class AlbumDetailOut(AlbumOut):
+    tracks: list[TrackOut]
+    duration_s: int
+
+
+def artist_outs(db: Session, artists: Sequence[Artist]) -> list[ArtistOut]:
+    """Artist outputs with track counts; one grouped query for all artists (no N+1)."""
+    ids = [artist.id for artist in artists]
+    if not ids:
+        return []
+    counts = dict(
+        db.execute(
+            select(Track.artist_id, func.count(Track.id))
+            .where(Track.artist_id.in_(ids))
+            .group_by(Track.artist_id)
+        ).all()
+    )
+    return [
+        ArtistOut(id=artist.id, name=artist.name, track_count=counts.get(artist.id, 0)) for artist in artists
+    ]
+
+
+def album_outs(db: Session, albums: Sequence[Album]) -> list[AlbumOut]:
+    """Album outputs with track counts and the first ready cover track; grouped queries, no N+1."""
+    ids = [album.id for album in albums]
+    if not ids:
+        return []
+    counts = dict(
+        db.execute(
+            select(Track.album_id, func.count(Track.id))
+            .where(Track.album_id.in_(ids))
+            .group_by(Track.album_id)
+        ).all()
+    )
+    covers: dict[int, str] = {}
+    cover_rows = db.execute(
+        select(Track.album_id, Track.youtube_id)
+        .where(Track.album_id.in_(ids), Track.status == "ready", Track.has_cover.is_(True))
+        .order_by(Track.added_at.asc(), Track.id.asc())
+    ).all()
+    for album_id, youtube_id in cover_rows:
+        if album_id is not None:
+            covers.setdefault(album_id, youtube_id)
+    artist_ids = {album.artist_id for album in albums}
+    artists = {artist.id: artist for artist in db.scalars(select(Artist).where(Artist.id.in_(artist_ids)))}
+    return [
+        AlbumOut(
+            id=album.id,
+            title=album.title,
+            year=album.year,
+            artist=ArtistRefOut(id=artists[album.artist_id].id, name=artists[album.artist_id].name),
+            track_count=counts.get(album.id, 0),
+            cover_youtube_id=covers.get(album.id),
+        )
+        for album in albums
+    ]
