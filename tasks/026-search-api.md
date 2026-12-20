@@ -77,4 +77,5 @@ Status: done
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 293 passed, frontend 77 passed, 14 tests in test_search_api.py passed. No findings.
