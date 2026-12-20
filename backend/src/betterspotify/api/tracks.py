@@ -50,7 +50,7 @@ def _decode_cursor(cursor: str) -> int:
         offset = int(base64.urlsafe_b64decode(cursor.encode()).decode())
     except ValueError:
         raise AppError(400, "bad_request", "Invalid cursor") from None
-    if offset < 0:
+    if offset < 0 or offset > 2**63 - 1:
         raise AppError(400, "bad_request", "Invalid cursor")
     return offset
 
@@ -124,11 +124,13 @@ def list_tracks(
             tie,
         )
     elif sort_key == "album":
+        album_key = nulls_last(Album.title.desc() if descending else Album.title.asc())
         statement = statement.outerjoin(Track.album).order_by(
-            nulls_last(Album.title), desc(title_key) if descending else asc(title_key), tie
+            album_key, desc(title_key) if descending else asc(title_key), tie
         )
     elif sort_key == "duration":
-        statement = statement.order_by(nulls_last(Track.duration_s), tie)
+        duration_key = nulls_last(Track.duration_s.desc() if descending else Track.duration_s.asc())
+        statement = statement.order_by(duration_key, tie)
     else:
         statement = statement.order_by(desc(Track.added_at) if descending else asc(Track.added_at), tie)
 

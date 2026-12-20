@@ -107,6 +107,32 @@ def test_sort_duration_puts_nulls_last(admin_client: TestClient, db: Session) ->
     assert [item["id"] for item in response.json()["items"]] == [short_track.id, long_track.id, none_track.id]
 
 
+def test_sort_album_desc_puts_nulls_last(admin_client: TestClient, db: Session) -> None:
+    settings = app_for(admin_client).state.settings
+    create_track(db, settings, yid(1), title="No album")
+    create_track(db, settings, yid(2), title="Zebra album", album="Zebra Hits")
+    create_track(db, settings, yid(3), title="Alpha album", album="Alpha Hits")
+
+    response = admin_client.get("/api/tracks?sort=album&order=desc")
+
+    albums = [item["album"]["title"] if item["album"] else None for item in response.json()["items"]]
+    assert albums == ["Zebra Hits", "Alpha Hits", None]
+
+
+def test_sort_duration_desc_puts_nulls_last(admin_client: TestClient, db: Session) -> None:
+    settings = app_for(admin_client).state.settings
+    none_track = create_track(db, settings, yid(1))
+    long_track = create_track(db, settings, yid(2))
+    short_track = create_track(db, settings, yid(3))
+    long_track.duration_s = 200
+    short_track.duration_s = 100
+    db.commit()
+
+    response = admin_client.get("/api/tracks?sort=duration&order=desc")
+
+    assert [item["id"] for item in response.json()["items"]] == [long_track.id, short_track.id, none_track.id]
+
+
 def test_limit_pages_through_all_tracks(admin_client: TestClient, db: Session) -> None:
     settings = app_for(admin_client).state.settings
     created = [create_track(db, settings, yid(i)) for i in range(1, 6)]
@@ -145,6 +171,15 @@ def test_cursor_is_base64_of_the_offset(admin_client: TestClient, db: Session) -
 
 def test_broken_cursor_is_rejected(admin_client: TestClient) -> None:
     response = admin_client.get("/api/tracks?cursor=%%%")
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "bad_request"
+
+
+def test_cursor_out_of_range_is_rejected(admin_client: TestClient) -> None:
+    huge = base64.urlsafe_b64encode(b"999999999999999999999999999999").decode()
+
+    response = admin_client.get(f"/api/tracks?cursor={huge}")
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "bad_request"
