@@ -1,6 +1,6 @@
 # 045 Frontend: admin area and registration page
 
-Status: in review
+Status: done
 Depends on: 044, 041, 039
 Milestone: M3
 
@@ -109,3 +109,7 @@ Checks: scripts/check.sh green, backend 394 passed (1 deselected), frontend 264 
   → Fixed: `handleCopy` wraps the call in `try`/`catch` and routes both the sync throw (missing `navigator.clipboard`) and the rejected promise through a shared `showCopyFallback`; new test deletes `navigator.clipboard` and asserts the fallback message and selection.
 - [x] `frontend/src/admin/InvitesSection.tsx:62` `revokeInvite`: a failed revoke (e.g. `404 invite_invalid` when the invite expired meanwhile) is silently ignored — `revokeInvite.isError` is never rendered, so the invite stays listed and the admin gets no feedback. Expected: render `errorMessage(revokeInvite.error, locale)` in an alert like the create error, and cover it with a test (stub `DELETE /api/invites/tok123` returning `404 invite_invalid`, click Revoke, assert the translated `invite_invalid` text appears).
   → Fixed: `revokeInvite.isError` renders `errorMessage(...)` in a `role="alert"` paragraph; new test stubs `DELETE /api/invites/tok123` with `404 invite_invalid` and asserts the translated text.
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 394 passed (1 deselected), frontend 266 passed in 34 files
+- Rework findings verified fixed: `handleCopy` wraps `navigator.clipboard.writeText(...)` in `try`/`catch` and routes both the sync `TypeError` and rejected promise through `showCopyFallback` (selects input, shows "Press Ctrl+C to copy"); `revokeInvite.isError` renders `errorMessage(...)` in a `role="alert"`; tests cover both (missing clipboard API fallback and `404 invite_invalid` on revoke). No further findings.
