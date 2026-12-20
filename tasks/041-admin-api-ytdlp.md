@@ -1,6 +1,6 @@
 # 041 Admin API: stats, yt-dlp update with self-restart, cookies
 
-Status: in review
+Status: done
 Depends on: 040
 Milestone: M3
 
@@ -136,3 +136,7 @@ Status `in review`.
 Checks: scripts/check.sh green, backend 373 passed, frontend 238 passed
 - [x] `backend/src/betterspotify/ytdlp_admin.py:71` `upgrade_ytdlp`: the default `run` is bare `subprocess.run`, so the upgrade has no 120 s timeout (`UPGRADE_TIMEOUT_S` is never used), does not capture output and returns `bytes` rather than `str`/`None` stderr. A hanging `uv` hangs the request forever, and a failing run loses the last stderr line. Expected: default runner calls `subprocess.run(..., timeout=UPGRADE_TIMEOUT_S, capture_output=True, text=True)`, so a timeout raises `TimeoutExpired` and becomes `AppError(502, "update_failed", ...)`, and a non-zero exit reports the last stderr line. Fix e.g. with `functools.partial(subprocess.run, timeout=UPGRADE_TIMEOUT_S, capture_output=True, text=True)` as default (keep the injected `run(cmd)` signature). Fixed: the default runner is now `_DEFAULT_RUN = functools.partial(subprocess.run, timeout=UPGRADE_TIMEOUT_S, capture_output=True, text=True)`; the injected `run(cmd)` signature is unchanged.
 - [x] `backend/tests/test_admin.py:112` update failure test only replaces `get_upgrader` with a fake that raises `AppError`, so `upgrade_ytdlp` itself is never exercised. Expected: tests for `upgrade_ytdlp(run=fake, version_fn=fake)` covering non-zero exit (502 with the last non-empty stderr line), `subprocess.TimeoutExpired` (502 `update_failed`) and `FileNotFoundError` (502 `update_failed`), plus a same/different version case checking `UpgradeResult` and that `run` is called with `["uv", "pip", "install", "--python", sys.executable, "--upgrade", "yt-dlp"]`. Fixed: added four unit tests for `upgrade_ytdlp` itself (non-zero exit with last stderr line, timeout, missing `uv`, and the command/`UpgradeResult` for same and different versions).
+
+### Round 2 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 377 passed, frontend 238 passed
+- [x] Round 1 findings verified fixed: default upgrade runner is now `functools.partial(subprocess.run, timeout=UPGRADE_TIMEOUT_S, capture_output=True, text=True)` (`ytdlp_admin.py:79`), and `tests/test_admin.py` exercises `upgrade_ytdlp` directly for non-zero exit (last non-empty stderr line), `TimeoutExpired`, `FileNotFoundError` and the exact `uv pip install --python … --upgrade yt-dlp` command with same/different version `UpgradeResult`. No new findings.
