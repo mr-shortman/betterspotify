@@ -1,6 +1,6 @@
 # 024 Artists and albums API: list, detail, rename, merge
 
-Status: rework
+Status: in review
 Depends on: 023
 Milestone: M2
 
@@ -84,9 +84,10 @@ scripts/check.sh
   - [x] `GET /api/albums?sort=year` and album detail work; unknown album → 404 `album_not_found`
   - [x] `scripts/check.sh` green
 - Deviations: `catalog.merge_artists` returns moved track ids per the Files signature (the Background sentence says target `Artist`; the ids are needed to publish per-track events).
+- Rework 1: strengthened the merge FTS test to assert the old source artist name no longer matches moved tracks.
 
 ## Review
 
 ### Round 1 (DeepSeek, 2026-12-20)
 Checks: scripts/check.sh green, backend 268 passed (1 deselected), frontend 77 passed, build green
-- [ ] `backend/tests/test_artists_albums.py:247` `test_merge_artists_moves_albums_tracks_events_and_reindexes`: the FTS assertion does not prove that the moved tracks were reindexed under the target name. `catalog.search_track_ids(db, "Beatles", 10)` would also match tracks still indexed under the source name "The Beatles", so the test passes even if `reindex_tracks` is not called in `merge_artists`. Expected: add an assertion that the old source name is gone, e.g. `assert not set(moved_ids) & set(catalog.search_track_ids(db, "The", 10))` (no title or album of these tracks contains "The").
+- [x] `backend/tests/test_artists_albums.py:247` `test_merge_artists_moves_albums_tracks_events_and_reindexes`: the FTS assertion does not prove that the moved tracks were reindexed under the target name. `catalog.search_track_ids(db, "Beatles", 10)` would also match tracks still indexed under the source name "The Beatles", so the test passes even if `reindex_tracks` is not called in `merge_artists`. Expected: add an assertion that the old source name is gone, e.g. `assert not set(moved_ids) & set(catalog.search_track_ids(db, "The", 10))` (no title or album of these tracks contains "The"). (Fixed: added assertion that querying the old source name "The" no longer matches any moved track.)

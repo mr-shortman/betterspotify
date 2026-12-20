@@ -246,6 +246,7 @@ def test_merge_artists_moves_albums_tracks_events_and_reindexes(
     assert db.scalar(select(func.count(Track.id)).where(Track.artist_id == target_id)) == 4
     fts_ids = set(catalog.search_track_ids(db, "Beatles", 10))
     assert {target_track.id, *moved_ids}.issubset(fts_ids)
+    assert not set(moved_ids) & set(catalog.search_track_ids(db, "The", 10))
     assert sorted(moved_ids) == sorted(event.data["id"] for event in recorder.events if event.type == "track")
     assert all(event.data["status"] == "ready" for event in recorder.events)
 
