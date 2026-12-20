@@ -68,6 +68,7 @@ export function MergeArtistDialog({ open, onClose, artist, onChanged }: MergeArt
     mutationFn: (intoId: number) => api.post<Artist>(`/api/artists/${artist.id}/merge`, { into_id: intoId }),
     onSuccess: (target) => {
       onChanged();
+      onClose();
       navigate(`/artists/${target.id}`, { replace: true });
     },
   });

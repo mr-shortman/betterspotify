@@ -153,6 +153,27 @@ describe("ArtistPage", () => {
     await waitFor(() => expect(mergeBodies).toHaveLength(1));
     expect(mergeBodies[0]).toEqual({ into_id: 9 });
     await screen.findByRole("heading", { name: "Beta" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("reopens the rename form without the stale conflict error", async () => {
+    mockFetch({
+      "GET /api/artists/1": () => artistDetail(1, "Alpha"),
+      "PATCH /api/artists/1": () => errorResponse(409, "artist_exists", { other_id: 9 }),
+      "GET /api/artists/9": () => artistDetail(9, "Beta"),
+    });
+    renderArtistPage();
+    await screen.findByRole("button", { name: "Artist options" });
+    fireEvent.click(screen.getByRole("button", { name: "Artist options" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Beta" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("An artist named Beta already exists. Merge this artist into Beta?");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Artist options" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Alpha");
   });
 
   it("shows the merge question in German", async () => {
@@ -211,6 +232,7 @@ describe("MergeArtistDialog", () => {
     await waitFor(() => expect(mergeBodies).toHaveLength(1));
     expect(mergeBodies[0]).toEqual({ into_id: 2 });
     await screen.findByRole("heading", { name: "Beatles" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

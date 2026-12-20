@@ -79,7 +79,7 @@ export function AlbumPage() {
           youtubeId={detail.cover_youtube_id ?? ""}
           hasCover={detail.cover_youtube_id !== null}
           size={600}
-          className="h-48 w-48 shrink-0"
+          className="h-[200px] w-[200px] shrink-0"
         />
         <div className="min-w-0 flex-1 space-y-2">
           <p className="text-xs uppercase tracking-wide text-text-muted">{t("albumLabel")}</p>
