@@ -367,3 +367,74 @@ def test_playlist_import_limits_to_500_entries(admin_client: TestClient) -> None
     job = response.json()
     assert job["total"] == 500
     assert len(job["items"]) == 500
+
+
+def test_playlist_import_handles_duplicate_new_entries(admin_client: TestClient) -> None:
+    playlist_id = "PLplaylistduplicates"
+    duplicate_id = yid(7)
+    fake = FakeDownloader()
+    fake.playlists[playlist_id] = PlaylistInfo(
+        playlist_id=playlist_id,
+        title="Duplicates",
+        channel="Some Channel",
+        entries=[
+            PlaylistEntry(
+                youtube_id=duplicate_id,
+                title="Artist X - Song Y",
+                duration_s=200,
+                available=True,
+                raw={"title": "Artist X - Song Y", "channel": "Some Channel"},
+            ),
+            PlaylistEntry(
+                youtube_id=duplicate_id,
+                title="Artist X - Song Y",
+                duration_s=200,
+                available=True,
+                raw={"title": "Artist X - Song Y", "channel": "Some Channel"},
+            ),
+        ],
+    )
+    app_for(admin_client).state.downloader = fake
+
+    response = admin_client.post("/api/import", json={"url": playlist_url(playlist_id), "mode": "playlist"})
+
+    assert response.status_code == 201
+    job = response.json()
+    assert job["total"] == 2
+    assert [item["status"] for item in job["items"]] == ["queued", "reused"]
+    playlist = playlist_detail(admin_client, job["playlist_id"])
+    assert playlist["track_count"] == 1
+    assert entry_youtube_ids(playlist) == [duplicate_id]
+    with db_session(admin_client) as db:
+        tracks = db.scalars(select(Track).where(Track.youtube_id == duplicate_id)).all()
+        assert len(tracks) == 1
+
+
+def test_playlist_entry_fallbacks_use_entry_title_and_playlist_channel(admin_client: TestClient) -> None:
+    playlist_id = "PLplaylistfallback"
+    fake = FakeDownloader()
+    fake.playlists[playlist_id] = PlaylistInfo(
+        playlist_id=playlist_id,
+        title="Fallback Playlist",
+        channel="Some Channel",
+        entries=[
+            PlaylistEntry(
+                youtube_id=yid(8),
+                title="Song Z",
+                duration_s=150,
+                available=True,
+                raw={"id": yid(8)},
+            )
+        ],
+    )
+    app_for(admin_client).state.downloader = fake
+
+    response = admin_client.post("/api/import", json={"url": playlist_url(playlist_id), "mode": "playlist"})
+
+    assert response.status_code == 201
+    with db_session(admin_client) as db:
+        track = db.scalar(select(Track).where(Track.youtube_id == yid(8)))
+        assert track is not None
+        assert track.title == "Song Z"
+        assert track.artist.name == "Some Channel"
+        assert track.needs_metadata is True

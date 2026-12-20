@@ -298,11 +298,13 @@ def _track_from_playlist_entry(db: Session, user: User, entry: PlaylistEntry, in
     YouTube Music fields, so the track gets `needs_metadata = True` and the worker re-derives it
     after the download."""
     metadata = extract_metadata(entry.raw)
-    artist = get_or_create_artist(db, metadata.artist or info.channel)
+    title = entry.title if metadata.title == "Unknown title" else metadata.title
+    artist_name = info.channel if metadata.artist == "Unknown artist" else metadata.artist
+    artist = get_or_create_artist(db, artist_name)
     album = get_or_create_album(db, artist, metadata.album, metadata.year) if metadata.album else None
     track = Track(
         youtube_id=entry.youtube_id,
-        title=metadata.title or entry.title,
+        title=title,
         artist=artist,
         album=album,
         year=metadata.year,
@@ -488,6 +490,8 @@ def _create_playlist_import(
         else:
             item_status = "reused"
             track_id = track.id
+        if track is not None:
+            existing[entry.youtube_id] = track
         if track_id is not None:
             playlist_track_ids.append(track_id)
         db.add(
