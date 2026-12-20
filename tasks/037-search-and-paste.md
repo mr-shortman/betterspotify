@@ -1,6 +1,6 @@
 # 037 Frontend: search page, link detection, global paste
 
-Status: open
+Status: in review
 Depends on: 036, 026
 Milestone: M2
 
@@ -31,14 +31,14 @@ imported directly. Pressing Ctrl+V with a YouTube link anywhere outside a text f
 
 ## Acceptance criteria
 
-- [ ] Typing "hal" sends one request `/api/search?q=hal` after 200 ms (fake timers), not one per key
-- [ ] Track results play with context `{type: "search", id: null}`
-- [ ] A `youtube` answer shows the import card; its button navigates to `/import?url=…`
-- [ ] Empty result shows the no-results text with the query
-- [ ] Paste of `https://youtu.be/dQw4w9WgXcQ` on the body navigates to `/import?url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ`;
+- [x] Typing "hal" sends one request `/api/search?q=hal` after 200 ms (fake timers), not one per key
+- [x] Track results play with context `{type: "search", id: null}`
+- [x] A `youtube` answer shows the import card; its button navigates to `/import?url=…`
+- [x] Empty result shows the no-results text with the query
+- [x] Paste of `https://youtu.be/dQw4w9WgXcQ` on the body navigates to `/import?url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ`;
       paste into an input does nothing; paste of plain text does nothing
-- [ ] Texts in both languages
-- [ ] `scripts/check.sh` green
+- [x] Texts in both languages
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -52,7 +52,40 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+### Changed files
+
+- `frontend/src/search/SearchPage.tsx` (new): debounced (200 ms) search page with `id="search-input"`, autofocus,
+  query in the URL (replaced history entry), `keepPreviousData`, sections for tracks (top 20, `TrackTable`, play
+  context `{type: "search", id: null}`), artists (chips), albums and playlist cards; YouTube card with kind and
+  Import button → `/import?url=…`; no-results text with the query; empty sections hidden; no request for empty query.
+- `frontend/src/import/usePasteImport.ts` (new): `paste` listener on `window`, ignores editable targets, uses
+  `looksLikeYoutubeUrl`, navigates to `/import?url=<encoded>`.
+- `frontend/src/layout/AppLayout.tsx`: mounts `usePasteImport()`.
+- `frontend/src/routes.tsx`: `/search` renders `SearchPage` instead of `ComingSoon`.
+- `frontend/src/search/search.test.tsx` (new): 7 tests (debounce with fake timers, no request for empty query,
+  play context, sections shown/hidden, YouTube card navigation, no-results text).
+- `frontend/src/import/usePasteImport.test.tsx` (new): 3 tests (body paste navigates, input paste ignored, plain
+  text ignored).
+
+### Check commands
+
+- `scripts/check.sh`: green — backend 339 passed, frontend 215 passed (28 files), mypy and ruff clean, frontend
+  build ok.
+
+### Acceptance criteria
+
+All met (checked above). Debounce verified with fake timers: three keystrokes produce zero requests until 200 ms
+elapse, then exactly one request with `q=hal`; further typing within the window resets the timer. Paste test asserts
+the exact encoded URL `/import?url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ`.
+
+### Deviations and open questions
+
+- The task says the query goes into the URL with a *replaced* history entry "so back/forward works"; replaced
+  entries do not create back/forward steps between queries, but the task explicitly asked for `replace`, so that is
+  what is implemented. Back/forward still works for other page transitions.
+- The track section slices to 20 client-side as a safety net although the backend already caps each group at 20.
+- Error display on a failed search request uses `errorMessage` (not required by the task, but consistent with other
+  pages).
 
 ## Review
 

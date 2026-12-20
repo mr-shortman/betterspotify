@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Outlet } from "react-router";
 import { useMe } from "../auth/useMe";
 import { useServerEvents } from "../events/useServerEvents";
+import { usePasteImport } from "../import/usePasteImport";
 import { useAudioEngine } from "../player/engine";
 import { usePlayHistory } from "../player/history";
 import { useMediaSession } from "../player/mediaSession";
@@ -18,6 +19,7 @@ export function AppLayout() {
   useAudioEngine();
   useMediaSession();
   useKeyboardShortcuts();
+  usePasteImport();
   usePlayerPersistence(me.data?.id ?? null);
   usePlayHistory();
 
