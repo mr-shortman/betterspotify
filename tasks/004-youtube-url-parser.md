@@ -1,6 +1,6 @@
 # 004 Parse and normalize YouTube links
 
-Status: open
+Status: done
 Depends on: –
 Milestone: M1
 
@@ -54,7 +54,7 @@ SPEC §3.1 lists the supported forms and rules. Additional decisions:
 
 ## Acceptance criteria
 
-- [ ] These inputs give (kind, video_id, playlist_id):
+- [x] These inputs give (kind, video_id, playlist_id):
 
   | Input | Result |
   |---|---|
@@ -81,10 +81,10 @@ SPEC §3.1 lists the supported forms and rules. Additional decisions:
   | `` (empty) and `   ` | invalid_url |
   | `localhost` | invalid_url |
 
-- [ ] `canonical_url()` for the three kinds as in Files
-- [ ] `resolve_mode` behaves as in Files (one test per rule)
-- [ ] `split_lines("a\n\n  b \na\r\n")` → `["a", "b"]`
-- [ ] `scripts/check.sh` green
+- [x] `canonical_url()` for the three kinds as in Files
+- [x] `resolve_mode` behaves as in Files (one test per rule)
+- [x] `split_lines("a\n\n  b \na\r\n")` → `["a", "b"]`
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -99,8 +99,18 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+Implemented on branch `task/004` (based on `origin/develop`). `scripts/check.sh` green.
+
+- `backend/src/betterspotify/youtube_url.py`: `YoutubeRef` with `canonical_url()`, `UrlError` with `code`, and
+  `parse_youtube_url`, `resolve_mode`, `split_lines`. Parsing uses `urllib.parse`; hosts are lowercased with a leading
+  `www.` or `m.` removed, video/playlist IDs are validated with the specified regexes, mix playlists (`RD…`) and invalid
+  `list` parameters on video URLs are ignored, and `playlist?list=RD…` is refused with `unsupported_url`.
+- `backend/tests/test_youtube_url.py`: parametrized parsing table with every acceptance row, canonical URLs,
+  `resolve_mode` rules and `split_lines`.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 66 passed, frontend 5 passed
+
+No findings. All acceptance criteria are met and covered by `backend/tests/test_youtube_url.py`; the parser uses `urllib.parse`, host/path/ID rules match the task and SPEC §3.1, and no existing tests or dependencies were changed.
