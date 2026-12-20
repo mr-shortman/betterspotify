@@ -4,6 +4,7 @@ import { useAudioEngine } from "../player/engine";
 import { useMediaSession } from "../player/mediaSession";
 import { PlayerBar } from "../player/PlayerBar";
 import { useKeyboardShortcuts } from "../player/shortcuts";
+import { ToastViewport } from "../ui/Toast";
 import { Sidebar } from "./Sidebar";
 
 export function AppLayout() {
@@ -22,6 +23,7 @@ export function AppLayout() {
       <div id="player-bar" className="h-20 shrink-0 border-t border-surface-hover bg-surface-raised">
         <PlayerBar />
       </div>
+      <ToastViewport />
     </div>
   );
 }
