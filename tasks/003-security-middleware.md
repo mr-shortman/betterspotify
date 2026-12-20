@@ -1,6 +1,6 @@
 # 003 Origin check, login rate limit, startup safety
 
-Status: in review
+Status: done
 Depends on: 002
 Milestone: M1
 
@@ -78,4 +78,8 @@ Implemented on branch `task/003` (based on `task/002`, since `002` is still in r
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 44 passed, frontend 5 passed
+
+No findings. Acceptance criteria met and covered by `backend/tests/test_security.py`; pure ASGI middleware, no
+`BaseHTTPMiddleware`, no manual `X-Forwarded-For` parsing, no changes outside named files, existing tests unchanged.
