@@ -1,6 +1,6 @@
 # 028 Custom playlist covers
 
-Status: in review
+Status: done
 Depends on: 027
 Milestone: M2
 
@@ -84,3 +84,7 @@ All met (checked above):
 ## Review
 
 (written by the reviewer)
+
+### Round 1 (DeepSeek, 2026-02-19)
+Checks: scripts/check.sh green, backend 311 passed, frontend 77 passed
+- No findings.
