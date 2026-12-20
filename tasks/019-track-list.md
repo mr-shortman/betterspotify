@@ -1,6 +1,6 @@
 # 019 Frontend: track table and "All tracks"
 
-Status: in review
+Status: done
 Depends on: 018, 014
 Milestone: M1
 
@@ -38,16 +38,16 @@ greyed out with their status. The library route shows all tracks with infinite s
 
 ## Acceptance criteria
 
-- [ ] A `pending` track row is greyed, shows the translated status and does not call `onPlay` on double-click; a ready
+- [x] A `pending` track row is greyed, shows the translated status and does not call `onPlay` on double-click; a ready
       row calls `onPlay(track, index)`
-- [ ] `Cover` with `hasCover: false` renders the placeholder icon and no `<img>`
-- [ ] The artist name links to `/artists/{artist.id}`
-- [ ] `AllTracksPage` requests `/api/tracks?sort=added_at&order=desc&limit=50` first; toggling "Added by me" requests with
+- [x] `Cover` with `hasCover: false` renders the placeholder icon and no `<img>`
+- [x] The artist name links to `/artists/{artist.id}`
+- [x] `AllTracksPage` requests `/api/tracks?sort=added_at&order=desc&limit=50` first; toggling "Added by me" requests with
       `added_by=me`; changing sort to Title requests `sort=title&order=asc`
-- [ ] With `next_cursor` set, the next request carries `cursor=<value>` when the sentinel intersects (mock
+- [x] With `next_cursor` set, the next request carries `cursor=<value>` when the sentinel intersects (mock
       `IntersectionObserver` in the test)
-- [ ] Texts in both languages
-- [ ] `scripts/check.sh` green
+- [x] Texts in both languages
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -93,3 +93,8 @@ Checks: scripts/check.sh green, backend 253 passed, frontend 49 passed, build gr
 Checks: scripts/check.sh green, backend 253 passed, frontend 52 passed, build green
 
 - [x] `frontend/src/tracks/TrackTable.tsx:72-79,108` (`playFromButton` + `onDoubleClick` on the play button): the play button still handles `dblclick`, and the duplicate guard relies on a hardcoded 300 ms `Date.now()` window. A real browser double-click may take up to ~500 ms, so the second click is ignored via `event.detail > 1` but the `dblclick` then passes the 300 ms check and calls `onPlay` a second time. Expected: double-clicking the play button calls `onPlay` exactly once regardless of click timing. Remove `onDoubleClick` from the button (the row handler already ignores interactive targets) and rely only on `onClick` with `event.detail > 1`; drop the `Date.now()` guard. Update the test to use `fireEvent.click(button, { detail: 1 })`, `fireEvent.click(button, { detail: 2 })`, `fireEvent.doubleClick(button)` and assert one call (optionally with a mocked `Date.now` gap > 300 ms). (Fixed: removed button `onDoubleClick` and time guard; only `onClick` with `event.detail > 1`; test updated.)
+
+### Round 3 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 253 passed, frontend 52 passed, build green
+
+No findings. Previous rounds' fixes verified in the diff and by tests.
