@@ -1,11 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTime, formatDuration, formatRelative } from "./format";
+import { formatBytes, formatDateTime, formatDuration, formatRelative } from "./format";
 
 describe("format", () => {
   it("formats durations", () => {
     expect(formatDuration(185)).toBe("3:05");
     expect(formatDuration(3723)).toBe("1:02:03");
     expect(formatDuration(null)).toBe("–");
+  });
+
+  it("formats byte sizes", () => {
+    expect(formatBytes(0)).toBe("0 B");
+    expect(formatBytes(512)).toBe("512 B");
+    expect(formatBytes(1536)).toBe("1.5 KB");
+    expect(formatBytes(1024)).toBe("1.0 KB");
+    expect(formatBytes(5 * 1024 ** 3)).toBe("5.0 GB");
+    expect(formatBytes(3 * 1024 ** 4)).toBe("3.0 TB");
   });
 
   it("formats dates by locale", () => {
