@@ -1,6 +1,6 @@
 # 019 Frontend: track table and "All tracks"
 
-Status: in review
+Status: rework
 Depends on: 018, 014
 Milestone: M1
 
@@ -81,4 +81,8 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 253 passed, frontend 49 passed, build green
+
+- [ ] `frontend/src/tracks/TrackTable.tsx:78-88` (`onDoubleClick`/`onKeyDown` on `<tr>`): events from interactive children bubble to the row. Double-clicking the hover play button calls `onPlay` three times (two `click` + bubbled `dblclick`), and pressing Enter on the focused artist/album link triggers the row handler and plays the track instead of navigating. Expected: row play handlers only act when the event target is the row itself (or ignore events originating in `a`/`button`). Add tests: double-click on the play button calls `onPlay` once; Enter on the artist link does not call `onPlay`.
+- [ ] `frontend/src/library/AllTracksPage.tsx:146-152` (error vs empty state): when the `/api/tracks` request fails, `query.isPending` is false and `tracks` is empty, so the error message and the "No tracks yet." empty state with the import link render together. Expected: handle error and empty separately; render the empty state only when `!query.isPending && !query.isError && tracks.length === 0`. Add a test with a 500 response asserting the error is shown and `No tracks yet.` is absent.
