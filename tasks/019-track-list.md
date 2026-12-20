@@ -1,6 +1,6 @@
 # 019 Frontend: track table and "All tracks"
 
-Status: open
+Status: done
 Depends on: 018, 014
 Milestone: M1
 
@@ -38,16 +38,16 @@ greyed out with their status. The library route shows all tracks with infinite s
 
 ## Acceptance criteria
 
-- [ ] A `pending` track row is greyed, shows the translated status and does not call `onPlay` on double-click; a ready
+- [x] A `pending` track row is greyed, shows the translated status and does not call `onPlay` on double-click; a ready
       row calls `onPlay(track, index)`
-- [ ] `Cover` with `hasCover: false` renders the placeholder icon and no `<img>`
-- [ ] The artist name links to `/artists/{artist.id}`
-- [ ] `AllTracksPage` requests `/api/tracks?sort=added_at&order=desc&limit=50` first; toggling "Added by me" requests with
+- [x] `Cover` with `hasCover: false` renders the placeholder icon and no `<img>`
+- [x] The artist name links to `/artists/{artist.id}`
+- [x] `AllTracksPage` requests `/api/tracks?sort=added_at&order=desc&limit=50` first; toggling "Added by me" requests with
       `added_by=me`; changing sort to Title requests `sort=title&order=asc`
-- [ ] With `next_cursor` set, the next request carries `cursor=<value>` when the sentinel intersects (mock
+- [x] With `next_cursor` set, the next request carries `cursor=<value>` when the sentinel intersects (mock
       `IntersectionObserver` in the test)
-- [ ] Texts in both languages
-- [ ] `scripts/check.sh` green
+- [x] Texts in both languages
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -62,8 +62,39 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `frontend/src/tracks/Cover.tsx`: lazy cover image with placeholder fallback.
+  - `frontend/src/tracks/TrackTable.tsx`: reusable track table with hover play, keyboard/double-click play, links, statuses and actions column.
+  - `frontend/src/library/AllTracksPage.tsx`: infinite track list with sort, order, added-by-me and status filters.
+  - `frontend/src/routes.tsx`: `/library/:tab?` renders `AllTracksPage`.
+  - `frontend/src/tracks/TrackTable.test.tsx`, `frontend/src/library/AllTracksPage.test.tsx`: tests.
+- Checks: `scripts/check.sh`: green (backend 253 passed, frontend 49 passed, build green).
+- Acceptance criteria:
+  - [x] A `pending` track row is greyed, shows the translated status and does not call `onPlay` on double-click; a ready row calls `onPlay(track, index)`
+  - [x] `Cover` with `hasCover: false` renders the placeholder icon and no `<img>`
+  - [x] The artist name links to `/artists/{artist.id}`
+  - [x] `AllTracksPage` requests `/api/tracks?sort=added_at&order=desc&limit=50` first; toggling "Added by me" requests with `added_by=me`; changing sort to Title requests `sort=title&order=asc`
+  - [x] With `next_cursor` set, the next request carries `cursor=<value>` when the sentinel intersects (mock `IntersectionObserver` in the test)
+  - [x] Texts in both languages
+  - [x] `scripts/check.sh` green
+- Deviations: none.
+- Rework 1: prevented row handlers from reacting to events from links/buttons, deduplicated double-click on the play button, and hid the empty state on request errors; added tests.
+- Rework 2: removed the play button `onDoubleClick` handler and time-based guard; double-click is deduplicated solely by `event.detail > 1`.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 253 passed, frontend 49 passed, build green
+
+- [x] `frontend/src/tracks/TrackTable.tsx:78-88` (`onDoubleClick`/`onKeyDown` on `<tr>`): events from interactive children bubble to the row. Double-clicking the hover play button calls `onPlay` three times (two `click` + bubbled `dblclick`), and pressing Enter on the focused artist/album link triggers the row handler and plays the track instead of navigating. Expected: row play handlers only act when the event target is the row itself (or ignore events originating in `a`/`button`). Add tests: double-click on the play button calls `onPlay` once; Enter on the artist link does not call `onPlay`. (Fixed: row handlers ignore interactive targets; play button deduplicates click/double-click; tests added.)
+- [x] `frontend/src/library/AllTracksPage.tsx:146-152` (error vs empty state): when the `/api/tracks` request fails, `query.isPending` is false and `tracks` is empty, so the error message and the "No tracks yet." empty state with the import link render together. Expected: handle error and empty separately; render the empty state only when `!query.isPending && !query.isError && tracks.length === 0`. Add a test with a 500 response asserting the error is shown and `No tracks yet.` is absent. (Fixed: empty state requires `!query.isError`; test added.)
+
+### Round 2 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 253 passed, frontend 52 passed, build green
+
+- [x] `frontend/src/tracks/TrackTable.tsx:72-79,108` (`playFromButton` + `onDoubleClick` on the play button): the play button still handles `dblclick`, and the duplicate guard relies on a hardcoded 300 ms `Date.now()` window. A real browser double-click may take up to ~500 ms, so the second click is ignored via `event.detail > 1` but the `dblclick` then passes the 300 ms check and calls `onPlay` a second time. Expected: double-clicking the play button calls `onPlay` exactly once regardless of click timing. Remove `onDoubleClick` from the button (the row handler already ignores interactive targets) and rely only on `onClick` with `event.detail > 1`; drop the `Date.now()` guard. Update the test to use `fireEvent.click(button, { detail: 1 })`, `fireEvent.click(button, { detail: 2 })`, `fireEvent.doubleClick(button)` and assert one call (optionally with a mocked `Date.now` gap > 300 ms). (Fixed: removed button `onDoubleClick` and time guard; only `onClick` with `event.detail > 1`; test updated.)
+
+### Round 3 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 253 passed, frontend 52 passed, build green
+
+No findings. Previous rounds' fixes verified in the diff and by tests.
