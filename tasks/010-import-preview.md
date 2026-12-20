@@ -1,6 +1,6 @@
 # 010 Import preview endpoint
 
-Status: in review
+Status: done
 Depends on: 004, 005, 006, 008, 009
 Milestone: M1
 
@@ -136,4 +136,9 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 181 passed (1 network deselected), frontend 5 passed
+
+No findings. All acceptance criteria are met and covered by tests; response models, error mappings and cache TTL match
+appendix B and the task. The cached playlist keeps the fetched 501 entries and the preview trims to 500 while deriving
+`truncated`, which is consistent with the task and leaves trimming to the later import task as documented.
