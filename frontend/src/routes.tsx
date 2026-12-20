@@ -15,6 +15,7 @@ import { HomePage } from "./home/HomePage";
 import { ComingSoon } from "./pages/ComingSoon";
 import { PlaylistPage } from "./playlists/PlaylistPage";
 import { SearchPage } from "./search/SearchPage";
+import { SharePage } from "./share/SharePage";
 import { SettingsPage } from "./settings/SettingsPage";
 
 function AdminGuard() {
@@ -30,6 +31,7 @@ export const routes: RouteObject[] = [
   {
     element: <AuthGate />,
     children: [
+      { path: "share", element: <SharePage /> },
       {
         element: <AppLayout />,
         children: [
