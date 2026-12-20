@@ -1,6 +1,6 @@
 # 020 Frontend: player state and audio engine
 
-Status: open
+Status: done
 Depends on: 019
 Milestone: M1
 
@@ -49,16 +49,16 @@ preloading the next track at 80 %. Pure queue logic is unit-tested.
 
 ## Acceptance criteria
 
-- [ ] `playContext([pending A, ready B, ready C], 2, ctx)` → queue `[B, C]`, index 1, playing
-- [ ] `nextIndex(3, 2, "off")` → null, `(3, 2, "all")` → 0, `(3, 0, "off")` → 1
-- [ ] `previous()` at 5000 ms seeks to 0 and keeps the index; at 1000 ms goes to index − 1
-- [ ] `playNext([X])` with queue `[A, B]` at index 0 → `[A, X, B]`; `addToQueue([Y])` → `[A, X, B, Y]`; on an empty queue
+- [x] `playContext([pending A, ready B, ready C], 2, ctx)` → queue `[B, C]`, index 1, playing
+- [x] `nextIndex(3, 2, "off")` → null, `(3, 2, "all")` → 0, `(3, 0, "off")` → 1
+- [x] `previous()` at 5000 ms seeks to 0 and keeps the index; at 1000 ms goes to index − 1
+- [x] `playNext([X])` with queue `[A, B]` at index 0 → `[A, X, B]`; `addToQueue([Y])` → `[A, X, B, Y]`; on an empty queue
       `addToQueue([Y])` starts playing Y
-- [ ] `ended()` with repeat `one` → same index, position 0; at the last track with repeat `off` → `isPlaying` false
-- [ ] Engine: when the current track changes, `current.src` ends with `/api/tracks/{id}/stream`; at 80 % `preload.src` is
+- [x] `ended()` with repeat `one` → same index, position 0; at the last track with repeat `off` → `isPlaying` false
+- [x] Engine: when the current track changes, `current.src` ends with `/api/tracks/{id}/stream`; at 80 % `preload.src` is
       the next track's URL (set once); after `next()` the elements are swapped and no new `src` is assigned to `current`
-- [ ] Engine: `ended` event moves to the next track; a rejected `play()` sets `isPlaying` false
-- [ ] `scripts/check.sh` green
+- [x] Engine: `ended` event moves to the next track; a rejected `play()` sets `isPlaying` false
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -73,8 +73,26 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `frontend/src/player/queue.ts`: ready filtering, next index, insert-after and stream URL helpers.
+  - `frontend/src/player/store.ts`: Zustand player store with queue, playback, seek, volume and repeat actions.
+  - `frontend/src/player/engine.ts`: dual-audio engine with track swaps, preload at 80 %, seeks, volume and Media events.
+  - `frontend/src/player/store.test.ts`, `frontend/src/player/engine.test.ts`: pure queue/store tests and fake-audio engine tests.
+- Checks: `scripts/check.sh`: green (backend 253 passed, frontend 65 passed, build green).
+- Acceptance criteria:
+  - [x] `playContext([pending A, ready B, ready C], 2, ctx)` → queue `[B, C]`, index 1, playing
+  - [x] `nextIndex(3, 2, "off")` → null, `(3, 2, "all")` → 0, `(3, 0, "off")` → 1
+  - [x] `previous()` at 5000 ms seeks to 0 and keeps the index; at 1000 ms goes to index − 1
+  - [x] `playNext([X])` with queue `[A, B]` at index 0 → `[A, X, B]`; `addToQueue([Y])` → `[A, X, B, Y]`; on an empty queue `addToQueue([Y])` starts playing Y
+  - [x] `ended()` with repeat `one` → same index, position 0; at the last track with repeat `off` → `isPlaying` false
+  - [x] Engine: when the current track changes, `current.src` ends with `/api/tracks/{id}/stream`; at 80 % `preload.src` is the next track's URL (set once); after `next()` the elements are swapped and no new `src` is assigned to `current`
+  - [x] Engine: `ended` event moves to the next track; a rejected `play()` sets `isPlaying` false
+  - [x] `scripts/check.sh` green
+- Deviations: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 253 passed, frontend 65 passed, build green
+
+No findings. All acceptance criteria are met and covered by tests.
