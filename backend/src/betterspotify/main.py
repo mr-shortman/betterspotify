@@ -26,6 +26,7 @@ from betterspotify.middleware import OriginCheckMiddleware, origin_of
 from betterspotify.migrate import upgrade_to_head
 from betterspotify.ratelimit import RateLimiter
 from betterspotify.worker import Worker
+from betterspotify.ytdlp_admin import RestartController
 
 
 def _include_routers(app: FastAPI) -> None:
@@ -86,9 +87,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.events = EventBus()
     app.state.downloader = YtDlpDownloader(settings)
     app.state.preview_cache = PreviewCache()
+    app.state.restart = RestartController()
     # The downloader is fetched through the lambda per item, so tests can replace app.state.downloader.
     app.state.worker = Worker(
-        app.state.sessionmaker, settings, lambda: app.state.downloader, app.state.events
+        app.state.sessionmaker,
+        settings,
+        lambda: app.state.downloader,
+        app.state.events,
+        restart=app.state.restart,
     )
 
     install_error_handlers(app)

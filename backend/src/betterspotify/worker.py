@@ -34,6 +34,7 @@ from betterspotify.events import Event, EventPublisher
 from betterspotify.importer import JobItemOut, job_out, refresh_job
 from betterspotify.metadata import extract_metadata
 from betterspotify.models import ImportJob, ImportJobItem, Track, set_server_state, utcnow
+from betterspotify.ytdlp_admin import RestartController
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,7 @@ class Worker:
         get_downloader: Callable[[], Downloader],
         events: EventPublisher,
         *,
+        restart: RestartController | None = None,
         retry_delays: tuple[float, ...] = (10, 60),
         poll_interval: float = 1.0,
     ) -> None:
@@ -63,6 +65,7 @@ class Worker:
         self._settings = settings
         self._get_downloader = get_downloader
         self._events = events
+        self._restart = restart
         self._poll_interval = poll_interval
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wakeup = asyncio.Event()
@@ -76,6 +79,7 @@ class Worker:
         try:
             while True:
                 await self._start_items(tasks)
+                self._maybe_exit(len(tasks))
                 if not tasks:
                     self._wakeup.clear()
                     with contextlib.suppress(TimeoutError):
@@ -83,6 +87,7 @@ class Worker:
                     continue
                 finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 tasks.difference_update(finished)
+                self._maybe_exit(len(tasks))
                 for task in finished:
                     exception = task.exception()
                     if exception is not None:
@@ -99,6 +104,7 @@ class Worker:
         tasks: set[asyncio.Task[None]] = set()
         while True:
             await self._start_items(tasks)
+            self._maybe_exit(len(tasks))
             if not tasks:
                 return
             finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -240,7 +246,14 @@ class Worker:
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
 
+    def _maybe_exit(self, active_items: int) -> None:
+        """Exit gracefully once a requested restart is pending and nothing is running (SPEC §3.5)."""
+        if self._restart is not None:
+            self._restart.maybe_exit(active_items)
+
     async def _start_items(self, tasks: set[asyncio.Task[None]]) -> None:
+        if self._restart is not None and self._restart.pending:
+            return
         while len(tasks) < self._settings.max_parallel_downloads:
             item_id = await asyncio.to_thread(self.claim_next)
             if item_id is None:

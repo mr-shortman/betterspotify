@@ -1,6 +1,6 @@
 # 041 Admin API: stats, yt-dlp update with self-restart, cookies
 
-Status: open
+Status: in review
 Depends on: 040
 Milestone: M3
 
@@ -60,15 +60,15 @@ Admins see storage usage, track and job numbers, the yt-dlp version and importan
 
 ## Acceptance criteria
 
-- [ ] Stats as admin → all keys of appendix B; `storage.audio_bytes` equals the size of the test audio files; a user →
+- [x] Stats as admin → all keys of appendix B; `storage.audio_bytes` equals the size of the test audio files; a user →
       403 `forbidden`
-- [ ] Update with a fake upgrader returning a new version → 200 `{old_version, new_version, restart_pending: true}`,
+- [x] Update with a fake upgrader returning a new version → 200 `{old_version, new_version, restart_pending: true}`,
       `ytdlp_last_update_at` set; same version → `restart_pending: false`; a failing run → 502 `update_failed`
-- [ ] `RestartController(exit_fn=fake)`: `request()` then `maybe_exit(1)` → not called; `maybe_exit(0)` → called once
-- [ ] Worker with `restart.pending` set claims nothing (queued items stay queued) and calls the exit function when idle
-- [ ] Cookies: valid upload → 204, file exists with mode 0600, `cookies.present` true; invalid first line → 400
+- [x] `RestartController(exit_fn=fake)`: `request()` then `maybe_exit(1)` → not called; `maybe_exit(0)` → called once
+- [x] Worker with `restart.pending` set claims nothing (queued items stay queued) and calls the exit function when idle
+- [x] Cookies: valid upload → 204, file exists with mode 0600, `cookies.present` true; invalid first line → 400
       `invalid_cookies`; > 1 MB → 413; DELETE → file gone, `present` false
-- [ ] `scripts/check.sh` green
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -84,6 +84,40 @@ scripts/check.sh
 ## Report
 
 (written by the implementer)
+
+Changed files:
+
+- `backend/src/betterspotify/ytdlp_admin.py` (new): `RestartController` (pending flag, `maybe_exit` calls the exit
+  function — default SIGTERM to self — only when nothing is active), frozen `UpgradeResult`, `installed_version()`
+  read via a fresh subprocess, `upgrade_ytdlp(run, version_fn)` running `uv pip install --upgrade yt-dlp` with a
+  120 s timeout; non-zero exit, timeout or missing `uv` → `AppError(502, "update_failed", <last stderr line>)`.
+- `backend/src/betterspotify/worker.py`: `Worker` takes an optional `restart` controller; `_start_items` claims
+  nothing while `restart.pending`, and `run()`/`run_until_idle()` call `restart.maybe_exit(active)` after each
+  finished batch and in the idle loop.
+- `backend/src/betterspotify/main.py`: `app.state.restart = RestartController()`, passed into the worker.
+- `backend/src/betterspotify/api/admin.py` (new): `GET /api/admin/stats` (all appendix B keys: track counts with
+  `pending` = pending+downloading+processing, users, recursive audio/covers/backups sizes via `os.scandir`, db bytes
+  including `-wal`/`-shm`, `shutil.disk_usage`, ytdlp version/check/update/restart, timestamps from `server_state`,
+  cookies, config, `jobs_active` = queued/running jobs), `POST /api/admin/ytdlp/update` (sets `ytdlp_last_check_at`
+  always, `ytdlp_last_update_at` only on version change, requests the restart on change; the upgrade runs through the
+  `get_upgrader` dependency so tests never touch `uv`), `PUT/DELETE /api/admin/cookies` (chunked read with a 1 MB
+  limit → 413 `too_large`, first non-empty line check → 400 `invalid_cookies`, atomic write with mode 0600, DELETE
+  removes file and `cookies_uploaded_at` key). All endpoints `require_admin`.
+- `backend/tests/test_admin.py` (new): 12 tests covering every acceptance criterion; the update tests replace
+  `get_upgrader`, so the real upgrade is never run.
+
+Checks:
+
+- `scripts/check.sh`: green — backend 373 passed, mypy clean, ruff clean, frontend 238 passed, vite build ok.
+
+Acceptance criteria: all six met (checked above).
+
+Deviations / notes:
+
+- `ytdlp_last_check_at` is committed before the upgrade runs, so a failing update still records the check ("always").
+- `installed_version()` falls back to the imported `yt_dlp.version.__version__` if the subprocess prints nothing.
+- Response models are defined in `api/admin.py` instead of `schemas.py`, since the task only names `api/admin.py`.
+- No open questions.
 
 ## Review
 
