@@ -54,6 +54,9 @@ scripts/check.sh backend    # or only one side
    or run the steps by hand (`/implement` in pi with Qwen, `tasks/review.sh NNN`).
 3. New work: start `pi --model deepseek/deepseek-v4-pro --thinking high` and use `/task <wish>`.
 
+pi loads the project commands from `.pi/prompts/` only after you trust the project once (pi asks on the first start; the
+scripts pass `--approve`).
+
 ## Deployment
 
 Docker image, compose file and Tailscale setup: added by task 022 (see `tasks/022-*.md`).
