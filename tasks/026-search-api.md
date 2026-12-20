@@ -1,6 +1,6 @@
 # 026 Search API
 
-Status: in review
+Status: done
 Depends on: 024, 025
 Milestone: M2
 
@@ -49,7 +49,7 @@ scripts/check.sh
 
 ## Report
 
-Status: in review
+Status: done
 
 ### Changed files
 
