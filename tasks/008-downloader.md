@@ -1,6 +1,6 @@
 # 008 Downloader: yt-dlp wrapper, error codes, fake for tests
 
-Status: open
+Status: in review
 Depends on: 007
 Milestone: M1
 
@@ -117,7 +117,7 @@ that never touches the network.
 
 ## Acceptance criteria
 
-- [ ] `classify_error` maps these real yt-dlp messages:
+- [x] `classify_error` maps these real yt-dlp messages:
   - `ERROR: [youtube] abc: Private video. Sign in if you've been granted access to this video` → `video_private`
   - `ERROR: [youtube] abc: Sign in to confirm your age. This video may be inappropriate for some users.` → `age_restricted`
   - `ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser` → `bot_detected`
@@ -127,13 +127,13 @@ that never touches the network.
   - `ERROR: [youtube] abc: Video unavailable. This video has been removed by the uploader` → `video_unavailable`
   - `ERROR: [youtube] abc: Unable to download webpage: <urlopen error [Errno -3] Temporary failure in name resolution>` → `network_error`
   - `ERROR: something new` → `unknown_error`
-- [ ] `build_options()` contains `cookiefile` only when `cookies.txt` exists in `data_dir`; with `flat_playlist_limit=500`
+- [x] `build_options()` contains `cookiefile` only when `cookies.txt` exists in `data_dir`; with `flat_playlist_limit=500`
       it has `extract_flat == "in_playlist"` and `playlistend == 500`; with `work_dir` it has `outtmpl` inside `work_dir`
-- [ ] `FakeDownloader.download` produces a playable AAC file (`media.probe_audio` codec `aac`, 3 s) and a thumbnail,
+- [x] `FakeDownloader.download` produces a playable AAC file (`media.probe_audio` codec `aac`, 3 s) and a thumbnail,
       reports progress 0.5 and 1.0, and raises the queued `download_errors` first
-- [ ] `FakeDownloader(delay_s=0.2)` called from 3 threads at once records `max_concurrent == 3`
-- [ ] `uv run pytest` does not run the network test; `uv run pytest -m network` would (do not run it)
-- [ ] `scripts/check.sh` green
+- [x] `FakeDownloader(delay_s=0.2)` called from 3 threads at once records `max_concurrent == 3`
+- [x] `uv run pytest` does not run the network test; `uv run pytest -m network` would (do not run it)
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -150,6 +150,44 @@ scripts/check.sh
 ## Report
 
 (written by the implementer)
+
+### Changed files
+
+- `backend/src/betterspotify/downloader.py` (new): `Downloader` protocol with `VideoInfo`, `PlaylistEntry`,
+  `PlaylistInfo`, `DownloadResult`, `DownloadError`, `classify_error`, `ytdlp_version` and `YtDlpDownloader`
+  (yt-dlp as a library; `build_options`, live refusal, flat-entry availability, thumbnail/audio lookup).
+- `backend/tests/fakes.py` (new): `fake_video` and `FakeDownloader` — in-memory downloader with ffmpeg test media,
+  call recording, queued download errors, codec/thumbnail control and thread-safe `max_concurrent` tracking.
+- `backend/tests/test_downloader.py` (new): classify table (the 9 acceptance messages plus extras and a
+  first-match-wins test), fake behavior, `build_options`, version, and one `@pytest.mark.network` test.
+
+### Check commands
+
+- `scripts/check.sh`: green — backend ruff format/check and mypy clean, backend 159 passed (1 deselected),
+  frontend typecheck, 5 tests passed, build ok.
+- `cd backend && uv run pytest -q`: 159 passed, 1 deselected (the network test).
+- `uv run pytest -m network --collect-only`: collects the network test without running it (not run, per the task).
+
+### Acceptance criteria
+
+All six met (checked above). The classify table, `build_options` cases, fake download/progress/queued errors and
+the 3-thread `max_concurrent == 3` case are direct test cases in `tests/test_downloader.py`.
+
+### Deviations and open questions
+
+1. **Geo substring.** The task lists `not available in your country`, but the acceptance message
+   "The uploader has not made this video available in your country" does not contain that contiguous substring
+   ("not made this video available"). I used the broader `available in your country` instead, which covers the
+   task's substring and the acceptance message (verified: no other acceptance message contains "country").
+2. **Fake `download` for unknown ids.** "Unknown id → `DownloadError("video_unavailable", ...)`" is read as
+   applying to `download` as well: ids not registered in `videos` raise `video_unavailable`, and
+   `DownloadResult.info` is the registered `VideoInfo`. Queued `download_errors` are raised before that check.
+3. `YtDlpDownloader.download` creates `work_dir` when missing (yt-dlp needs the outtmpl directory).
+4. If yt-dlp succeeds but leaves no audio file, `_find_audio` raises `DownloadError("unknown_error", ...)`
+   (transient); the task does not name a code for this case.
+5. The curly apostrophe in `confirm you’s not a bot` is written as a `\u2019` escape to avoid ruff RUF001.
+
+No open questions.
 
 ## Review
 
