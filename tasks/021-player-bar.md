@@ -1,6 +1,6 @@
 # 021 Frontend: player bar, Media Session, keyboard shortcuts
 
-Status: in review
+Status: done
 Depends on: 020
 Milestone: M1
 
@@ -43,16 +43,16 @@ bar and volume; lock screen and hardware keys work through the Media Session API
 
 ## Acceptance criteria
 
-- [ ] `shortcutAction` table: Space → toggle; ArrowLeft → back10; Shift+ArrowRight → next; `/` → search; Space with
+- [x] `shortcutAction` table: Space → toggle; ArrowLeft → back10; Shift+ArrowRight → next; `/` → search; Space with
       `targetIsEditable` → null; Ctrl+ArrowLeft → null
-- [ ] PlayerBar with a current track shows title and artist; clicking play/pause toggles `isPlaying`; next/previous call
+- [x] PlayerBar with a current track shows title and artist; clicking play/pause toggles `isPlaying`; next/previous call
       the store; the seek slider calls `seek` with the slider value
-- [ ] Mute sets volume 0, unmute restores the previous volume
-- [ ] Media Session metadata has the title, artist and two artwork entries with `sizes` `120x120` and `600x600`; the
+- [x] Mute sets volume 0, unmute restores the previous volume
+- [x] Media Session metadata has the title, artist and two artwork entries with `sizes` `120x120` and `600x600`; the
       `nexttrack` handler calls `next()`
-- [ ] Double-click on a ready row in All tracks starts playback of that track with the loaded list as context
-- [ ] Texts (aria labels, tooltips) in both languages
-- [ ] `scripts/check.sh` green
+- [x] Double-click on a ready row in All tracks starts playback of that track with the loaded list as context
+- [x] Texts (aria labels, tooltips) in both languages
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -88,4 +88,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 253 passed, frontend 77 passed (16 files), build green
+- No findings.
