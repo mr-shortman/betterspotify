@@ -34,8 +34,16 @@ export function Menu({ trigger, items }: MenuProps) {
   useEffect(() => {
     if (!open) return;
     const currentItems = itemsRef.current;
-    const firstEnabled = currentItems.findIndex((item) => !("separator" in item) && !item.disabled);
-    if (firstEnabled >= 0) itemRefs.current[firstEnabled]?.focus();
+    let position = 0;
+    for (const item of currentItems) {
+      if ("separator" in item) continue;
+      const currentPosition = position;
+      position += 1;
+      if (!item.disabled) {
+        itemRefs.current[currentPosition]?.focus();
+        break;
+      }
+    }
     function handlePointer(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setOpen(false);
@@ -66,9 +74,13 @@ export function Menu({ trigger, items }: MenuProps) {
   }
 
   function focusEnabled(direction: 1 | -1) {
-    const enabled = items
-      .map((item, index) => ("separator" in item || item.disabled ? -1 : index))
-      .filter((index) => index >= 0);
+    let position = 0;
+    const enabled: number[] = [];
+    for (const item of items) {
+      if ("separator" in item) continue;
+      if (!item.disabled) enabled.push(position);
+      position += 1;
+    }
     if (enabled.length === 0) return;
     const currentIndex = enabled.findIndex((index) => itemRefs.current[index] === document.activeElement);
     const nextPosition =

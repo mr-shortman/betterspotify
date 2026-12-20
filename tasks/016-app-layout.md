@@ -79,6 +79,7 @@ scripts/check.sh
   - [x] Labels in English and German
   - [x] `scripts/check.sh` green
 - Deviations: none.
+- Rework 1: fixed `Menu` keyboard focus with separators by using compact indices consistently; extended the menu test with a separator.
 
 ## Review
 

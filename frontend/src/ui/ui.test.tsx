@@ -92,6 +92,7 @@ describe("UI primitives", () => {
         )}
         items={[
           { label: "First", onSelect: () => onSelect("first") },
+          { separator: true },
           { label: "Disabled", onSelect: vi.fn(), disabled: true },
           { label: "Second", onSelect: () => onSelect("second") },
         ]}
