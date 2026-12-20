@@ -1,6 +1,6 @@
 # 041 Admin API: stats, yt-dlp update with self-restart, cookies
 
-Status: open
+Status: done
 Depends on: 040
 Milestone: M3
 
@@ -60,15 +60,15 @@ Admins see storage usage, track and job numbers, the yt-dlp version and importan
 
 ## Acceptance criteria
 
-- [ ] Stats as admin → all keys of appendix B; `storage.audio_bytes` equals the size of the test audio files; a user →
+- [x] Stats as admin → all keys of appendix B; `storage.audio_bytes` equals the size of the test audio files; a user →
       403 `forbidden`
-- [ ] Update with a fake upgrader returning a new version → 200 `{old_version, new_version, restart_pending: true}`,
+- [x] Update with a fake upgrader returning a new version → 200 `{old_version, new_version, restart_pending: true}`,
       `ytdlp_last_update_at` set; same version → `restart_pending: false`; a failing run → 502 `update_failed`
-- [ ] `RestartController(exit_fn=fake)`: `request()` then `maybe_exit(1)` → not called; `maybe_exit(0)` → called once
-- [ ] Worker with `restart.pending` set claims nothing (queued items stay queued) and calls the exit function when idle
-- [ ] Cookies: valid upload → 204, file exists with mode 0600, `cookies.present` true; invalid first line → 400
+- [x] `RestartController(exit_fn=fake)`: `request()` then `maybe_exit(1)` → not called; `maybe_exit(0)` → called once
+- [x] Worker with `restart.pending` set claims nothing (queued items stay queued) and calls the exit function when idle
+- [x] Cookies: valid upload → 204, file exists with mode 0600, `cookies.present` true; invalid first line → 400
       `invalid_cookies`; > 1 MB → 413; DELETE → file gone, `present` false
-- [ ] `scripts/check.sh` green
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -85,6 +85,58 @@ scripts/check.sh
 
 (written by the implementer)
 
+Changed files:
+
+- `backend/src/betterspotify/ytdlp_admin.py` (new): `RestartController` (pending flag, `maybe_exit` calls the exit
+  function — default SIGTERM to self — only when nothing is active), frozen `UpgradeResult`, `installed_version()`
+  read via a fresh subprocess, `upgrade_ytdlp(run, version_fn)` running `uv pip install --upgrade yt-dlp` with a
+  120 s timeout; non-zero exit, timeout or missing `uv` → `AppError(502, "update_failed", <last stderr line>)`.
+- `backend/src/betterspotify/worker.py`: `Worker` takes an optional `restart` controller; `_start_items` claims
+  nothing while `restart.pending`, and `run()`/`run_until_idle()` call `restart.maybe_exit(active)` after each
+  finished batch and in the idle loop.
+- `backend/src/betterspotify/main.py`: `app.state.restart = RestartController()`, passed into the worker.
+- `backend/src/betterspotify/api/admin.py` (new): `GET /api/admin/stats` (all appendix B keys: track counts with
+  `pending` = pending+downloading+processing, users, recursive audio/covers/backups sizes via `os.scandir`, db bytes
+  including `-wal`/`-shm`, `shutil.disk_usage`, ytdlp version/check/update/restart, timestamps from `server_state`,
+  cookies, config, `jobs_active` = queued/running jobs), `POST /api/admin/ytdlp/update` (sets `ytdlp_last_check_at`
+  always, `ytdlp_last_update_at` only on version change, requests the restart on change; the upgrade runs through the
+  `get_upgrader` dependency so tests never touch `uv`), `PUT/DELETE /api/admin/cookies` (chunked read with a 1 MB
+  limit → 413 `too_large`, first non-empty line check → 400 `invalid_cookies`, atomic write with mode 0600, DELETE
+  removes file and `cookies_uploaded_at` key). All endpoints `require_admin`.
+- `backend/tests/test_admin.py` (new): 12 tests covering every acceptance criterion; the update tests replace
+  `get_upgrader`, so the real upgrade is never run.
+
+Checks:
+
+- `scripts/check.sh`: green — backend 373 passed, mypy clean, ruff clean, frontend 238 passed, vite build ok.
+
+Acceptance criteria: all six met (checked above).
+
+Deviations / notes:
+
+- `ytdlp_last_check_at` is committed before the upgrade runs, so a failing update still records the check ("always").
+- `installed_version()` falls back to the imported `yt_dlp.version.__version__` if the subprocess prints nothing.
+- Response models are defined in `api/admin.py` instead of `schemas.py`, since the task only names `api/admin.py`.
+- No open questions.
+
+Rework 1 (implementation, 2026-12-20): addressed both round 1 findings. Changed files: `backend/src/betterspotify/ytdlp_admin.py` (default runner is now
+`functools.partial(subprocess.run, timeout=UPGRADE_TIMEOUT_S, capture_output=True, text=True)`, so the upgrade is
+bounded, output is captured as text and the last stderr line survives) and `backend/tests/test_admin.py` (four new
+unit tests exercise `upgrade_ytdlp` directly: non-zero exit → 502 with the last non-empty stderr line,
+`TimeoutExpired` → 502 `update_failed`, `FileNotFoundError` → 502 `update_failed`, and the exact
+`uv pip install --upgrade` command plus `UpgradeResult` for same/different versions). Check commands:
+`scripts/check.sh` green — backend 377 passed, mypy and ruff clean, frontend 238 passed, vite build ok.
+Status `in review`.
+
 ## Review
 
 (written by the reviewer)
+
+### Round 1 (DeepSeek, 2026-12-20)
+Checks: scripts/check.sh green, backend 373 passed, frontend 238 passed
+- [x] `backend/src/betterspotify/ytdlp_admin.py:71` `upgrade_ytdlp`: the default `run` is bare `subprocess.run`, so the upgrade has no 120 s timeout (`UPGRADE_TIMEOUT_S` is never used), does not capture output and returns `bytes` rather than `str`/`None` stderr. A hanging `uv` hangs the request forever, and a failing run loses the last stderr line. Expected: default runner calls `subprocess.run(..., timeout=UPGRADE_TIMEOUT_S, capture_output=True, text=True)`, so a timeout raises `TimeoutExpired` and becomes `AppError(502, "update_failed", ...)`, and a non-zero exit reports the last stderr line. Fix e.g. with `functools.partial(subprocess.run, timeout=UPGRADE_TIMEOUT_S, capture_output=True, text=True)` as default (keep the injected `run(cmd)` signature). Fixed: the default runner is now `_DEFAULT_RUN = functools.partial(subprocess.run, timeout=UPGRADE_TIMEOUT_S, capture_output=True, text=True)`; the injected `run(cmd)` signature is unchanged.
+- [x] `backend/tests/test_admin.py:112` update failure test only replaces `get_upgrader` with a fake that raises `AppError`, so `upgrade_ytdlp` itself is never exercised. Expected: tests for `upgrade_ytdlp(run=fake, version_fn=fake)` covering non-zero exit (502 with the last non-empty stderr line), `subprocess.TimeoutExpired` (502 `update_failed`) and `FileNotFoundError` (502 `update_failed`), plus a same/different version case checking `UpgradeResult` and that `run` is called with `["uv", "pip", "install", "--python", sys.executable, "--upgrade", "yt-dlp"]`. Fixed: added four unit tests for `upgrade_ytdlp` itself (non-zero exit with last stderr line, timeout, missing `uv`, and the command/`UpgradeResult` for same and different versions).
+
+### Round 2 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 377 passed, frontend 238 passed
+- [x] Round 1 findings verified fixed: default upgrade runner is now `functools.partial(subprocess.run, timeout=UPGRADE_TIMEOUT_S, capture_output=True, text=True)` (`ytdlp_admin.py:79`), and `tests/test_admin.py` exercises `upgrade_ytdlp` directly for non-zero exit (last non-empty stderr line), `TimeoutExpired`, `FileNotFoundError` and the exact `uv pip install --python … --upgrade yt-dlp` command with same/different version `UpgradeResult`. No new findings.
