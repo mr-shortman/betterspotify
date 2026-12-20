@@ -4,6 +4,7 @@ import { useLocale } from "../i18n";
 import type { Track } from "../lib/types";
 import { renderWithProviders } from "../test/render";
 import { AllTracksPage } from "./AllTracksPage";
+import { resetPlayer, usePlayer } from "../player/store";
 
 function track(id: number, overrides: Partial<Track> = {}): Track {
   return {
@@ -124,6 +125,19 @@ describe("AllTracksPage", () => {
     expect(urls).toHaveLength(2);
     const params = new URL(urls[1]!, "http://localhost").searchParams;
     expect(params.get("cursor")).toBe("next-page");
+  });
+
+  it("starts playback of the loaded list on double-click", async () => {
+    resetPlayer();
+    stubTracksFetch(() => ({ items: [track(1), track(2)], next_cursor: null }));
+    renderWithProviders(<AllTracksPage />, { route: "/library" });
+    await screen.findByText("Song 1");
+    fireEvent.doubleClick(screen.getByText("Song 2").closest("tr")!);
+    const state = usePlayer.getState();
+    expect(state.queue.map((item) => item.id)).toEqual([1, 2]);
+    expect(state.index).toBe(1);
+    expect(state.isPlaying).toBe(true);
+    expect(state.context).toEqual({ type: "tracks", id: null });
   });
 
   it("shows the error without the empty state when the request fails", async () => {

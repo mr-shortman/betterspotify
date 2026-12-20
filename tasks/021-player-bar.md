@@ -1,6 +1,6 @@
 # 021 Frontend: player bar, Media Session, keyboard shortcuts
 
-Status: open
+Status: in review
 Depends on: 020
 Milestone: M1
 
@@ -67,7 +67,24 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `frontend/src/player/shortcuts.ts`: pure shortcut mapping and global keyboard handler.
+  - `frontend/src/player/PlayerBar.tsx`: player bar with cover, track info, controls, seek, volume and mute.
+  - `frontend/src/player/mediaSession.ts`: Media Session metadata, action handlers, playback state and throttled position state.
+  - `frontend/src/layout/AppLayout.tsx`: mounts audio engine, media session, shortcuts and renders `PlayerBar` in the slot.
+  - `frontend/src/library/AllTracksPage.tsx`: wires playback context and current track highlight.
+  - `frontend/src/library/AllTracksPage.test.tsx`: added double-click playback test (existing test file, needed for the acceptance criterion).
+  - `frontend/src/player/shortcuts.test.ts`, `frontend/src/player/PlayerBar.test.tsx`, `frontend/src/player/mediaSession.test.ts`: new tests.
+- Checks: `scripts/check.sh`: green (backend 253 passed, frontend 77 passed, build green).
+- Acceptance criteria:
+  - [x] `shortcutAction` table: Space → toggle; ArrowLeft → back10; Shift+ArrowRight → next; `/` → search; Space with `targetIsEditable` → null; Ctrl+ArrowLeft → null
+  - [x] PlayerBar with a current track shows title and artist; clicking play/pause toggles `isPlaying`; next/previous call the store; the seek slider calls `seek` with the slider value
+  - [x] Mute sets volume 0, unmute restores the previous volume
+  - [x] Media Session metadata has the title, artist and two artwork entries with `sizes` `120x120` and `600x600`; the `nexttrack` handler calls `next()`
+  - [x] Double-click on a ready row in All tracks starts playback of that track with the loaded list as context
+  - [x] Texts (aria labels, tooltips) in both languages
+  - [x] `scripts/check.sh` green
+- Deviations: extended the existing `AllTracksPage.test.tsx` for the double-click acceptance criterion.
 
 ## Review
 

@@ -5,6 +5,7 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import type { Page, Track } from "../lib/types";
+import { currentTrack, usePlayer } from "../player/store";
 import { Spinner } from "../ui/Spinner";
 import { TrackTable } from "../tracks/TrackTable";
 
@@ -57,6 +58,8 @@ export function AllTracksPage() {
   const [addedByMe, setAddedByMe] = useState(false);
   const [status, setStatus] = useState<"all" | "ready">("all");
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const playContext = usePlayer((state) => state.playContext);
+  const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
 
   const query = useInfiniteQuery({
     queryKey: ["tracks", { sort, order, added_by: addedByMe ? "me" : null, status }],
@@ -152,7 +155,13 @@ export function AllTracksPage() {
           </Link>
         </div>
       )}
-      {tracks.length > 0 && <TrackTable tracks={tracks} onPlay={() => {}} />}
+      {tracks.length > 0 && (
+        <TrackTable
+          tracks={tracks}
+          onPlay={(_track, index) => playContext(tracks, index, { type: "tracks", id: null })}
+          currentTrackId={currentTrackId}
+        />
+      )}
       <div ref={sentinelRef} data-testid="tracks-sentinel" className="h-1" />
       {query.isFetchingNextPage && <Spinner className="mt-4 h-5 w-5" />}
     </div>
