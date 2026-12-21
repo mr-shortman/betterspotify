@@ -7,9 +7,13 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from betterspotify.api.imports import get_downloader, get_preview_cache
 from betterspotify.db import get_db
+from betterspotify.downloader import Downloader
 from betterspotify.errors import AppError
-from betterspotify.models import SpotifyImport, User
+from betterspotify.events import EventPublisher
+from betterspotify.importer import PreviewCache
+from betterspotify.models import SpotifyImport, SpotifyImportTrack, User
 from betterspotify.security import current_user
 from betterspotify.spotify import (
     SpotifyClient,
@@ -22,11 +26,21 @@ from betterspotify.spotify_import import (
     SpotifyImportDetailOut,
     SpotifyImportLinkRequest,
     SpotifyImportOut,
+    SpotifyImportTrackOut,
+    SpotifyTrackSearchRequest,
+    SpotifyTrackSelectRequest,
+    add_link_candidate,
     create_spotify_import,
     get_own_import,
+    get_own_track,
     import_detail_out,
     import_out,
+    publish_spotify_events,
+    refresh_spotify_import,
+    search_candidates,
+    select_candidate,
     spotify_app_error,
+    track_out,
 )
 from betterspotify.youtube_url import UrlError
 
@@ -134,3 +148,68 @@ def delete_spotify_import(
     imp = get_own_import(db, import_id, user)
     db.delete(imp)
     db.commit()
+
+
+def _editable_track(imp: SpotifyImport, track_id: int) -> SpotifyImportTrack:
+    row = get_own_track(imp, track_id)
+    if imp.status == "imported":
+        raise AppError(409, "spotify_import_done", "Spotify import was already imported")
+    return row
+
+
+def _finish_track_action(
+    request: Request, db: Session, imp: SpotifyImport, row: SpotifyImportTrack
+) -> SpotifyImportTrackOut:
+    refresh_spotify_import(imp)
+    db.commit()
+    events: EventPublisher = request.app.state.events
+    publish_spotify_events(events, db, imp, row)
+    return track_out(db, row)
+
+
+@router.patch("/{import_id}/tracks/{track_id}", response_model=SpotifyImportTrackOut)
+def select_spotify_import_candidate(
+    import_id: int,
+    track_id: int,
+    body: SpotifyTrackSelectRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> SpotifyImportTrackOut:
+    imp = get_own_import(db, import_id, user)
+    row = _editable_track(imp, track_id)
+    select_candidate(row, body.selected_youtube_id)
+    return _finish_track_action(request, db, imp, row)
+
+
+@router.post("/{import_id}/tracks/{track_id}/search", response_model=SpotifyImportTrackOut)
+def search_spotify_import_track(
+    import_id: int,
+    track_id: int,
+    body: SpotifyTrackSearchRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    downloader: Downloader = Depends(get_downloader),
+    user: User = Depends(current_user),
+) -> SpotifyImportTrackOut:
+    imp = get_own_import(db, import_id, user)
+    row = _editable_track(imp, track_id)
+    search_candidates(db, downloader, row, body.query or None)
+    return _finish_track_action(request, db, imp, row)
+
+
+@router.post("/{import_id}/tracks/{track_id}/link", response_model=SpotifyImportTrackOut)
+def link_spotify_import_track(
+    import_id: int,
+    track_id: int,
+    body: SpotifyImportLinkRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    downloader: Downloader = Depends(get_downloader),
+    cache: PreviewCache = Depends(get_preview_cache),
+    user: User = Depends(current_user),
+) -> SpotifyImportTrackOut:
+    imp = get_own_import(db, import_id, user)
+    row = _editable_track(imp, track_id)
+    add_link_candidate(db, downloader, cache, row, body.url)
+    return _finish_track_action(request, db, imp, row)
