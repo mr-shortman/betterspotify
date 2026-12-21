@@ -8,6 +8,64 @@ describe("errorMessage", () => {
     expect(errorMessage("video_private", "en")).toBe("The video is private.");
   });
 
+
+  it("translates the Spotify and source error codes in English and German", () => {
+    const table: Array<[string, string, string]> = [
+      ["spotify_import_not_found", "Spotify import not found.", "Spotify-Import nicht gefunden."],
+      [
+        "spotify_playlist_not_found",
+        "Spotify does not know this playlist or it is private.",
+        "Spotify kennt diese Playlist nicht oder sie ist privat.",
+      ],
+      [
+        "spotify_unavailable",
+        "Spotify could not be read. Try again later or ask an admin.",
+        "Spotify konnte nicht gelesen werden. Versuch es später oder frag einen Admin.",
+      ],
+      [
+        "invalid_csv",
+        "This CSV file has no title and artist columns.",
+        "Diese CSV-Datei hat keine Titel- und Künstler-Spalten.",
+      ],
+      [
+        "empty_playlist",
+        "The playlist has no tracks that can be imported.",
+        "Die Playlist hat keine importierbaren Titel.",
+      ],
+      ["not_a_candidate", "This video is not one of the matches.", "Dieses Video gehört nicht zu den Treffern."],
+      ["spotify_import_not_ready", "The search is still running.", "Die Suche läuft noch."],
+      [
+        "spotify_import_done",
+        "This playlist was already imported.",
+        "Diese Playlist wurde schon importiert.",
+      ],
+      [
+        "nothing_selected",
+        "No track has a selected video.",
+        "Kein Titel hat ein ausgewähltes Video.",
+      ],
+      ["same_source", "The track already uses this video.", "Der Titel nutzt dieses Video schon."],
+      [
+        "source_in_use",
+        "Another track already uses this video.",
+        "Ein anderer Titel nutzt dieses Video schon.",
+      ],
+    ];
+    for (const [code, en, de] of table) {
+      expect(errorMessage(new ApiError(400, code, "x"), "en")).toBe(en);
+      expect(errorMessage(new ApiError(400, code, "x"), "de")).toBe(de);
+    }
+  });
+
+  it("mentions Spotify playlist links in unsupported_url", () => {
+    expect(errorMessage("unsupported_url", "en")).toBe(
+      "Only YouTube video and playlist links and Spotify playlist links are supported.",
+    );
+    expect(errorMessage("unsupported_url", "de")).toBe(
+      "Nur YouTube-Video- und Playlist-Links sowie Spotify-Playlist-Links werden unterstützt.",
+    );
+  });
+
   it("falls back to unknown_error", () => {
     expect(errorMessage(new ApiError(500, "weird", "x"), "en")).toBe("Something went wrong.");
     expect(errorMessage(new Error("boom"), "de")).toBe("Etwas ist schiefgelaufen.");

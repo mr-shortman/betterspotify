@@ -52,6 +52,8 @@ export function useServerEvents() {
 
     const onJob = listener("job");
     const onJobItem = listener("job_item");
+    const onSpotifyImport = listener("spotify_import");
+    const onSpotifyImportTrack = listener("spotify_import_track");
 
     function onTrack(message: Event) {
       errorCount = 0;
@@ -86,12 +88,16 @@ export function useServerEvents() {
 
     source.addEventListener("job", onJob);
     source.addEventListener("job_item", onJobItem);
+    source.addEventListener("spotify_import", onSpotifyImport);
+    source.addEventListener("spotify_import_track", onSpotifyImportTrack);
     source.addEventListener("track", onTrack);
     source.addEventListener("error", onError);
 
     return () => {
       source.removeEventListener("job", onJob);
       source.removeEventListener("job_item", onJobItem);
+      source.removeEventListener("spotify_import", onSpotifyImport);
+      source.removeEventListener("spotify_import_track", onSpotifyImportTrack);
       source.removeEventListener("track", onTrack);
       source.removeEventListener("error", onError);
       source.close();
