@@ -1,6 +1,6 @@
 # 070 Offline downloads: playback
 
-Status: in review
+Status: done
 Depends on: 067, 069
 Milestone: M5
 
@@ -114,4 +114,6 @@ Deviations / notes:
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 388 passed, build green
+No findings.
