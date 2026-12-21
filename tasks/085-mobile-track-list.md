@@ -1,0 +1,49 @@
+# 085 Mobile track list: show only the essential columns plus the menu
+
+Status: open
+Depends on: –
+Milestone: M6
+
+## Goal
+
+On mobile (below the `md` breakpoint) a track row shows only cover, title/artist and the ⋮ (MoreHorizontal) menu; the
+Like (heart) and duration columns are hidden on mobile and remain on desktop. The like action stays available via the
+⋮ menu (it already has a like/unlike entry).
+
+## Background
+
+`frontend/src/tracks/TrackTable.tsx` already hides the number, album and added columns on mobile
+(`hidden … md:table-cell`). The Like button `<td>` and the duration `<td>` are rendered unconditionally. This duplicates
+the menu's like action and clutters the row on small screens.
+
+## Files
+
+- `frontend/src/tracks/TrackTable.tsx`: add `hidden md:table-cell` to the Like-button `<td>` and the duration `<td>`
+  (keep the ⋮ actions column visible on mobile).
+- `frontend/src/tracks/TrackTable.test.tsx`: adjust/add assertions for the responsive classes.
+
+## Acceptance criteria
+
+- [ ] On mobile the Like button and duration cells carry `hidden md:table-cell` (or equivalent) and the actions column
+      does not.
+- [ ] Desktop rendering is unchanged (like and duration still shown).
+- [ ] `scripts/check.sh` green
+
+## Check commands
+
+```sh
+scripts/check.sh
+```
+
+## Do not
+
+- Do not remove the like action from the menu or the store.
+- Do not change playback/touch behaviour.
+
+## Report
+
+(written by the implementer)
+
+## Review
+
+(written by the reviewer)
