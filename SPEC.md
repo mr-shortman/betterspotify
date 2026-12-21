@@ -1,7 +1,8 @@
 # Spec: betterspotify, self-hosted music streaming with YouTube as the source
 
-**Version:** v1 · 2026-12-20. All open questions of draft v0.1 are resolved (see §11). Where this spec and a task file
-disagree, the task file wins for that task; report the conflict in the task report.
+**Version:** v1.1 · 2026-12-21 (v1.1 adds the Spotify playlist import, §3.6, and "Replace source", §3.7). All open
+questions are resolved (see §11). Where this spec and a task file disagree, the task file wins for that task; report the
+conflict in the task report.
 
 ---
 
@@ -13,7 +14,8 @@ or circle of friends: in the desktop browser and as an installable web app (PWA)
 
 ### Non-goals (for now)
 
-- No searching *on* YouTube from inside the app (links only)
+- No free searching *on* YouTube from inside the app. The only YouTube search is the matching of Spotify playlist
+  tracks (§3.6), including its "search again" with an edited query.
 - No native apps, no Subsonic API, no Sonos/Chromecast/DLNA
 - No recommendations or algorithms (the "Haven't heard in a while" row in §6.2 is a fixed rule, not an algorithm)
 - No video, audio only
@@ -27,7 +29,7 @@ or circle of friends: in the desktop browser and as an installable web app (PWA)
 | Role | May |
 |---|---|
 | **admin** | Everything a user may, plus: invite and manage users (change role, delete), delete any track, see the server overview (storage, all jobs, config), update yt-dlp, upload cookies.txt |
-| **user** | Import links, listen to everything, own playlists, likes, history, edit metadata of **any** track, rename and merge artists |
+| **user** | Import links, import Spotify playlists, listen to everything, own playlists, likes, history, edit metadata and replace the YouTube source of **any** track, rename and merge artists |
 
 - The **first** account is created in the setup flow and is admin.
 - Further accounts only via **invite link** (single use, expires after 7 days). An invite always creates a `user`; the admin
@@ -42,7 +44,8 @@ or circle of friends: in the desktop browser and as an installable web app (PWA)
   visibility, or deletes. Following puts the playlist into the follower's library and stays in sync with the owner's
   changes. Setting a playlist back to private removes all follows.
 - **Deleting a user** (admin): imported tracks stay (`added_by` becomes NULL; from then on only admins can delete them).
-  Playlists, follows, likes, history, player state, sessions, import jobs and unused invites of that user are deleted.
+  Playlists, follows, likes, history, player state, sessions, import jobs, Spotify imports and unused invites of that
+  user are deleted.
 
 ---
 
@@ -146,6 +149,81 @@ Only `ready` tracks are playable. All others are shown greyed out with a status 
   removed again. If present, it is passed to yt-dlp as `cookiefile`.
 - The admin area shows the yt-dlp version, the time of the last check/update and of the last successful download.
 
+### 3.6 Spotify playlist import
+
+Spotify audio cannot be downloaded (DRM). A Spotify playlist is "cloned" by reading its track list, searching each track
+on YouTube, letting the user review the matches, and then importing the chosen videos through the normal pipeline
+(§3.2–3.3) into a new private playlist.
+
+```
+Spotify link or CSV file
+  → read the track list (max 500 tracks)                                  POST /api/spotify-imports(/csv)
+  → Spotify import, status "searching"; the matcher searches YouTube
+    for one track after the other (paced) and stores scored candidates     spotify_matcher.SpotifyMatcher
+  → status "review": the review page shows every track with all
+    candidates and scores; the best one is preselected when its score
+    is ≥ 60; the user changes picks, searches again, pastes a link, skips  /import/spotify/:id
+  → confirm: new private playlist + one import job (type "playlist")     POST /api/spotify-imports/{id}/confirm
+  → worker downloads as usual
+```
+
+**Reading the track list** (`spotify.py`):
+
+- **Link:** `open.spotify.com/playlist/{id}` (also with `intl-xx/` or `embed/` in the path, scheme and `www.` optional,
+  query ignored) or `spotify:playlist:{id}`; the id is 22 characters `[A-Za-z0-9]`. Other Spotify links (track, album,
+  artist) → `unsupported_url`. Only public playlists can be read.
+- No Spotify account or API key: the server reads the anonymous web-player token from the public embed page
+  `https://open.spotify.com/embed/playlist/{id}` (`__NEXT_DATA__` JSON, `props.pageProps.state.settings.session`:
+  `accessToken`, `accessTokenExpirationTimestampMs`), caches it until one minute before it expires, and asks the web
+  player's GraphQL endpoint `POST https://api-partner.spotify.com/pathfinder/v2/query` (operation `fetchPlaylist`,
+  persisted query hash from `SPOTIFY_PLAYLIST_QUERY_HASH`, `offset 0`, `limit 500`). This is unofficial: when Spotify
+  changes it, the import answers `spotify_unavailable` and the hash in the environment can be updated without a release.
+  The official Web API is not used: since February 2026 it returns playlist items only for playlists of the logged-in
+  Spotify user, with Premium and at most 5 users per app.
+- **CSV:** an export file (Exportify, TuneMyMusic, …) with a header row; columns are recognised by name (task 048).
+  Needed for private playlists and Liked Songs.
+- Per track: Spotify track id (if known), title, all artists, album, year (if known), duration in ms. Local files,
+  podcast episodes and unavailable items are left out. More than 500 tracks: the first 500 are used, `truncated` is set.
+
+**Matching** (`matching.py`, `spotify_matcher.py`):
+
+- Query: `"{first artist} - {title}"` with version suffixes (`- 2009 Remaster`, `(Remastered 2011)`, `- Mono`) and
+  `feat.` parts removed. yt-dlp `ytsearch8:` with flat extraction gives up to 8 results (id, title, channel, duration);
+  live streams and non-video results are dropped.
+- Searches run one at a time in the background, at least `SEARCH_PAUSE_S` seconds apart (default 3, plus jitter). A
+  search error marks the track `failed` with the download code; the user can search again.
+- **Known matches:** when a Spotify track id was confirmed before (`spotify_track_matches`) and that YouTube video is
+  still a track in the library, no search runs: the library track is the only candidate, source `known`, score 100.
+- **Score 0–100** per candidate, shown with its breakdown:
+
+  | Part | Points | Rule |
+  |---|---|---|
+  | Title | 0–45 | similarity of the cleaned Spotify title and the candidate's title (after the metadata heuristic §3.3) |
+  | Artist | 0–25 | best similarity of any Spotify artist with the candidate's artist; the artist's name in the video title or as channel counts as a match |
+  | Duration | 0–20 | ≤ 3 s difference 20, ≥ 20 s difference 0, linear in between; unknown duration 8 |
+  | Channel | 0–10 | `… - Topic` channel 10 (official album audio), channel named like a Spotify artist (also `…VEVO`) 8 |
+  | Penalty | −25 each | version words in the video title that are not in the Spotify title or album: live, cover, karaoke, instrumental, remix, sped up, slowed, reverb, nightcore, 8d, acoustic, piano, tutorial, reaction, lesson, mashup, extended, 1 hour, 10 hours, loop |
+
+  The total is clamped to 0–100. Labels: ≥ 80 good, 60–79 check, < 60 poor. The best candidate is preselected when it
+  scores ≥ 60, otherwise nothing is selected (the track is skipped unless the user picks something).
+- **Review actions:** pick another candidate or none; search again (optionally with an edited query); paste a YouTube
+  video link (becomes a candidate with source `link`, scored like the others and selected regardless of its score).
+- **Confirm** (only in status `review`): a new private playlist named like the Spotify playlist
+  (`source_spotify_playlist_id` set) and one import job (`type: "playlist"`, `url` = the Spotify import's `url`) with
+  one item per track that has a selection, in Spotify order. Tracks are reused or created as in a YouTube playlist import (§3.2), but new tracks take their
+  metadata from Spotify (title, first artist, album, year; `needs_metadata = false`). Every confirmed pick with a Spotify
+  track id is stored in `spotify_track_matches` (newest pick wins). Tracks without a selection are not imported.
+- A Spotify import can be deleted at any time (only the import record; an already created playlist and job stay).
+
+### 3.7 Replace source
+
+Every user can give any track a new YouTube video (`POST /api/tracks/{id}/source`), e.g. when a Spotify match was wrong.
+The track keeps its id, metadata, likes, history and playlist entries; its old audio file and covers are deleted, it
+becomes `pending` with the new `youtube_id`, and a normal single-video import job downloads the new video. Refused while
+the track is `downloading`/`processing` (`track_busy`) and when another track already has that video (`source_in_use`).
+Old queued job items of the track are skipped and its old failed items lose their `track_id`, so neither downloads the
+old video again. Stored Spotify matches that pointed to the old video now point to the new one.
+
 ---
 
 ## 4. Library and data model
@@ -237,8 +315,9 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
 | **Library** | Tabs: Playlists · Liked songs · Artists · Albums · All tracks; sortable and filterable (text filter on the loaded list; All tracks: server-side sort, "Added by me" filter, status filter) |
 | **Playlist view** | Cover (2×2 collage of the first 4 distinct covers, or custom image), play, shuffle, follow (for others' shared playlists), reorder tracks by drag & drop, sharing settings, edit name/description/cover |
 | **Artist / album** | Tracks, total duration, play; artist: albums, rename, merge |
-| **Import** | Large input (also: Ctrl+V anywhere in the app outside text fields opens import with the pasted link), preview, queue with live progress, history of own imports with errors and retry |
-| **Track context menu** | Play next, add to queue, add to playlist, like/unlike, edit metadata, go to artist/album, open on YouTube, delete (if allowed) |
+| **Import** | Large input for YouTube **and Spotify playlist** links (also: Ctrl+V anywhere in the app outside text fields opens import with the pasted link), preview, "Upload Spotify CSV" button, list of own Spotify imports (status, progress, open, delete), queue with live progress, history of own imports with errors and retry |
+| **Spotify review** (`/import/spotify/:id`) | Header with cover, name, search progress, truncation hint; filter "All" / "Needs attention" (no selection or score < 80); per Spotify track: title, artists, album, duration, the selected candidate with score label; expand to see all candidates with score breakdown, open on YouTube, pick one or "Don't import", search again with an editable query, paste a YouTube link; "Import N tracks" button (disabled while searching), delete |
+| **Track context menu** | Play next, add to queue, add to playlist, like/unlike, edit metadata, replace source (§3.7), go to artist/album, open on YouTube, delete (if allowed) |
 | **Settings** | Password, volume normalization on/off, theme, language, active sessions (revoke) |
 | **Admin** | Users (role, delete) and invites (create, copy link, revoke), storage usage, jobs of all users, yt-dlp version and update, cookies.txt, server config (read only), last backup |
 
@@ -302,18 +381,22 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `media.py` | ffmpeg/ffprobe wrappers (remux/transcode, probe, loudness, cover) |
 | `downloader.py` | `Downloader` protocol, `YtDlpDownloader`, `DownloadError` with error code |
 | `importer.py` | Preview, job creation, preview cache |
+| `spotify.py` | Spotify link parser, web-player client (`SpotifyClient` protocol), CSV parser (§3.6) |
+| `matching.py` | Text normalization, search query and candidate score (§3.6), pure functions |
+| `spotify_import.py` | Spotify imports: creation, output models, candidate search, review actions, confirm |
+| `spotify_matcher.py` | Background loop that searches the pending tracks of Spotify imports |
 | `worker.py` | Download worker, retries, restart recovery |
 | `events.py` | In-process event bus for SSE |
 | `playlists.py` | Playlist permission rules and track ordering |
 | `ytdlp_admin.py`, `scheduler.py`, `backup.py`, `home.py` | yt-dlp update/restart, daily background loops, backups, home rows |
-| `api/*.py` | One router per area (auth, imports, events, tracks, covers, artists, albums, search, playlists, likes, history, player_state, me, invites, users, admin, home) |
+| `api/*.py` | One router per area (auth, imports, spotify_imports, events, tracks, covers, artists, albums, search, playlists, likes, history, player_state, me, invites, users, admin, home) |
 
 ### 7.2 Frontend structure (`frontend/src/`)
 
 | Path | Content |
 |---|---|
 | `lib/api.ts`, `lib/types.ts` | fetch wrapper; TypeScript types mirroring appendix B (skeleton) |
-| `lib/format.ts`, `lib/youtube.ts` | Duration/date formatting; "looks like a YouTube link" detection |
+| `lib/format.ts`, `lib/youtube.ts`, `lib/spotify.ts` | Duration/date formatting; "looks like a YouTube / Spotify link" detection |
 | `i18n/` | `defineMessages`/`useT`, locale store, `errors.ts` (skeleton) |
 | `auth/` | `useMe`, auth gate, setup/login/register pages |
 | `layout/` | App layout, sidebar, mobile tab bar |
@@ -323,7 +406,8 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `routes.tsx` | Route table |
 
 Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, `albums`, `tracks`), `/playlists/:id`,
-`/artists/:id`, `/albums/:id`, `/import`, `/settings`, `/admin`, `/setup`, `/login`, `/register?token=…`, `/share`.
+`/artists/:id`, `/albums/:id`, `/import`, `/import/spotify/:id`, `/settings`, `/admin`, `/setup`, `/login`,
+`/register?token=…`, `/share`.
 
 ---
 
@@ -337,6 +421,8 @@ Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, 
   | `DATA_DIR` | `./data` (image: `/data`) | Database, audio, covers, backups |
   | `MAX_PARALLEL_DOWNLOADS` | `2` | Parallel download items |
   | `DOWNLOAD_PAUSE_S` | `10` | Minimum seconds between two download starts, `0` = no pause |
+  | `SEARCH_PAUSE_S` | `3` | Minimum seconds between two YouTube searches of the Spotify matcher, `0` = no pause |
+  | `SPOTIFY_PLAYLIST_QUERY_HASH` | current web-player hash (in `config.py`) | Persisted query hash of the web player's `fetchPlaylist` operation (§3.6); update it when Spotify imports fail with `spotify_unavailable` |
   | `PUBLIC_URL` | `http://localhost:8000` | URL users open; Origin check; `https://` → Secure cookies |
   | `SESSION_SECRET` | dev value | HMAC key for session ids; the app refuses to start with the dev value when `PUBLIC_URL` is https |
   | `FRONTEND_DIST` | unset (image: `/app/frontend`) | Built SPA to serve |
@@ -359,7 +445,7 @@ Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, 
   `POST /api/auth/setup`, `POST /api/auth/login`, `GET /api/auth/invite/{token}`, `POST /api/auth/register`.
 - **Backup:** daily SQLite snapshot (`VACUUM INTO`) to `/data/backups/betterspotify-YYYY-MM-DD.db`; the 7 newest are kept.
   Audio files can be downloaded again if needed and are not backed up.
-- **Background loops** (`scheduler.py`, only when `run_background_tasks` is on): worker; hourly tick that runs the backup
+- **Background loops** (`scheduler.py`, only when `run_background_tasks` is on): worker; Spotify matcher; hourly tick that runs the backup
   and the yt-dlp check when the last one is older than 24 h; expired sessions and invites are deleted in the same tick.
 - **Logs:** structured JSON on stdout.
 
@@ -384,6 +470,9 @@ full-screen player.
 
 **M3: Multi-user & PWA**: invites, roles, shared and collaborative playlists; PWA (installable, share target on Android);
 admin area (storage, yt-dlp update, cookies); backups, home page rows; settings.
+
+**M4: Spotify playlists**: Spotify playlist import by link or CSV, YouTube matching with scores, review page, confirm
+into a new playlist; replace the YouTube source of a track.
 
 ---
 
@@ -423,6 +512,14 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 20 | Invites | Always create role `user`; admin can promote |
 | 21 | Deleting a pending/busy track | `pending` may be deleted (its queued job items become `skipped`); `downloading`/`processing` → 409 `track_busy` |
 | 22 | Metadata of playlist entries | Re-derived from the full info after download (`needs_metadata`) |
+| 23 | Spotify source | Link via the web player's anonymous token + `fetchPlaylist` (no account, public playlists) and CSV upload (private playlists, Liked Songs); not the official Web API (Feb 2026 limits) |
+| 24 | YouTube search | Allowed only for matching Spotify tracks (§3.6); no free search |
+| 25 | Match review | Search everything first, then review: all candidates with score and breakdown; best one preselected at score ≥ 60; download only after confirm |
+| 26 | Score | Title 45 + artist 25 + duration 20 + channel 10 − 25 per unwanted version word, clamped 0–100; ≥ 80 good, 60–79 check, < 60 poor |
+| 27 | Replace source | Any user may replace the YouTube video of any track (like metadata edits); track id, metadata, likes, playlists stay |
+| 28 | Spotify scope | Playlists only (no albums, artists, single tracks); max 500 tracks like YouTube playlists; no re-sync later |
+| 29 | Spotify metadata | New tracks from a Spotify import take title, first artist, album and year from Spotify (`needs_metadata = false`) |
+| 30 | Remembered matches | Confirmed picks are stored per Spotify track id and reused without a search while the library track exists |
 
 ---
 
@@ -455,7 +552,8 @@ float null · `has_cover` bool not null default false · `needs_metadata` bool n
 
 **playlists**: `id` int PK · `owner_id` int FK → users (cascade) not null · `name` text not null (1–100 chars) ·
 `description` text not null default `''` (max 1000) · `visibility` text not null default `private`
-(`private`|`shared`|`collaborative`) · `cover_path` text null · `source_youtube_playlist_id` text null · `created_at` ·
+(`private`|`shared`|`collaborative`) · `cover_path` text null · `source_youtube_playlist_id` text null ·
+`source_spotify_playlist_id` text null (migration 0002) · `created_at` ·
 `updated_at` (bumped on every change incl. track changes)
 
 **playlist_tracks**: PK (`playlist_id`, `track_id`) · `playlist_id` FK → playlists (cascade) · `track_id` FK → tracks
@@ -486,6 +584,28 @@ Job status rules: `queued` while no item has started; `running` while any item i
 and at least one has started or finished; when no item is active any more: `failed` if every non-skipped item failed
 (or there are no non-skipped items), otherwise `done`; `finished_at` is set then. Counters: `total` = number of items,
 `done` = items `done` or `reused`, `failed` = items `failed`, `skipped` = items `skipped`.
+
+**spotify_imports** (migration 0002): `id` int PK · `user_id` int FK → users (cascade) not null · `source` text not
+null (`link`|`csv`) · `url` text not null (canonical `https://open.spotify.com/playlist/{id}` or the CSV file name) ·
+`name` text not null (1–100 chars) · `spotify_playlist_id` text null · `cover_url` text null · `status` text not null
+(`searching`|`review`|`imported`) · `total` int · `searched` int (both default 0) · `truncated` bool not null default
+false · `job_id` int FK → import_jobs (set null) null · `playlist_id` int FK → playlists (set null) null · `created_at`
+datetime not null · index on `user_id`
+
+**spotify_import_tracks** (migration 0002): `id` int PK · `import_id` int FK → spotify_imports (cascade) not null ·
+`position` int not null (0-based, Spotify order) · `spotify_track_id` text null · `title` text not null · `artists` JSON
+not null (list of names, at least one) · `album` text null · `year` int null · `duration_ms` int null · `search_status`
+text not null default `pending` (`pending`|`done`|`failed`) · `error_code` text null · `query` text null (last query
+used) · `candidates` JSON not null default `[]` (list of candidate objects, see appendix B `SpotifyCandidate` without
+`existing_track_id`, sorted by score desc) · `selected_youtube_id` text null · index (`import_id`, `position`) · index on
+`search_status`
+
+Spotify import status rules (`spotify_import.refresh_spotify_import`): `searched` = tracks whose `search_status` is not
+`pending`; `total` = number of tracks; a `searching` import becomes `review` when no track is `pending`; `imported` is
+set only by confirm and never changes again.
+
+**spotify_track_matches** (migration 0002): `spotify_track_id` text PK · `youtube_id` text not null · `updated_at`
+datetime not null
 
 **server_state**: `key` text PK · `value` text not null. Keys: `ytdlp_last_check_at`, `ytdlp_last_update_at`,
 `last_download_success_at`, `last_backup_at`, `cookies_uploaded_at` (ISO strings).
@@ -523,6 +643,14 @@ JobItem      {id, position, youtube_id, title, status, progress, attempts, error
 Job          {id, url, type, title, status, total, done, failed, skipped, playlist_id, created_at, finished_at,
               user: UserRef}
 JobDetail    Job + {items: [JobItem]}
+SpotifyImport {id, source: "link"|"csv", url, name, spotify_playlist_id, cover_url, status: "searching"|"review"|"imported",
+              total, searched, truncated, job_id, playlist_id, created_at}
+SpotifyCandidate {youtube_id, title, channel, duration_s, thumbnail_url, source: "search"|"known"|"link", score,
+              breakdown: {title, artist, duration, channel, penalty}, penalty_words: [str], existing_track_id: int|null}
+SpotifyImportTrack {id, position, spotify_track_id, title, artists: [str], album, year, duration_ms,
+              search_status: "pending"|"done"|"failed", error_code, query, candidates: [SpotifyCandidate],
+              selected_youtube_id}
+SpotifyImportDetail SpotifyImport + {tracks: [SpotifyImportTrack]}
 ```
 
 Cover image URLs are built by the client: `/api/covers/{youtube_id}?size=120|600`, playlist custom cover:
@@ -587,6 +715,26 @@ named like the YouTube playlist, with `source_youtube_playlist_id` set, containi
 new tracks; new tracks appear there greyed out until ready; skipped entries are not added; tracks that fail later stay in
 the playlist greyed out).
 
+### Spotify imports (`api/spotify_imports.py`)
+
+All endpoints: auth, and only the owner sees or changes an import (others get 404 `spotify_import_not_found`, admins
+too). `{track_id}` is the id of a `spotify_import_tracks` row of that import (else 404 `spotify_import_not_found`).
+
+| Method & path | Body | Response |
+|---|---|---|
+| POST `/api/spotify-imports` | `{url}` | 201 `SpotifyImportDetail` (status `searching`); 400 `invalid_url`/`unsupported_url`; 404 `spotify_playlist_not_found`; 502 `spotify_unavailable`; 422 `empty_playlist` |
+| POST `/api/spotify-imports/csv` | multipart `file` (≤ 2 MB), optional form field `name` | 201 `SpotifyImportDetail`; 400 `invalid_csv`; 413 `too_large`; 422 `empty_playlist` |
+| GET `/api/spotify-imports` | | `[SpotifyImport]` own, newest first, max 50 |
+| GET `/api/spotify-imports/{id}` | | `SpotifyImportDetail` (tracks by position) |
+| DELETE `/api/spotify-imports/{id}` | | 204 (playlist and job made by confirm stay) |
+| PATCH `/api/spotify-imports/{id}/tracks/{track_id}` | `{selected_youtube_id: str\|null}` | `SpotifyImportTrack`; 400 `not_a_candidate`; 409 `spotify_import_done` |
+| POST `/api/spotify-imports/{id}/tracks/{track_id}/search` | `{query?: str}` | `SpotifyImportTrack` (a search error is stored on the track: `search_status: "failed"`, `error_code`); 409 `spotify_import_done` |
+| POST `/api/spotify-imports/{id}/tracks/{track_id}/link` | `{url}` | `SpotifyImportTrack` with the video as selected candidate (source `link`); 400 `invalid_url`/`unsupported_url` (not a single video); 422 download code; 409 `spotify_import_done` |
+| POST `/api/spotify-imports/{id}/confirm` | | 201 `JobDetail`; 409 `spotify_import_not_ready` (still searching) / `spotify_import_done`; 400 `nothing_selected` |
+
+`existing_track_id` of a candidate is computed when the response is built (the library track with that `youtube_id`, any
+status). Tracks are returned with candidates sorted by score desc.
+
 ### Events (`api/events.py`)
 
 `GET /api/events` (auth), `text/event-stream`. Events (`event:` field, JSON `data:`):
@@ -596,6 +744,8 @@ the playlist greyed out).
 | `job` | `Job` | job owner and admins |
 | `job_item` | `{job_id, item: JobItem}` | job owner and admins |
 | `track` | `{id, youtube_id, status}` (status `deleted` on deletion) | everyone |
+| `spotify_import` | `SpotifyImport` | import owner and admins |
+| `spotify_import_track` | `{import_id, track: SpotifyImportTrack}` | import owner and admins |
 
 A comment line `: ping` every 15 s. Progress updates of an item are sent at most once per second per item.
 
@@ -607,6 +757,7 @@ A comment line `: ping` every 15 s. Progress updates of an item are sent at most
 | GET `/api/tracks/{id}` | auth | | `Track`; 404 `track_not_found` |
 | PATCH `/api/tracks/{id}` | auth | `{title?, artist?, album?: str\|null, year?: int\|null}` | `Track`; empty title/artist → 422 |
 | DELETE `/api/tracks/{id}` | importer or admin | | 204; 403 `forbidden`; 409 `track_busy` while `downloading`/`processing` |
+| POST `/api/tracks/{id}/source` | auth | `{url}` (YouTube video link) | `Track` (status `pending`, new `youtube_id`) and a new `video` job; 400 `invalid_url`/`unsupported_url`/`same_source`; 409 `track_busy`; 409 `source_in_use` with `other_id`; 422 download code (§3.7) |
 | GET `/api/tracks/{id}/stream` | auth | `Range` header | `audio/mp4`, 200/206; 409 `track_not_ready` |
 | GET `/api/covers/{youtube_id}` | auth | `size=120\|600` (default 600) | `image/jpeg`, `Cache-Control: private, max-age=86400`; 404 `cover_not_found` |
 
@@ -727,6 +878,17 @@ stats = {tracks: {total, ready, failed, pending}, users: int,
 | `invalid_cookies` | 400 | |
 | `play_too_short` | 400 | |
 | `update_failed` | 502 | yt-dlp update failed |
+| `spotify_import_not_found` | 404 | |
+| `spotify_playlist_not_found` | 404 | Spotify does not know the playlist or it is private |
+| `spotify_unavailable` | 502 | Spotify could not be read (network, or the web player changed: update `SPOTIFY_PLAYLIST_QUERY_HASH`) |
+| `invalid_csv` | 400 | CSV without a header row with title and artist columns, or not UTF-8 text |
+| `empty_playlist` | 422 | The playlist or CSV has no usable tracks |
+| `not_a_candidate` | 400 | The video is not a candidate of this track |
+| `spotify_import_not_ready` | 409 | The search is still running |
+| `spotify_import_done` | 409 | The Spotify import was already imported |
+| `nothing_selected` | 400 | No track has a selected video |
+| `same_source` | 400 | The track already uses this video |
+| `source_in_use` | 409 | Another track already uses this video (`other_id` in the error) |
 | **Download/preview codes** (stored in `tracks.error_code` / `import_job_items.error_code`; as API error with 422) | | |
 | `video_private` | | Private video |
 | `age_restricted` | | Age restriction (cookies.txt may help) |

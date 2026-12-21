@@ -1,0 +1,75 @@
+# 060 Frontend: Spotify review candidate panel (pick, search again, paste link)
+
+Status: open
+Depends on: 059
+Milestone: M4
+
+## Goal
+
+Expanding a track on the review page shows all YouTube candidates with score and breakdown. The user picks one or
+"Don't import", searches again with an editable query, or pastes a YouTube link.
+
+## Background
+
+- SPEC §3.6 "Score" and "Review actions", §6.2 "Spotify review", appendix B (PATCH track, POST search, POST link).
+- `SpotifyCandidatePanel.tsx` gets `importId`, `track: SpotifyImportTrack` and `disabled: boolean` (true when the import
+  is `imported`) and is rendered as the `children` of `SpotifyTrackRow` (task 059).
+- Candidate list: a radio group (`role="radiogroup"`, label = the Spotify title) in the order the API sends (score desc):
+  - each option: thumbnail (`youtubeThumbnail`), video title, channel, duration, `ScoreBadge`, "In library" when
+    `existing_track_id`, source label "Your link" for `link`; breakdown line
+    "Title {title}/45 · Artist {artist}/25 · Duration {duration}/20 · Channel {channel}/10", plus
+    " · −{penalty} ({penalty_words joined with ', '})" when `penalty > 0`; a link "Open on YouTube"
+    (`youtubeWatchUrl`, `target="_blank"`, `rel="noreferrer"`)
+  - last option "Don't import this track" (value null)
+  - choosing an option → `PATCH /api/spotify-imports/{importId}/tracks/{track.id}` `{selected_youtube_id}`
+- "Search again": a text input prefilled with `track.query` (empty when null; placeholder "Artist - Title") and a
+  button → `POST …/tracks/{id}/search` with `{query}` (`{}` when the input is blank). While it runs, show a spinner and
+  disable the panel.
+- "Paste a YouTube link": a text input and a button "Use this video" → `POST …/tracks/{id}/link` `{url}`; clear the
+  input on success.
+- Every successful response is a `SpotifyImportTrack`: write it into `["spotify-import", importId]` (replace that track,
+  `setQueryData`) so the row updates at once; the server events do the same later, which is fine.
+- Errors are shown translated below the action that failed (`errorMessage`).
+- With `disabled` everything is read-only (radios and buttons disabled, no requests).
+- `track.search_status === "pending"` with no candidates: show "Searching…" instead of the list, but the search-again
+  and link inputs are usable.
+- All texts EN + DE via `defineMessages`.
+
+## Files
+
+- `frontend/src/import/SpotifyCandidatePanel.tsx` (new)
+- `frontend/src/import/SpotifyReviewPage.tsx`: render the panel inside the expanded row
+- `frontend/src/import/spotifyCandidates.test.tsx` (new)
+
+## Acceptance criteria
+
+- [ ] Expanding a track with 3 candidates (scores 92, 65, 30; the 65 one has `penalty: 25`, `penalty_words: ["live"]`)
+      shows 3 options plus "Don't import this track", the breakdown "Title 41/45 · …" and "−25 (live)"
+- [ ] Choosing the second option sends `PATCH` with its `youtube_id`; choosing "Don't import" sends
+      `{"selected_youtube_id": null}`; the row summary updates from the response
+- [ ] Search again with `"duran duran wolf"` posts `{query: "duran duran wolf"}`; with an empty input posts `{}`
+- [ ] Pasting `https://youtu.be/dQw4w9WgXcQ` posts `{url}` to `…/link`; a 422 `video_unavailable` shows "The video is
+      unavailable or was removed."
+- [ ] "Open on YouTube" links to `https://www.youtube.com/watch?v=<id>`
+- [ ] For an `imported` import the radios and buttons are disabled
+- [ ] German locale shows German texts
+- [ ] `scripts/check.sh` green
+
+## Check commands
+
+```sh
+scripts/check.sh
+```
+
+## Do not
+
+- No embedded YouTube player or audio preview.
+- No new UI primitives beyond what `src/ui/` has (native radio inputs are fine).
+
+## Report
+
+(written by the implementer)
+
+## Review
+
+(written by the reviewer)

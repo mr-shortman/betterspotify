@@ -1,0 +1,74 @@
+# 061 Frontend: start Spotify imports from the import page (link, CSV, list)
+
+Status: open
+Depends on: 059
+Milestone: M4
+
+## Goal
+
+On `/import` a pasted Spotify playlist link becomes a Spotify card, "Upload Spotify CSV" uploads an export file, and a
+list shows the user's Spotify imports with their status. Starting an import opens its review page.
+
+## Background
+
+- SPEC §3.6, §6.2 "Import", appendix B (POST link, POST csv, GET list, DELETE).
+- Preview (`previewText`): a line where `looksLikeSpotifyUrl(line)` is true does **not** call `/api/import/preview`; it
+  becomes a card `{ id, url, kind: "spotify", checked: true }`. The card shows "Spotify playlist", the URL, and the hint
+  "The tracks are searched on YouTube. You review the matches before anything is downloaded." and a checkbox like the
+  other cards. YouTube lines work as before.
+- Import (`handleImport`): for every checked Spotify card `POST /api/spotify-imports {url}` (YouTube cards as before).
+  Errors are collected like today. When exactly one Spotify import was created and there was no error, navigate to
+  `/import/spotify/{id}`; otherwise stay and invalidate `["spotify-imports"]`.
+- "Upload Spotify CSV" (secondary button next to Preview/Import) opens a hidden `<input type="file" accept=".csv,text/csv">`;
+  the chosen file is posted as `FormData` (`file`) to `/api/spotify-imports/csv`; success → navigate to
+  `/import/spotify/{id}`; errors (`invalid_csv`, `too_large`, `empty_playlist`) are shown translated under the buttons.
+  A short help text below: "Private playlists and Liked Songs: export them as CSV (e.g. with Exportify) and upload the
+  file."
+- `SpotifyImportList.tsx` (new section between the input area and `JobList`, heading "Spotify imports", hidden when
+  the list is empty): `GET /api/spotify-imports`, key `["spotify-imports"]`; per import: name, source label, status
+  text ("Searching {searched}/{total}", "Ready for review", "Imported"), created time (`formatDateTime`), a link
+  "Open" to `/import/spotify/{id}`, and a delete icon button with `ConfirmDialog` (same text as on the review page) →
+  `DELETE` → invalidate `["spotify-imports"]`. Live updates come from the `spotify_import` event (task 058).
+- Textarea placeholder: EN "One YouTube or Spotify playlist link per line", DE "Ein YouTube- oder Spotify-Playlist-Link
+  pro Zeile".
+- All texts EN + DE via `defineMessages`.
+
+## Files
+
+- `frontend/src/import/ImportPage.tsx`, `frontend/src/import/PreviewCard.tsx` (new card kind `spotify`)
+- `frontend/src/import/SpotifyImportList.tsx` (new)
+- `frontend/src/import/import.test.tsx`: new cases
+
+## Acceptance criteria
+
+- [ ] Previewing a Spotify playlist link and a YouTube link calls `/api/import/preview` only for the YouTube link and
+      shows a Spotify card with the hint text
+- [ ] Import with one checked Spotify card posts `{url}` to `/api/spotify-imports` and navigates to
+      `/import/spotify/{id}` of the response; a 404 `spotify_playlist_not_found` is shown translated and nothing
+      navigates
+- [ ] Uploading a CSV posts `FormData` with `file` to `/api/spotify-imports/csv` and navigates to the review page; a 400
+      `invalid_csv` shows "This CSV file has no title and artist columns."
+- [ ] The Spotify imports list shows "Searching 3/10" for a searching import and an "Open" link to its review page;
+      delete asks via the dialog and sends `DELETE`
+- [ ] `/import?url=https%3A%2F%2Fopen.spotify.com%2Fplaylist%2F37i9dQZF1DX4UtSsGT1Sbe` shows the Spotify card
+- [ ] German locale shows German texts
+- [ ] `scripts/check.sh` green
+
+## Check commands
+
+```sh
+scripts/check.sh
+```
+
+## Do not
+
+- Do not change the YouTube preview/import behaviour.
+- No Spotify handling on the search page or the share target (out of scope).
+
+## Report
+
+(written by the implementer)
+
+## Review
+
+(written by the reviewer)

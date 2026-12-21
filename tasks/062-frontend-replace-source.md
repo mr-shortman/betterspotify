@@ -1,0 +1,67 @@
+# 062 Frontend: "Replace source" in the track menu
+
+Status: open
+Depends on: 058
+Milestone: M4
+
+## Goal
+
+Every track's context menu has "Replace source". It opens a dialog where the user pastes a YouTube video link; the
+track then downloads the new video while keeping its title, likes and playlists.
+
+## Background
+
+- SPEC §3.7, §6.2 "Track context menu", appendix B `POST /api/tracks/{id}/source`, appendix C (`same_source`,
+  `source_in_use`, `track_busy`, download codes).
+- Menu item after "Edit details": label EN "Replace source" / DE "Quelle ersetzen", icon `Replace` from lucide-react
+  (already a dependency), available to every user. Disabled while the track is `downloading` or `processing`.
+- `ReplaceSourceDialog.tsx` (uses `Dialog` from `src/ui/`):
+  - title "Replace source" / "Quelle ersetzen"
+  - text EN "Paste a YouTube link to the right video. The audio is downloaded again; title, likes and playlists stay."
+    / DE "Füge einen YouTube-Link zum richtigen Video ein. Die Tonspur wird neu geladen; Titel, Likes und Playlists
+    bleiben."
+  - current source line: "Current video:" + link to `https://www.youtube.com/watch?v={track.youtube_id}`
+    (`target="_blank"`, `rel="noreferrer"`)
+  - URL input (autofocus) and buttons Cancel / "Replace" (disabled while empty or sending)
+  - submit → `POST /api/tracks/{id}/source` `{url}`; success → close, toast EN "Download of the new source started" /
+    DE "Download der neuen Quelle gestartet", invalidate the track caches (same keys as `invalidateTrackCaches` in
+    `tracks/mutations.ts`) and `["jobs"]`
+  - error → translated `errorMessage` in the dialog; the dialog stays open
+- Put the mutation as `useReplaceSource()` into `tracks/mutations.ts` next to the other track mutations.
+
+## Files
+
+- `frontend/src/tracks/ReplaceSourceDialog.tsx` (new)
+- `frontend/src/tracks/TrackMenu.tsx`: menu item and dialog
+- `frontend/src/tracks/mutations.ts`: `useReplaceSource`
+- `frontend/src/tracks/replaceSource.test.tsx` (new)
+
+## Acceptance criteria
+
+- [ ] The menu of a `ready` track shows "Replace source"; for a `downloading` track it is disabled
+- [ ] Submitting `https://youtu.be/dQw4w9WgXcQ` posts `{url}` to `/api/tracks/{id}/source`, closes the dialog and shows
+      the toast
+- [ ] A 409 `source_in_use` shows "Another track already uses this video." and the dialog stays open; a 400
+      `same_source` shows "The track already uses this video."
+- [ ] The dialog links the current video on YouTube
+- [ ] German locale shows German texts
+- [ ] `scripts/check.sh` green
+
+## Check commands
+
+```sh
+scripts/check.sh
+```
+
+## Do not
+
+- No `prompt()`; use the dialog component.
+- Do not show the action only to the importer or admins (decision 27).
+
+## Report
+
+(written by the implementer)
+
+## Review
+
+(written by the reviewer)
