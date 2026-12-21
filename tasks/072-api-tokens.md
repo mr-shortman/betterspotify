@@ -1,6 +1,6 @@
 # 072 API tokens: schema and endpoints
 
-Status: in review
+Status: done
 Depends on: 052
 Milestone: M5
 
@@ -85,4 +85,6 @@ Deviations from the task and open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 532 passed (1 deselected), frontend 278 passed, build green
+No findings. All acceptance criteria are implemented and covered by tests; schema and API match SPEC appendix A/B/C.
