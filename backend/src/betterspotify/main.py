@@ -26,6 +26,7 @@ from betterspotify.middleware import OriginCheckMiddleware, origin_of
 from betterspotify.migrate import upgrade_to_head
 from betterspotify.ratelimit import RateLimiter
 from betterspotify.scheduler import Scheduler
+from betterspotify.spotify import WebPlayerSpotifyClient
 from betterspotify.worker import Worker
 from betterspotify.ytdlp_admin import RestartController
 
@@ -95,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.login_limiter = RateLimiter()
     app.state.events = EventBus()
     app.state.downloader = YtDlpDownloader(settings)
+    app.state.spotify_client = WebPlayerSpotifyClient(settings)
     app.state.preview_cache = PreviewCache()
     app.state.restart = RestartController()
     app.state.scheduler = Scheduler(app.state)
