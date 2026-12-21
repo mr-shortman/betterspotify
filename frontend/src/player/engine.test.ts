@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { checkConnection, useConnection } from "../lib/connection";
 import type { PlayerContext, Track } from "../lib/types";
+import { mockFetch } from "../test/render";
 import { AudioEngine } from "./engine";
 import { useNormalization } from "./normalization";
 import { resetPlayer, usePlayer } from "./store";
@@ -40,6 +43,7 @@ class FakeAudio {
   playCalls = 0;
   pauseCalls = 0;
   playResult: () => Promise<void> = () => Promise.resolve();
+  readyState = 4;
   listeners = new Map<string, Set<EventListener>>();
 
   get src(): string {
@@ -98,6 +102,11 @@ function setupEngine(options?: { singleElement: boolean }) {
 beforeEach(() => {
   resetPlayer();
   useNormalization.getState().setEnabled(false);
+  useConnection.setState({ online: true });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("AudioEngine", () => {
@@ -138,7 +147,8 @@ describe("AudioEngine", () => {
     engine.stop();
   });
 
-  it("moves to the next track on ended and error events", () => {
+  it("moves to the next track on ended and error events", async () => {
+    mockFetch({ "GET /api/health": () => ({ status: "ok" }) });
     const { audios, engine } = setupEngine();
     const current = audios[0]!;
     usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
@@ -146,7 +156,7 @@ describe("AudioEngine", () => {
     expect(usePlayer.getState().index).toBe(1);
     expect(current.src.endsWith("/api/tracks/2/stream")).toBe(true);
     current.dispatch("error");
-    expect(usePlayer.getState().index).toBe(2);
+    await waitFor(() => expect(usePlayer.getState().index).toBe(2));
     expect(current.src.endsWith("/api/tracks/3/stream")).toBe(true);
     engine.stop();
   });
@@ -330,6 +340,154 @@ describe("AudioEngine", () => {
     expect(current.currentTime).toBe(0);
     expect(current.playCalls).toBe(2);
     expect(current.paused).toBe(false);
+    engine.stop();
+  });
+  it("waits for the server without skipping and resumes at the same position", async () => {
+    let online = false;
+    mockFetch({
+      "GET /api/health": () => new Response(null, { status: online ? 200 : 502 }),
+    });
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
+    usePlayer.setState({ positionMs: 42000 });
+    current.dispatch("error");
+    await waitFor(() => expect(usePlayer.getState().waitingForNetwork).toBe(true));
+    expect(usePlayer.getState().index).toBe(0);
+    expect(usePlayer.getState().isPlaying).toBe(true);
+    expect(usePlayer.getState().positionMs).toBe(42000);
+    expect(useConnection.getState().online).toBe(false);
+    expect(current.srcHistory).toHaveLength(1);
+
+    online = true;
+    await checkConnection();
+    expect(useConnection.getState().online).toBe(true);
+    expect(usePlayer.getState().waitingForNetwork).toBe(false);
+    expect(current.src.endsWith("/api/tracks/1/stream")).toBe(true);
+    expect(current.srcHistory).toHaveLength(2);
+    expect(current.playCalls).toBe(2);
+
+    current.currentTime = 0;
+    current.dispatch("timeupdate");
+    expect(usePlayer.getState().positionMs).toBe(42000);
+    current.dispatch("loadedmetadata");
+    expect(current.currentTime).toBe(42);
+    engine.stop();
+  });
+
+  it("does not change the track while waiting with repeat all", async () => {
+    let online = false;
+    mockFetch({
+      "GET /api/health": () => new Response(null, { status: online ? 200 : 502 }),
+    });
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    usePlayer.setState({ repeat: "all", positionMs: 42000 });
+    current.dispatch("error");
+    await waitFor(() => expect(usePlayer.getState().waitingForNetwork).toBe(true));
+    expect(usePlayer.getState().index).toBe(0);
+
+    online = true;
+    await checkConnection();
+    expect(usePlayer.getState().index).toBe(0);
+    expect(current.src.endsWith("/api/tracks/1/stream")).toBe(true);
+    expect(current.srcHistory).toHaveLength(2);
+    expect(current.playCalls).toBe(2);
+    engine.stop();
+  });
+
+  it("stops after three broken tracks in a row", async () => {
+    mockFetch({ "GET /api/health": () => ({ status: "ok" }) });
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.getState().playContext(
+      [track(1), track(2), track(3), track(4), track(5)],
+      0,
+      ctx,
+    );
+    current.dispatch("error");
+    await waitFor(() => expect(usePlayer.getState().index).toBe(1));
+    current.dispatch("error");
+    await waitFor(() => expect(usePlayer.getState().index).toBe(2));
+    current.dispatch("error");
+    await waitFor(() => expect(usePlayer.getState().isPlaying).toBe(false));
+    expect(usePlayer.getState().index).toBe(2);
+    engine.stop();
+  });
+
+  it("resets the broken-track count after playback progress", async () => {
+    mockFetch({ "GET /api/health": () => ({ status: "ok" }) });
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.getState().playContext(
+      [track(1), track(2), track(3), track(4), track(5)],
+      0,
+      ctx,
+    );
+    current.dispatch("error");
+    await waitFor(() => expect(usePlayer.getState().index).toBe(1));
+
+    current.currentTime = 5;
+    current.dispatch("timeupdate");
+    expect(usePlayer.getState().positionMs).toBe(5000);
+
+    current.dispatch("error");
+    await waitFor(() => expect(usePlayer.getState().index).toBe(2));
+    current.dispatch("error");
+    await waitFor(() => expect(usePlayer.getState().index).toBe(3));
+    expect(usePlayer.getState().isPlaying).toBe(true);
+    engine.stop();
+  });
+
+  it("does not skip on error while paused and reloads on the next play", () => {
+    mockFetch({ "GET /api/health": () => ({ status: "ok" }) });
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    usePlayer.getState().pause();
+    expect(current.srcHistory).toHaveLength(1);
+
+    current.dispatch("error");
+    expect(usePlayer.getState().index).toBe(0);
+    expect(usePlayer.getState().isPlaying).toBe(false);
+    expect(current.srcHistory).toHaveLength(1);
+
+    usePlayer.getState().play();
+    expect(usePlayer.getState().index).toBe(0);
+    expect(current.srcHistory).toHaveLength(2);
+    expect(current.playCalls).toBe(2);
+    engine.stop();
+  });
+
+  it("clears waitingForNetwork when next is pressed while waiting", async () => {
+    mockFetch({ "GET /api/health": () => new Response(null, { status: 502 }) });
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    current.dispatch("error");
+    await waitFor(() => expect(usePlayer.getState().waitingForNetwork).toBe(true));
+
+    usePlayer.getState().next();
+    expect(usePlayer.getState().waitingForNetwork).toBe(false);
+    expect(usePlayer.getState().index).toBe(1);
+    expect(current.src.endsWith("/api/tracks/2/stream")).toBe(true);
+    engine.stop();
+  });
+
+  it("probes the connection on a waiting event", async () => {
+    let probes = 0;
+    mockFetch({
+      "GET /api/health": () => {
+        probes += 1;
+        return { status: "ok" };
+      },
+    });
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    current.dispatch("waiting");
+    await waitFor(() => expect(probes).toBe(1));
     engine.stop();
   });
 });

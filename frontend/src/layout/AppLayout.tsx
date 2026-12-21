@@ -3,6 +3,7 @@ import { Outlet } from "react-router";
 import { useMe } from "../auth/useMe";
 import { useServerEvents } from "../events/useServerEvents";
 import { usePasteImport } from "../import/usePasteImport";
+import { useConnectionMonitor } from "../lib/connection";
 import { useAudioEngine } from "../player/engine";
 import { FullscreenPlayer } from "../player/FullscreenPlayer";
 import { usePlayHistory } from "../player/history";
@@ -15,12 +16,14 @@ import { useKeyboardShortcuts } from "../player/shortcuts";
 import { ToastViewport } from "../ui/Toast";
 import { MobileTabBar } from "./MobileTabBar";
 import { MobileTopBar } from "./MobileTopBar";
+import { OfflineBanner } from "./OfflineBanner";
 import { Sidebar } from "./Sidebar";
 
 export function AppLayout() {
   const me = useMe();
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   useServerEvents();
+  useConnectionMonitor();
   useAudioEngine();
   useMediaSession();
   useKeyboardShortcuts();
@@ -34,6 +37,7 @@ export function AppLayout() {
   return (
     <div className="flex h-screen flex-col">
       <MobileTopBar />
+      <OfflineBanner />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
         <main className="min-w-0 flex-1 overflow-y-auto pb-28 md:pb-0">

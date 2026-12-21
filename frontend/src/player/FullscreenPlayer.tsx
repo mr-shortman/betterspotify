@@ -20,6 +20,7 @@ import { IconButton } from "../ui/Button";
 import { QueuePanel } from "./QueuePanel";
 import { currentTrack, usePlayer } from "./store";
 import { swipeDirection } from "./swipe";
+import { WaitingHint } from "./WaitingHint";
 
 const SWIPE_THRESHOLD = 80;
 
@@ -170,6 +171,7 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
           >
             {track.artist.name}
           </Link>
+          <WaitingHint />
         </div>
       </div>
 
