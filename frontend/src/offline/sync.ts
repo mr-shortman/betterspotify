@@ -54,7 +54,9 @@ async function saveStateSafe(): Promise<void> {
   }
 }
 
-export async function loadOffline(userId: number): Promise<void> {
+let loadDone: Promise<void> = Promise.resolve();
+
+async function runLoadOffline(userId: number): Promise<void> {
   if (!offlineSupported()) return;
   const state = await readState();
   if (state === null) {
@@ -90,6 +92,22 @@ export async function loadOffline(userId: number): Promise<void> {
     bytes,
     status: "idle",
   });
+}
+
+export function loadOffline(userId: number): Promise<void> {
+  if (!offlineSupported()) return Promise.resolve();
+  const promise = runLoadOffline(userId);
+  loadDone = promise.then(
+    () => undefined,
+    () => undefined,
+  );
+  return promise;
+}
+
+/** Resolves once the current offline state load has finished; at once without offline support. */
+export function waitForOffline(): Promise<void> {
+  if (!offlineSupported()) return Promise.resolve();
+  return loadDone;
 }
 
 function updateSource(key: string, update: Partial<Pick<OfflineSource, "name" | "tracks">>): void {

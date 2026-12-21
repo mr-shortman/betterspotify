@@ -11,14 +11,23 @@ export interface OfflineStoreState {
   available: ReadonlySet<string>;
   bytes: Record<string, number>;
   status: OfflineStatus;
+  markMissing: (youtubeId: string) => void;
 }
 
-export const useOffline = create<OfflineStoreState>()(() => ({
+export const useOffline = create<OfflineStoreState>()((set) => ({
   userId: null,
   sources: [],
   available: new Set<string>(),
   bytes: {},
   status: "idle",
+  markMissing: (youtubeId) =>
+    set((state) => {
+      const available = new Set(state.available);
+      available.delete(youtubeId);
+      const bytes = { ...state.bytes };
+      delete bytes[youtubeId];
+      return { available, bytes };
+    }),
 }));
 
 /** Ready tracks of all sources by YouTube id. */

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useConnection } from "../lib/connection";
 import type {
   Job,
   JobDetail,
@@ -329,6 +330,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   FakeEventSource.instances = [];
+  useConnection.setState({ online: true });
 });
 
 describe("useServerEvents", () => {
