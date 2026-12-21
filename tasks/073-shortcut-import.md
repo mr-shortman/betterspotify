@@ -1,6 +1,6 @@
 # 073 Endpoint for the iOS shortcut
 
-Status: in review
+Status: done
 Depends on: 056, 072
 Milestone: M5
 
@@ -85,4 +85,9 @@ Deviations: none. Open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 291 passed (37 files)
+No findings. All acceptance criteria met and covered by tests in `backend/tests/test_shortcut.py` and
+`backend/tests/test_youtube_url.py`; endpoint, `publish_import`, middleware exemption and `find_youtube_url` match the task and
+SPEC §3.8, §8, appendix B. Changes are limited to the named files; existing import tests unchanged.
+
