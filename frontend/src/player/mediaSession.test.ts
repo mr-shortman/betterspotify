@@ -110,6 +110,34 @@ describe("useMediaSession", () => {
     unmount();
   });
 
+  it("omits seekbackward and seekforward on iOS and registers the other actions", () => {
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    const { unmount } = renderHook(() => useMediaSession(true));
+    expect(handlers.seekbackward).toBeUndefined();
+    expect(handlers.seekforward).toBeUndefined();
+    for (const action of ["play", "pause", "previoustrack", "nexttrack", "seekto"] as const) {
+      expect(handlers[action]).toBeTypeOf("function");
+    }
+    unmount();
+  });
+
+  it("registers all handlers off iOS", () => {
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    const { unmount } = renderHook(() => useMediaSession(false));
+    for (const action of [
+      "play",
+      "pause",
+      "previoustrack",
+      "nexttrack",
+      "seekto",
+      "seekbackward",
+      "seekforward",
+    ] as const) {
+      expect(handlers[action]).toBeTypeOf("function");
+    }
+    unmount();
+  });
+
   it("sets position state at most once per second when duration is known", () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(1000);
     usePlayer.getState().playContext([track(1)], 0, ctx);

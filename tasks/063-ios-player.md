@@ -1,6 +1,6 @@
 # 063 Player on iOS: one audio element, lock screen buttons, pause from outside
 
-Status: open
+Status: done
 Depends on: –
 Milestone: M5
 
@@ -49,21 +49,21 @@ track keep playing on every platform.
 
 ## Acceptance criteria
 
-- [ ] `isIos` is true for an iPhone user agent and for `{platform: "MacIntel", maxTouchPoints: 5}`; false for
+- [x] `isIos` is true for an iPhone user agent and for `{platform: "MacIntel", maxTouchPoints: 5}`; false for
       `{platform: "MacIntel", maxTouchPoints: 0}`, Android and Windows
-- [ ] Engine with `singleElement: true`: the factory is called once; at 80 % no second source is loaded; dispatching
+- [x] Engine with `singleElement: true`: the factory is called once; at 80 % no second source is loaded; dispatching
       `ended` sets `src` to the next track and calls `play()` on the same element before `dispatch` returns
-- [ ] Engine with `singleElement: false`: the existing preload/swap tests pass unchanged
-- [ ] `play()` rejected with a `DOMException` named `AbortError` or `NotSupportedError` leaves `isPlaying` true; one named
+- [x] Engine with `singleElement: false`: the existing preload/swap tests pass unchanged
+- [x] `play()` rejected with a `DOMException` named `AbortError` or `NotSupportedError` leaves `isPlaying` true; one named
       `NotAllowedError` sets it to false
-- [ ] `pause` event with `paused = true`, `ended = false` while playing → `isPlaying` false; with `ended = true` → stays
+- [x] `pause` event with `paused = true`, `ended = false` while playing → `isPlaying` false; with `ended = true` → stays
       true; a `pause` event of the other element → stays true
-- [ ] `playing` event with `paused = false` while the store is paused → `isPlaying` true
-- [ ] Queue `[A, A]`: `ended` on the first → index 1, `currentTime` 0, `play()` called again; queue `[A]` with repeat all →
+- [x] `playing` event with `paused = false` while the store is paused → `isPlaying` true
+- [x] Queue `[A, A]`: `ended` on the first → index 1, `currentTime` 0, `play()` called again; queue `[A]` with repeat all →
       the same with index 0
-- [ ] `useMediaSession(true)` registers no `seekbackward`/`seekforward` handler but all others; `useMediaSession(false)`
+- [x] `useMediaSession(true)` registers no `seekbackward`/`seekforward` handler but all others; `useMediaSession(false)`
       registers all
-- [ ] `scripts/check.sh` green
+- [x] `scripts/check.sh` green
 
 ## Manual check (human, after the merge, not part of "done")
 
@@ -84,8 +84,29 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `frontend/src/lib/platform.ts`: new `isIos` helper for iPhone/iPad/iPod user agents and MacIntel with touch points.
+- `frontend/src/lib/platform.test.ts`: new tests for iOS/iPadOS detection and non-iOS platforms.
+- `frontend/src/player/engine.ts`: single-element mode on iOS, ignored `AbortError`/`NotSupportedError` rejections,
+  external pause/playing listeners, and same-URL restart on `ended` replacing the repeat-one special case.
+- `frontend/src/player/engine.test.ts`: added single-element, rejection, external pause/playing and same-track-end tests;
+  `FakeAudio` tracks `paused`/`ended`.
+- `frontend/src/player/mediaSession.ts`: `useMediaSession(ios)` skips `seekbackward`/`seekforward` on iOS.
+- `frontend/src/player/mediaSession.test.ts`: tests for handler registration with and without iOS.
+
+Checks:
+- `scripts/check.sh`: green, backend 522 passed (1 deselected), frontend 291 passed, frontend build succeeded.
+
+Acceptance criteria: all met above.
+
+Deviations: none. Note that `useMediaSession` effect now depends on `ios`.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 522 passed (1 deselected), frontend 291 passed, frontend build succeeded
+Findings: none. All acceptance criteria verified against the diff and tests: `isIos` detection (iPhone/iPad/iPod, MacIntel
+with touch points, false for Mac without touch points/Android/Windows), single-element engine (one factory call, no preload
+at 80 %, synchronous src+play on `ended`), preload/swap tests unchanged, rejected `play()` filtering
+(`AbortError`/`NotSupportedError` ignored, `NotAllowedError` stops), external `pause`/`playing` listeners guarded by
+current element and `paused`/`ended`, same-URL restart for `[A, A]` and repeat-all single track, `useMediaSession` handler
+set with and without iOS, no files outside the named list changed, no new dependencies, no UI texts.

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { isIos } from "../lib/platform";
 import { currentTrack, usePlayer } from "./store";
 
 function getMediaSession(): MediaSession | null {
@@ -6,7 +7,7 @@ function getMediaSession(): MediaSession | null {
   return navigator.mediaSession ?? null;
 }
 
-export function useMediaSession(): void {
+export function useMediaSession(ios: boolean = isIos()): void {
   const track = usePlayer(currentTrack);
   const isPlaying = usePlayer((state) => state.isPlaying);
   const positionMs = usePlayer((state) => state.positionMs);
@@ -26,16 +27,18 @@ export function useMediaSession(): void {
           usePlayer.getState().seek(Math.max(0, details.seekTime * 1000));
         }
       },
-      seekbackward: () => {
+    };
+    if (!ios) {
+      handlers.seekbackward = () => {
         const state = usePlayer.getState();
         state.seek(Math.max(0, state.positionMs - 10000));
-      },
-      seekforward: () => {
+      };
+      handlers.seekforward = () => {
         const state = usePlayer.getState();
         const target = state.positionMs + 10000;
         state.seek(state.durationMs > 0 ? Math.min(state.durationMs, target) : target);
-      },
-    };
+      };
+    }
     for (const [action, handler] of Object.entries(handlers)) {
       try {
         session.setActionHandler(action as MediaSessionAction, handler);
@@ -52,7 +55,7 @@ export function useMediaSession(): void {
         }
       }
     };
-  }, []);
+  }, [ios]);
 
   useEffect(() => {
     const session = getMediaSession();

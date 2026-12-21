@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { isIos } from "../lib/platform";
 import { effectiveVolume, useNormalization } from "./normalization";
 import type { PlayerStoreState } from "./store";
 import { currentTrack, usePlayer } from "./store";
@@ -9,7 +10,8 @@ type Unsubscribe = () => void;
 
 export class AudioEngine {
   private current: HTMLAudioElement;
-  private preload: HTMLAudioElement;
+  private preload: HTMLAudioElement | null;
+  private readonly singleElement: boolean;
   private unsubscribe: Unsubscribe | null = null;
   private unsubscribeNormalization: Unsubscribe | null = null;
   private started = false;
@@ -18,22 +20,32 @@ export class AudioEngine {
   private preloadRequestedFor: string | null = null;
   private restoredSeekFor: string | null = null;
 
-  constructor(createAudio: AudioFactory = () => new Audio()) {
+  constructor(
+    createAudio: AudioFactory = () => new Audio(),
+    options: { singleElement: boolean } = { singleElement: isIos() },
+  ) {
+    this.singleElement = options.singleElement;
     this.current = createAudio();
-    this.preload = createAudio();
+    this.preload = this.singleElement ? null : createAudio();
     this.current.preload = "auto";
-    this.preload.preload = "auto";
+    if (this.preload) this.preload.preload = "auto";
+  }
+
+  private elements(): HTMLAudioElement[] {
+    return this.preload ? [this.current, this.preload] : [this.current];
   }
 
   start(): void {
     if (this.started) return;
     this.started = true;
-    for (const element of [this.current, this.preload]) {
+    for (const element of this.elements()) {
       element.addEventListener("timeupdate", this.handleTimeUpdate);
       element.addEventListener("loadedmetadata", this.handleMetadata);
       element.addEventListener("durationchange", this.handleMetadata);
       element.addEventListener("ended", this.handleEnded);
       element.addEventListener("error", this.handleError);
+      element.addEventListener("pause", this.handlePause);
+      element.addEventListener("playing", this.handlePlaying);
     }
     this.unsubscribe = usePlayer.subscribe((state) => this.sync(state));
     this.unsubscribeNormalization = useNormalization.subscribe((settings) =>
@@ -49,12 +61,14 @@ export class AudioEngine {
     this.unsubscribe = null;
     this.unsubscribeNormalization?.();
     this.unsubscribeNormalization = null;
-    for (const element of [this.current, this.preload]) {
+    for (const element of this.elements()) {
       element.removeEventListener("timeupdate", this.handleTimeUpdate);
       element.removeEventListener("loadedmetadata", this.handleMetadata);
       element.removeEventListener("durationchange", this.handleMetadata);
       element.removeEventListener("ended", this.handleEnded);
       element.removeEventListener("error", this.handleError);
+      element.removeEventListener("pause", this.handlePause);
+      element.removeEventListener("playing", this.handlePlaying);
       element.pause();
     }
   }
@@ -71,7 +85,7 @@ export class AudioEngine {
       this.restoredSeekFor = null;
       if (url === null) {
         this.current.pause();
-      } else if (this.preload.src.endsWith(url)) {
+      } else if (this.preload?.src.endsWith(url)) {
         const oldCurrent = this.current;
         this.current = this.preload;
         this.preload = oldCurrent;
@@ -109,13 +123,19 @@ export class AudioEngine {
   private startPlay(): void {
     const result = this.current.play();
     if (result && typeof result.catch === "function") {
-      void result.catch(() => {
+      void result.catch((error: unknown) => {
+        const name =
+          error && typeof error === "object" && "name" in error
+            ? (error as { name?: unknown }).name
+            : null;
+        if (name === "AbortError" || name === "NotSupportedError") return;
         usePlayer.setState({ isPlaying: false });
       });
     }
   }
 
   private maybePreload(): void {
+    if (!this.preload) return;
     const state = usePlayer.getState();
     const next = nextIndex(state.queue.length, state.index, state.repeat);
     if (next === null) return;
@@ -162,9 +182,27 @@ export class AudioEngine {
 
   private handleEnded = (event: Event): void => {
     if (event.currentTarget !== this.current) return;
-    const repeatOne = usePlayer.getState().repeat === "one";
+    const lastUrl = this.lastUrl;
     usePlayer.getState().ended();
-    if (repeatOne && usePlayer.getState().isPlaying) this.startPlay();
+    if (usePlayer.getState().isPlaying && this.lastUrl === lastUrl) {
+      this.current.currentTime = 0;
+      this.startPlay();
+    }
+  };
+
+  private handlePause = (event: Event): void => {
+    if (event.currentTarget !== this.current) return;
+    const audio = this.current;
+    if (audio.paused && !audio.ended && usePlayer.getState().isPlaying) {
+      usePlayer.getState().pause();
+    }
+  };
+
+  private handlePlaying = (event: Event): void => {
+    if (event.currentTarget !== this.current) return;
+    if (!this.current.paused && !usePlayer.getState().isPlaying) {
+      usePlayer.getState().play();
+    }
   };
 
   private handleError = (event: Event): void => {
