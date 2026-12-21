@@ -1,6 +1,6 @@
 # 083 SoundCloud single-track import
 
-Status: rework
+Status: in review
 Depends on: 081
 Milestone: M6
 
@@ -97,14 +97,20 @@ Deviations / notes:
 - Updated existing migration head-version assertions to `0005` and added the 0005 migration test, which are outside the task's listed files but required for `scripts/check.sh` green.
 - SoundCloud URLs intentionally accept an optional `m.` subdomain like the YouTube parser; playlists/sets and non-track paths are rejected with `unsupported_url`. No frontend paste-link detection or replace-source support for SoundCloud was added (out of task scope).
 
+Rework 1:
+- Changed `backend/src/betterspotify/api/tracks.py` to clear `track.soundcloud_url` when replacing a track's source, and added the end-to-end test `test_replacing_soundcloud_source_with_youtube_clears_soundcloud_url` in `backend/tests/test_import_jobs.py`.
+- `scripts/check.sh`: green (backend 612 passed, 1 deselected; frontend 447 passed; build green).
+
 ## Review
 
 ### Round 1 (DeepSeek, 2026-12-21)
 Checks: scripts/check.sh green, backend 582 passed (1 deselected), frontend 432 passed, build green
-- [ ] `backend/src/betterspotify/api/tracks.py:373` `replace_track_source`: replacing the source of an imported SoundCloud
+- [x] `backend/src/betterspotify/api/tracks.py:373` `replace_track_source`: replacing the source of an imported SoundCloud
   track with a YouTube URL updates `track.youtube_id` but leaves `track.soundcloud_url` set. The worker (`worker.py:200`)
   then calls `download_url(track.soundcloud_url, ...)` and downloads the old SoundCloud audio under the new YouTube id
   instead of the new YouTube video. Expected: replacing a track's source clears `soundcloud_url` (`track.soundcloud_url =
   None`), while replacing with a SoundCloud URL remains unsupported. Add a test: import a SoundCloud track, POST
   `/api/tracks/{id}/source` with a YouTube video URL, assert the response/track has `soundcloud_url is None` and the
-  worker calls `download(youtube_id)` (not `download_url`) and marks the track ready.
+  worker calls `download(youtube_id)` (not `download_url`) and marks the track ready. Fixed by clearing
+  `track.soundcloud_url` in `replace_track_source` and adding `test_replacing_soundcloud_source_with_youtube_clears_soundcloud_url`
+  in `backend/tests/test_import_jobs.py`.
