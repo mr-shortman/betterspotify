@@ -1,6 +1,6 @@
 # 082 Spotify artist import (foundation: parse + fetch + accept artist links)
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -88,4 +88,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 577 passed (1 deselected), frontend 431 passed, mypy/ruff/tsc/build green
+- No findings. All acceptance criteria are met and backed by tests: artist URL parsing (HTTPS, intl, embed, URI, invalid/unsupported), fake-HTTP `fetch_artist` with empty-hash guard and token reuse/truncation, API creation from artist link with canonical URL and `spotify_playlist_id=None`, and frontend `looksLikeSpotifyUrl` cases. Tolerating 21-character artist ids is justified by the acceptance example and documented in the report.
