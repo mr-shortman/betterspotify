@@ -1,6 +1,6 @@
 # 056 Spotify review: confirm → playlist and import job
 
-Status: in review
+Status: done
 Depends on: 055
 Milestone: M4
 
@@ -103,4 +103,7 @@ Deviations from the task and open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 522 passed (1 deselected), frontend 278 passed, build green
+
+No findings. All acceptance criteria are met and covered by meaningful tests; the implementation follows SPEC §3.6, appendix A/B/C and the task's check order.
