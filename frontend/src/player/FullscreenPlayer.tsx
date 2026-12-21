@@ -17,6 +17,7 @@ import { defineMessages, useT } from "../i18n";
 import { formatDuration } from "../lib/format";
 import { Cover } from "../tracks/Cover";
 import { IconButton } from "../ui/Button";
+import { StatusBarInset } from "../ui/StatusBarInset";
 import { QueuePanel } from "./QueuePanel";
 import { currentTrack, usePlayer } from "./store";
 import { swipeDirection } from "./swipe";
@@ -138,6 +139,7 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
       role="dialog"
       aria-label={t("player")}
     >
+      <StatusBarInset />
       <div className="flex justify-center pt-2">
         <IconButton
           label={t("close")}
@@ -175,7 +177,7 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
         </div>
       </div>
 
-      <div className="shrink-0 px-6 pb-8">
+      <div className="shrink-0 px-6 pb-[calc(2rem+env(safe-area-inset-bottom))]">
         <div className="mx-auto flex w-full max-w-md flex-col gap-3">
           <div className="flex items-center gap-2 text-xs text-text-muted">
             <span>{formatDuration(Math.floor(positionMs / 1000))}</span>

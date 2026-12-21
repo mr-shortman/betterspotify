@@ -1,6 +1,6 @@
 # 066 Safe areas, viewport height and input zoom on iPhone and iPad
 
-Status: open
+Status: done
 Depends on: 064
 Milestone: M5
 
@@ -48,12 +48,12 @@ longer zooms in when an input gets the focus.
 
 ## Acceptance criteria
 
-- [ ] `AppLayout` and the open `FullscreenPlayer` start with an element whose class contains `safe-area-inset-top`
-- [ ] `<main>` and the full-screen controls contain `safe-area-inset-bottom` in their classes
-- [ ] `grep -rn "h-screen" frontend/src` finds nothing
-- [ ] The existing swipe tests of `FullscreenPlayer` pass unchanged
-- [ ] The built CSS contains `env(safe-area-inset-top)` and the `hover: none` rule
-- [ ] `scripts/check.sh` green
+- [x] `AppLayout` and the open `FullscreenPlayer` start with an element whose class contains `safe-area-inset-top`
+- [x] `<main>` and the full-screen controls contain `safe-area-inset-bottom` in their classes
+- [x] `grep -rn "h-screen" frontend/src` finds nothing
+- [x] The existing swipe tests of `FullscreenPlayer` pass unchanged
+- [x] The built CSS contains `env(safe-area-inset-top)` and the `hover: none` rule
+- [x] `scripts/check.sh` green
 
 ## Manual check (human, after the merge, not part of "done")
 
@@ -73,8 +73,32 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+Changed files:
+- `frontend/src/ui/StatusBarInset.tsx`: new dark strip sized by `env(safe-area-inset-top)` for the status bar.
+- `frontend/src/layout/AppLayout.tsx`: root on `h-dvh` with left/right safe-area padding and the status bar inset as first child; `<main>` and `#player-bar` reserve the bottom inset.
+- `frontend/src/player/FullscreenPlayer.tsx`: status bar inset as first child and bottom safe area on the controls.
+- `frontend/src/player/QueuePanel.tsx`: bottom safe-area padding on mobile and top/bottom insets on desktop.
+- `frontend/src/ui/Toast.tsx`: toast viewport raised above the mini player plus bottom inset, desktop unchanged.
+- `frontend/src/auth/AuthGate.tsx`, `frontend/src/auth/LoginPage.tsx`, `frontend/src/auth/RegisterPage.tsx`, `frontend/src/auth/SetupPage.tsx`, `frontend/src/share/SharePage.tsx`: `h-screen`/`min-h-screen` to `h-dvh`/`min-h-dvh`.
+- `frontend/src/index.css`: 16 px font size for inputs, selects and textareas under `@media (hover: none)`.
+- `frontend/src/layout/layout.test.tsx`, `frontend/src/layout/mobile.test.tsx`: class checks for the safe-area classes in `AppLayout` and `FullscreenPlayer`.
+
+Checks:
+- `scripts/check.sh`: green (backend checks green, frontend 38 files / 311 tests passed, build green). One run hit a pre-existing flaky timing failure in `library.test.tsx` (NewPlaylistDialog navigation), which passed on re-run and in isolation.
+- Built CSS contains `env(safe-area-inset-top)` and the `(hover:none)` media query.
+
+Acceptance criteria:
+- AppLayout/FullscreenPlayer start with a `safe-area-inset-top` element: met.
+- `<main>` and full-screen controls contain `safe-area-inset-bottom`: met.
+- `grep -rn "h-screen" frontend/src` finds nothing: met.
+- Existing swipe tests pass unchanged: met.
+- Built CSS contains `env(safe-area-inset-top)` and the hover-none rule: met (minified as `(hover:none)`).
+- `scripts/check.sh` green: met.
+
+Deviations/open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green (backend 555 passed, 1 deselected; frontend 38 files / 311 tests passed; build green), `grep -rn "h-screen" frontend/src` empty, built CSS contains `env(safe-area-inset-top)` and `@media (hover:none)`.
+- No findings. All acceptance criteria are met: `StatusBarInset` is the first child of `AppLayout` and `FullscreenPlayer`; `<main>` and the full-screen controls include `safe-area-inset-bottom`; the listed class changes match the task table; existing swipe tests are untouched and pass; index.html and manifest are unchanged.

@@ -19,7 +19,7 @@ export function AuthGate() {
 
   if (status.isPending || me.isPending) {
     return (
-      <div className="flex h-screen items-center justify-center">
+      <div className="flex h-dvh items-center justify-center">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-text-muted border-t-transparent" />
       </div>
     );
