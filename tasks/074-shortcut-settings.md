@@ -1,6 +1,6 @@
 # 074 Settings: API tokens and iOS shortcut instructions
 
-Status: open
+Status: in review
 Depends on: 058, 071, 073
 Milestone: M5
 
@@ -47,14 +47,14 @@ In the settings a user creates a token, copies it once, deletes old ones, and fi
 
 ## Acceptance criteria
 
-- [ ] Creating a token posts `{name}` to `/api/me/tokens`, shows the token once and refreshes the list; after leaving and reopening the
+- [x] Creating a token posts `{name}` to `/api/me/tokens`, shows the token once and refreshes the list; after leaving and reopening the
       page it is gone
-- [ ] Copy writes the token to the clipboard; without `navigator.clipboard` the text is selected and the fallback hint appears
-- [ ] The list shows "Never used" for `last_used_at: null`; delete asks first, then sends `DELETE /api/me/tokens/{id}`
-- [ ] The address input contains the current origin
-- [ ] All 7 steps are shown in EN and DE
-- [ ] The existing settings tests pass unchanged
-- [ ] `scripts/check.sh` green
+- [x] Copy writes the token to the clipboard; without `navigator.clipboard` the text is selected and the fallback hint appears
+- [x] The list shows "Never used" for `last_used_at: null`; delete asks first, then sends `DELETE /api/me/tokens/{id}`
+- [x] The address input contains the current origin
+- [x] All 7 steps are shown in EN and DE
+- [x] The existing settings tests pass unchanged
+- [x] `scripts/check.sh` green
 
 ## Manual check (human, after the merge, not part of "done")
 
@@ -74,7 +74,27 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+## Report
+
+- `frontend/src/settings/ShortcutSection.tsx` (new): API token form/list with one-time token display, copy behavior with fallback, confirm delete, shortcut address, and EN/DE instructions.
+- `frontend/src/settings/shortcut.test.tsx` (new): component tests for creating/copying/deleting tokens, address origin, token cache/state hygiene, and all instructions in EN and DE.
+- `frontend/src/settings/SettingsPage.tsx`: renders `ShortcutSection` as the last section.
+- `frontend/src/lib/types.ts`: adds `ApiToken` and `ApiTokenCreated`.
+- `frontend/src/i18n/errors.ts`: adds `token_not_found` in EN and DE.
+
+Checks:
+- `scripts/check.sh`: green, backend 555 passed (1 deselected), frontend 425 passed, build green.
+
+Acceptance criteria:
+- [x] Creating a token posts `{name}` to `/api/me/tokens`, shows the token once and refreshes the list; after leaving and reopening the page it is gone — verified in tests; token kept only in local component state.
+- [x] Copy writes the token to the clipboard; without `navigator.clipboard` the text is selected and the fallback hint appears — same behavior as `InvitesSection`.
+- [x] The list shows "Never used" for `last_used_at: null`; delete asks first, then sends `DELETE /api/me/tokens/{id}` — verified with `ConfirmDialog`.
+- [x] The address input contains the current origin — uses `window.location.origin`.
+- [x] All 7 steps are shown in EN and DE — exact texts in `<details><ol>`.
+- [x] The existing settings tests pass unchanged.
+- [x] `scripts/check.sh` green.
+
+Deviations: added small unspecified UI labels ("Token", "Address"/"Adresse", "No tokens yet."/"Noch keine Tokens.", dialog title "Delete token"/"Token löschen") via `defineMessages`. Used `"Address"`/"`Adresse`" as the label for the shortcut address input.
 
 ## Review
 

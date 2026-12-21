@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { formatRelative } from "../lib/format";
 import { DownloadsSection } from "../offline/DownloadsSection";
 import type { Me, SessionInfo, Theme } from "../lib/types";
+import { ShortcutSection } from "./ShortcutSection";
 import { Button } from "../ui/Button";
 import { describeUserAgent } from "./userAgent";
 
@@ -318,6 +319,8 @@ export function SettingsPage() {
           })}
         </ul>
       </section>
+
+      <ShortcutSection />
     </div>
   );
 }
