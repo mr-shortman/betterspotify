@@ -9,6 +9,7 @@ import { api } from "../lib/api";
 import { useConnection } from "../lib/connection";
 import { formatDuration } from "../lib/format";
 import type { PlaylistDetail, Track } from "../lib/types";
+import { matchesContext } from "../player/context";
 import { currentTrack, usePlayer } from "../player/store";
 import { DownloadButton } from "../offline/DownloadButton";
 import { useOffline } from "../offline/store";
@@ -69,6 +70,9 @@ export function PlaylistPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const playContext = usePlayer((state) => state.playContext);
   const toggleShuffle = usePlayer((state) => state.toggleShuffle);
+  const shuffle = usePlayer((state) => state.shuffle);
+  const context = usePlayer((state) => state.context);
+  const queueLength = usePlayer((state) => state.queue.length);
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
   const online = useConnection((state) => state.online);
   const available = useOffline((state) => state.available);
@@ -146,6 +150,14 @@ export function PlaylistPage() {
     toggleShuffle();
   }
 
+  const contextMatches = matchesContext(context, "playlist", playlistId) && queueLength > 0;
+  const shuffleActive = shuffle && contextMatches;
+
+  function onShuffle() {
+    if (contextMatches) toggleShuffle();
+    else shufflePlay();
+  }
+
   function playFromRow(_track: Track, index: number) {
     playContext(tracks, index, { type: "playlist", id: playlistId });
   }
@@ -191,8 +203,10 @@ export function PlaylistPage() {
             </Button>
             <Button
               variant="secondary"
+              aria-pressed={shuffleActive}
+              className={shuffleActive ? "text-accent" : ""}
               disabled={!tracks.some(isTrackPlayable)}
-              onClick={shufflePlay}
+              onClick={onShuffle}
             >
               <Shuffle size={16} aria-hidden="true" />
               {t("shuffle")}

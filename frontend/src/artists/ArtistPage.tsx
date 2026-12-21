@@ -9,6 +9,7 @@ import { api } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import type { ArtistDetail, Track } from "../lib/types";
 import { AlbumCard } from "../albums/AlbumCard";
+import { matchesContext } from "../player/context";
 import { currentTrack, usePlayer } from "../player/store";
 import { Button, IconButton } from "../ui/Button";
 import { Menu, type MenuItem } from "../ui/Menu";
@@ -60,6 +61,9 @@ export function ArtistPage() {
   const [mergeOpen, setMergeOpen] = useState(false);
   const playContext = usePlayer((state) => state.playContext);
   const toggleShuffle = usePlayer((state) => state.toggleShuffle);
+  const shuffle = usePlayer((state) => state.shuffle);
+  const context = usePlayer((state) => state.context);
+  const queueLength = usePlayer((state) => state.queue.length);
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
 
   const detailQuery = useQuery({
@@ -106,6 +110,14 @@ export function ArtistPage() {
     toggleShuffle();
   }
 
+  const contextMatches = matchesContext(context, "artist", artistId) && queueLength > 0;
+  const shuffleActive = shuffle && contextMatches;
+
+  function onShuffle() {
+    if (contextMatches) toggleShuffle();
+    else shufflePlay();
+  }
+
   function playFromRow(_track: Track, index: number) {
     playContext(tracks, index, { type: "artist", id: artistId });
   }
@@ -141,8 +153,10 @@ export function ArtistPage() {
             </Button>
             <Button
               variant="secondary"
+              aria-pressed={shuffleActive}
+              className={shuffleActive ? "text-accent" : ""}
               disabled={!tracks.some((track) => track.status === "ready")}
-              onClick={shufflePlay}
+              onClick={onShuffle}
             >
               <Shuffle size={16} aria-hidden="true" />
               {t("shuffle")}
