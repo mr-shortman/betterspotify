@@ -1,6 +1,7 @@
 # Spec: betterspotify, self-hosted music streaming with YouTube as the source
 
-**Version:** v1.1 · 2026-12-21 (v1.1 adds the Spotify playlist import, §3.6, and "Replace source", §3.7). All open
+**Version:** v1.2 · 2026-12-21 (v1.1 added the Spotify playlist import, §3.6, and "Replace source", §3.7; v1.2 adds the
+phone work: iOS playback, connection loss, offline music, §5.1, and the iOS shortcut, §3.8). All open
 questions are resolved (see §11). Where this spec and a task file disagree, the task file wins for that task; report the
 conflict in the task report.
 
@@ -224,6 +225,19 @@ the track is `downloading`/`processing` (`track_busy`) and when another track al
 Old queued job items of the track are skipped and its old failed items lose their `track_id`, so neither downloads the
 old video again. Stored Spotify matches that pointed to the old video now point to the new one.
 
+### 3.8 iOS shortcut
+
+iOS has no share target for PWAs. Instead, an Apple Shortcut in the share sheet sends the YouTube link to
+`POST /api/shortcut/import`. It authenticates with a personal **API token** that the user creates in the settings:
+
+- A token belongs to one user, has a name (1–50 characters) and is shown exactly once, right after it is created. The
+  database stores only its HMAC, like session ids (§8). Tokens do not expire; the user deletes them in the settings.
+  Changing the password does not delete them.
+- A token is valid **only** for `POST /api/shortcut/import`; every other endpoint still needs the session cookie.
+- A link to a video (also with a list parameter) imports the video, a link to a playlist imports the playlist, exactly as
+  `POST /api/import` does. Spotify links are not supported here (they need the review page).
+- The settings page shows step-by-step instructions for building the shortcut (EN + DE).
+
 ---
 
 ## 4. Library and data model
@@ -265,7 +279,8 @@ Paths in the database are relative to `DATA_DIR` (`audio/ab/abc…m4a`). `better
 ## 5. Playback
 
 - **Streaming:** `GET /api/tracks/{id}/stream` with HTTP range support (seeking) and
-  `Cache-Control: private, max-age=31536000, immutable` (a file never changes for a given track). Auth by session cookie.
+  `Cache-Control: private, max-age=31536000, immutable`. The client adds `?v={youtube_id}`, because "Replace source"
+  (§3.7) changes the file of a track; the server ignores the parameter. Auth by session cookie.
 - **Player functions:** play/pause, previous/next, seek, volume, shuffle, repeat (off / all / one), queue ("Play next",
   "Add to queue", reorder by drag & drop, remove).
 - **Previous:** more than 3 s into the track → restart it; otherwise go to the previous track.
@@ -278,8 +293,16 @@ Paths in the database are relative to `DATA_DIR` (`audio/ab/abc…m4a`). `better
   current track.
 - **Preload the next track** when the current one is ~80 % through (second `<audio>` element with `preload="auto"`), so the
   gap between tracks is short. True gapless is out of scope (§10).
+  **On iOS** there is only one `<audio>` element and no preload: iOS allows `play()` without a tap only on an element that
+  was started by a tap before, so a second element would stop the music at the first track change.
+- **Pause from outside:** when the system pauses the element (phone call, unplugged headphones, another app), the player
+  shows "paused"; when the system resumes it, "playing".
+- **Connection loss:** when a track fails to load, the client probes `GET /api/health`. Server not reachable → stay on the
+  track and position, show "Waiting for connection…" and continue there once the server answers again. Server reachable →
+  the track is broken: skip to the next one, and stop after 3 broken tracks in a row.
 - **Media Session API:** title, artist and cover (120 and 600 px) on the lock screen and in the notification;
-  play/pause/previous/next/seekto handlers so hardware and headphone buttons work.
+  play/pause/previous/next/seekto handlers so hardware and headphone buttons work. ±10 s handlers everywhere except on
+  iOS, where they would replace the previous/next buttons on the lock screen.
 - **Volume normalization** (user setting, on by default): louder tracks are turned down through `audio.volume`:
   `effective = user_volume × 10^(min(gain_db, 0) / 20)`. Quieter tracks are not boosted (`volume` max 1.0).
   ⚠️ On iOS `audio.volume` is read-only, so normalization has no effect there. Web Audio is deliberately not used because
@@ -290,6 +313,30 @@ Paths in the database are relative to `DATA_DIR` (`audio/ab/abc…m4a`). `better
   `updated_at` is ignored). Playback never starts automatically; the restored track is paused at the saved position.
 - **Keyboard shortcuts (desktop):** Space (play/pause), ←/→ (±10 s), Shift+←/→ (previous/next track), `/` (focus
   search). Ignored while focus is in an input, textarea or contenteditable.
+
+### 5.1 Offline music
+
+Playlists and "Liked songs" can be downloaded to a device and play there without a connection.
+
+- **What:** a "Download" switch per playlist (own, followed or shared) and for Liked songs. No single tracks or albums. The
+  switch belongs to the device, not to the account.
+- **Sync:** a download is a live copy: tracks added later are downloaded, removed tracks are deleted from the device
+  (unless another downloaded list contains them). The sync runs while the app is open: at app start, when the app becomes
+  visible again, when the connection comes back, and when the list changes on its open page. One file at a time. There is
+  no download in the background (iOS does not offer it to web apps).
+- **Storage:** Cache Storage, one file per YouTube id. No size limit in the app; the settings show the used space and a
+  "Delete all downloads" button. When the device is full, the sync stops with a message; what is already stored stays. The
+  browser is asked for persistent storage (`navigator.storage.persist()`) at the first download. If the system deletes
+  files anyway, the next sync downloads them again.
+- **Playback:** a downloaded track always plays from the device, also online. Without a connection, tracks that are not
+  downloaded are greyed out, "Play" queues only downloaded tracks, and next/end-of-track skips over tracks that are not
+  downloaded; if none is left, the player waits for the connection (§5).
+- **Pages without a connection:** the service worker keeps the last answer of the user, playlist and like requests
+  (§6.4), so the library's playlist and liked tabs and downloaded playlists open. Other pages show a "no connection"
+  error. Changes (likes, edits, imports) need the connection.
+- **Plays without a connection are not counted** in the history.
+- **Accounts:** logging out keeps the downloads and deletes the stored API answers. When a different user logs in on the
+  device, the downloads are deleted.
 
 ---
 
@@ -305,6 +352,12 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
   swiping it up opens the full-screen player (large cover, seek bar, controls, shuffle/repeat, queue); swiping down or the
   close button closes it. A slim top bar shows the app name and a profile button (Settings, Admin for admins, Log out).
 - Dark theme by default, light theme optional (user setting). Accent color green.
+- **Touch devices** (`hover: none`): one tap on a track row plays it (with a mouse: double click or the play button). Below
+  768 px the track list hides the number, album and added columns.
+- **Safe areas:** the installed app draws under the status bar and the home indicator (`viewport-fit=cover`), so the
+  layout, the full-screen player, the queue and toasts keep the `safe-area-inset` distances. The area behind the status
+  bar is always dark, because iOS draws white status text there.
+- Without a connection to the server a slim banner says so.
 
 ### 6.2 Areas
 
@@ -318,7 +371,7 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
 | **Import** | Large input for YouTube **and Spotify playlist** links (also: Ctrl+V anywhere in the app outside text fields opens import with the pasted link), preview, "Upload Spotify CSV" button, list of own Spotify imports (status, progress, open, delete), queue with live progress, history of own imports with errors and retry |
 | **Spotify review** (`/import/spotify/:id`) | Header with cover, name, search progress, truncation hint; filter "All" / "Needs attention" (no selection or score < 80); per Spotify track: title, artists, album, duration, the selected candidate with score label; expand to see all candidates with score breakdown, open on YouTube, pick one or "Don't import", search again with an editable query, paste a YouTube link; "Import N tracks" button (disabled while searching), delete |
 | **Track context menu** | Play next, add to queue, add to playlist, like/unlike, edit metadata, replace source (§3.7), go to artist/album, open on YouTube, delete (if allowed) |
-| **Settings** | Password, volume normalization on/off, theme, language, active sessions (revoke) |
+| **Settings** | Password, volume normalization on/off, theme, language, active sessions (revoke), downloads on this device (§5.1), API tokens and instructions for the iOS shortcut (§3.8) |
 | **Admin** | Users (role, delete) and invites (create, copy link, revoke), storage usage, jobs of all users, yt-dlp version and update, cookies.txt, server config (read only), last backup |
 
 **"Haven't heard in a while"** (per user): tracks the user played at least 3 times or liked, whose last play by that user
@@ -341,11 +394,14 @@ dates with `Intl.DateTimeFormat` in the UI language. Code, comments, logs, API m
 
 - Web app manifest (name "betterspotify", dark theme color), icons (192, 512, maskable 512, apple-touch-icon) and a
   service worker (vite-plugin-pwa, Workbox `generateSW`), so the app is installable and the app shell starts offline.
-  `/api/*` is never cached by the service worker (network only).
+- **Runtime caching** (`frontend/pwaCaching.ts`): `/offline/audio/{youtube_id}.m4a` is served only from the download cache,
+  with range support (§5.1; the path does not exist on the server); covers stale-while-revalidate; the GET answers of
+  `/api/auth/me`, `/api/auth/status`, `/api/playlists`, `/api/playlists/{id}` and `/api/likes` network first (5 s
+  timeout), cache only without a connection. Everything else under `/api/*` is network only.
 - **HTTPS is required:** service worker and installation only work over HTTPS (exception: localhost). See §8.
 - **Share target (Android):** "Share → betterspotify" from the YouTube app opens `/share?title=…&text=…&url=…` (GET).
   The page takes the first YouTube URL found in `url`, then `text`, then `title`, and opens the import dialog with it.
-  iOS has no share target for PWAs; there it stays copy & paste.
+  iOS has no share target for PWAs; there it is copy & paste or the shortcut (§3.8).
 
 ---
 
@@ -373,7 +429,7 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `config.py`, `db.py`, `errors.py`, `logging_setup.py`, `migrate.py`, `paths.py` | Infrastructure (skeleton) |
 | `models.py` | ORM models (appendix A), `utcnow()` |
 | `schemas.py` | Shared Pydantic output models (`UserRef`, `TrackOut`, …) and the `UtcDateTime` type |
-| `security.py` | Password hashing, sessions, `current_user` / `require_admin` dependencies |
+| `security.py` | Password hashing, sessions, `current_user` / `require_admin` dependencies, API tokens (`token_user`) |
 | `ratelimit.py`, `middleware.py` | Login rate limit, Origin check |
 | `youtube_url.py` | Parse/normalize YouTube links |
 | `metadata.py` | Metadata heuristic |
@@ -389,7 +445,7 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `events.py` | In-process event bus for SSE |
 | `playlists.py` | Playlist permission rules and track ordering |
 | `ytdlp_admin.py`, `scheduler.py`, `backup.py`, `home.py` | yt-dlp update/restart, daily background loops, backups, home rows |
-| `api/*.py` | One router per area (auth, imports, spotify_imports, events, tracks, covers, artists, albums, search, playlists, likes, history, player_state, me, invites, users, admin, home) |
+| `api/*.py` | One router per area (auth, imports, spotify_imports, events, tracks, covers, artists, albums, search, playlists, likes, history, player_state, me, tokens, shortcut, invites, users, admin, home) |
 
 ### 7.2 Frontend structure (`frontend/src/`)
 
@@ -402,6 +458,8 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `layout/` | App layout, sidebar, mobile tab bar |
 | `player/` | Zustand store, audio engine, player bar, full-screen player, queue panel, media session, shortcuts, persistence |
 | `events/` | `useServerEvents` (EventSource → query invalidation) |
+| `offline/` | Downloads on the device: files, store, sync, download switch, settings section (§5.1) |
+| `lib/connection.ts`, `lib/platform.ts` | Is the server reachable (probe `/api/health`); iOS and touch detection |
 | `import/`, `tracks/`, `library/`, `playlists/`, `artists/`, `albums/`, `search/`, `home/`, `settings/`, `admin/` | Feature pages and components |
 | `routes.tsx` | Route table |
 
@@ -440,7 +498,9 @@ Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, 
   Tailscale the IP comes from `X-Forwarded-For`, uvicorn runs with `proxy_headers`). Exceeded → 429 `rate_limited`.
 - **CSRF:** SameSite=Lax plus an Origin check: every request with a method other than GET/HEAD/OPTIONS must carry an
   `Origin` header equal to the origin of `PUBLIC_URL`, otherwise 403 `bad_origin`. (Requests without Origin are refused
-  too.)
+  too.) Only exception: `POST /api/shortcut/import`, which ignores cookies and accepts only an `Authorization` header.
+- **API tokens** (§3.8): `bs_` + 32 random bytes URL-safe, sent as `Authorization: Bearer …`; the database stores only
+  `HMAC-SHA256(SESSION_SECRET, token)`.
 - All API, stream and cover endpoints require login, except `GET /api/health`, `GET /api/auth/status`,
   `POST /api/auth/setup`, `POST /api/auth/login`, `GET /api/auth/invite/{token}`, `POST /api/auth/register`.
 - **Backup:** daily SQLite snapshot (`VACUUM INTO`) to `/data/backups/betterspotify-YYYY-MM-DD.db`; the 7 newest are kept.
@@ -474,11 +534,15 @@ admin area (storage, yt-dlp update, cookies); backups, home page rows; settings.
 **M4: Spotify playlists**: Spotify playlist import by link or CSV, YouTube matching with scores, review page, confirm
 into a new playlist; replace the YouTube source of a track.
 
+**M5: Phones**: iOS playback fixes, connection loss, safe areas, touch track list; offline playlists and liked songs;
+API tokens and iOS shortcut.
+
 ---
 
 ## 10. Later (out of scope)
 
-Offline mode (playlists in Cache Storage) · true gapless and crossfade · iOS shortcut "Send link to betterspotify" ·
+True gapless and crossfade · volume normalization on iOS (needs a second, quieter file per loud track) · counting plays
+made offline · downloading single tracks and albums · native apps (Capacitor) ·
 lyrics (LRCLIB) · splitting long mixes by chapters · subscribing to YouTube playlists · "Continue on another device" ·
 MusicBrainz enrichment · per-user statistics · Subsonic API.
 
@@ -520,6 +584,12 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 28 | Spotify scope | Playlists only (no albums, artists, single tracks); max 500 tracks like YouTube playlists; no re-sync later |
 | 29 | Spotify metadata | New tracks from a Spotify import take title, first artist, album and year from Spotify (`needs_metadata = false`) |
 | 30 | Remembered matches | Confirmed picks are stored per Spotify track id and reused without a search while the library track exists |
+| 31 | iPhone support | Improve the PWA; no native app (free signing expires every 7 days, a developer account costs 99 $/year) |
+| 32 | Offline scope | Playlists and Liked songs by switch, kept in sync; no automatic downloads, no single tracks or albums |
+| 33 | Offline storage limit | None; show usage, stop with a message when the device is full |
+| 34 | Normalization on iOS | Not now (doubles the storage of loud tracks) |
+| 35 | Sharing on iOS | Apple Shortcut with a personal API token that can only import |
+| 36 | Downloads at logout | Stay on the device; deleted when a different user logs in |
 
 ---
 
@@ -537,6 +607,10 @@ days) · `used_by` int FK → users (set null) null · `used_at` datetime null
 
 **sessions**: `id` text PK (HMAC hex) · `user_id` int FK → users (cascade) not null · `created_at` · `last_seen_at` ·
 `expires_at` · `user_agent` text null (max 300 chars)
+
+**api_tokens** (migration 0003): `id` int PK · `user_id` int FK → users (cascade) not null · `name` text not null (1–50
+chars) · `token_hash` text not null unique (HMAC hex) · `created_at` datetime not null · `last_used_at` datetime null ·
+index on `user_id`
 
 **artists**: `id` int PK · `name` text not null · `name_normalized` text not null unique
 
@@ -678,6 +752,15 @@ Validation failures of username/password: 422 `invalid_username` / `password_too
 | POST `/api/me/password` | auth | `{current_password, new_password}` | 204; 403 `wrong_password`; other sessions deleted |
 | GET `/api/me/sessions` | auth | | `[{id, user_agent, created_at, last_seen_at, current: bool}]` newest first |
 | DELETE `/api/me/sessions/{id}` | auth | | 204; 404 `session_not_found` (also for other users' sessions) |
+
+### API tokens and shortcut (`api/tokens.py`, `api/shortcut.py`)
+
+| Method & path | Access | Body | Response |
+|---|---|---|---|
+| GET `/api/me/tokens` | auth | | `[ApiToken]` own, newest first; `ApiToken` = `{id, name, created_at, last_used_at: str\|null}` |
+| POST `/api/me/tokens` | auth | `{name}` | 201 `ApiToken + {token}` (the only time the token is readable) |
+| DELETE `/api/me/tokens/{id}` | auth | | 204; 404 `token_not_found` (also for other users' tokens) |
+| POST `/api/shortcut/import` | API token (no cookie, no Origin needed) | `{url}` (a link, or text that contains one) | 201 `{title, kind: "video"\|"playlist", already_in_library: bool}`; 401 `not_authenticated`; else like POST `/api/import` |
 
 ### Invites and users (`api/invites.py`, `api/users.py`)
 
@@ -864,7 +947,7 @@ stats = {tracks: {total, ready, failed, pending}, users: int,
 | `invite_invalid` | 404 | Unknown, used or expired invite |
 | `last_admin` | 409 | Would leave no admin |
 | `cannot_delete_self` | 409 | |
-| `user_not_found`, `session_not_found`, `track_not_found`, `artist_not_found`, `album_not_found`, `playlist_not_found`, `job_not_found`, `cover_not_found` | 404 | |
+| `user_not_found`, `session_not_found`, `track_not_found`, `artist_not_found`, `album_not_found`, `playlist_not_found`, `job_not_found`, `cover_not_found`, `token_not_found` | 404 | |
 | `invalid_url` | 400 | Not a URL |
 | `unsupported_url` | 400 | URL is not a supported YouTube link |
 | `nothing_to_retry` | 409 | Job has no failed items |

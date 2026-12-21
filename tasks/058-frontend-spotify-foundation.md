@@ -1,7 +1,7 @@
 # 058 Frontend: Spotify types, error texts, link detection, server events
 
 Status: open
-Depends on: 056, 057
+Depends on: 056, 057, 065
 Milestone: M4
 
 ## Goal
