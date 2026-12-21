@@ -1,6 +1,6 @@
 # 083 SoundCloud single-track import
 
-Status: in review
+Status: done
 Depends on: 081
 Milestone: M6
 
@@ -114,3 +114,7 @@ Checks: scripts/check.sh green, backend 582 passed (1 deselected), frontend 432 
   worker calls `download(youtube_id)` (not `download_url`) and marks the track ready. Fixed by clearing
   `track.soundcloud_url` in `replace_track_source` and adding `test_replacing_soundcloud_source_with_youtube_clears_soundcloud_url`
   in `backend/tests/test_import_jobs.py`.
+
+### Round 2 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 612 passed (1 deselected), frontend 447 passed, build green
+No findings. Round 1 finding verified fixed in `api/tracks.py` and covered by `test_replacing_soundcloud_source_with_youtube_clears_soundcloud_url`.
