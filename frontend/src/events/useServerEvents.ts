@@ -31,7 +31,7 @@ export function useServerEvents() {
         void queryClient.invalidateQueries({
           predicate: (query) =>
             keysToInvalidate.some((prefix) => matchesPrefix(query.queryKey, prefix)),
-          refetchType: "none",
+          refetchType: "active",
         });
       }, BATCH_MS);
     }
