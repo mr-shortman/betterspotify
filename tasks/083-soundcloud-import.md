@@ -1,6 +1,6 @@
 # 083 SoundCloud single-track import
 
-Status: in review
+Status: rework
 Depends on: 081
 Milestone: M6
 
@@ -99,4 +99,12 @@ Deviations / notes:
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 582 passed (1 deselected), frontend 432 passed, build green
+- [ ] `backend/src/betterspotify/api/tracks.py:373` `replace_track_source`: replacing the source of an imported SoundCloud
+  track with a YouTube URL updates `track.youtube_id` but leaves `track.soundcloud_url` set. The worker (`worker.py:200`)
+  then calls `download_url(track.soundcloud_url, ...)` and downloads the old SoundCloud audio under the new YouTube id
+  instead of the new YouTube video. Expected: replacing a track's source clears `soundcloud_url` (`track.soundcloud_url =
+  None`), while replacing with a SoundCloud URL remains unsupported. Add a test: import a SoundCloud track, POST
+  `/api/tracks/{id}/source` with a YouTube video URL, assert the response/track has `soundcloud_url is None` and the
+  worker calls `download(youtube_id)` (not `download_url`) and marks the track ready.
