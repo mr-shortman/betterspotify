@@ -5,6 +5,7 @@ import { Navigate, useNavigate } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
+import { clearApiCache } from "../lib/apiCache";
 import type { Me } from "../lib/types";
 import { useAuthStatus } from "./useMe";
 
@@ -39,7 +40,8 @@ export function SetupPage() {
   const setup = useMutation({
     mutationFn: (credentials: { username: string; password: string }) =>
       api.post<Me>("/api/auth/setup", credentials),
-    onSuccess: (user) => {
+    onSuccess: async (user) => {
+      await clearApiCache();
       queryClient.setQueryData(["me"], user);
       queryClient.setQueryData(["auth-status"], { setup_required: false });
       navigate("/");

@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../auth/useMe";
 import { defineMessages, useT } from "../i18n";
 import { api } from "../lib/api";
+import { clearApiCache } from "../lib/apiCache";
 import { IconButton } from "../ui/Button";
 import { Menu, type MenuItem } from "../ui/Menu";
 
@@ -39,6 +40,7 @@ export function MobileTopBar() {
     setLoggingOut(true);
     try {
       await api.post("/api/auth/logout");
+      await clearApiCache();
       queryClient.clear();
       navigate("/login", { replace: true });
     } finally {

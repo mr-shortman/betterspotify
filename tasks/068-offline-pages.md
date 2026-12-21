@@ -1,6 +1,6 @@
 # 068 Library pages without a connection: service worker cache
 
-Status: open
+Status: done
 Depends on: 066
 Milestone: M5
 
@@ -76,17 +76,17 @@ and covers show their last state. When the connection returns, everything on scr
 
 ## Acceptance criteria
 
-- [ ] The third `urlPattern` matches `/api/playlists`, `/api/playlists/3`, `/api/likes`, `/api/auth/me`, `/api/auth/status`; not
+- [x] The third `urlPattern` matches `/api/playlists`, `/api/playlists/3`, `/api/likes`, `/api/auth/me`, `/api/auth/status`; not
       `/api/playlists/3/cover`, `/api/tracks`, `/api/tracks/1/stream`, `/api/health`, `/api/events`, `/api/player-state`
-- [ ] `fetchDidSucceed` throws for 502 and returns the response for 200, 401 and 404
-- [ ] `pnpm build` → `dist/sw.js` contains `bs-offline-audio`, `bs-covers`, `bs-api`, `RangeRequestsPlugin`, and still the
+- [x] `fetchDidSucceed` throws for 502 and returns the response for 200, 401 and 404
+- [x] `pnpm build` → `dist/sw.js` contains `bs-offline-audio`, `bs-covers`, `bs-api`, `RangeRequestsPlugin`, and still the
       `/^\/api\//` denylist
-- [ ] With `navigator.onLine` false a query with the app's default options calls `fetch`
-- [ ] Offline → online: all queries are invalidated once
-- [ ] `GET /api/auth/me` fails without cached data → the message and "Try again" are shown (EN and DE); the button loads the
+- [x] With `navigator.onLine` false a query with the app's default options calls `fetch`
+- [x] Offline → online: all queries are invalidated once
+- [x] `GET /api/auth/me` fails without cached data → the message and "Try again" are shown (EN and DE); the button loads the
       app once the request works
-- [ ] Logout and login call `caches.delete("bs-api")` (stubbed `caches`); without `caches` both still work
-- [ ] `scripts/check.sh` green
+- [x] Logout and login call `caches.delete("bs-api")` (stubbed `caches`); without `caches` both still work
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -101,8 +101,32 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+### Changed files
+
+- `frontend/pwaCaching.ts`: new Workbox runtime caching config for offline audio, covers and the cached API routes with 502/503/504 treated as offline.
+- `frontend/vite.config.ts`: imports `pwaCaching` and sets `workbox.runtimeCaching`.
+- `frontend/src/lib/apiCache.ts`: new `clearApiCache()` that deletes the `bs-api` Cache Storage entry and never rejects.
+- `frontend/src/App.tsx`: exports `queryDefaults` with `networkMode: "always"` for queries and mutations and uses it for the app query client.
+- `frontend/src/layout/AppLayout.tsx`: invalidates all queries on an offline → online transition.
+- `frontend/src/auth/AuthGate.tsx`: shows the offline message and a Try again / Erneut versuchen button that refetches `me` and `auth-status` when `me` failed without data.
+- `frontend/src/layout/MobileTopBar.tsx`, `frontend/src/layout/Sidebar.tsx`: clear the API cache before `queryClient.clear()` on logout.
+- `frontend/src/auth/LoginPage.tsx`, `frontend/src/auth/SetupPage.tsx`, `frontend/src/auth/RegisterPage.tsx`: clear the API cache first in the success handlers.
+- `frontend/src/lib/offlinePages.test.tsx`: new tests for the URL pattern, 502 handling, `networkMode`, reconnect invalidation, offline AuthGate retry in EN/DE and cache clearing on logout/login with and without `caches`.
+
+### Checks
+
+- `scripts/check.sh`: green, backend 555 passed (1 deselected), frontend 324 passed, `pnpm build` green; `dist/sw.js` contains `bs-offline-audio`, `bs-covers`, `bs-api`, `RangeRequestsPlugin` and the `/^\/api\//` denylist.
+
+### Acceptance criteria
+
+- All acceptance criteria met and checked off above.
+
+### Deviations and open questions
+
+- None. Vite prints a non-fatal warning that `vite.config.ts` imports `./pwaCaching` without a file extension; the config works and the build is green.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green (backend 555 passed, frontend 337 passed, typecheck and build green); `dist/sw.js` contains `bs-offline-audio`, `bs-covers`, `bs-api`, `RangeRequestsPlugin` and the `/^\/api\//` denylist. All acceptance criteria met, no findings.
+
