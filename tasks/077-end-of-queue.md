@@ -1,6 +1,6 @@
 # 077 End-of-queue: next always advances, natural end stops cleanly
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -85,4 +85,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 557 passed / 1 deselected, frontend 435 passed
+No findings.
