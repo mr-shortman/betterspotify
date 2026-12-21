@@ -2,7 +2,14 @@ from typing import Literal
 
 import pytest
 
-from betterspotify.youtube_url import UrlError, YoutubeRef, parse_youtube_url, resolve_mode, split_lines
+from betterspotify.youtube_url import (
+    UrlError,
+    YoutubeRef,
+    find_youtube_url,
+    parse_youtube_url,
+    resolve_mode,
+    split_lines,
+)
 
 PLAYLIST_ID = "PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG"
 
@@ -116,3 +123,30 @@ def test_resolve_mode_same_kind_keeps_ref(ref: YoutubeRef, mode: Literal["video"
 
 def test_split_lines() -> None:
     assert split_lines("a\n\n  b \na\r\n") == ["a", "b"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Look at this: https://youtu.be/dQw4w9WgXcQ.",
+            "https://youtu.be/dQw4w9WgXcQ",
+        ),
+        (
+            "Watch (https://music.youtube.com/watch?v=dQw4w9WgXcQ)",
+            "https://music.youtube.com/watch?v=dQw4w9WgXcQ",
+        ),
+        (
+            "https://example.com then https://youtu.be/dQw4w9WgXcQ,",
+            "https://youtu.be/dQw4w9WgXcQ",
+        ),
+        (
+            "See https://example.com/a and more",
+            "See https://example.com/a and more",
+        ),
+        ("  no link here  ", "no link here"),
+        ("", ""),
+    ],
+)
+def test_find_youtube_url(text: str, expected: str) -> None:
+    assert find_youtube_url(text) == expected

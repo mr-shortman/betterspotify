@@ -11,6 +11,7 @@ VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 PLAYLIST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{10,64}$")
 ALLOWED_HOSTS = frozenset({"youtube.com", "music.youtube.com", "youtu.be", "youtube-nocookie.com"})
 VIDEO_PATH_PREFIXES = ("/shorts/", "/live/", "/embed/")
+_YOUTUBE_URL_RE = re.compile(r"https?://\S*(?:youtube\.com|youtu\.be)\S*")
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,15 @@ def parse_youtube_url(text: str) -> YoutubeRef:
         raise UrlError("unsupported_url", "Unsupported URL")
 
     raise UrlError("unsupported_url", "Unsupported URL")
+
+
+def find_youtube_url(text: str) -> str:
+    """The first YouTube URL in free text, without trailing `.,)` (same rule as `extractYoutubeUrl` in
+    the frontend); without one the stripped text, so `parse_youtube_url` decides."""
+    match = _YOUTUBE_URL_RE.search(text)
+    if match is None:
+        return text.strip()
+    return re.sub(r"[.,)]+$", "", match.group(0))
 
 
 def resolve_mode(ref: YoutubeRef, mode: Literal["video", "playlist"] | None) -> YoutubeRef:

@@ -10,6 +10,9 @@ from betterspotify.errors import error_body
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# The shortcut endpoint ignores cookies and authenticates with an API token, so a foreign page cannot
+# send it as the user; the iOS shortcut sends no Origin header.
+_TOKEN_PATHS = frozenset({"/api/shortcut/import"})
 
 
 def origin_of(url: str) -> str:
@@ -33,7 +36,7 @@ class OriginCheckMiddleware:
         if scope["type"] == "http":
             method = scope["method"]
             path = scope["path"]
-            if path.startswith("/api/") and method not in _SAFE_METHODS:
+            if path.startswith("/api/") and method not in _SAFE_METHODS and path not in _TOKEN_PATHS:
                 origin = Headers(scope=scope).get("origin")
                 if origin != self.allowed_origin:
                     response = JSONResponse(
