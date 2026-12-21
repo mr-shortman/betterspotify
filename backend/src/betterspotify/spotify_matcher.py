@@ -10,13 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from betterspotify.downloader import Downloader
-from betterspotify.events import Event, EventPublisher
+from betterspotify.events import EventPublisher
 from betterspotify.models import SpotifyImport, SpotifyImportTrack
 from betterspotify.spotify_import import (
-    import_out,
+    publish_spotify_events,
     refresh_spotify_import,
     search_candidates,
-    track_out,
 )
 
 logger = logging.getLogger(__name__)
@@ -114,26 +113,4 @@ class SpotifyMatcher:
                 row.error_code = "unknown_error"
                 refresh_spotify_import(imp)
                 db.commit()
-            self._publish_track(db, imp, row)
-            self._publish_import(imp)
-
-    def _publish_track(self, db: Session, imp: SpotifyImport, row: SpotifyImportTrack) -> None:
-        self._events.publish(
-            Event(
-                type="spotify_import_track",
-                data={
-                    "import_id": imp.id,
-                    "track": track_out(db, row).model_dump(mode="json"),
-                },
-                user_id=imp.user_id,
-            )
-        )
-
-    def _publish_import(self, imp: SpotifyImport) -> None:
-        self._events.publish(
-            Event(
-                type="spotify_import",
-                data=import_out(imp).model_dump(mode="json"),
-                user_id=imp.user_id,
-            )
-        )
+            publish_spotify_events(self._events, db, imp, row)

@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 
 from betterspotify.downloader import Downloader, DownloadError, VideoInfo
 from betterspotify.errors import AppError
+from betterspotify.events import Event, EventPublisher
+from betterspotify.importer import PreviewCache, get_video_info
 from betterspotify.matching import (
     AUTO_SELECT_SCORE,
     KNOWN_SCORE,
@@ -27,6 +29,7 @@ from betterspotify.models import (
 )
 from betterspotify.schemas import ApiModel, UtcDateTime
 from betterspotify.spotify import SpotifyError, SpotifyPlaylist
+from betterspotify.youtube_url import UrlError, parse_youtube_url
 
 CandidateSource = Literal["search", "known", "link"]
 
@@ -314,5 +317,83 @@ def search_candidates(
         row.selected_youtube_id = None
 
 
+def get_own_track(imp: SpotifyImport, track_id: int) -> SpotifyImportTrack:
+    for row in imp.tracks:
+        if row.id == track_id:
+            return row
+    raise AppError(404, "spotify_import_not_found", "Spotify import not found")
+
+
+def select_candidate(row: SpotifyImportTrack, youtube_id: str | None) -> None:
+    if youtube_id is None:
+        row.selected_youtube_id = None
+        return
+    if not any(item.get("youtube_id") == youtube_id for item in row.candidates):
+        raise AppError(400, "not_a_candidate", "The video is not a candidate of this track")
+    row.selected_youtube_id = youtube_id
+
+
+def add_link_candidate(
+    db: Session,
+    downloader: Downloader,
+    cache: PreviewCache,
+    row: SpotifyImportTrack,
+    url: str,
+) -> None:
+    try:
+        ref = parse_youtube_url(url)
+    except UrlError as exc:
+        raise AppError(400, exc.code, str(exc)) from exc
+    if ref.kind == "playlist":
+        raise AppError(400, "unsupported_url", "Not a single YouTube video link")
+    if ref.video_id is None:
+        raise AppError(400, "unsupported_url", "Not a single YouTube video link")
+    try:
+        info = get_video_info(downloader, cache, ref.video_id)
+    except DownloadError as exc:
+        raise AppError(422, exc.code, exc.detail) from exc
+    candidate = candidate_dict(info, row, "link")
+    kept = [item for item in row.candidates if item.get("youtube_id") != info.youtube_id]
+    kept.append(candidate)
+    kept.sort(key=lambda item: item.get("score", 0), reverse=True)
+    row.candidates = kept
+    row.selected_youtube_id = info.youtube_id
+    row.search_status = "done"
+    row.error_code = None
+
+
+def publish_spotify_events(
+    events: EventPublisher,
+    db: Session,
+    imp: SpotifyImport,
+    row: SpotifyImportTrack,
+) -> None:
+    events.publish(
+        Event(
+            type="spotify_import_track",
+            data={
+                "import_id": imp.id,
+                "track": track_out(db, row).model_dump(mode="json"),
+            },
+            user_id=imp.user_id,
+        )
+    )
+    events.publish(
+        Event(
+            type="spotify_import",
+            data=import_out(imp).model_dump(mode="json"),
+            user_id=imp.user_id,
+        )
+    )
+
+
 class SpotifyImportLinkRequest(BaseModel):
     url: str
+
+
+class SpotifyTrackSelectRequest(BaseModel):
+    selected_youtube_id: str | None
+
+
+class SpotifyTrackSearchRequest(BaseModel):
+    query: str | None = None
