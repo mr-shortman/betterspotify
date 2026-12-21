@@ -1,6 +1,6 @@
 # 064 Connection state: wait for the server instead of skipping through the queue
 
-Status: in review
+Status: done
 Depends on: 063
 Milestone: M5
 
@@ -129,4 +129,7 @@ Deviations: none. The timeout probe also races a timeout promise in addition to 
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 522 passed (1 deselected), frontend 309 passed
+
+No findings. All acceptance criteria are met and proven by tests; no SPEC/AGENTS.md violations found.
