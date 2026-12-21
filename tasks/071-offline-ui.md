@@ -1,6 +1,6 @@
 # 071 Offline downloads: switch, settings section
 
-Status: in review
+Status: done
 Depends on: 070
 Milestone: M5
 
@@ -99,4 +99,7 @@ Notes:
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 417 passed, build green
+No findings.
+
