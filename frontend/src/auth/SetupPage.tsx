@@ -57,7 +57,7 @@ export function SetupPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
+    <main className="flex min-h-dvh items-center justify-center p-4">
       <div className="w-full max-w-sm rounded-lg bg-surface-raised p-8">
         <div className="mb-6 flex items-center justify-center gap-2">
           <img src="/icon.svg" alt="" className="h-8 w-8" />

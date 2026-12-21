@@ -146,6 +146,27 @@ describe("AppLayout and Sidebar", () => {
     await screen.findByRole("heading", { name: "Log in" });
   });
 
+  it("keeps the safe areas and viewport height", async () => {
+    mockFetch({
+      "GET /api/auth/status": () => ({ setup_required: false }),
+      "GET /api/auth/me": () => me(),
+    });
+    const { container } = renderWithProviders(<AppWithProbe />, { route: "/" });
+    await screen.findByRole("complementary");
+    const root = container.firstChild as HTMLElement;
+    expect(root.className).toContain("h-dvh");
+    expect(root.className).toContain("pl-[env(safe-area-inset-left)]");
+    expect(root.className).toContain("pr-[env(safe-area-inset-right)]");
+    const top = root.firstElementChild as HTMLElement;
+    expect(top.getAttribute("aria-hidden")).toBe("true");
+    expect(top.className).toContain("safe-area-inset-top");
+    const main = container.querySelector("main") as HTMLElement;
+    expect(main.className).toContain("safe-area-inset-bottom");
+    const playerBar = container.querySelector("#player-bar") as HTMLElement;
+    expect(playerBar.className).toContain("h-[calc(5rem+env(safe-area-inset-bottom))]");
+    expect(playerBar.className).toContain("pb-[env(safe-area-inset-bottom)]");
+  });
+
   it("shows the offline banner only while offline", async () => {
     mockFetch({
       "GET /api/auth/status": () => ({ setup_required: false }),

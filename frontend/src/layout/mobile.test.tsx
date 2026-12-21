@@ -125,6 +125,14 @@ describe("FullscreenPlayer", () => {
     expect(screen.getByRole("button", { name: "Queue" })).toBeTruthy();
   });
 
+  it("respects the top and bottom safe areas", () => {
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    const { container } = renderWithProviders(<FullscreenPlayer open onClose={vi.fn()} />, { route: "/" });
+    const root = container.firstChild as HTMLElement;
+    expect((root.firstElementChild as HTMLElement).className).toContain("safe-area-inset-top");
+    expect(container.querySelector("[class*='safe-area-inset-bottom']")).toBeTruthy();
+  });
+
   it("closes when the artist link is clicked", () => {
     usePlayer.getState().playContext([track(1)], 0, ctx);
     const onClose = vi.fn();

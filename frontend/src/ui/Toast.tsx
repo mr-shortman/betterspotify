@@ -36,7 +36,7 @@ export function ToastViewport() {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed bottom-24 right-4 z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-2"
+      className="pointer-events-none fixed bottom-[calc(8rem+env(safe-area-inset-bottom))] right-4 z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-2 md:bottom-24"
     >
       {messages.map((toast) => (
         <div

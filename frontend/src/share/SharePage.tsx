@@ -32,7 +32,7 @@ export function SharePage() {
   if (found) return null;
 
   return (
-    <div className="flex h-screen flex-col items-center justify-center gap-4 p-8 text-center">
+    <div className="flex h-dvh flex-col items-center justify-center gap-4 p-8 text-center">
       <p className="text-text-muted">{t("noLink")}</p>
       <Link to="/import" className="text-sm text-accent hover:underline">
         {t("openImport")}
