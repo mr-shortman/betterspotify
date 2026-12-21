@@ -1,6 +1,6 @@
 # 060 Frontend: Spotify review candidate panel (pick, search again, paste link)
 
-Status: open
+Status: in review
 Depends on: 059
 Milestone: M4
 
@@ -43,17 +43,17 @@ Expanding a track on the review page shows all YouTube candidates with score and
 
 ## Acceptance criteria
 
-- [ ] Expanding a track with 3 candidates (scores 92, 65, 30; the 65 one has `penalty: 25`, `penalty_words: ["live"]`)
+- [x] Expanding a track with 3 candidates (scores 92, 65, 30; the 65 one has `penalty: 25`, `penalty_words: ["live"]`)
       shows 3 options plus "Don't import this track", the breakdown "Title 41/45 · …" and "−25 (live)"
-- [ ] Choosing the second option sends `PATCH` with its `youtube_id`; choosing "Don't import" sends
+- [x] Choosing the second option sends `PATCH` with its `youtube_id`; choosing "Don't import" sends
       `{"selected_youtube_id": null}`; the row summary updates from the response
-- [ ] Search again with `"duran duran wolf"` posts `{query: "duran duran wolf"}`; with an empty input posts `{}`
-- [ ] Pasting `https://youtu.be/dQw4w9WgXcQ` posts `{url}` to `…/link`; a 422 `video_unavailable` shows "The video is
+- [x] Search again with `"duran duran wolf"` posts `{query: "duran duran wolf"}`; with an empty input posts `{}`
+- [x] Pasting `https://youtu.be/dQw4w9WgXcQ` posts `{url}` to `…/link`; a 422 `video_unavailable` shows "The video is
       unavailable or was removed."
-- [ ] "Open on YouTube" links to `https://www.youtube.com/watch?v=<id>`
-- [ ] For an `imported` import the radios and buttons are disabled
-- [ ] German locale shows German texts
-- [ ] `scripts/check.sh` green
+- [x] "Open on YouTube" links to `https://www.youtube.com/watch?v=<id>`
+- [x] For an `imported` import the radios and buttons are disabled
+- [x] German locale shows German texts
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -68,7 +68,25 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `frontend/src/import/SpotifyCandidatePanel.tsx`: new candidate panel with radio group (candidates plus "Don't import this track"), score breakdowns with penalty, "Open on YouTube", "In library"/"Your link" labels, search-again and paste-link forms, translated errors, pending state and disabled state; successful responses replace the track in `["spotify-import", importId]` with `setQueryData`.
+- `frontend/src/import/SpotifyReviewPage.tsx`: renders the candidate panel as the expanded row children with `detail.id` and `disabled` for `imported`.
+- `frontend/src/import/spotifyCandidates.test.tsx`: tests candidate rendering and breakdown, picking and clearing selection with row summary update, search again with query and empty body, pasted link and 422 error, disabled imported state, pending state, and German texts.
+
+Checks:
+- `scripts/check.sh`: green, backend 555 passed (1 deselected), frontend 358 passed, build succeeded.
+
+Acceptance criteria:
+- [x] Expanding a track with 3 candidates shows 3 options plus "Don't import this track", the breakdown and `−25 (live)`.
+- [x] Choosing the second option sends `PATCH` with its `youtube_id`; choosing "Don't import" sends `{"selected_youtube_id": null}`; the row summary updates from the response.
+- [x] Search again posts `{query: "duran duran wolf"}` and `{}` for an empty input.
+- [x] Pasting `https://youtu.be/dQw4w9WgXcQ` posts `{url}` to `…/link`; a 422 `video_unavailable` shows the translated error.
+- [x] "Open on YouTube" links to `https://www.youtube.com/watch?v=<id>` with `target="_blank"` and `rel="noreferrer"`.
+- [x] For an `imported` import the radios, inputs and buttons are disabled.
+- [x] German locale shows German texts.
+- [x] `scripts/check.sh` is green.
+
+Deviations and open questions:
+- The panel is also disabled while any pick/search/link request is pending to avoid overlapping requests; the spinner appears while a search runs.
 
 ## Review
 
