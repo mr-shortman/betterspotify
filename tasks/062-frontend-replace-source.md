@@ -1,6 +1,6 @@
 # 062 Frontend: "Replace source" in the track menu
 
-Status: in review
+Status: done
 Depends on: 058
 Milestone: M4
 
@@ -89,3 +89,6 @@ Checks: `tasks/merge.sh 062` failed with exit code 3 (check red after merge with
 - [x] `frontend/src/library/library.test.tsx:284-295` (`NewPlaylistDialog` > "posts the name and navigates to the new playlist"): the assertion reads the route before the post-create navigation has committed, so the merged result fails `scripts/check.sh` intermittently. Expected: wait for the location to become `/playlists/9` (e.g. `await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/playlists/9"))` instead of an immediate `getByTestId` after `findByTestId`) so the test is deterministic. Note this test is outside task 062's files; it is recorded here because `scripts/check.sh` on the merge result was red. — Fixed by waiting with `waitFor` for the location to become `/playlists/9` before asserting the posted body (and removed the now-redundant immediate assertion).
 
 Rework 1: changed `frontend/src/library/library.test.tsx` to wait for `/playlists/9` with `waitFor` instead of asserting immediately, and updated this task file. `scripts/check.sh` green (backend 555 passed, 1 deselected; frontend 358 passed; typecheck and build green).
+
+### Round 3 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green (backend 555 passed, 1 deselected, ruff/mypy clean; frontend 358 passed, typecheck and build green). Round 2 finding verified fixed: `frontend/src/library/library.test.tsx:292` now waits with `waitFor` for `/playlists/9` before asserting the posted body. Task 062 implementation unchanged since round 1; all acceptance criteria met, no findings.
