@@ -1,4 +1,5 @@
 /** Thin fetch wrapper for /api. Errors follow SPEC appendix B: `{ "error": { "code", "message" } }`. */
+import { checkConnection } from "./connection";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -24,7 +25,13 @@ async function request<T>(method: string, path: string, body?: Json | FormData):
     init.body = JSON.stringify(body);
     init.headers = { "Content-Type": "application/json" };
   }
-  const response = await fetch(path, init);
+  let response: Response;
+  try {
+    response = await fetch(path, init);
+  } catch {
+    void checkConnection();
+    throw new ApiError(0, "offline", "Server not reachable");
+  }
   if (!response.ok) {
     let code = "http_error";
     let message = response.statusText;

@@ -6,6 +6,7 @@ import { Cover } from "../tracks/Cover";
 import { IconButton } from "../ui/Button";
 import { currentTrack, usePlayer } from "./store";
 import { swipeDirection } from "./swipe";
+import { WaitingHint } from "./WaitingHint";
 
 const SWIPE_THRESHOLD = 40;
 
@@ -88,6 +89,7 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{track.title}</div>
           <div className="truncate text-xs text-text-muted">{track.artist.name}</div>
+          <WaitingHint />
         </div>
         <IconButton
           label={isPlaying ? t("pause") : t("play")}

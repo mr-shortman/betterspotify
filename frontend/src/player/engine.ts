@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { checkConnection, useConnection } from "../lib/connection";
 import { isIos } from "../lib/platform";
 import { effectiveVolume, useNormalization } from "./normalization";
 import type { PlayerStoreState } from "./store";
@@ -14,11 +15,16 @@ export class AudioEngine {
   private readonly singleElement: boolean;
   private unsubscribe: Unsubscribe | null = null;
   private unsubscribeNormalization: Unsubscribe | null = null;
+  private unsubscribeConnection: Unsubscribe | null = null;
   private started = false;
+  private syncing = false;
   private lastUrl: string | null = null;
   private lastPlaying = false;
   private preloadRequestedFor: string | null = null;
   private restoredSeekFor: string | null = null;
+  private needsReload = false;
+  private resumeAtMs: number | null = null;
+  private errorCount = 0;
 
   constructor(
     createAudio: AudioFactory = () => new Audio(),
@@ -44,6 +50,7 @@ export class AudioEngine {
       element.addEventListener("durationchange", this.handleMetadata);
       element.addEventListener("ended", this.handleEnded);
       element.addEventListener("error", this.handleError);
+      element.addEventListener("waiting", this.handleWaiting);
       element.addEventListener("pause", this.handlePause);
       element.addEventListener("playing", this.handlePlaying);
     }
@@ -51,6 +58,9 @@ export class AudioEngine {
     this.unsubscribeNormalization = useNormalization.subscribe((settings) =>
       this.applyVolume(settings.enabled),
     );
+    this.unsubscribeConnection = useConnection.subscribe((state, previous) => {
+      if (this.started && !previous.online && state.online) this.handleOnline();
+    });
     this.sync(usePlayer.getState());
   }
 
@@ -61,12 +71,15 @@ export class AudioEngine {
     this.unsubscribe = null;
     this.unsubscribeNormalization?.();
     this.unsubscribeNormalization = null;
+    this.unsubscribeConnection?.();
+    this.unsubscribeConnection = null;
     for (const element of this.elements()) {
       element.removeEventListener("timeupdate", this.handleTimeUpdate);
       element.removeEventListener("loadedmetadata", this.handleMetadata);
       element.removeEventListener("durationchange", this.handleMetadata);
       element.removeEventListener("ended", this.handleEnded);
       element.removeEventListener("error", this.handleError);
+      element.removeEventListener("waiting", this.handleWaiting);
       element.removeEventListener("pause", this.handlePause);
       element.removeEventListener("playing", this.handlePlaying);
       element.pause();
@@ -74,42 +87,54 @@ export class AudioEngine {
   }
 
   private sync(state: PlayerStoreState): void {
-    if (!this.started) return;
-    const track = currentTrack(state);
-    const url = track ? streamUrl(track.id) : null;
-    const trackChanged = url !== this.lastUrl;
+    if (!this.started || this.syncing) return;
+    this.syncing = true;
+    try {
+      const track = currentTrack(state);
+      const url = track ? streamUrl(track.id) : null;
+      const trackChanged = url !== this.lastUrl;
 
-    if (trackChanged) {
-      this.lastUrl = url;
-      this.preloadRequestedFor = null;
-      this.restoredSeekFor = null;
-      if (url === null) {
-        this.current.pause();
-      } else if (this.preload?.src.endsWith(url)) {
-        const oldCurrent = this.current;
-        this.current = this.preload;
-        this.preload = oldCurrent;
-        oldCurrent.pause();
-        this.current.currentTime = 0;
-      } else {
-        this.current.src = url;
-        this.current.currentTime = 0;
+      if (trackChanged) {
+        this.lastUrl = url;
+        this.needsReload = false;
+        this.resumeAtMs = null;
+        this.preloadRequestedFor = null;
+        this.restoredSeekFor = null;
+        if (state.waitingForNetwork) usePlayer.setState({ waitingForNetwork: false });
+        if (url === null) {
+          this.current.pause();
+        } else if (this.preload?.src.endsWith(url)) {
+          const oldCurrent = this.current;
+          this.current = this.preload;
+          this.preload = oldCurrent;
+          oldCurrent.pause();
+          this.current.currentTime = 0;
+        } else {
+          this.current.src = url;
+          this.current.currentTime = 0;
+        }
       }
-    }
 
-    this.applyVolume(useNormalization.getState().enabled);
+      this.applyVolume(useNormalization.getState().enabled);
 
-    const playingChanged = state.isPlaying !== this.lastPlaying;
-    if (url !== null && state.isPlaying && (trackChanged || playingChanged)) {
-      this.startPlay();
-    } else if ((!state.isPlaying || url === null) && (trackChanged || playingChanged)) {
-      this.current.pause();
-    }
-    this.lastPlaying = state.isPlaying;
+      const playingChanged = state.isPlaying !== this.lastPlaying;
+      if (url !== null && state.isPlaying && (trackChanged || playingChanged)) {
+        this.startPlay();
+      } else if ((!state.isPlaying || url === null) && (trackChanged || playingChanged)) {
+        this.current.pause();
+      }
+      this.lastPlaying = state.isPlaying;
 
-    if (state.seekRequest !== null) {
-      this.current.currentTime = state.seekRequest / 1000;
-      usePlayer.getState().consumeSeek();
+      if (state.seekRequest !== null) {
+        if (this.resumeAtMs !== null) {
+          this.resumeAtMs = state.seekRequest;
+        } else {
+          this.current.currentTime = state.seekRequest / 1000;
+        }
+        usePlayer.getState().consumeSeek();
+      }
+    } finally {
+      this.syncing = false;
     }
   }
 
@@ -121,6 +146,10 @@ export class AudioEngine {
   }
 
   private startPlay(): void {
+    if (this.needsReload) {
+      this.reload();
+      return;
+    }
     const result = this.current.play();
     if (result && typeof result.catch === "function") {
       void result.catch((error: unknown) => {
@@ -132,6 +161,24 @@ export class AudioEngine {
         usePlayer.setState({ isPlaying: false });
       });
     }
+  }
+
+  private reload(): void {
+    const state = usePlayer.getState();
+    const track = currentTrack(state);
+    if (!track) return;
+    this.resumeAtMs = state.positionMs;
+    this.needsReload = false;
+    if (state.waitingForNetwork) usePlayer.setState({ waitingForNetwork: false });
+    this.current.src = streamUrl(track.id);
+    this.current.currentTime = 0;
+    if (state.isPlaying) this.startPlay();
+  }
+
+  private handleOnline(): void {
+    const state = usePlayer.getState();
+    if (!state.isPlaying) return;
+    if (this.needsReload || this.current.readyState < 3) this.reload();
   }
 
   private maybePreload(): void {
@@ -150,7 +197,10 @@ export class AudioEngine {
   private handleTimeUpdate = (event: Event): void => {
     if (event.currentTarget !== this.current) return;
     const audio = this.current;
-    usePlayer.getState().setPosition(Math.round(audio.currentTime * 1000));
+    if (audio.currentTime > 0) this.errorCount = 0;
+    if (this.resumeAtMs === null) {
+      usePlayer.getState().setPosition(Math.round(audio.currentTime * 1000));
+    }
     if (
       Number.isFinite(audio.duration) &&
       audio.duration > 0 &&
@@ -166,7 +216,12 @@ export class AudioEngine {
     if (Number.isFinite(duration) && duration > 0) {
       usePlayer.getState().setDuration(Math.round(duration * 1000));
     }
-    this.seekToRestoredPosition();
+    if (event.type === "loadedmetadata" && this.resumeAtMs !== null) {
+      this.current.currentTime = this.resumeAtMs / 1000;
+      this.resumeAtMs = null;
+      return;
+    }
+    if (this.resumeAtMs === null) this.seekToRestoredPosition();
   };
 
   /** Seek once to the restored position after the metadata loaded (restored playback stays paused). */
@@ -205,9 +260,32 @@ export class AudioEngine {
     }
   };
 
+  private handleWaiting = (event: Event): void => {
+    if (event.currentTarget !== this.current) return;
+    void checkConnection();
+  };
+
   private handleError = (event: Event): void => {
     if (event.currentTarget !== this.current) return;
-    usePlayer.getState().next();
+    const state = usePlayer.getState();
+    const url = this.lastUrl;
+    const index = state.index;
+    this.needsReload = true;
+    if (!state.isPlaying) return;
+    void checkConnection().then((online) => {
+      if (!this.started || this.lastUrl !== url || usePlayer.getState().index !== index) return;
+      if (online) {
+        this.errorCount += 1;
+        if (this.errorCount >= 3) {
+          usePlayer.getState().pause();
+          this.errorCount = 0;
+        } else {
+          usePlayer.getState().next();
+        }
+      } else {
+        usePlayer.setState({ waitingForNetwork: true });
+      }
+    });
   };
 }
 

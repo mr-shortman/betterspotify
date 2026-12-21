@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { checkConnection } from "../lib/connection";
 import type { ServerEvent } from "../lib/types";
 import { usePlayer } from "../player/store";
 import { applyServerEvent } from "./applyServerEvent";
@@ -69,6 +70,7 @@ export function useServerEvents() {
     }
 
     function onError() {
+      void checkConnection();
       errorCount += 1;
       if (errorCount >= 3) {
         errorCount = 0;

@@ -1,6 +1,6 @@
 # 064 Connection state: wait for the server instead of skipping through the queue
 
-Status: open
+Status: in review
 Depends on: 063
 Milestone: M5
 
@@ -67,20 +67,20 @@ server is not reachable.
 
 ## Acceptance criteria
 
-- [ ] `checkConnection()`: 200 → true; 502, a rejected `fetch` and a probe that hangs for 5 s → false; two calls at the same
+- [x] `checkConnection()`: 200 → true; 502, a rejected `fetch` and a probe that hangs for 5 s → false; two calls at the same
       time make one request
-- [ ] Monitor: `offline` event → offline at once; while offline it probes every 5 s and goes back online with the first 200
-- [ ] `api.get` with a rejected `fetch` throws `ApiError` with code `offline`; `errorMessage` returns the EN and DE text
-- [ ] Engine, server not reachable, queue of 3, position 42000: `error` → index stays 0, `isPlaying` stays true,
+- [x] Monitor: `offline` event → offline at once; while offline it probes every 5 s and goes back online with the first 200
+- [x] `api.get` with a rejected `fetch` throws `ApiError` with code `offline`; `errorMessage` returns the EN and DE text
+- [x] Engine, server not reachable, queue of 3, position 42000: `error` → index stays 0, `isPlaying` stays true,
       `waitingForNetwork` true. Then online → `src` is set again, `play()` is called, a `timeupdate` with `currentTime` 0
       before `loadedmetadata` does not change `positionMs`, after `loadedmetadata` `currentTime` is 42
-- [ ] The same with repeat all: no track change
-- [ ] Engine, server reachable: 5 broken tracks → stops at the third error with `isPlaying` false; one `timeupdate` with
+- [x] The same with repeat all: no track change
+- [x] Engine, server reachable: 5 broken tracks → stops at the third error with `isPlaying` false; one `timeupdate` with
       progress in between resets the count
-- [ ] `error` while paused: no track change; the next `play()` sets `src` again
-- [ ] `next()` while waiting clears `waitingForNetwork`
-- [ ] Mini player and full-screen player show the waiting text in EN and DE; the banner shows only while offline
-- [ ] `scripts/check.sh` green
+- [x] `error` while paused: no track change; the next `play()` sets `src` again
+- [x] `next()` while waiting clears `waitingForNetwork`
+- [x] Mini player and full-screen player show the waiting text in EN and DE; the banner shows only while offline
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -96,7 +96,36 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `frontend/src/lib/connection.ts`: new reachability store, `/api/health` probe with 5 s timeout and shared in-flight promise, and connection monitor listening to offline/online/visibility events with a 5 s offline probe interval.
+- `frontend/src/lib/connection.test.ts`: new tests for 200/502/rejected/timeout/concurrent probes, monitor behavior, offline `ApiError` and EN/DE error texts.
+- `frontend/src/lib/api.ts`: rejected `fetch` triggers a probe and throws `ApiError(0, "offline", "Server not reachable")`.
+- `frontend/src/i18n/errors.ts`: added client-only `offline` text in English and German after `rate_limited`.
+- `frontend/src/events/useServerEvents.ts`: event stream errors also start a connection probe.
+- `frontend/src/player/store.ts`: added `waitingForNetwork`, cleared on track changes and `next()`.
+- `frontend/src/player/engine.ts`: connection-aware error handling (wait offline, skip broken tracks, stop after 3 in a row), waiting-event probe, online reload at the same position, deferred resume seek and persistence of error count across track changes.
+- `frontend/src/player/WaitingHint.tsx`: new localized waiting hint.
+- `frontend/src/player/MiniPlayer.tsx`, `frontend/src/player/FullscreenPlayer.tsx`, `frontend/src/player/PlayerBar.tsx`: render `WaitingHint` below the artist.
+- `frontend/src/layout/OfflineBanner.tsx`: new offline status banner with `WifiOff` icon and localized text.
+- `frontend/src/layout/AppLayout.tsx`: mounts `useConnectionMonitor()` and renders `OfflineBanner` below `MobileTopBar`.
+- `frontend/src/player/engine.test.ts`: added `readyState` to `FakeAudio`, adapted the existing error skip test and added waiting/reload/error-limit/paused/next tests.
+- `frontend/src/layout/layout.test.tsx`: added offline banner and waiting hint tests for mini player, full-screen player and player bar in EN/DE.
+
+Checks:
+- `scripts/check.sh`: green, backend 522 passed (1 deselected), frontend 309 passed, frontend build succeeded.
+
+Acceptance criteria:
+- `checkConnection()`: 200 → true; 502, rejected fetch and hung probe after 5 s → false; concurrent calls share one request: met.
+- Monitor: `offline` event goes offline immediately, probes every 5 s while offline and returns online on first 200; also probes on `online` and visible `visibilitychange`; cleans up on unmount: met.
+- `api.get` with rejected fetch throws `ApiError(0, "offline")`; `errorMessage` returns EN and DE texts: met.
+- Engine offline with queue of 3 at 42000 ms: index stays 0, playing stays true, `waitingForNetwork` true; online sets `src` again and calls `play()`, a zero `timeupdate` before metadata keeps `positionMs`, metadata restores `currentTime` 42: met.
+- Repeat all: no track change while waiting and after reconnect: met.
+- Server reachable: 5 broken tracks stop at the third error with `isPlaying` false; progress resets the count: met.
+- Error while paused: no track change, next `play()` sets `src` again: met.
+- `next()` while waiting clears `waitingForNetwork`: met.
+- Mini player and full-screen player show waiting text in EN/DE; banner shows only while offline: met.
+- `scripts/check.sh` green: met.
+
+Deviations: none. The timeout probe also races a timeout promise in addition to aborting via `AbortController`, so a fetch implementation that ignores the abort signal still resolves offline after 5 s.
 
 ## Review
 

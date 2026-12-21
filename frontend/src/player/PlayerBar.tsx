@@ -18,6 +18,7 @@ import { Cover } from "../tracks/Cover";
 import { IconButton } from "../ui/Button";
 import { QueuePanel } from "./QueuePanel";
 import { currentTrack, usePlayer } from "./store";
+import { WaitingHint } from "./WaitingHint";
 
 const messages = defineMessages({
   en: {
@@ -107,6 +108,7 @@ export function PlayerBar() {
               >
                 {track.artist.name}
               </Link>
+              <WaitingHint />
             </div>
           </>
         )}

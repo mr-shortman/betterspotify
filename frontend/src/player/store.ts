@@ -14,6 +14,7 @@ export interface PlayerStoreState {
   shuffle: boolean;
   repeat: RepeatMode;
   seekRequest: number | null;
+  waitingForNetwork: boolean;
 }
 
 export interface PlayerStore extends PlayerStoreState {
@@ -50,6 +51,7 @@ const initialState: PlayerStoreState = {
   shuffle: false,
   repeat: "off",
   seekRequest: null,
+  waitingForNetwork: false,
 };
 
 export const usePlayer = create<PlayerStore>()((set, get) => ({
@@ -72,6 +74,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       durationMs: 0,
       seekRequest: null,
       shuffle: false,
+      waitingForNetwork: false,
     });
   },
 
@@ -80,7 +83,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     if (ready.length === 0) return;
     const state = get();
     if (state.queue.length === 0) {
-      set({ queue: ready, index: 0, positionMs: 0, durationMs: 0, isPlaying: true, originalQueue: null, shuffle: false });
+      set({ queue: ready, index: 0, positionMs: 0, durationMs: 0, isPlaying: true, originalQueue: null, shuffle: false, waitingForNetwork: false });
       return;
     }
     const queue = insertAfter(state.queue, state.index, ready);
@@ -100,7 +103,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     if (ready.length === 0) return;
     const state = get();
     if (state.queue.length === 0) {
-      set({ queue: ready, index: 0, positionMs: 0, durationMs: 0, isPlaying: true, originalQueue: null, shuffle: false });
+      set({ queue: ready, index: 0, positionMs: 0, durationMs: 0, isPlaying: true, originalQueue: null, shuffle: false, waitingForNetwork: false });
       return;
     }
     if (state.shuffle && state.originalQueue) {
@@ -206,6 +209,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       isPlaying,
       positionMs,
       durationMs,
+      ...(current?.id === trackId ? { waitingForNetwork: false } : {}),
     });
   },
 
@@ -225,10 +229,10 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     const state = get();
     const next = nextIndex(state.queue.length, state.index, state.repeat);
     if (next === null) {
-      set({ isPlaying: false, positionMs: 0, durationMs: 0 });
+      set({ isPlaying: false, positionMs: 0, durationMs: 0, waitingForNetwork: false });
       return;
     }
-    set({ index: next, positionMs: 0, durationMs: 0 });
+    set({ index: next, positionMs: 0, durationMs: 0, waitingForNetwork: false });
   },
 
   previous: () => {
@@ -238,7 +242,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       return;
     }
     if (state.index > 0) {
-      set({ index: state.index - 1, positionMs: 0, durationMs: 0 });
+      set({ index: state.index - 1, positionMs: 0, durationMs: 0, waitingForNetwork: false });
       return;
     }
     set({ positionMs: 0, seekRequest: 0 });
@@ -255,7 +259,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       set({ isPlaying: false, positionMs: 0, durationMs: 0 });
       return;
     }
-    set({ index: next, positionMs: 0, durationMs: 0 });
+    set({ index: next, positionMs: 0, durationMs: 0, waitingForNetwork: false });
   },
 
   seek: (ms) => {
