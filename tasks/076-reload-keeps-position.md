@@ -1,6 +1,6 @@
 # 076 Keep the exact playback position through a page reload
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -78,4 +78,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed / 1 deselected, frontend 430 passed, build ok
+No findings. All acceptance criteria are met and covered by tests: `pagehide` and `visibilitychange` (hidden) flush the exact position past the 5 s throttle, restore stays paused, the existing throttle test still passes, and the diff stays within the named files without new dependencies.
