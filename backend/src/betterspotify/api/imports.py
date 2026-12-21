@@ -56,6 +56,17 @@ def import_preview(
     return preview(db, downloader, cache, body.url, body.mode)
 
 
+def publish_import(request: Request, job: ImportJob, tracks: list[Track], user: User) -> None:
+    bus: EventBus = request.app.state.events
+    bus.publish(Event(type="job", data=job_out(job).model_dump(mode="json"), user_id=user.id))
+    for track in tracks:
+        bus.publish(
+            Event(type="track", data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status})
+        )
+    worker: Worker = request.app.state.worker
+    worker.wake()
+
+
 @router.post("", response_model=JobDetailOut, status_code=201)
 def create_import_job(
     body: ImportRequest,
@@ -66,14 +77,7 @@ def create_import_job(
     user: User = Depends(current_user),
 ) -> JobDetailOut:
     job, tracks = create_import(db, downloader, cache, user, body)
-    bus: EventBus = request.app.state.events
-    bus.publish(Event(type="job", data=job_out(job).model_dump(mode="json"), user_id=user.id))
-    for track in tracks:
-        bus.publish(
-            Event(type="track", data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status})
-        )
-    worker: Worker = request.app.state.worker
-    worker.wake()
+    publish_import(request, job, tracks, user)
     return job_detail_out(job)
 
 
