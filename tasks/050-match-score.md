@@ -1,6 +1,6 @@
 # 050 Matching: search query and candidate score
 
-Status: open
+Status: in review
 Depends on: –
 Milestone: M4
 
@@ -64,20 +64,20 @@ breakdown that says how well a YouTube search result matches it.
 All with the Spotify track `title="Hungry Like the Wolf - 2009 Remaster"`, `artists=["Duran Duran"]`,
 `album="Rio (Collector's Edition)"`, `duration_ms=220626` unless stated:
 
-- [ ] Candidate `"Hungry Like the Wolf (2009 Remaster)"`, channel `"Duran Duran - Topic"`, 221 s → title 45, artist 25,
+- [x] Candidate `"Hungry Like the Wolf (2009 Remaster)"`, channel `"Duran Duran - Topic"`, 221 s → title 45, artist 25,
       duration 20, channel 10, penalty 0, total 100
-- [ ] `"Duran Duran - Hungry like the Wolf (Official Music Video)"`, channel `"Duran Duran"`, 223 s → total ≥ 90
-- [ ] `"Duran Duran - Hungry Like The Wolf (Top Of The Pops Live Performance)"`, channel `"emisessions"`, 212 s →
+- [x] `"Duran Duran - Hungry like the Wolf (Official Music Video)"`, channel `"Duran Duran"`, 223 s → total ≥ 90
+- [x] `"Duran Duran - Hungry Like The Wolf (Top Of The Pops Live Performance)"`, channel `"emisessions"`, 212 s →
       `penalty_words == ("live",)`, total < 60
-- [ ] `"Hungry Like the Wolf (Night Version) [2009 Remaster]"`, channel `"Duran Duran"`, 312 s → duration 0, total < 80
-- [ ] Spotify title `"Live Forever"`, artist `"Oasis"`: candidate `"Oasis - Live Forever (Official Video)"` has no
+- [x] `"Hungry Like the Wolf (Night Version) [2009 Remaster]"`, channel `"Duran Duran"`, 312 s → duration 0, total < 80
+- [x] Spotify title `"Live Forever"`, artist `"Oasis"`: candidate `"Oasis - Live Forever (Official Video)"` has no
       penalty
-- [ ] Candidate `"Some Song (Piano Cover)"` for Spotify `"Some Song"` → penalty words `("cover", "piano")`, penalty 50
-- [ ] Candidate without duration → duration 8; candidate 30 s off → duration 0; 11.5 s off → 10
-- [ ] `default_query("Hungry Like the Wolf - 2009 Remaster", ["Duran Duran"])` → `"Duran Duran - Hungry Like the Wolf"`;
+- [x] Candidate `"Some Song (Piano Cover)"` for Spotify `"Some Song"` → penalty words `("cover", "piano")`, penalty 50
+- [x] Candidate without duration → duration 8; candidate 30 s off → duration 0; 11.5 s off → 10
+- [x] `default_query("Hungry Like the Wolf - 2009 Remaster", ["Duran Duran"])` → `"Duran Duran - Hungry Like the Wolf"`;
       `default_query("Song (feat. B) - Remastered 2011", ["A", "B"])` → `"A - Song"`
-- [ ] `normalize_text("Beyoncé & JAY-Z")` → `"beyonce and jay z"`
-- [ ] `scripts/check.sh` green
+- [x] `normalize_text("Beyoncé & JAY-Z")` → `"beyonce and jay z"`
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -92,7 +92,26 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `backend/src/betterspotify/matching.py`: new pure module with text normalization, version/featuring stripping,
+  query building, similarity, the score breakdown dataclass and candidate scoring constants.
+- `backend/tests/test_matching.py`: new tests covering all acceptance criteria plus helper edge cases.
+
+Checks:
+- `scripts/check.sh`: green, backend 474 passed (1 network deselected), frontend 278 passed, typecheck and build passed.
+
+Acceptance criteria:
+- [x] Exact remaster/Topic candidate scores 45/25/20/10/0 and total 100.
+- [x] Official music video candidate scores 98 (at least 90).
+- [x] Live performance candidate has `penalty_words == ("live",)` and total 37 (below 60).
+- [x] Night Version remaster candidate gets 0 duration and total 67 (below 80).
+- [x] "Live Forever" candidate has no penalty.
+- [x] "Some Song (Piano Cover)" yields `("cover", "piano")` and penalty 50.
+- [x] Missing duration gives 8, 30 s off gives 0, 11.5 s off gives 10.
+- [x] Both `default_query` examples match.
+- [x] `normalize_text("Beyoncé & JAY-Z")` returns `"beyonce and jay z"`.
+- [x] `scripts/check.sh` green.
+
+Deviations: none. Open questions: none.
 
 ## Review
 
