@@ -20,6 +20,7 @@ function track(id: number): Track {
   return {
     id,
     youtube_id: `vid${id}`,
+    soundcloud_url: null,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,

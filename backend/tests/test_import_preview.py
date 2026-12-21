@@ -291,3 +291,77 @@ def test_preview_requires_login(client: TestClient) -> None:
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "not_authenticated"
+
+
+SOUNDCLOUD_TRACK_ID = "123456789"
+SOUNDCLOUD_URL = "https://soundcloud.com/sc-artist/sc-song"
+
+
+def register_soundcloud(fake: FakeDownloader, url: str = SOUNDCLOUD_URL) -> None:
+    fake.urls[url] = fake_video(
+        SOUNDCLOUD_TRACK_ID,
+        title="SC Artist - SC Song",
+        channel="SC Artist",
+        duration_s=42,
+        thumbnail="https://i1.sndcdn.com/artwork.jpg",
+    )
+
+
+def test_soundcloud_preview_returns_metadata(admin_client: TestClient) -> None:
+    fake = FakeDownloader()
+    register_soundcloud(fake)
+    app_for(admin_client).state.downloader = fake
+
+    response = admin_client.post("/api/import/preview", json={"url": "soundcloud.com/sc-artist/sc-song?si=x"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["kind"] == "video"
+    video = body["video"]
+    assert video["youtube_id"] == SOUNDCLOUD_TRACK_ID
+    assert video["title"] == "SC Song"
+    assert video["artist"] == "SC Artist"
+    assert video["duration_s"] == 42
+    assert video["thumbnail_url"] == "https://i1.sndcdn.com/artwork.jpg"
+    assert video["source_title"] == "SC Artist - SC Song"
+    assert video["source_channel"] == "SC Artist"
+    assert video["existing_track_id"] is None
+    assert fake.calls == [("fetch_video_info", SOUNDCLOUD_URL)]
+
+
+def test_soundcloud_preview_finds_existing_track(admin_client: TestClient) -> None:
+    fake = FakeDownloader()
+    register_soundcloud(fake)
+    app_for(admin_client).state.downloader = fake
+    with db_session(admin_client) as db:
+        track_id = add_track(db, SOUNDCLOUD_TRACK_ID, status="pending")
+
+    response = admin_client.post("/api/import/preview", json={"url": SOUNDCLOUD_URL})
+
+    assert response.status_code == 200
+    assert response.json()["video"]["existing_track_id"] == track_id
+
+
+def test_soundcloud_sets_url_returns_400(admin_client: TestClient) -> None:
+    fake = FakeDownloader()
+    app_for(admin_client).state.downloader = fake
+
+    response = admin_client.post(
+        "/api/import/preview", json={"url": "https://soundcloud.com/sc-artist/sets/my-set"}
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "unsupported_url"
+    assert fake.calls == []
+
+
+def test_soundcloud_playlist_mode_returns_400(admin_client: TestClient) -> None:
+    fake = FakeDownloader()
+    register_soundcloud(fake)
+    app_for(admin_client).state.downloader = fake
+
+    response = admin_client.post("/api/import/preview", json={"url": SOUNDCLOUD_URL, "mode": "playlist"})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "unsupported_url"
+    assert fake.calls == []

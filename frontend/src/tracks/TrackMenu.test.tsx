@@ -13,6 +13,7 @@ function track(overrides: Partial<Track> = {}): Track {
   return {
     id: 1,
     youtube_id: "vid00000001",
+    soundcloud_url: null,
     title: "Song A",
     artist: { id: 3, name: "Artist A" },
     album: { id: 4, title: "Album A" },
@@ -157,6 +158,17 @@ describe("TrackMenu", () => {
     openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "Open on YouTube" }));
     expect(openSpy).toHaveBeenCalledWith("https://www.youtube.com/watch?v=vid00000001", "_blank", "noopener,noreferrer");
+  });
+
+  it("opens SoundCloud instead of YouTube for SoundCloud tracks", () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    renderWithProviders(
+      <TrackMenu track={track({ soundcloud_url: "https://soundcloud.com/artist/slug" })} />,
+    );
+    openMenu();
+    expect(screen.queryByRole("menuitem", { name: "Open on YouTube" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open on SoundCloud" }));
+    expect(openSpy).toHaveBeenCalledWith("https://soundcloud.com/artist/slug", "_blank", "noopener,noreferrer");
   });
 
   it("shows the extra items before the separator", () => {

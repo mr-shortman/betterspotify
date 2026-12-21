@@ -129,9 +129,13 @@ ProgressCallback = Callable[[float], None]
 class Downloader(Protocol):
     def video_info(self, video_id: str) -> VideoInfo: ...
 
+    def fetch_video_info(self, url: str) -> VideoInfo: ...
+
     def playlist_info(self, playlist_id: str, limit: int = 500) -> PlaylistInfo: ...
 
     def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult: ...
+
+    def download_url(self, url: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult: ...
 
     def search(self, query: str, limit: int = 8) -> list[VideoInfo]: ...
 
@@ -297,6 +301,12 @@ class YtDlpDownloader:
             raise DownloadError("live_stream", f"Video {video_id} is live or an upcoming premiere")
         return _video_info(video_id, info)
 
+    def fetch_video_info(self, url: str) -> VideoInfo:
+        info = self._extract(url, self.build_options())
+        if _is_live(info):
+            raise DownloadError("live_stream", f"{url} is live or an upcoming premiere")
+        return _video_info(str(info.get("id") or ""), info)
+
     def playlist_info(self, playlist_id: str, limit: int = 500) -> PlaylistInfo:
         url = f"https://www.youtube.com/playlist?list={playlist_id}"
         info = self._extract(url, self.build_options(flat_playlist_limit=limit))
@@ -345,10 +355,19 @@ class YtDlpDownloader:
         return results
 
     def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
-        work_dir.mkdir(parents=True, exist_ok=True)
         url = f"https://www.youtube.com/watch?v={video_id}"
+        return self._download_url(url, video_id, work_dir, progress)
+
+    def download_url(self, url: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
+        return self._download_url(url, "", work_dir, progress)
+
+    def _download_url(
+        self, url: str, fallback_id: str, work_dir: Path, progress: ProgressCallback
+    ) -> DownloadResult:
+        work_dir.mkdir(parents=True, exist_ok=True)
         self._pacer.wait()
         info = self._extract(url, self.build_options(work_dir=work_dir, progress=progress), download=True)
+        video_id = str(info.get("id") or fallback_id)
         return DownloadResult(
             audio_path=_find_audio(video_id, work_dir, info),
             thumbnail_path=_find_thumbnail(video_id, work_dir),

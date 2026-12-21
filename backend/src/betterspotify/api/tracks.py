@@ -371,6 +371,7 @@ def replace_track_source(
         paths.absolute(settings, paths.cover_rel_path(old_youtube_id, size)).unlink(missing_ok=True)
 
     track.youtube_id = video_id
+    track.soundcloud_url = None
     track.status = "pending"
     track.file_path = None
     track.file_size = None

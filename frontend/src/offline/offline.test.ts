@@ -21,6 +21,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
   return {
     id,
     youtube_id: `vid${id}`,
+    soundcloud_url: null,
     title: `Track ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,

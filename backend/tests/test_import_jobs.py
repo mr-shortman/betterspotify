@@ -1,5 +1,6 @@
 """Import job creation tests (task 011, SPEC §3.2, appendix A job rules, appendix B "Import")."""
 
+import asyncio
 from collections.abc import Callable
 from typing import cast
 
@@ -406,3 +407,127 @@ def test_import_requires_login(client: TestClient) -> None:
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "not_authenticated"
+
+
+SOUNDCLOUD_TRACK_ID = "123456789"
+SOUNDCLOUD_URL = "https://soundcloud.com/sc-artist/sc-song"
+
+
+def register_soundcloud(fake: FakeDownloader, url: str = SOUNDCLOUD_URL) -> None:
+    fake.urls[url] = fake_video(
+        SOUNDCLOUD_TRACK_ID,
+        title="SC Artist - SC Song",
+        channel="SC Artist",
+        duration_s=42,
+    )
+
+
+def test_soundcloud_import_creates_track_and_reuses_it(admin_client: TestClient) -> None:
+    fake = FakeDownloader()
+    register_soundcloud(fake)
+    app_for(admin_client).state.downloader = fake
+
+    first = admin_client.post(
+        "/api/import", json={"url": "soundcloud.com/sc-artist/sc-song?si=x", "mode": "video"}
+    )
+
+    assert first.status_code == 201
+    job = first.json()
+    assert job["status"] == "queued"
+    assert job["type"] == "video"
+    assert job["url"] == SOUNDCLOUD_URL
+    assert job["title"] == "SC Song"
+    item = job["items"][0]
+    assert item["youtube_id"] == SOUNDCLOUD_TRACK_ID
+    assert item["status"] == "queued"
+    track_id = item["track_id"]
+    with db_session(admin_client) as db:
+        track = db.get(Track, track_id)
+        assert track is not None
+        assert track.youtube_id == SOUNDCLOUD_TRACK_ID
+        assert track.soundcloud_url == SOUNDCLOUD_URL
+        assert track.title == "SC Song"
+        assert track.artist.name == "SC Artist"
+        assert track.duration_s == 42
+        assert track.status == "pending"
+
+    track_out = admin_client.get(f"/api/tracks/{track_id}")
+    assert track_out.status_code == 200
+    assert track_out.json()["soundcloud_url"] == SOUNDCLOUD_URL
+
+    second = admin_client.post("/api/import", json={"url": SOUNDCLOUD_URL, "mode": "video"})
+
+    assert second.status_code == 201
+    reused = second.json()
+    assert reused["status"] == "done"
+    assert reused["items"][0]["status"] == "reused"
+    assert reused["items"][0]["track_id"] == track_id
+    with db_session(admin_client) as db:
+        tracks = db.scalars(select(Track).where(Track.youtube_id == SOUNDCLOUD_TRACK_ID)).all()
+        assert len(tracks) == 1
+
+
+def test_soundcloud_worker_downloads_via_download_url(admin_client: TestClient) -> None:
+    fake = FakeDownloader()
+    register_soundcloud(fake)
+    app = app_for(admin_client)
+    app.state.downloader = fake
+    response = admin_client.post("/api/import", json={"url": SOUNDCLOUD_URL, "mode": "video"})
+    assert response.status_code == 201
+    track_id = response.json()["items"][0]["track_id"]
+
+    asyncio.run(app.state.worker.run_until_idle())
+
+    assert ("download_url", SOUNDCLOUD_URL) in fake.calls
+    assert not any(kind == "download" for kind, _ in fake.calls)
+    with db_session(admin_client) as db:
+        track = db.get(Track, track_id)
+        assert track is not None
+        assert track.status == "ready"
+        assert track.soundcloud_url == SOUNDCLOUD_URL
+        assert track.youtube_id == SOUNDCLOUD_TRACK_ID
+
+
+def test_replacing_soundcloud_source_with_youtube_clears_soundcloud_url(
+    admin_client: TestClient,
+) -> None:
+    fake = FakeDownloader()
+    register_soundcloud(fake)
+    youtube_id = "ytsource001"
+    fake.videos[youtube_id] = fake_video(
+        youtube_id,
+        title="New Source Title",
+        channel="New Channel",
+        duration_s=7,
+    )
+    app = app_for(admin_client)
+    app.state.downloader = fake
+    response = admin_client.post("/api/import", json={"url": SOUNDCLOUD_URL, "mode": "video"})
+    assert response.status_code == 201
+    track_id = response.json()["items"][0]["track_id"]
+
+    replaced = admin_client.post(
+        f"/api/tracks/{track_id}/source",
+        json={"url": f"https://www.youtube.com/watch?v={youtube_id}"},
+    )
+
+    assert replaced.status_code == 200
+    assert replaced.json()["youtube_id"] == youtube_id
+    assert replaced.json()["soundcloud_url"] is None
+    assert replaced.json()["status"] == "pending"
+    with db_session(admin_client) as db:
+        track = db.get(Track, track_id)
+        assert track is not None
+        assert track.soundcloud_url is None
+        assert track.youtube_id == youtube_id
+
+    asyncio.run(app.state.worker.run_until_idle())
+
+    assert ("download", youtube_id) in fake.calls
+    assert not any(kind == "download_url" for kind, _ in fake.calls)
+    with db_session(admin_client) as db:
+        track = db.get(Track, track_id)
+        assert track is not None
+        assert track.status == "ready"
+        assert track.soundcloud_url is None
+        assert track.youtube_id == youtube_id
