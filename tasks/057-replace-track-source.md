@@ -1,6 +1,6 @@
 # 057 Replace the YouTube source of a track
 
-Status: open
+Status: in review
 Depends on: 052
 Milestone: M4
 
@@ -47,20 +47,20 @@ history and playlist entries stay.
 
 ## Acceptance criteria
 
-- [ ] A `ready` track with an audio file and covers, a like, a history entry and two playlist entries; POST source with
+- [x] A `ready` track with an audio file and covers, a like, a history entry and two playlist entries; POST source with
       a known fake video → 200, `status: "pending"`, new `youtube_id`, same id/title/artist; old audio and cover files
       are gone; like, history and playlist entries are unchanged; a new `video` job with one `queued` item exists
-- [ ] After `worker.run_until_idle()` the track is `ready` with the new audio file and `has_cover: true`, and the title
+- [x] After `worker.run_until_idle()` the track is `ready` with the new audio file and `has_cover: true`, and the title
       is still the old (possibly user-edited) one
-- [ ] Any logged-in user may do it (not only the importer)
-- [ ] `same_source` for the current video; 409 `source_in_use` with `other_id` when another track has the video; 409
+- [x] Any logged-in user may do it (not only the importer)
+- [x] `same_source` for the current video; 409 `source_in_use` with `other_id` when another track has the video; 409
       `track_busy` while `downloading`; 400 `unsupported_url` for a playlist link; 422 `video_unavailable` for an unknown
       video — in all these cases nothing changed
-- [ ] An old `queued` item of the track becomes `skipped` (its job refreshed); an old `failed` item gets
+- [x] An old `queued` item of the track becomes `skipped` (its job refreshed); an old `failed` item gets
       `track_id: null`
-- [ ] A `SpotifyTrackMatch` pointing to the old video points to the new one afterwards
-- [ ] Events: `track` with the new `youtube_id` and `job`; worker woken
-- [ ] `scripts/check.sh` green
+- [x] A `SpotifyTrackMatch` pointing to the old video points to the new one afterwards
+- [x] Events: `track` with the new `youtube_id` and `job`; worker woken
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -75,7 +75,28 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `backend/src/betterspotify/api/tracks.py`: added `SourceBody` and `POST /api/tracks/{track_id}/source` with the
+  specified check order, old source cleanup, track reset, Spotify match update, new video job, events and worker wake.
+- `backend/tests/test_track_source.py`: new tests covering replacement, worker download, permissions, conflict/error
+  cases, old item handling, Spotify matches, events and worker wake.
+
+Checks:
+- `scripts/check.sh`: green (backend 531 passed, 1 deselected; frontend 278 passed; typecheck and build green)
+
+Acceptance criteria:
+- [x] Ready track replacement updates status/id, deletes old audio/covers, keeps id/title/artist/like/history/playlists
+      and creates a new `video` job with one `queued` item.
+- [x] After `worker.run_until_idle()` the track is `ready` with the new audio and covers, title unchanged.
+- [x] Any logged-in user may replace the source.
+- [x] `same_source`, `source_in_use` with `other_id`, `track_busy`, `unsupported_url` (playlist) and
+      `video_unavailable` behave as specified and change nothing.
+- [x] Old queued items become `skipped` with their jobs refreshed; old failed items get `track_id = None`; other
+      statuses stay.
+- [x] `SpotifyTrackMatch` rows move from the old video to the new one with an updated timestamp.
+- [x] Events `track` (new youtube_id, status `pending`) and `job` are published and the worker is woken.
+- [x] `scripts/check.sh` green.
+
+Deviations/open questions: none.
 
 ## Review
 
