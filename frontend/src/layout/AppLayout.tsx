@@ -5,6 +5,7 @@ import { useMe } from "../auth/useMe";
 import { useServerEvents } from "../events/useServerEvents";
 import { usePasteImport } from "../import/usePasteImport";
 import { useConnection, useConnectionMonitor } from "../lib/connection";
+import { useOfflineSync } from "../offline/sync";
 import { useAudioEngine } from "../player/engine";
 import { FullscreenPlayer } from "../player/FullscreenPlayer";
 import { usePlayHistory } from "../player/history";
@@ -35,6 +36,7 @@ export function AppLayout() {
   usePasteImport();
   usePlayerPersistence(me.data?.id ?? null);
   usePlayHistory();
+  useOfflineSync(me.data?.id ?? null);
 
   useEffect(() => {
     if (me.data) useNormalization.getState().setEnabled(me.data.normalize_volume);

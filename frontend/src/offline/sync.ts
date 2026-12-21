@@ -1,0 +1,303 @@
+/** Offline download sync and lifecycle (SPEC §5.1). */
+import { useEffect, useRef } from "react";
+import { ApiError, api } from "../lib/api";
+import { checkConnection, useConnection } from "../lib/connection";
+import type { Playlist, PlaylistDetail, Track } from "../lib/types";
+import {
+  clearFiles,
+  deleteTrack,
+  offlineSupported,
+  readState,
+  saveTrack,
+  storedIds,
+  writeState,
+  type OfflineSource,
+  type OfflineState,
+} from "./files";
+import { missingTracks, useOffline, wantedTracks } from "./store";
+
+const LOCK_NAME = "bs-offline-sync";
+
+let activeRun: Promise<void> | null = null;
+let rerunRequested = false;
+let waiters: (() => void)[] = [];
+
+function isOfflineError(error: unknown): boolean {
+  return error instanceof ApiError && (error.code === "offline" || error.status === 0);
+}
+
+function isQuotaError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "QuotaExceededError"
+  );
+}
+
+function requestPersist(): void {
+  try {
+    const result = navigator.storage?.persist?.();
+    if (result && typeof result.catch === "function") void result.catch(() => undefined);
+  } catch {
+    // Persistent storage is best effort.
+  }
+}
+
+async function saveStateSafe(): Promise<void> {
+  try {
+    const { userId, sources, bytes } = useOffline.getState();
+    if (userId === null) return;
+    const state: OfflineState = { version: 1, user_id: userId, sources, bytes };
+    await writeState(state);
+  } catch {
+    // A failed state write must not abort the sync; the cache is the source of truth.
+  }
+}
+
+export async function loadOffline(userId: number): Promise<void> {
+  if (!offlineSupported()) return;
+  const state = await readState();
+  if (state === null) {
+    useOffline.setState({
+      userId,
+      sources: [],
+      available: new Set<string>(),
+      bytes: {},
+      status: "idle",
+    });
+    return;
+  }
+  if (state.user_id !== userId) {
+    await clearFiles();
+    useOffline.setState({
+      userId,
+      sources: [],
+      available: new Set<string>(),
+      bytes: {},
+      status: "idle",
+    });
+    return;
+  }
+  const available = await storedIds();
+  const bytes: Record<string, number> = {};
+  for (const [id, size] of Object.entries(state.bytes)) {
+    if (available.has(id)) bytes[id] = size;
+  }
+  useOffline.setState({
+    userId,
+    sources: state.sources,
+    available,
+    bytes,
+    status: "idle",
+  });
+}
+
+function updateSource(key: string, update: Partial<Pick<OfflineSource, "name" | "tracks">>): void {
+  const sources = useOffline
+    .getState()
+    .sources.map((source) => (source.key === key ? { ...source, ...update } : source));
+  useOffline.setState({ sources });
+}
+
+function removeSource(key: string): void {
+  const sources = useOffline.getState().sources.filter((source) => source.key !== key);
+  useOffline.setState({ sources });
+}
+
+async function deleteUnwanted(): Promise<void> {
+  const wanted = wantedTracks(useOffline.getState().sources);
+  for (const id of [...useOffline.getState().available]) {
+    if (wanted.has(id)) continue;
+    try {
+      await deleteTrack(id);
+    } catch {
+      continue;
+    }
+    const current = useOffline.getState();
+    const available = new Set(current.available);
+    available.delete(id);
+    const bytes = { ...current.bytes };
+    delete bytes[id];
+    useOffline.setState({ available, bytes });
+  }
+}
+
+async function downloadMissing(): Promise<"paused" | "full" | null> {
+  const failed = new Set<string>();
+  let saved = 0;
+  while (true) {
+    const { sources, available } = useOffline.getState();
+    const track = missingTracks(sources, available).find(
+      (candidate) => !failed.has(candidate.youtube_id),
+    );
+    if (!track) break;
+    try {
+      const size = await saveTrack(track);
+      const current = useOffline.getState();
+      const nextAvailable = new Set(current.available);
+      nextAvailable.add(track.youtube_id);
+      const nextBytes = { ...current.bytes, [track.youtube_id]: size };
+      useOffline.setState({ available: nextAvailable, bytes: nextBytes });
+      saved += 1;
+      if (saved % 10 === 0) await saveStateSafe();
+    } catch (error) {
+      if (isQuotaError(error)) return "full";
+      if (error instanceof ApiError) {
+        failed.add(track.youtube_id);
+        continue;
+      }
+      const online = await checkConnection();
+      if (!online) return "paused";
+      failed.add(track.youtube_id);
+    }
+  }
+  return null;
+}
+
+async function runOnce(): Promise<void> {
+  if (useOffline.getState().userId === null) return;
+  useOffline.setState({ status: "syncing" });
+  let stopped: "paused" | "full" | null = null;
+  try {
+    const keys = useOffline.getState().sources.map((source) => source.key);
+    for (const key of keys) {
+      const source = useOffline.getState().sources.find((candidate) => candidate.key === key);
+      if (!source) continue;
+      try {
+        if (source.type === "playlist" && source.id !== null) {
+          const detail = await api.get<PlaylistDetail>(`/api/playlists/${source.id}`);
+          updateSource(key, {
+            name: detail.name,
+            tracks: detail.entries.map((entry) => entry.track),
+          });
+        } else if (source.type === "liked") {
+          const tracks = await api.get<Track[]>("/api/likes");
+          updateSource(key, { tracks });
+        }
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+          removeSource(key);
+          continue;
+        }
+        if (isOfflineError(error)) {
+          stopped = "paused";
+          break;
+        }
+        // Other errors keep the old tracks.
+      }
+    }
+    if (stopped === null) {
+      try {
+        await api.get<Playlist[]>("/api/playlists?scope=library");
+      } catch {
+        // Only warms the service worker cache.
+      }
+      await deleteUnwanted();
+      stopped = await downloadMissing();
+    }
+    await saveStateSafe();
+  } finally {
+    useOffline.setState({ status: stopped ?? "idle" });
+  }
+}
+
+async function runWithLock(): Promise<void> {
+  if (useOffline.getState().userId === null) return;
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (locks && typeof locks.request === "function") {
+    await locks.request(LOCK_NAME, { ifAvailable: true }, async (lock) => {
+      if (!lock) return;
+      await runOnce();
+    });
+  } else {
+    await runOnce();
+  }
+}
+
+export function syncOffline(): Promise<void> {
+  if (!offlineSupported()) return Promise.resolve();
+  if (useOffline.getState().userId === null) return Promise.resolve();
+  if (activeRun) {
+    rerunRequested = true;
+    return new Promise<void>((resolve) => {
+      waiters.push(resolve);
+    });
+  }
+  const run = (async () => {
+    try {
+      do {
+        rerunRequested = false;
+        await runWithLock();
+      } while (rerunRequested);
+    } finally {
+      activeRun = null;
+      const pending = waiters;
+      waiters = [];
+      for (const resolve of pending) resolve();
+    }
+  })();
+  activeRun = run;
+  return run;
+}
+
+export async function enableSource(source: OfflineSource): Promise<void> {
+  if (!offlineSupported()) return;
+  const current = useOffline.getState();
+  const exists = current.sources.some((candidate) => candidate.key === source.key);
+  const sources = exists
+    ? current.sources.map((candidate) => (candidate.key === source.key ? source : candidate))
+    : [...current.sources, source];
+  useOffline.setState({ sources });
+  await saveStateSafe();
+  requestPersist();
+  await syncOffline();
+}
+
+export async function disableSource(key: string): Promise<void> {
+  if (!offlineSupported()) return;
+  const sources = useOffline.getState().sources.filter((source) => source.key !== key);
+  useOffline.setState({ sources });
+  await saveStateSafe();
+  await syncOffline();
+}
+
+export async function clearOffline(): Promise<void> {
+  if (!offlineSupported()) return;
+  await clearFiles();
+  useOffline.setState({
+    sources: [],
+    available: new Set<string>(),
+    bytes: {},
+    status: "idle",
+  });
+}
+
+export function useOfflineSync(userId: number | null): void {
+  const online = useConnection((state) => state.online);
+  const wasOnline = useRef(online);
+
+  useEffect(() => {
+    if (userId === null) return;
+    let cancelled = false;
+    void (async () => {
+      await loadOffline(userId);
+      if (!cancelled) void syncOffline();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!wasOnline.current && online && userId !== null) void syncOffline();
+    wasOnline.current = online;
+  }, [online, userId]);
+
+  useEffect(() => {
+    function onVisibilityChange(): void {
+      if (document.visibilityState === "visible" && userId !== null) void syncOffline();
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [userId]);
+}
