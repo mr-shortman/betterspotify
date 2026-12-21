@@ -1,6 +1,6 @@
 # 081 Spotify import: preserve playlist order and take over addedAt
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -81,4 +81,11 @@ Deviations / notes: `source_added_at` is parsed from the ISO string to a naive U
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: `scripts/check.sh` green, backend 557 passed (1 deselected), frontend 430 passed, build green
+- Acceptance criteria: all met. `_parse_web_track` reads `addedAt.isoString` and returns `None` when absent;
+  `create_spotify_import` stores `source_added_at` and the out model maps it to `added_at` as UTC `Z`; confirm
+  passes per-track dates to `add_tracks` (fallback to `now`) and preserves `position` order; migration 0004 adds and
+  drops `source_added_at` with an upgrade/downgrade test. Existing tests were only adjusted for the new migration
+  head and required frontend fixture field, as reported.
+- No findings.
