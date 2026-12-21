@@ -1,6 +1,6 @@
 # 085 Mobile track list: show only the essential columns plus the menu
 
-Status: open
+Status: in review
 Depends on: –
 Milestone: M6
 
@@ -24,10 +24,10 @@ the menu's like action and clutters the row on small screens.
 
 ## Acceptance criteria
 
-- [ ] On mobile the Like button and duration cells carry `hidden md:table-cell` (or equivalent) and the actions column
+- [x] On mobile the Like button and duration cells carry `hidden md:table-cell` (or equivalent) and the actions column
       does not.
-- [ ] Desktop rendering is unchanged (like and duration still shown).
-- [ ] `scripts/check.sh` green
+- [x] Desktop rendering is unchanged (like and duration still shown).
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -42,7 +42,16 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `frontend/src/tracks/TrackTable.tsx`: added `hidden md:table-cell` to the Like-button and duration `<td>` cells; the
+  actions column stays visible on mobile.
+- `frontend/src/tracks/TrackTable.test.tsx`: updated the responsive-column test to expect five hidden cells and assert
+  the Like and duration cells hide below `md` while the actions cell remains visible.
+- `scripts/check.sh`: green (backend: 555 passed, 1 deselected; frontend: 430 passed; build succeeded).
+- Acceptance criteria:
+  - On mobile the Like button and duration cells carry `hidden md:table-cell` and the actions column does not: met.
+  - Desktop rendering is unchanged (like and duration still shown): met.
+  - `scripts/check.sh` green: met.
+- Deviations from the task: none. Open questions: none.
 
 ## Review
 
