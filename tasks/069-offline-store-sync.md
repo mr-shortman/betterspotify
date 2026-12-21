@@ -1,6 +1,6 @@
 # 069 Offline downloads: files, store and sync
 
-Status: in review
+Status: done
 Depends on: 065, 068
 Milestone: M5
 
@@ -115,4 +115,7 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 352 passed, typecheck and build green
+
+No findings. All acceptance criteria are met and covered by tests in `frontend/src/offline/offline.test.ts`; cache names, state shape, error handling, lock/rerun behavior and the AppLayout hook match SPEC §5.1.
