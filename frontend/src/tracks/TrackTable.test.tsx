@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
 import type { Track } from "../lib/types";
-import { renderWithProviders } from "../test/render";
+import { mockFetch, renderWithProviders } from "../test/render";
 import { Cover } from "./Cover";
 import { TrackTable } from "./TrackTable";
 
@@ -108,5 +108,83 @@ describe("TrackTable", () => {
     );
     const badge = screen.getByText("Failed");
     expect(badge.getAttribute("title")).toBe("The video is private.");
+  });
+});
+
+describe("TrackTable on touch devices", () => {
+  function stubMatchMedia(matches: boolean) {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: matches && query === "(hover: none)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("plays a ready row once on a single tap and ignores interactive or pending targets", () => {
+    mockFetch({ "PUT /api/likes/2": () => null });
+    stubMatchMedia(true);
+    const onPlay = vi.fn();
+    const pending = track({ id: 1, title: "Pending Song", status: "pending" });
+    const ready = track({ id: 2, title: "Ready Song", youtube_id: "vid00000002" });
+    renderWithProviders(<TrackTable tracks={[pending, ready]} onPlay={onPlay} />);
+
+    const pendingRow = screen.getByText("Pending Song").closest("tr")!;
+    fireEvent.click(pendingRow);
+    expect(onPlay).not.toHaveBeenCalled();
+
+    const readyRow = screen.getByText("Ready Song").closest("tr")!;
+    fireEvent.click(within(readyRow).getByRole("link", { name: "Artist A" }));
+    expect(onPlay).not.toHaveBeenCalled();
+    fireEvent.click(within(readyRow).getByRole("button", { name: "Like" }));
+    expect(onPlay).not.toHaveBeenCalled();
+    fireEvent.click(within(readyRow).getByRole("button", { name: "Track options" }));
+    expect(onPlay).not.toHaveBeenCalled();
+
+    fireEvent.click(readyRow);
+    expect(onPlay).toHaveBeenCalledTimes(1);
+    expect(onPlay).toHaveBeenCalledWith(ready, 1);
+
+    fireEvent.doubleClick(readyRow);
+    expect(onPlay).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not play on a single mouse click and plays once on double click", () => {
+    const onPlay = vi.fn();
+    const ready = track();
+    renderWithProviders(<TrackTable tracks={[ready]} onPlay={onPlay} />);
+    const row = screen.getByText("Song A").closest("tr")!;
+    fireEvent.click(row);
+    expect(onPlay).not.toHaveBeenCalled();
+    fireEvent.doubleClick(row);
+    expect(onPlay).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the number, album and added columns only from md up and truncates titles", () => {
+    renderWithProviders(<TrackTable tracks={[track()]} onPlay={vi.fn()} />);
+    for (const name of ["#", "Album", "Added"]) {
+      expect(screen.getByText(name).className).toContain("hidden");
+      expect(screen.getByText(name).className).toContain("md:table-cell");
+    }
+    const cells = screen.getByText("Song A").closest("tr")!.querySelectorAll("td");
+    const hiddenCells = Array.from(cells).filter((cell) => cell.className.includes("md:table-cell"));
+    expect(hiddenCells).toHaveLength(3);
+    for (const cell of hiddenCells) expect(cell.className).toContain("hidden");
+    const titleCell = screen.getByText("Song A").closest("td")!;
+    expect(titleCell.className).toContain("w-full");
+    expect(titleCell.className).toContain("max-w-0");
+    expect(titleCell.className).toContain("md:w-auto");
+    expect(titleCell.className).toContain("md:max-w-none");
   });
 });
