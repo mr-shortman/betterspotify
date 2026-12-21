@@ -1,6 +1,6 @@
 # 065 Stream URL changes when the source is replaced
 
-Status: in review
+Status: done
 Depends on: 064
 Milestone: M5
 
@@ -80,4 +80,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 541 passed (1 deselected), frontend 38 files / 313 tests passed, build passed
+- No findings. All acceptance criteria are met and covered by tests.
