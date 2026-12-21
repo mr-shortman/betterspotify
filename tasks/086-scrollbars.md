@@ -1,6 +1,6 @@
 # 086 Nicer scrollbars
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -64,4 +64,7 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 network deselected), frontend 430 passed, typecheck and build ok
+
+No findings.
