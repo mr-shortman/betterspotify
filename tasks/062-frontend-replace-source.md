@@ -1,6 +1,6 @@
 # 062 Frontend: "Replace source" in the track menu
 
-Status: in review
+Status: done
 Depends on: 058
 Milestone: M4
 
@@ -81,4 +81,5 @@ Deviations / open questions: added the German label "Aktuelles Video:" and "YouT
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green (backend 555 passed, 1 deselected; frontend 346 passed; typecheck and build green). All acceptance criteria met, diff matches SPEC §3.7, §6.2 and appendix B/C; tests cover menu availability/disabled state, POST body, toast/close, `source_in_use` and `same_source` errors, current-video link, autofocus, stale error reset and German texts. No findings.
