@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -74,7 +75,10 @@ def add_tracks(
     track_ids: list[int],
     user: User,
     position: int | None = None,
+    added_at: list[datetime] | None = None,
 ) -> tuple[int, int]:
+    if added_at is not None and len(added_at) != len(track_ids):
+        raise ValueError("added_at must have the same length as track_ids")
     deduped = list(dict.fromkeys(track_ids))
     if deduped:
         found = {track.id for track in db.scalars(select(Track).where(Track.id.in_(deduped)))}
@@ -88,13 +92,17 @@ def add_tracks(
     if new_ids:
         insert_at = len(entries) if position is None else max(0, min(position, len(entries)))
         now = utcnow()
+        dates: dict[int, datetime] = {}
+        if added_at is not None:
+            for track_id, date in zip(track_ids, added_at, strict=True):
+                dates.setdefault(track_id, date)
         new_entries = [
             PlaylistTrack(
                 playlist_id=playlist.id,
                 track_id=track_id,
                 position=0,
                 added_by=user.id,
-                added_at=now,
+                added_at=dates.get(track_id, now),
             )
             for track_id in new_ids
         ]

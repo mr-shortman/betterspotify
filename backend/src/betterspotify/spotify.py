@@ -41,6 +41,7 @@ class SpotifyTrack:
     album: str | None
     year: int | None
     duration_ms: int | None
+    added_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -291,6 +292,9 @@ def _parse_web_track(item: Any) -> SpotifyTrack | None:
         if isinstance(raw_duration, int) and not isinstance(raw_duration, bool) and raw_duration > 0
         else None
     )
+    added_obj = item.get("addedAt")
+    raw_added = added_obj.get("isoString") if isinstance(added_obj, dict) else None
+    added_at = raw_added.strip() if isinstance(raw_added, str) and raw_added.strip() else None
     return SpotifyTrack(
         spotify_id=spotify_id,
         title=raw_title.strip(),
@@ -298,6 +302,7 @@ def _parse_web_track(item: Any) -> SpotifyTrack | None:
         album=album,
         year=None,
         duration_ms=duration_ms,
+        added_at=added_at,
     )
 
 

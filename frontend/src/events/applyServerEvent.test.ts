@@ -101,6 +101,7 @@ function spotifyTrack(id: number, overrides: Partial<SpotifyImportTrack> = {}): 
     album: null,
     year: null,
     duration_ms: 180000,
+    added_at: null,
     search_status: "done",
     error_code: null,
     query: null,

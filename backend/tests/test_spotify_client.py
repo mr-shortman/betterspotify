@@ -62,7 +62,8 @@ SAMPLE_RESPONSE: dict[str, Any] = {
                                 "trackDuration": {"totalMilliseconds": 220626},
                                 "playability": {"playable": True, "reason": "PLAYABLE"},
                             },
-                        }
+                        },
+                        "addedAt": {"isoString": "2023-04-05T06:07:08Z"},
                     }
                 ],
             },
@@ -149,6 +150,7 @@ def test_fetch_playlist_from_web_player(tmp_path: Path) -> None:
     assert track.album == "Rio (Collector's Edition)"
     assert track.duration_ms == 220626
     assert track.year is None
+    assert track.added_at == "2023-04-05T06:07:08Z"
 
     assert requests[0][0:2] == ("GET", EMBED_URL)
     assert requests[0][2]["User-Agent"] == USER_AGENT
@@ -327,6 +329,7 @@ def test_filtering_items_and_keeping_unplayable_tracks(tmp_path: Path) -> None:
     assert track.title == "Unplayable"
     assert track.duration_ms is None
     assert track.year is None
+    assert track.added_at is None
 
 
 def test_only_unusable_items_is_empty_playlist(tmp_path: Path) -> None:

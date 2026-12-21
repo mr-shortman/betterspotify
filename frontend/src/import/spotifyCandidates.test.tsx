@@ -39,6 +39,7 @@ function track(id: number, overrides: Partial<SpotifyImportTrack> = {}): Spotify
     album: "Album A",
     year: 2020,
     duration_ms: 180000,
+    added_at: null,
     search_status: "done",
     error_code: null,
     query: null,
