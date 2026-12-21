@@ -161,6 +161,27 @@ describe("AudioEngine", () => {
     engine.stop();
   });
 
+  it("keeps position and duration at zero after the last track ends and ignores trailing timeupdate", () => {
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    current.duration = 180;
+    current.dispatch("loadedmetadata");
+    expect(usePlayer.getState().durationMs).toBe(180000);
+
+    current.currentTime = 180;
+    current.ended = true;
+    current.dispatch("ended");
+    expect(usePlayer.getState().index).toBe(0);
+    expect(usePlayer.getState().isPlaying).toBe(false);
+    expect(usePlayer.getState().positionMs).toBe(0);
+    expect(usePlayer.getState().durationMs).toBe(0);
+
+    current.dispatch("timeupdate"); // trailing event, currentTime still at the duration
+    expect(usePlayer.getState().positionMs).toBe(0);
+    engine.stop();
+  });
+
   it("restarts the current track on ended with repeat one", () => {
     const { audios, engine } = setupEngine();
     const current = audios[0]!;
@@ -237,6 +258,37 @@ describe("AudioEngine", () => {
     expect(current.src.endsWith("/api/tracks/2/stream?v=vid00000002")).toBe(true);
     expect(current.playCalls).toBe(2);
     expect(current.paused).toBe(false);
+    engine.stop();
+  });
+
+  it("ignores stale timeupdate and durationchange after next on the single-element path", () => {
+    const { audios, engine } = setupEngine({ singleElement: true });
+    const current = audios[0]!;
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    current.duration = 100;
+    current.currentTime = 80;
+    current.dispatch("timeupdate");
+    expect(usePlayer.getState().positionMs).toBe(80000);
+
+    usePlayer.getState().next();
+    expect(usePlayer.getState().index).toBe(1);
+    expect(usePlayer.getState().positionMs).toBe(0);
+
+    current.currentTime = 100; // the previous track's end, reported while the new track loads
+    current.dispatch("timeupdate");
+    current.duration = 100;
+    current.dispatch("durationchange");
+    expect(usePlayer.getState().positionMs).toBe(0);
+    expect(usePlayer.getState().durationMs).toBe(0);
+
+    current.duration = 200; // the new track's duration
+    current.dispatch("loadedmetadata");
+    expect(usePlayer.getState().durationMs).toBe(200000);
+    expect(usePlayer.getState().positionMs).toBe(0);
+
+    current.currentTime = 5;
+    current.dispatch("timeupdate"); // a real update of the new track
+    expect(usePlayer.getState().positionMs).toBe(5000);
     engine.stop();
   });
 
