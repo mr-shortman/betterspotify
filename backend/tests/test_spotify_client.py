@@ -11,10 +11,12 @@ from betterspotify.spotify import SpotifyError, WebPlayerSpotifyClient
 from tests.spotify_fakes import FakeSpotifyClient, fake_spotify_playlist, fake_spotify_track
 
 PLAYLIST_ID = "37i9dQZF1DX4UtSsGT1Sbe"
+ARTIST_ID = "1Xyo4u8uXC1cM7sEhH4uY"
 TRACK_ID = "39lSeqnyjZJejRuaREfyLL"
 NOW = 1_700_000_000.0
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
 EMBED_URL = f"https://open.spotify.com/embed/playlist/{PLAYLIST_ID}"
+ARTIST_EMBED_URL = f"https://open.spotify.com/embed/artist/{ARTIST_ID}"
 QUERY_URL = "https://api-partner.spotify.com/pathfinder/v2/query"
 
 SAMPLE_RESPONSE: dict[str, Any] = {
@@ -72,6 +74,87 @@ SAMPLE_RESPONSE: dict[str, Any] = {
 }
 
 
+def _artist_track(
+    name: str,
+    artists: list[str],
+    *,
+    album: str = "Album",
+    track_id: str = "track1",
+    duration_ms: int = 180_000,
+    duration_key: str = "trackDuration",
+) -> dict[str, Any]:
+    return {
+        "__typename": "Track",
+        "uri": f"spotify:track:{track_id}",
+        "name": name,
+        "artists": {"items": [{"profile": {"name": artist}} for artist in artists]},
+        "albumOfTrack": {"name": album},
+        duration_key: {"totalMilliseconds": duration_ms},
+    }
+
+
+def sample_artist_response(total_count: int = 3) -> dict[str, Any]:
+    return {
+        "data": {
+            "artistUnion": {
+                "__typename": "Artist",
+                "profile": {"name": "The Weeknd"},
+                "discography": {
+                    "all": {
+                        "totalCount": total_count,
+                        "items": [
+                            {
+                                "__typename": "AlbumRelease",
+                                "name": "After Hours",
+                                "tracks": {
+                                    "items": [
+                                        {
+                                            "uid": "1",
+                                            "track": _artist_track(
+                                                "Blinding Lights",
+                                                ["The Weeknd"],
+                                                album="After Hours",
+                                                track_id="a1",
+                                                duration_ms=200_040,
+                                            ),
+                                        },
+                                        {
+                                            "uid": "2",
+                                            "track": _artist_track(
+                                                "Save Your Tears",
+                                                ["The Weeknd", "Ariana Grande"],
+                                                album="After Hours",
+                                                track_id="a2",
+                                                duration_ms=215_000,
+                                            ),
+                                        },
+                                    ]
+                                },
+                            },
+                            {
+                                "__typename": "SingleRelease",
+                                "name": "Starboy",
+                                "tracks": {
+                                    "items": [
+                                        {
+                                            "track": _artist_track(
+                                                "Starboy",
+                                                ["The Weeknd", "Daft Punk"],
+                                                album="Starboy",
+                                                track_id="a3",
+                                            )
+                                        }
+                                    ]
+                                },
+                            },
+                        ],
+                    }
+                },
+            }
+        }
+    }
+
+
 def embed_page(
     token: str = "tok1",
     expires_ms: int = int((NOW + 3600) * 1000),
@@ -115,8 +198,13 @@ def make_client(
     *,
     clock: Callable[[], float] = lambda: NOW,
     query_hash: str = "test-hash",
+    artist_query_hash: str = "artist-test-hash",
 ) -> tuple[WebPlayerSpotifyClient, list[tuple[str, str, dict[str, str], bytes | None]]]:
-    settings = Settings(data_dir=tmp_path, spotify_playlist_query_hash=query_hash)
+    settings = Settings(
+        data_dir=tmp_path,
+        spotify_playlist_query_hash=query_hash,
+        spotify_artist_query_hash=artist_query_hash,
+    )
     requests: list[tuple[str, str, dict[str, str], bytes | None]] = []
     embed_iter = iter(embeds)
     post_iter = iter(posts)
@@ -167,6 +255,105 @@ def test_fetch_playlist_from_web_player(tmp_path: Path) -> None:
         "operationName": "fetchPlaylist",
         "extensions": {"persistedQuery": {"version": 1, "sha256Hash": "test-hash"}},
     }
+
+
+def test_fetch_artist_from_web_player(tmp_path: Path) -> None:
+    client, requests = make_client(
+        tmp_path,
+        [embed_page()],
+        [response_body(sample_artist_response())],
+    )
+    artist = client.fetch_artist(ARTIST_ID)
+    assert artist.playlist_id is None
+    assert artist.name == "The Weeknd"
+    assert artist.cover_url is None
+    assert artist.truncated is False
+    assert [track.title for track in artist.tracks] == ["Blinding Lights", "Save Your Tears", "Starboy"]
+    assert [track.spotify_id for track in artist.tracks] == ["a1", "a2", "a3"]
+    assert artist.tracks[0].artists == ("The Weeknd",)
+    assert artist.tracks[1].artists == ("The Weeknd", "Ariana Grande")
+    assert artist.tracks[0].album == "After Hours"
+    assert artist.tracks[0].duration_ms == 200_040
+    assert artist.tracks[0].added_at is None
+
+    assert requests[0][0:2] == ("GET", ARTIST_EMBED_URL)
+    method, url, headers, body = requests[1]
+    assert (method, url) == ("POST", QUERY_URL)
+    assert headers["Authorization"] == "Bearer tok1"
+    assert body is not None
+    assert json.loads(body) == {
+        "variables": {"uri": f"spotify:artist:{ARTIST_ID}", "offset": 0, "limit": 500},
+        "operationName": "fetchArtistDiscographyAll",
+        "extensions": {"persistedQuery": {"version": 1, "sha256Hash": "artist-test-hash"}},
+    }
+
+
+def test_fetch_artist_with_empty_hash_is_unavailable(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path, spotify_artist_query_hash="")
+
+    def fetch(*args: Any) -> tuple[int, bytes]:
+        raise AssertionError("no request expected")
+
+    client = WebPlayerSpotifyClient(settings, fetch=fetch)
+    with pytest.raises(SpotifyError) as exc_info:
+        client.fetch_artist(ARTIST_ID)
+    assert exc_info.value.code == "spotify_unavailable"
+    assert "SPOTIFY_ARTIST_QUERY_HASH" in exc_info.value.detail
+
+
+def test_fetch_artist_reuses_cached_token_and_marks_truncated(tmp_path: Path) -> None:
+    client, requests = make_client(
+        tmp_path,
+        [embed_page("tok1")],
+        [response_body(SAMPLE_RESPONSE), response_body(sample_artist_response(total_count=501))],
+    )
+    client.fetch_playlist(PLAYLIST_ID)
+    artist = client.fetch_artist(ARTIST_ID)
+    assert artist.truncated is True
+    assert [req[0] for req in requests] == ["GET", "POST", "POST"]
+    assert requests[-1][2]["Authorization"] == "Bearer tok1"
+
+
+def test_fetch_artist_maps_flat_and_alternative_track_shapes(tmp_path: Path) -> None:
+    payload = {
+        "data": {
+            "artistUnion": {
+                "__typename": "Artist",
+                "profile": {"name": "Artist"},
+                "discography": {
+                    "tracks": {
+                        "totalCount": 2,
+                        "items": [
+                            {
+                                "track": _artist_track(
+                                    "Song A",
+                                    ["Artist"],
+                                    track_id="flat1",
+                                    duration_key="duration",
+                                )
+                            },
+                            {
+                                "itemV2": {
+                                    "__typename": "TrackResponseWrapper",
+                                    "data": _artist_track("Song B", ["Artist"], track_id="flat2"),
+                                }
+                            },
+                            {
+                                "itemV2": {
+                                    "__typename": "EpisodeResponseWrapper",
+                                    "data": {"__typename": "Episode", "name": "Episode"},
+                                }
+                            },
+                        ],
+                    }
+                },
+            }
+        }
+    }
+    client, _ = make_client(tmp_path, [embed_page()], [response_body(payload)])
+    artist = client.fetch_artist(ARTIST_ID)
+    assert [track.title for track in artist.tracks] == ["Song A", "Song B"]
+    assert artist.tracks[0].duration_ms == 180_000
 
 
 def test_truncated_when_total_count_above_500(tmp_path: Path) -> None:

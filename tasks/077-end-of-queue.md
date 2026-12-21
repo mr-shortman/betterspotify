@@ -1,6 +1,6 @@
 # 077 End-of-queue: next always advances, natural end stops cleanly
 
-Status: open
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -35,14 +35,14 @@ Add a `firstPlayable(state)` helper next to `nextPlayable` in `offline/playable.
 
 ## Acceptance criteria
 
-- [ ] `next()` on the last track (queue `[a, b, c]`, index 2, repeat off) sets index 0, `isPlaying` stays true,
+- [x] `next()` on the last track (queue `[a, b, c]`, index 2, repeat off) sets index 0, `isPlaying` stays true,
       `positionMs` 0.
-- [ ] `next()` with a single-track queue restarts index 0 and keeps `isPlaying` true.
-- [ ] `ended()` at the last track (repeat off) sets `isPlaying === false` and leaves `positionMs`/`durationMs`
+- [x] `next()` with a single-track queue restarts index 0 and keeps `isPlaying` true.
+- [x] `ended()` at the last track (repeat off) sets `isPlaying === false` and leaves `positionMs`/`durationMs`
       unchanged; with a following track it still advances (existing behaviour).
-- [ ] Offline: `next()` wraps only to a downloaded (playable) track; `firstPlayable` returns `null` when nothing is
+- [x] Offline: `next()` wraps only to a downloaded (playable) track; `firstPlayable` returns `null` when nothing is
       playable.
-- [ ] `scripts/check.sh` green
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -57,8 +57,34 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+## Report
+
+### Changed files
+
+- `frontend/src/offline/playable.ts`: added `firstPlayable(state)` returning the first playable index or `null`.
+- `frontend/src/player/store.ts`: `next()` falls back to `firstPlayable` (restarting the same track via `seekRequest: 0`) and stops only when no playable track exists; `ended()` stops without resetting position/duration and clears `waitingForNetwork`.
+- `frontend/src/player/store.test.ts`: added acceptance tests for wrap, single-track restart, natural end, offline wrap/playable filtering and no-playable stop.
+- `frontend/src/player/engine.test.ts`: updated the end-of-queue engine test, which asserted the old reset-to-zero behaviour, to assert the preserved end position/duration and ignored trailing timeupdate.
+
+### Check results
+
+- `scripts/check.sh`: green, backend 557 passed / 1 deselected, frontend 435 passed, frontend build succeeded.
+
+### Acceptance criteria
+
+- [x] `next()` on the last track (queue `[a, b, c]`, index 2, repeat off) sets index 0, `isPlaying` stays true, `positionMs` 0.
+- [x] `next()` with a single-track queue restarts index 0 and keeps `isPlaying` true.
+- [x] `ended()` at the last track (repeat off) sets `isPlaying === false` and leaves `positionMs`/`durationMs` unchanged; with a following track it still advances (existing behaviour).
+- [x] Offline: `next()` wraps only to a downloaded (playable) track; `firstPlayable` returns `null` when nothing is playable.
+- [x] `scripts/check.sh` green.
+
+### Deviations and open questions
+
+- `frontend/src/player/engine.test.ts` was not listed under Files, but its existing test asserted the old `ended()` reset of position and duration to zero; it was updated to the new end-of-queue behaviour (not deleted or weakened).
+- `next()` sets `seekRequest: 0` when the fallback target is the current index so a single-track queue actually restarts playback rather than only resetting store state.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 557 passed / 1 deselected, frontend 435 passed
+No findings.

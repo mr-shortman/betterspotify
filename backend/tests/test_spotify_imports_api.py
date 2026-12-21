@@ -12,6 +12,7 @@ from betterspotify.models import SpotifyImport, SpotifyImportTrack
 from betterspotify.spotify import (
     SpotifyError,
     SpotifyPlaylist,
+    canonical_artist_url,
     canonical_playlist_url,
 )
 from betterspotify.spotify_import import refresh_spotify_import
@@ -20,6 +21,8 @@ from tests.spotify_fakes import FakeSpotifyClient, fake_spotify_playlist, fake_s
 
 PLAYLIST_ID = "37i9dQZF1DX4UtSsGT1Sbe"
 PLAYLIST_URL = f"https://open.spotify.com/playlist/{PLAYLIST_ID}"
+ARTIST_ID = "1Xyo4u8uXC1cM7sEhH4uY"
+ARTIST_URL = f"https://open.spotify.com/artist/{ARTIST_ID}"
 CSV_DATA = (
     b"Track URI,Track Name,Album Name,Artist Name(s),Release Date,Duration (ms)\n"
     b"spotify:track:39lSeqnyjZJejRuaREfyLL,Hungry Like the Wolf,Rio,Duran Duran,1982-05-10,220626\n"
@@ -113,6 +116,60 @@ def test_create_from_link(admin_client: TestClient) -> None:
     assert imp["tracks"][1]["added_at"] is None
     assert imp["tracks"][2]["duration_ms"] is None
     assert imp["tracks"][2]["added_at"] is None
+
+
+def test_create_from_artist_link(admin_client: TestClient) -> None:
+    artist = fake_spotify_playlist(
+        playlist_id=None,
+        name="The Weeknd",
+        tracks=[
+            fake_spotify_track("Blinding Lights", ("The Weeknd",), album="After Hours", spotify_id="a1"),
+            fake_spotify_track("Starboy", ("The Weeknd", "Daft Punk"), spotify_id="a2"),
+        ],
+    )
+    fake = use_spotify(admin_client, FakeSpotifyClient(artists={ARTIST_ID: artist}))
+
+    response = admin_client.post("/api/spotify-imports", json={"url": ARTIST_URL})
+
+    assert response.status_code == 201
+    imp = response.json()
+    assert imp["source"] == "link"
+    assert imp["url"] == canonical_artist_url(ARTIST_ID)
+    assert imp["name"] == "The Weeknd"
+    assert imp["spotify_playlist_id"] is None
+    assert imp["status"] == "searching"
+    assert imp["total"] == 2
+    assert imp["searched"] == 0
+    assert imp["tracks"][0]["position"] == 0
+    assert imp["tracks"][0]["title"] == "Blinding Lights"
+    assert imp["tracks"][0]["spotify_track_id"] == "a1"
+    assert imp["tracks"][0]["album"] == "After Hours"
+    assert imp["tracks"][1]["position"] == 1
+    assert imp["tracks"][1]["title"] == "Starboy"
+    assert imp["tracks"][1]["artists"] == ["The Weeknd", "Daft Punk"]
+    assert imp["tracks"][1]["search_status"] == "pending"
+    assert fake.calls == [ARTIST_ID]
+    assert fake.artist_calls == [ARTIST_ID]
+
+    uri_response = admin_client.post("/api/spotify-imports", json={"url": f"spotify:artist:{ARTIST_ID}"})
+    assert uri_response.status_code == 201
+    assert uri_response.json()["url"] == ARTIST_URL
+    assert uri_response.json()["spotify_playlist_id"] is None
+
+
+def test_create_artist_link_errors(admin_client: TestClient) -> None:
+    use_spotify(
+        admin_client,
+        FakeSpotifyClient(
+            artists={
+                ARTIST_ID: SpotifyError("spotify_unavailable", "Update the artist hash"),
+            }
+        ),
+    )
+    response = admin_client.post("/api/spotify-imports", json={"url": ARTIST_URL})
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "spotify_unavailable"
+    assert response.json()["error"]["message"] == "Update the artist hash"
 
 
 def test_create_link_errors(admin_client: TestClient) -> None:

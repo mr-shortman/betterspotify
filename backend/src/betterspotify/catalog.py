@@ -7,11 +7,11 @@ None of them commits; the caller owns the transaction.
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 
 import sqlalchemy
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from betterspotify.models import Album, Artist, Track
 
@@ -144,6 +144,39 @@ def merge_artists(db: Session, source: Artist, target: Artist) -> list[int]:
     return moved_ids
 
 
+def levenshtein(a: str, b: str) -> int:
+    """Edit distance between two strings: insertions, deletions, substitutions and adjacent swaps
+    each cost one."""
+    if a == b:
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
+    two_rows_back: list[int] | None = None
+    previous = list(range(len(b) + 1))
+    for i, char_a in enumerate(a, 1):
+        current = [i]
+        for j, char_b in enumerate(b, 1):
+            cost = 0 if char_a == char_b else 1
+            value = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+            if two_rows_back is not None and i > 1 and j > 1 and char_a == b[j - 2] and a[i - 2] == char_b:
+                value = min(value, two_rows_back[j - 2] + 1)
+            current.append(value)
+        two_rows_back = previous
+        previous = current
+    return previous[-1]
+
+
+def fuzzy_distance(a: str, b: str) -> int:
+    return levenshtein(normalize_name(a), normalize_name(b))
+
+
+def fuzzy_threshold(normalized_query: str) -> int:
+    """One typo up to 9 characters, two from 10."""
+    return max(1, len(normalized_query) // 5)
+
+
 def fts_query(text: str) -> str | None:
     """Normalize into words, quote each and turn it into a prefix search; None when there are no words."""
     words = normalize_name(text).split()
@@ -165,3 +198,30 @@ def search_track_ids(db: Session, text: str, limit: int) -> list[int]:
         {"query": query, "limit": limit},
     ).scalars()
     return list(rows)
+
+
+def search_track_ids_fuzzy(db: Session, text: str, limit: int, exclude: Collection[int] = ()) -> list[int]:
+    """Track ids whose title, artist or album is within the typo threshold, closest first,
+    then newest first; ids in `exclude` are skipped."""
+    query = normalize_name(text)
+    if not query or limit <= 0:
+        return []
+    threshold = fuzzy_threshold(query)
+    skipped = set(exclude)
+    tracks = db.scalars(select(Track).options(selectinload(Track.artist), selectinload(Track.album)))
+    scored: list[tuple[int, Track]] = []
+    for track in tracks:
+        if track.id in skipped:
+            continue
+        distances = [
+            levenshtein(query, normalize_name(track.title)),
+            levenshtein(query, track.artist.name_normalized),
+        ]
+        if track.album is not None:
+            distances.append(levenshtein(query, track.album.title_normalized))
+        distance = min(distances)
+        if distance <= threshold:
+            scored.append((distance, track))
+    scored.sort(key=lambda pair: (pair[1].added_at, pair[1].id), reverse=True)
+    scored.sort(key=lambda pair: pair[0])
+    return [track.id for _, track in scored[:limit]]

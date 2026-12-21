@@ -1,4 +1,4 @@
-"""Spotify imports (SPEC §3.6, appendix A/B): output models, creation from a playlist or CSV,
+"""Spotify imports (SPEC §3.6, appendix A/B): output models, creation from a playlist, artist or CSV,
 status bookkeeping and ownership. Matching, review and confirm live in later tasks."""
 
 from collections.abc import Sequence

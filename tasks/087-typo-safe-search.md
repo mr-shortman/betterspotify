@@ -1,6 +1,6 @@
 # 087 Typo-tolerant search
 
-Status: open
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -34,11 +34,11 @@ Decision:
 
 ## Acceptance criteria
 
-- [ ] `levenshtein("kitten", "sitting") == 3`.
-- [ ] Searching a query with one typo (e.g. `Radoihead`) finds a track titled `Radiohead` via the fallback; exact/prefix
+- [x] `levenshtein("kitten", "sitting") == 3`.
+- [x] Searching a query with one typo (e.g. `Radoihead`) finds a track titled `Radiohead` via the fallback; exact/prefix
       matches are returned first and there are no duplicates.
-- [ ] Queries shorter than 3 characters do not run the fuzzy fallback.
-- [ ] `scripts/check.sh` green
+- [x] Queries shorter than 3 characters do not run the fuzzy fallback.
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -53,8 +53,48 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+Changed files:
+
+- `backend/src/betterspotify/catalog.py`: added pure-Python `levenshtein`, `fuzzy_distance`, `fuzzy_threshold` and
+  `search_track_ids_fuzzy` (scans title/artist/album, distance then `added_at` desc, optional excluded ids).
+- `backend/src/betterspotify/api/search.py`: appends fuzzy matches for tracks, artists, albums and playlists only when
+  the primary group is under `limit`, deduplicated and after primary results.
+- `backend/tests/test_catalog.py`: covers edit distance, normalization, fuzzy ordering, threshold by query length and
+  exclusion.
+- `backend/tests/test_search_api.py`: covers typo track lookup, primary-first ordering without duplicates, short-query
+  guard, all four groups and the per-group limit.
+- `tasks/087-typo-safe-search.md`: status, report and criteria.
+
+Checks:
+
+- `scripts/check.sh`: green; backend 564 passed, 1 deselected; frontend 430 passed, build green.
+- `cd backend && uv run ruff format --check . && uv run ruff check . && uv run mypy`: green, 103 files formatted/linted,
+  mypy no issues.
+
+Acceptance criteria:
+
+- `levenshtein("kitten", "sitting") == 3`: met in `test_levenshtein_and_fuzzy_distance`.
+- Typo query `Radoihead` finds `Radiohead` via fallback, primary before fuzzy and no duplicates: met in
+  `test_typo_query_finds_track_via_fuzzy_fallback` and `test_primary_matches_come_before_fuzzy_and_stay_unique`;
+  artists/albums/playlists covered in `test_fuzzy_fallback_for_artists_albums_and_playlists`.
+- Queries under 3 characters skip the fallback: met in `test_short_queries_skip_fuzzy_fallback` ("ac" does not match
+  "AB"; "abd" does).
+- `scripts/check.sh` green: met.
+
+Deviations and open questions:
+
+- `Radoihead` vs `Radiohead` is an adjacent transposition, which plain Levenshtein counts as 2 (above the 1-typo
+  threshold for 9 characters). `levenshtein` therefore counts an adjacent swap as one edit (optimal string alignment /
+  Damerau variant) so the acceptance example works; `kitten`/`sitting` still returns 3.
+- The fallback requires at least 3 alphanumeric characters after normalization (spaces ignored). This keeps the
+  existing `a_b` search from falsely fuzzy-matching `AB` while preserving the `>= 3` rule for real queries.
+- `search_track_ids_fuzzy` takes an optional `exclude` collection so the API can pass primary ids directly; the
+  documented three-argument call still works.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 564 passed (1 deselected), frontend 430 passed
+
+No findings. Acceptance criteria are met and covered by tests; the documented OSA transposition deviation is needed
+for the `Radoihead`/`Radiohead` acceptance case and keeps `kitten`/`sitting` at 3.

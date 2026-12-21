@@ -162,24 +162,25 @@ describe("AudioEngine", () => {
     engine.stop();
   });
 
-  it("keeps position and duration at zero after the last track ends and ignores trailing timeupdate", () => {
+  it("keeps position and duration at the end after the last track ends and ignores trailing timeupdate", () => {
     const { audios, engine } = setupEngine();
     const current = audios[0]!;
     usePlayer.getState().playContext([track(1)], 0, ctx);
     current.duration = 180;
     current.dispatch("loadedmetadata");
     expect(usePlayer.getState().durationMs).toBe(180000);
+    usePlayer.setState({ positionMs: 180000 });
 
     current.currentTime = 180;
     current.ended = true;
     current.dispatch("ended");
     expect(usePlayer.getState().index).toBe(0);
     expect(usePlayer.getState().isPlaying).toBe(false);
-    expect(usePlayer.getState().positionMs).toBe(0);
-    expect(usePlayer.getState().durationMs).toBe(0);
+    expect(usePlayer.getState().positionMs).toBe(180000);
+    expect(usePlayer.getState().durationMs).toBe(180000);
 
     current.dispatch("timeupdate"); // trailing event, currentTime still at the duration
-    expect(usePlayer.getState().positionMs).toBe(0);
+    expect(usePlayer.getState().positionMs).toBe(180000);
     engine.stop();
   });
 

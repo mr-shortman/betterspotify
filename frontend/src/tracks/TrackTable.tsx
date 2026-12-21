@@ -240,10 +240,10 @@ function TrackRow({
           {formatRelative(track.added_at, locale)}
         </td>
       )}
-      <td className="px-2 py-1 text-right">
+      <td className="hidden px-2 py-1 text-right md:table-cell">
         <LikeButton track={track} />
       </td>
-      <td className="px-2 py-1 text-right text-text-muted">
+      <td className="hidden px-2 py-1 text-right text-text-muted md:table-cell">
         {ready ? (
           formatDuration(track.duration_s)
         ) : (

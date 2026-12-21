@@ -211,6 +211,51 @@ describe("PlaylistPage header", () => {
     expect(state.isPlaying).toBe(true);
   });
 
+  it("toggles shuffle when the queue belongs to this playlist and keeps the current track", async () => {
+    mockFetch({ "GET /api/playlists/1": () => detail(1, [entry(track(1)), entry(track(2)), entry(track(3))]) });
+    usePlayer
+      .getState()
+      .playContext([track(1), track(2), track(3)], 1, { type: "playlist", id: 1 });
+    renderPage();
+    await screen.findByText("Song 1");
+    const shuffleButton = screen.getByRole("button", { name: "Shuffle" });
+    expect(shuffleButton.getAttribute("aria-pressed")).toBe("false");
+    expect(shuffleButton.className).not.toContain("text-accent");
+
+    fireEvent.click(shuffleButton);
+    let state = usePlayer.getState();
+    expect(state.shuffle).toBe(true);
+    expect(state.index).toBe(1);
+    expect(state.queue[state.index]?.id).toBe(2);
+    expect(shuffleButton.getAttribute("aria-pressed")).toBe("true");
+    expect(shuffleButton.className).toContain("text-accent");
+
+    fireEvent.click(shuffleButton);
+    state = usePlayer.getState();
+    expect(state.shuffle).toBe(false);
+    expect(state.index).toBe(1);
+    expect(state.queue[state.index]?.id).toBe(2);
+    expect(shuffleButton.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("shuffle-plays the playlist with shuffle on when the queue has a different context", async () => {
+    mockFetch({ "GET /api/playlists/1": () => detail(1, [entry(track(1)), entry(track(2)), entry(track(3))]) });
+    usePlayer
+      .getState()
+      .playContext([track(9)], 0, { type: "playlist", id: 2 });
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
+    renderPage();
+    await screen.findByText("Song 1");
+    fireEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+    random.mockRestore();
+    const state = usePlayer.getState();
+    expect(state.context).toEqual({ type: "playlist", id: 1 });
+    expect(state.shuffle).toBe(true);
+    expect(state.index).toBe(2);
+    expect(state.queue[state.index]?.id).toBe(3);
+    expect(screen.getByRole("button", { name: "Shuffle" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("shows the owner actions and visibility hints in German", async () => {
     mockFetch({ "GET /api/playlists/1": () => detail(1, [entry(track(1))]) });
     useLocale.setState({ locale: "de" });

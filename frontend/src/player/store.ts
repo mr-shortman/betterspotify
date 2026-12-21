@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { useConnection } from "../lib/connection";
 import type { PlayerContext, RepeatMode, Track } from "../lib/types";
-import { isPlayable, nextPlayable } from "../offline/playable";
+import { firstPlayable, isPlayable, nextPlayable } from "../offline/playable";
 import { insertAfter, moveItem, readyOnly, shuffleRest } from "./queue";
 
 export interface PlayerStoreState {
@@ -248,12 +248,21 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
 
   next: () => {
     const state = get();
-    const next = nextPlayable(state);
+    let next = nextPlayable(state);
     if (next === null) {
-      set({ isPlaying: false, positionMs: 0, durationMs: 0, waitingForNetwork: false });
-      return;
+      next = firstPlayable(state);
+      if (next === null) {
+        set({ isPlaying: false, positionMs: 0, durationMs: 0, waitingForNetwork: false });
+        return;
+      }
     }
-    set({ index: next, positionMs: 0, durationMs: 0, waitingForNetwork: false });
+    set({
+      index: next,
+      positionMs: 0,
+      durationMs: 0,
+      waitingForNetwork: false,
+      ...(next === state.index ? { seekRequest: 0 } : {}),
+    });
   },
 
   previous: () => {
@@ -277,7 +286,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     }
     const next = nextPlayable(state);
     if (next === null) {
-      set({ isPlaying: false, positionMs: 0, durationMs: 0 });
+      set({ isPlaying: false, waitingForNetwork: false });
       return;
     }
     set({ index: next, positionMs: 0, durationMs: 0, waitingForNetwork: false });

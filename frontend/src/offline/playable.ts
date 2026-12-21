@@ -42,6 +42,19 @@ export function offlineTracks(ids: number[]): Track[] {
   return tracks;
 }
 
+/** First index whose track is playable, or null when none is. */
+export function firstPlayable(state: {
+  queue: Track[];
+  index: number;
+  repeat: RepeatMode;
+}): number | null {
+  for (let position = 0; position < state.queue.length; position += 1) {
+    const track = state.queue[position];
+    if (track && isPlayable(track)) return position;
+  }
+  return null;
+}
+
 /** Next index, skipping tracks that are not downloaded while offline. */
 export function nextPlayable(state: {
   queue: Track[];
