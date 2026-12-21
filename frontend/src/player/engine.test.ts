@@ -35,6 +35,8 @@ class FakeAudio {
   duration = Number.NaN;
   volume = 1;
   preload = "";
+  paused = true;
+  ended = false;
   playCalls = 0;
   pauseCalls = 0;
   playResult: () => Promise<void> = () => Promise.resolve();
@@ -51,11 +53,13 @@ class FakeAudio {
 
   play(): Promise<void> {
     this.playCalls += 1;
+    this.paused = false;
     return this.playResult();
   }
 
   pause(): void {
     this.pauseCalls += 1;
+    this.paused = true;
   }
 
   addEventListener(type: string, listener: EventListener): void {
@@ -77,13 +81,16 @@ class FakeAudio {
   }
 }
 
-function setupEngine() {
+function setupEngine(options?: { singleElement: boolean }) {
   const audios: FakeAudio[] = [];
-  const engine = new AudioEngine(() => {
-    const audio = new FakeAudio();
-    audios.push(audio);
-    return audio as unknown as HTMLAudioElement;
-  });
+  const engine = new AudioEngine(
+    () => {
+      const audio = new FakeAudio();
+      audios.push(audio);
+      return audio as unknown as HTMLAudioElement;
+    },
+    options,
+  );
   engine.start();
   return { audios, engine };
 }
@@ -200,6 +207,29 @@ describe("AudioEngine", () => {
     engine.stop();
   });
 
+  it("uses one element without preloading on iOS", () => {
+    const { audios, engine } = setupEngine({ singleElement: true });
+    expect(audios).toHaveLength(1);
+    const current = audios[0]!;
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    expect(audios).toHaveLength(1);
+    expect(current.src.endsWith("/api/tracks/1/stream")).toBe(true);
+
+    current.duration = 100;
+    current.currentTime = 80;
+    current.dispatch("timeupdate");
+    expect(audios).toHaveLength(1);
+    expect(current.srcHistory).toHaveLength(1);
+
+    current.currentTime = 100;
+    current.ended = true;
+    current.dispatch("ended");
+    expect(current.src.endsWith("/api/tracks/2/stream")).toBe(true);
+    expect(current.playCalls).toBe(2);
+    expect(current.paused).toBe(false);
+    engine.stop();
+  });
+
   it("sets isPlaying to false when play() is rejected", async () => {
     const { audios, engine } = setupEngine();
     audios[0]!.playResult = () => Promise.reject(new Error("blocked"));
@@ -207,6 +237,99 @@ describe("AudioEngine", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(usePlayer.getState().isPlaying).toBe(false);
+    engine.stop();
+  });
+
+  it("keeps isPlaying when play() rejects with AbortError or NotSupportedError", async () => {
+    for (const name of ["AbortError", "NotSupportedError"]) {
+      resetPlayer();
+      const { audios, engine } = setupEngine();
+      audios[0]!.playResult = () => Promise.reject(new DOMException("rejected", name));
+      usePlayer.getState().playContext([track(1)], 0, ctx);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(usePlayer.getState().isPlaying).toBe(true);
+      engine.stop();
+    }
+  });
+
+  it("sets isPlaying to false when play() rejects with NotAllowedError", async () => {
+    const { audios, engine } = setupEngine();
+    audios[0]!.playResult = () => Promise.reject(new DOMException("blocked", "NotAllowedError"));
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(usePlayer.getState().isPlaying).toBe(false);
+    engine.stop();
+  });
+
+  it("pauses the store when the current element is paused from outside", () => {
+    const { audios, engine } = setupEngine();
+    const [current, preload] = audios;
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    expect(usePlayer.getState().isPlaying).toBe(true);
+
+    preload!.paused = true;
+    preload!.dispatch("pause");
+    expect(usePlayer.getState().isPlaying).toBe(true);
+
+    current!.paused = true;
+    current!.ended = true;
+    current!.dispatch("pause");
+    expect(usePlayer.getState().isPlaying).toBe(true);
+
+    current!.paused = true;
+    current!.ended = false;
+    current!.dispatch("pause");
+    expect(usePlayer.getState().isPlaying).toBe(false);
+    engine.stop();
+  });
+
+  it("resumes the store when the current element starts playing", () => {
+    const { audios, engine } = setupEngine();
+    const [current, preload] = audios;
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    usePlayer.getState().pause();
+    expect(usePlayer.getState().isPlaying).toBe(false);
+
+    preload!.paused = false;
+    preload!.dispatch("playing");
+    expect(usePlayer.getState().isPlaying).toBe(false);
+
+    current!.paused = false;
+    current!.dispatch("playing");
+    expect(usePlayer.getState().isPlaying).toBe(true);
+    engine.stop();
+  });
+
+  it("restarts playback when ended lands on the same track twice in the queue", () => {
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.getState().playContext([track(1), track(1)], 0, ctx);
+    current.currentTime = 180;
+    current.ended = true;
+    current.dispatch("ended");
+    expect(usePlayer.getState().index).toBe(1);
+    expect(usePlayer.getState().positionMs).toBe(0);
+    expect(current.currentTime).toBe(0);
+    expect(current.playCalls).toBe(2);
+    expect(current.paused).toBe(false);
+    engine.stop();
+  });
+
+  it("restarts playback with repeat all and a single track", () => {
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    usePlayer.setState({ repeat: "all" });
+    current.currentTime = 180;
+    current.ended = true;
+    current.dispatch("ended");
+    expect(usePlayer.getState().index).toBe(0);
+    expect(usePlayer.getState().positionMs).toBe(0);
+    expect(current.currentTime).toBe(0);
+    expect(current.playCalls).toBe(2);
+    expect(current.paused).toBe(false);
     engine.stop();
   });
 });
