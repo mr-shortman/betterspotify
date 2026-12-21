@@ -1,6 +1,6 @@
 # 059 Frontend: Spotify review page (list, selected match, confirm, delete)
 
-Status: in review
+Status: done
 Depends on: 058
 Milestone: M4
 
@@ -102,4 +102,7 @@ Deviations: none. Open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 337 passed
+
+- No findings.
