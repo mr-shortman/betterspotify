@@ -10,11 +10,13 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 from urllib.parse import urlsplit
 
 from betterspotify.config import Settings
 from betterspotify.youtube_url import UrlError
+
+T = TypeVar("T")
 
 SPOTIFY_TRACK_LIMIT = 500
 PLAYLIST_ID_RE = re.compile(r"^[A-Za-z0-9]{22}$")
@@ -54,6 +56,14 @@ class SpotifyPlaylist:
     truncated: bool
 
 
+@dataclass(frozen=True)
+class _ArtistOverview:
+    name: str
+    top_tracks: tuple[SpotifyTrack, ...]
+    releases: tuple[tuple[str, str], ...]
+    truncated: bool
+
+
 class SpotifyError(Exception):
     """A Spotify playlist could not be read: `code` is an appendix C code, `detail` the message."""
 
@@ -68,6 +78,7 @@ HttpFetch = Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]
 _USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
 _EMBED_URL = "https://open.spotify.com/embed/playlist/{playlist_id}"
 _ARTIST_EMBED_URL = "https://open.spotify.com/embed/artist/{artist_id}"
+_ALBUM_EMBED_URL = "https://open.spotify.com/embed/album/{album_id}"
 _QUERY_URL = "https://api-partner.spotify.com/pathfinder/v2/query"
 _NEXT_DATA_RE = re.compile(r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 _TOKEN_MARGIN_MS = 60_000
@@ -126,9 +137,9 @@ class WebPlayerSpotifyClient:
                 "spotify_unavailable",
                 "Spotify artist query hash is not configured; update SPOTIFY_ARTIST_QUERY_HASH",
             )
-        return self._fetch_query(
+        overview = self._fetch_query(
             embed_url=_ARTIST_EMBED_URL.format(artist_id=artist_id),
-            operation_name="fetchArtistDiscographyAll",
+            operation_name="queryArtistOverview",
             variables={
                 "uri": f"spotify:artist:{artist_id}",
                 "offset": 0,
@@ -136,7 +147,41 @@ class WebPlayerSpotifyClient:
             },
             query_hash=query_hash,
             hash_env="SPOTIFY_ARTIST_QUERY_HASH",
-            parse=lambda body: self._parse_artist(body),
+            parse=lambda body: self._parse_artist_overview(body),
+        )
+        tracks: list[SpotifyTrack] = []
+        seen: set[str] = set()
+        truncated = overview.truncated
+
+        def add_track(track: SpotifyTrack) -> None:
+            nonlocal truncated
+            key = track.spotify_id
+            if key is not None:
+                if key in seen:
+                    return
+                seen.add(key)
+            if len(tracks) >= SPOTIFY_TRACK_LIMIT:
+                truncated = True
+                return
+            tracks.append(track)
+
+        # Release tracks first so their richer album metadata wins over the top-track copies on dedup.
+        for uri, release_name in overview.releases:
+            album_id = _album_id_from_uri(uri)
+            if album_id is None:
+                continue
+            for track in self._fetch_album_tracks(album_id, release_name):
+                add_track(track)
+        for track in overview.top_tracks:
+            add_track(track)
+        if not tracks:
+            raise SpotifyError("empty_playlist", "The Spotify artist has no usable tracks")
+        return SpotifyPlaylist(
+            playlist_id=None,
+            name=overview.name or "Spotify artist",
+            cover_url=None,
+            tracks=tuple(tracks),
+            truncated=truncated,
         )
 
     def _fetch_query(
@@ -147,8 +192,8 @@ class WebPlayerSpotifyClient:
         variables: dict[str, Any],
         query_hash: str,
         hash_env: str,
-        parse: Callable[[bytes], SpotifyPlaylist],
-    ) -> SpotifyPlaylist:
+        parse: Callable[[bytes], T],
+    ) -> T:
         body = json.dumps(
             {
                 "variables": variables,
@@ -273,7 +318,7 @@ class WebPlayerSpotifyClient:
             truncated=truncated,
         )
 
-    def _parse_artist(self, body: bytes) -> SpotifyPlaylist:
+    def _parse_artist_overview(self, body: bytes) -> _ArtistOverview:
         try:
             payload = json.loads(body)
         except ValueError as exc:
@@ -310,7 +355,7 @@ class WebPlayerSpotifyClient:
             for key in ("tracks", "topTracks"):
                 _collect_artist_track_entries(artist.get(key), entries, 0)
 
-        tracks: list[SpotifyTrack] = []
+        top_tracks: list[SpotifyTrack] = []
         for entry in entries:
             normalized = _normalize_artist_track(entry)
             if normalized is None:
@@ -318,19 +363,24 @@ class WebPlayerSpotifyClient:
             track = _parse_web_track(normalized)
             if track is None:
                 continue
-            if len(tracks) >= SPOTIFY_TRACK_LIMIT:
-                truncated = True
-                break
-            tracks.append(track)
-        if not tracks:
-            raise SpotifyError("empty_playlist", "The Spotify artist has no usable tracks")
-        return SpotifyPlaylist(
-            playlist_id=None,
+            top_tracks.append(track)
+        return _ArtistOverview(
             name=name or "Spotify artist",
-            cover_url=None,
-            tracks=tuple(tracks),
+            top_tracks=tuple(top_tracks),
+            releases=tuple(_release_uris(discography)),
             truncated=truncated,
         )
+
+    def _fetch_album_tracks(self, album_id: str, album_name: str) -> list[SpotifyTrack]:
+        """Read one release's full track list from the public album embed page (no GraphQL hash needed)."""
+        url = _ALBUM_EMBED_URL.format(album_id=album_id)
+        try:
+            status, body = self._fetch("GET", url, {"User-Agent": _USER_AGENT}, None)
+        except (urllib.error.URLError, TimeoutError, OSError):
+            return []
+        if status != 200:
+            return []
+        return _parse_album_tracks(body, album_name)
 
 
 _ARTIST_CONTAINER_KEYS = (
@@ -432,6 +482,48 @@ def _artist_total_count(artist: dict[str, Any]) -> int | None:
     return None
 
 
+def _release_uris(discography: Any) -> list[tuple[str, str]]:
+    """Collect (uri, name) of the artist's albums, singles and compilations, deduplicated, in order."""
+    if not isinstance(discography, dict):
+        return []
+    releases: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for key in ("albums", "singles", "compilations"):
+        group = discography.get(key)
+        if not isinstance(group, dict):
+            continue
+        items = group.get("items")
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            release_items = item.get("releases")
+            if isinstance(release_items, dict):
+                release_items = release_items.get("items")
+            if not isinstance(release_items, list):
+                continue
+            for release in release_items:
+                if not isinstance(release, dict):
+                    continue
+                uri = release.get("uri")
+                if not isinstance(uri, str) or not uri.startswith("spotify:album:"):
+                    continue
+                if uri in seen:
+                    continue
+                seen.add(uri)
+                raw_name = release.get("name")
+                name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else "Single"
+                releases.append((uri, name))
+    return releases
+
+
+def _album_id_from_uri(uri: str) -> str | None:
+    if not uri.startswith("spotify:album:"):
+        return None
+    return uri.rsplit(":", 1)[-1] or None
+
+
 def _playlist_cover_url(playlist: dict[str, Any]) -> str | None:
     images = playlist.get("images")
     items = images.get("items") if isinstance(images, dict) else None
@@ -503,6 +595,60 @@ def _parse_web_track(item: Any) -> SpotifyTrack | None:
         year=None,
         duration_ms=duration_ms,
         added_at=added_at,
+    )
+
+
+def _parse_album_tracks(body: bytes, album_name: str) -> list[SpotifyTrack]:
+    """Parse an album embed page's `__NEXT_DATA__` (`state.data.entity.trackList`) into tracks."""
+    text = body.decode("utf-8", errors="replace")
+    match = _NEXT_DATA_RE.search(text)
+    if match is None:
+        return []
+    try:
+        payload = json.loads(match.group(1))
+        entity = payload["props"]["pageProps"]["state"]["data"]["entity"]
+    except (ValueError, KeyError, TypeError):
+        return []
+    if not isinstance(entity, dict):
+        return []
+    track_list = entity.get("trackList")
+    if not isinstance(track_list, list):
+        return []
+    tracks: list[SpotifyTrack] = []
+    for item in track_list:
+        track = _parse_embed_track(item, album_name, entity)
+        if track is not None:
+            tracks.append(track)
+    return tracks
+
+
+def _parse_embed_track(item: Any, album_name: str, entity: dict[str, Any]) -> SpotifyTrack | None:
+    if not isinstance(item, dict):
+        return None
+    uri = item.get("uri")
+    spotify_id = uri.rsplit(":", 1)[-1] if isinstance(uri, str) and uri.startswith("spotify:track:") else None
+    if not spotify_id:
+        return None
+    title = item.get("title")
+    if not isinstance(title, str) or not title.strip():
+        return None
+    artist = item.get("subtitle")
+    if not isinstance(artist, str) or not artist.strip():
+        artist = entity.get("subtitle")
+    if not isinstance(artist, str) or not artist.strip():
+        return None
+    duration = item.get("duration")
+    duration_ms = (
+        duration if isinstance(duration, int) and not isinstance(duration, bool) and duration > 0 else None
+    )
+    return SpotifyTrack(
+        spotify_id=spotify_id,
+        title=title.strip(),
+        artists=(artist.strip(),),
+        album=album_name or None,
+        year=None,
+        duration_ms=duration_ms,
+        added_at=None,
     )
 
 

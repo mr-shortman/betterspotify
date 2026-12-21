@@ -188,6 +188,42 @@ def response_body(payload: dict[str, Any]) -> tuple[int, bytes]:
     return 200, json.dumps(payload).encode("utf-8")
 
 
+def album_embed_page(
+    album_name: str,
+    artist: str,
+    tracks: list[tuple[str, str, int]],
+) -> tuple[int, bytes]:
+    """Album embed page whose `__NEXT_DATA__` carries the full track list (title, artist, duration_ms)."""
+    next_data = {
+        "props": {
+            "pageProps": {
+                "state": {
+                    "data": {
+                        "entity": {
+                            "name": album_name,
+                            "subtitle": artist,
+                            "trackList": [
+                                {
+                                    "uri": f"spotify:track:{track_id}",
+                                    "title": title,
+                                    "subtitle": artist,
+                                    "duration": duration_ms,
+                                }
+                                for track_id, title, duration_ms in tracks
+                            ],
+                        }
+                    }
+                }
+            }
+        }
+    }
+    html = (
+        '<html><head><script id="__NEXT_DATA__" type="application/json">'
+        f"{json.dumps(next_data)}</script></head></html>"
+    )
+    return 200, html.encode("utf-8")
+
+
 Responses = Iterable[tuple[int, bytes] | Exception]
 
 
@@ -283,9 +319,93 @@ def test_fetch_artist_from_web_player(tmp_path: Path) -> None:
     assert body is not None
     assert json.loads(body) == {
         "variables": {"uri": f"spotify:artist:{ARTIST_ID}", "offset": 0, "limit": 500},
-        "operationName": "fetchArtistDiscographyAll",
+        "operationName": "queryArtistOverview",
         "extensions": {"persistedQuery": {"version": 1, "sha256Hash": "artist-test-hash"}},
     }
+
+
+def test_fetch_artist_merges_top_tracks_and_release_tracks_with_dedup(tmp_path: Path) -> None:
+    overview = {
+        "data": {
+            "artistUnion": {
+                "__typename": "Artist",
+                "profile": {"name": "The Weeknd"},
+                "discography": {
+                    "topTracks": {
+                        "items": [
+                            {
+                                "track": _artist_track(
+                                    "Blinding Lights",
+                                    ["The Weeknd"],
+                                    album="After Hours",
+                                    track_id="dup1",
+                                    duration_ms=200_040,
+                                )
+                            }
+                        ]
+                    },
+                    "albums": {
+                        "items": [
+                            {"releases": {"items": [{"uri": "spotify:album:album1", "name": "After Hours"}]}}
+                        ]
+                    },
+                    "singles": {"items": []},
+                    "compilations": {"items": []},
+                },
+            }
+        }
+    }
+    client, requests = make_client(
+        tmp_path,
+        [
+            embed_page(),
+            album_embed_page(
+                "After Hours",
+                "The Weeknd",
+                [("dup1", "Blinding Lights", 200_040), ("b2", "Save Your Tears", 215_000)],
+            ),
+        ],
+        [response_body(overview)],
+    )
+    artist = client.fetch_artist(ARTIST_ID)
+    assert artist.name == "The Weeknd"
+    assert [(t.spotify_id, t.title, t.album) for t in artist.tracks] == [
+        ("dup1", "Blinding Lights", "After Hours"),
+        ("b2", "Save Your Tears", "After Hours"),
+    ]
+    assert artist.tracks[1].artists == ("The Weeknd",)
+    assert artist.tracks[1].duration_ms == 215_000
+    assert artist.truncated is False
+    assert [req[0] for req in requests] == ["GET", "POST", "GET"]
+
+
+def test_fetch_artist_skips_unavailable_releases(tmp_path: Path) -> None:
+    overview = {
+        "data": {
+            "artistUnion": {
+                "__typename": "Artist",
+                "profile": {"name": "The Weeknd"},
+                "discography": {
+                    "topTracks": {"items": []},
+                    "albums": {
+                        "items": [
+                            {"releases": {"items": [{"uri": "spotify:album:album1", "name": "After Hours"}]}}
+                        ]
+                    },
+                    "singles": {"items": []},
+                    "compilations": {"items": []},
+                },
+            }
+        }
+    }
+    client, _ = make_client(
+        tmp_path,
+        [embed_page(), (404, b"not found")],
+        [response_body(overview)],
+    )
+    with pytest.raises(SpotifyError) as exc_info:
+        client.fetch_artist(ARTIST_ID)
+    assert exc_info.value.code == "empty_playlist"
 
 
 def test_fetch_artist_with_empty_hash_is_unavailable(tmp_path: Path) -> None:
