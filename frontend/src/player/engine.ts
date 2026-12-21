@@ -26,6 +26,7 @@ export class AudioEngine {
   private needsReload = false;
   private resumeAtMs: number | null = null;
   private errorCount = 0;
+  private trackChangePending = false;
 
   constructor(
     createAudio: AudioFactory = () => new Audio(),
@@ -102,6 +103,7 @@ export class AudioEngine {
         this.resumeAtMs = null;
         this.preloadRequestedFor = null;
         this.restoredSeekFor = null;
+        this.trackChangePending = false;
         if (state.waitingForNetwork) usePlayer.setState({ waitingForNetwork: false });
         if (url === null) {
           this.current.pause();
@@ -114,6 +116,7 @@ export class AudioEngine {
         } else {
           this.current.src = url;
           this.current.currentTime = 0;
+          this.trackChangePending = true;
         }
       }
 
@@ -199,6 +202,16 @@ export class AudioEngine {
   private handleTimeUpdate = (event: Event): void => {
     if (event.currentTarget !== this.current) return;
     const audio = this.current;
+    // A trailing event on an ended element, or stale values at the end of the previous
+    // track, must not write back the position that a track change reset to zero.
+    if (audio.ended) return;
+    if (
+      Number.isFinite(audio.duration) &&
+      audio.duration > 0 &&
+      audio.currentTime >= audio.duration
+    ) {
+      return;
+    }
     if (audio.currentTime > 0) this.errorCount = 0;
     if (this.resumeAtMs === null) {
       usePlayer.getState().setPosition(Math.round(audio.currentTime * 1000));
@@ -214,6 +227,10 @@ export class AudioEngine {
 
   private handleMetadata = (event: Event): void => {
     if (event.currentTarget !== this.current) return;
+    // Until the new track's loadedmetadata, a durationchange still reports the previous
+    // track's duration; only loadedmetadata belongs to the new track.
+    if (this.trackChangePending && event.type !== "loadedmetadata") return;
+    this.trackChangePending = false;
     const duration = this.current.duration;
     if (Number.isFinite(duration) && duration > 0) {
       usePlayer.getState().setDuration(Math.round(duration * 1000));
