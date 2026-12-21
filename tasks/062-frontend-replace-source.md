@@ -1,6 +1,6 @@
 # 062 Frontend: "Replace source" in the track menu
 
-Status: open
+Status: in review
 Depends on: 058
 Milestone: M4
 
@@ -60,7 +60,24 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `frontend/src/tracks/ReplaceSourceDialog.tsx`: new dialog with current YouTube link, autofocused URL input, cancel/replace buttons, error display, success toast and cache invalidation via `useReplaceSource`.
+- `frontend/src/tracks/TrackMenu.tsx`: added "Replace source" menu item after "Edit details" (disabled for `downloading`/`processing`) and mounted the dialog.
+- `frontend/src/tracks/mutations.ts`: added `useReplaceSource()` posting `{url}` to `/api/tracks/{id}/source`, invalidating track caches and `["jobs"]`.
+- `frontend/src/tracks/replaceSource.test.tsx`: new tests covering menu availability/disabled state, dialog link and autofocus, POST body, toast/close, `source_in_use`/`same_source` errors, stale error reset and German texts.
+
+Checks:
+- `scripts/check.sh backend`: green, ruff format/check and mypy clean, 555 passed, 1 deselected.
+- `scripts/check.sh frontend`: green, typecheck clean, 337 tests passed, build succeeded.
+
+Acceptance criteria:
+- [x] The menu of a `ready` track shows "Replace source"; for a `downloading` track it is disabled
+- [x] Submitting `https://youtu.be/dQw4w9WgXcQ` posts `{url}` to `/api/tracks/{id}/source`, closes the dialog and shows the toast
+- [x] A 409 `source_in_use` shows "Another track already uses this video." and the dialog stays open; a 400 `same_source` shows "The track already uses this video."
+- [x] The dialog links the current video on YouTube
+- [x] German locale shows German texts
+- [x] `scripts/check.sh` green
+
+Deviations / open questions: added the German label "Aktuelles Video:" and "YouTube-Link" for the current-video line and input label (not specified in the task); no other deviations.
 
 ## Review
 

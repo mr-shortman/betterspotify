@@ -60,6 +60,18 @@ export function useEditTrack() {
   });
 }
 
+export function useReplaceSource() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ trackId, url }: { trackId: number; url: string }) =>
+      api.post<Track>(`/api/tracks/${trackId}/source`, { url }),
+    onSuccess: (_data, { trackId }) => {
+      invalidateTrackCaches(queryClient, trackId);
+      void queryClient.invalidateQueries({ queryKey: ["jobs"] });
+    },
+  });
+}
+
 export function useAddToPlaylist() {
   const queryClient = useQueryClient();
   return useMutation({

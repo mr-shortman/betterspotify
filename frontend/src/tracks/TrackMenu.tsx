@@ -9,6 +9,7 @@ import {
   ListPlus,
   MoreHorizontal,
   Pencil,
+  Replace,
   SkipForward,
   Trash2,
   User,
@@ -23,6 +24,7 @@ import { ConfirmDialog } from "../ui/Dialog";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { AddToPlaylistDialog } from "./AddToPlaylistDialog";
 import { EditTrackDialog } from "./EditTrackDialog";
+import { ReplaceSourceDialog } from "./ReplaceSourceDialog";
 import { useDeleteTrack, useLikeTrack } from "./mutations";
 
 const messages = defineMessages({
@@ -34,6 +36,7 @@ const messages = defineMessages({
     like: "Like",
     unlike: "Remove from liked songs",
     editDetails: "Edit details",
+    replaceSource: "Replace source",
     goToArtist: "Go to artist",
     goToAlbum: "Go to album",
     openOnYoutube: "Open on YouTube",
@@ -49,6 +52,7 @@ const messages = defineMessages({
     like: "Gefällt mir",
     unlike: "Aus den Favoriten entfernen",
     editDetails: "Details bearbeiten",
+    replaceSource: "Quelle ersetzen",
     goToArtist: "Zum Künstler",
     goToAlbum: "Zum Album",
     openOnYoutube: "Auf YouTube öffnen",
@@ -106,6 +110,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   const remove = useDeleteTrack();
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [replaceOpen, setReplaceOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deleting = useRef(false);
@@ -143,6 +148,12 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       label: t("editDetails"),
       icon: <Pencil size={16} aria-hidden="true" />,
       onSelect: () => setEditOpen(true),
+    },
+    {
+      label: t("replaceSource"),
+      icon: <Replace size={16} aria-hidden="true" />,
+      onSelect: () => setReplaceOpen(true),
+      disabled: track.status === "downloading" || track.status === "processing",
     },
     {
       label: t("goToArtist"),
@@ -280,6 +291,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
         )}
       <AddToPlaylistDialog open={addOpen} onClose={() => setAddOpen(false)} track={track} />
       <EditTrackDialog open={editOpen} onClose={() => setEditOpen(false)} track={track} />
+      <ReplaceSourceDialog open={replaceOpen} onClose={() => setReplaceOpen(false)} track={track} />
       <ConfirmDialog
         open={confirmOpen}
         title={t("deleteTitle")}
