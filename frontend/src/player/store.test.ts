@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { useConnection } from "../lib/connection";
 import type { PlayerContext, Track } from "../lib/types";
+import { firstPlayable } from "../offline/playable";
+import { useOffline } from "../offline/store";
 import { insertAfter, nextIndex, readyOnly, streamUrl, trackUrl } from "./queue";
 import { currentTrack, resetPlayer, usePlayer } from "./store";
 
@@ -29,6 +32,8 @@ const ctx: PlayerContext = { type: "tracks", id: null };
 
 beforeEach(() => {
   resetPlayer();
+  useConnection.setState({ online: true });
+  useOffline.setState({ available: new Set<string>() });
 });
 
 describe("queue helpers", () => {
@@ -112,15 +117,84 @@ describe("player store", () => {
     expect(usePlayer.getState().positionMs).toBe(0);
     expect(usePlayer.getState().isPlaying).toBe(true);
 
-    usePlayer.setState({ repeat: "off", positionMs: 1000 });
+    usePlayer.setState({
+      repeat: "off",
+      positionMs: 1000,
+      durationMs: 180000,
+      waitingForNetwork: true,
+    });
     usePlayer.getState().ended();
     expect(usePlayer.getState().isPlaying).toBe(false);
     expect(usePlayer.getState().index).toBe(1);
+    expect(usePlayer.getState().positionMs).toBe(1000);
+    expect(usePlayer.getState().durationMs).toBe(180000);
+    expect(usePlayer.getState().waitingForNetwork).toBe(false);
 
     usePlayer.setState({ repeat: "all", isPlaying: true });
     usePlayer.getState().ended();
     expect(usePlayer.getState().index).toBe(0);
     expect(usePlayer.getState().isPlaying).toBe(true);
+  });
+
+  it("advances to a following track on natural end", () => {
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    usePlayer.setState({ positionMs: 180000, durationMs: 180000 });
+    usePlayer.getState().ended();
+    const state = usePlayer.getState();
+    expect(state.index).toBe(1);
+    expect(state.isPlaying).toBe(true);
+    expect(state.positionMs).toBe(0);
+    expect(state.durationMs).toBe(0);
+  });
+
+  it("wraps to the first track on next at the end of the queue", () => {
+    const a = track(1);
+    const b = track(2);
+    const c = track(3);
+    usePlayer.getState().playContext([a, b, c], 0, ctx);
+    usePlayer.setState({ index: 2, positionMs: 42000, durationMs: 180000 });
+    usePlayer.getState().next();
+    const state = usePlayer.getState();
+    expect(state.index).toBe(0);
+    expect(state.isPlaying).toBe(true);
+    expect(state.positionMs).toBe(0);
+    expect(state.durationMs).toBe(0);
+  });
+
+  it("restarts a single-track queue on next", () => {
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    usePlayer.setState({ positionMs: 42000, durationMs: 180000 });
+    usePlayer.getState().next();
+    const state = usePlayer.getState();
+    expect(state.index).toBe(0);
+    expect(state.isPlaying).toBe(true);
+    expect(state.positionMs).toBe(0);
+    expect(state.seekRequest).toBe(0);
+  });
+
+  it("wraps next only to a playable track offline and stops when none is playable", () => {
+    const a = track(1, { youtube_id: "A" });
+    const b = track(2, { youtube_id: "B" });
+    const c = track(3, { youtube_id: "C" });
+    usePlayer.getState().playContext([a, b, c], 0, ctx);
+    useConnection.setState({ online: false });
+    useOffline.setState({ available: new Set(["B", "C"]) });
+    usePlayer.setState({ index: 2, positionMs: 42000 });
+
+    expect(firstPlayable({ queue: [a, b, c], index: 2, repeat: "off" })).toBe(1);
+    usePlayer.getState().next();
+    expect(usePlayer.getState().index).toBe(1);
+    expect(usePlayer.getState().isPlaying).toBe(true);
+    expect(usePlayer.getState().positionMs).toBe(0);
+
+    useOffline.setState({ available: new Set(["B"]) });
+    expect(firstPlayable({ queue: [a, b, c], index: 1, repeat: "off" })).toBe(1);
+
+    useOffline.setState({ available: new Set<string>() });
+    expect(firstPlayable({ queue: [a, b, c], index: 2, repeat: "off" })).toBeNull();
+    usePlayer.setState({ index: 2, isPlaying: true });
+    usePlayer.getState().next();
+    expect(usePlayer.getState().isPlaying).toBe(false);
   });
 
   it("updates seek, volume and playback flags", () => {
