@@ -237,6 +237,42 @@ describe("usePlayerPersistence", () => {
     expect(pushes).toHaveLength(3); // pause: debounced push
   });
 
+  it("writes the current position to localStorage immediately on pagehide", () => {
+    mockFetch({ "GET /api/player-state": () => ({ state: null, updated_at: null }) });
+    renderWithProviders(<PersistenceHarness userId={7} />);
+    usePlayer.getState().playContext([track(1)], 0, ctx); // structural write at position 0
+    usePlayer.getState().setPosition(4321); // throttled, not written yet
+    expect(readLocal(7)?.state?.position_ms).toBe(0);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(readLocal(7)?.state?.position_ms).toBe(4321);
+  });
+
+  it("writes the current position to localStorage when the page becomes hidden", () => {
+    vi.spyOn(Document.prototype, "visibilityState", "get").mockReturnValue("hidden");
+    mockFetch({ "GET /api/player-state": () => ({ state: null, updated_at: null }) });
+    renderWithProviders(<PersistenceHarness userId={7} />);
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    usePlayer.getState().setPosition(4321);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(readLocal(7)?.state?.position_ms).toBe(4321);
+  });
+
+  it("restores paused at the exact flushed position after a reload", async () => {
+    mockFetch({
+      "GET /api/player-state": () => ({ state: null, updated_at: null }),
+      "GET /api/tracks": () => ({ items: [track(3), track(9)], next_cursor: null }),
+    });
+    renderWithProviders(<PersistenceHarness userId={7} />);
+    usePlayer.getState().playContext([track(3), track(9)], 1, ctx);
+    usePlayer.getState().setPosition(4321);
+    window.dispatchEvent(new Event("pagehide"));
+    cleanup(); // leave the app before simulating the reload
+    resetPlayer();
+    await restorePlayerState(7);
+    expect(usePlayer.getState().positionMs).toBe(4321);
+    expect(usePlayer.getState().isPlaying).toBe(false); // playback never starts automatically
+  });
+
   it("does not push while nothing plays", async () => {
     vi.useFakeTimers();
     const puts: unknown[] = [];
