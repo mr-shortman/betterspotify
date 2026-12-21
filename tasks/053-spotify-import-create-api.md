@@ -1,6 +1,6 @@
 # 053 Spotify imports: create from link or CSV, list, detail, delete
 
-Status: open
+Status: done
 Depends on: 049, 052
 Milestone: M4
 
@@ -58,22 +58,22 @@ searched yet (task 054).
 
 ## Acceptance criteria
 
-- [ ] `POST /api/spotify-imports {"url": "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe"}` with a fake playlist
+- [x] `POST /api/spotify-imports {"url": "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe"}` with a fake playlist
       of 3 tracks → 201, `status: "searching"`, `total: 3`, `searched: 0`, `source: "link"`, `url` canonical, 3 tracks
       with `search_status: "pending"`, `candidates: []`, `selected_youtube_id: null`, positions 0–2
-- [ ] Unknown id → 404 `spotify_playlist_not_found`; fake raising `spotify_unavailable` → 502; `empty_playlist` → 422;
+- [x] Unknown id → 404 `spotify_playlist_not_found`; fake raising `spotify_unavailable` → 502; `empty_playlist` → 422;
       a YouTube link → 400 `unsupported_url`; `"hello"` → 400 `invalid_url`
-- [ ] `POST /api/spotify-imports/csv` with an Exportify CSV named `Road Trip.csv` and no `name` → 201, `name: "Road Trip"`,
+- [x] `POST /api/spotify-imports/csv` with an Exportify CSV named `Road Trip.csv` and no `name` → 201, `name: "Road Trip"`,
       `source: "csv"`, `url: "Road Trip.csv"`, `spotify_playlist_id: null`; with `name=Summer` → `name: "Summer"`;
       a 3 MB file → 413 `too_large`; a CSV without artist column → 400 `invalid_csv`
-- [ ] `GET /api/spotify-imports` lists only the caller's imports, newest first; `GET /api/spotify-imports/{id}` of
+- [x] `GET /api/spotify-imports` lists only the caller's imports, newest first; `GET /api/spotify-imports/{id}` of
       another user's import → 404 `spotify_import_not_found` (also for an admin)
-- [ ] Output: a track row whose stored candidates contain a `youtube_id` that is a library track gets that track's id
+- [x] Output: a track row whose stored candidates contain a `youtube_id` that is a library track gets that track's id
       as `existing_track_id`, others `null` (insert candidates directly in the test)
-- [ ] `refresh_spotify_import`: an import with all tracks `done`/`failed` becomes `review`; an `imported` one stays
+- [x] `refresh_spotify_import`: an import with all tracks `done`/`failed` becomes `review`; an `imported` one stays
       `imported`
-- [ ] `DELETE /api/spotify-imports/{id}` → 204, tracks gone; another user's → 404
-- [ ] `scripts/check.sh` green
+- [x] `DELETE /api/spotify-imports/{id}` → 204, tracks gone; another user's → 404
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -88,8 +88,28 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `backend/src/betterspotify/spotify_import.py`: new module with output models, `create_spotify_import`, `refresh_spotify_import`, `get_own_import`, `import_out`, `import_detail_out`, `track_out`, `spotify_app_error`, and candidate `existing_track_id` lookup.
+- `backend/src/betterspotify/api/spotify_imports.py`: new router with link creation, CSV upload (2 MB limit), list, detail and delete endpoints.
+- `backend/src/betterspotify/main.py`: added `app.state.spotify_client = WebPlayerSpotifyClient(settings)`.
+- `backend/tests/test_spotify_imports_api.py`: new API and status-refresh tests using `FakeSpotifyClient`.
+
+Checks:
+- `scripts/check.sh`: green — backend 496 passed (1 deselected), frontend 278 passed, typecheck and build green.
+
+Acceptance criteria:
+- [x] Link creation: 201, `searching`, total 3, searched 0, source `link`, canonical URL, pending tracks with empty candidates, no selection, positions 0–2.
+- [x] Link errors: 404 `spotify_playlist_not_found`, 502 `spotify_unavailable`, 422 `empty_playlist`, YouTube link 400 `unsupported_url`, `"hello"` 400 `invalid_url`.
+- [x] CSV upload: name from filename (`Road Trip`), `name` form override (`Summer`), source/url/playlist id correct, > 2 MB 413 `too_large`, missing artist column 400 `invalid_csv`.
+- [x] List only own newest first; detail of another user's import 404 `spotify_import_not_found` also for admins.
+- [x] Candidate `existing_track_id` filled from library tracks of any status, others null; candidates returned score-descending.
+- [x] `refresh_spotify_import` recounts total/searched, turns `searching` into `review` when no track is pending, keeps `imported`.
+- [x] DELETE returns 204, removes tracks; another user's delete 404.
+- [x] `scripts/check.sh` green.
+
+Deviations: none. Output candidates are also sorted by score descending when serialized (matching appendix B).
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 496 passed (1 deselected), frontend 278 passed, typecheck and build green
+No findings.
