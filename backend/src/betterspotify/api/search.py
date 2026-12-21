@@ -48,6 +48,10 @@ def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _fuzzy_enabled(normalized: str) -> bool:
+    return len(normalized.replace(" ", "")) >= 3
+
+
 def _track_options() -> tuple[Any, ...]:
     return (
         selectinload(Track.artist),
@@ -56,8 +60,10 @@ def _track_options() -> tuple[Any, ...]:
     )
 
 
-def _search_tracks(db: Session, query: str, limit: int, user: User) -> list[TrackOut]:
+def _search_tracks(db: Session, query: str, normalized: str, limit: int, user: User) -> list[TrackOut]:
     ids = catalog.search_track_ids(db, query, limit)
+    if len(ids) < limit and _fuzzy_enabled(normalized):
+        ids += catalog.search_track_ids_fuzzy(db, query, limit - len(ids), exclude=ids)
     if not ids:
         return []
     tracks = list(db.scalars(select(Track).where(Track.id.in_(ids)).options(*_track_options())))
@@ -84,6 +90,18 @@ def _search_artists(db: Session, normalized: str, limit: int) -> list[ArtistOut]
         .limit(limit)
     )
     artists = list(db.scalars(statement))
+    if len(artists) < limit and _fuzzy_enabled(normalized):
+        threshold = catalog.fuzzy_threshold(normalized)
+        found = {artist.id for artist in artists}
+        scored: list[tuple[int, Artist]] = []
+        for artist in db.scalars(select(Artist).join(counts, Artist.id == counts.c.artist_id)):
+            if artist.id in found:
+                continue
+            distance = catalog.levenshtein(normalized, artist.name_normalized)
+            if distance <= threshold:
+                scored.append((distance, artist))
+        scored.sort(key=lambda pair: (pair[0], pair[1].name.casefold(), pair[1].id))
+        artists.extend(artist for _, artist in scored[: limit - len(artists)])
     return artist_outs(db, artists)
 
 
@@ -103,21 +121,44 @@ def _search_albums(db: Session, normalized: str, limit: int) -> list[AlbumOut]:
         .limit(limit)
     )
     albums = list(db.scalars(statement))
+    if len(albums) < limit and _fuzzy_enabled(normalized):
+        threshold = catalog.fuzzy_threshold(normalized)
+        found = {album.id for album in albums}
+        scored: list[tuple[int, Album]] = []
+        for album in db.scalars(select(Album).join(counts, Album.id == counts.c.album_id)):
+            if album.id in found:
+                continue
+            distance = catalog.levenshtein(normalized, album.title_normalized)
+            if distance <= threshold:
+                scored.append((distance, album))
+        scored.sort(key=lambda pair: (pair[0], pair[1].title.casefold(), pair[1].id))
+        albums.extend(album for _, album in scored[: limit - len(albums)])
     return album_outs(db, albums)
 
 
-def _search_playlists(db: Session, query: str, limit: int, user: User) -> list[PlaylistOut]:
+def _search_playlists(db: Session, query: str, normalized: str, limit: int, user: User) -> list[PlaylistOut]:
     pattern = f"%{_escape_like(query.lower())}%"
+    visible = or_(Playlist.owner_id == user.id, Playlist.visibility.in_(("shared", "collaborative")))
     statement = (
         select(Playlist)
-        .where(
-            or_(Playlist.owner_id == user.id, Playlist.visibility.in_(("shared", "collaborative"))),
-            Playlist.name.ilike(pattern, escape="\\"),
-        )
+        .where(visible, Playlist.name.ilike(pattern, escape="\\"))
         .order_by(Playlist.updated_at.desc(), Playlist.id.desc())
         .limit(limit)
     )
     playlists = list(db.scalars(statement))
+    if len(playlists) < limit and _fuzzy_enabled(normalized):
+        threshold = catalog.fuzzy_threshold(normalized)
+        found = {playlist.id for playlist in playlists}
+        scored: list[tuple[int, Playlist]] = []
+        for playlist in db.scalars(select(Playlist).where(visible)):
+            if playlist.id in found:
+                continue
+            distance = catalog.levenshtein(normalized, catalog.normalize_name(playlist.name))
+            if distance <= threshold:
+                scored.append((distance, playlist))
+        scored.sort(key=lambda pair: (pair[1].updated_at, pair[1].id), reverse=True)
+        scored.sort(key=lambda pair: pair[0])
+        playlists.extend(playlist for _, playlist in scored[: limit - len(playlists)])
     return playlist_outs(db, playlists, user)
 
 
@@ -146,8 +187,8 @@ def search(
     normalized = catalog.normalize_name(query)
     return SearchOut(
         youtube=None,
-        tracks=_search_tracks(db, query, limit, user),
+        tracks=_search_tracks(db, query, normalized, limit, user),
         artists=_search_artists(db, normalized, limit) if normalized else [],
         albums=_search_albums(db, normalized, limit) if normalized else [],
-        playlists=_search_playlists(db, query, limit, user),
+        playlists=_search_playlists(db, query, normalized, limit, user),
     )

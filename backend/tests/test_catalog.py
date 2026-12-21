@@ -1,6 +1,7 @@
 """Catalog tests: normalization, get-or-create, the FTS index and orphan cleanup (SPEC §4, appendix A)."""
 
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import cast
 
 import pytest
@@ -12,12 +13,15 @@ from sqlalchemy.orm import Session
 from betterspotify.catalog import (
     delete_orphans,
     fts_query,
+    fuzzy_distance,
     get_or_create_album,
     get_or_create_artist,
+    levenshtein,
     normalize_name,
     reindex_tracks,
     remove_from_index,
     search_track_ids,
+    search_track_ids_fuzzy,
 )
 from betterspotify.models import Album, Artist, Track, utcnow
 
@@ -153,6 +157,49 @@ def test_reindex_tracks_skips_ids_that_no_longer_exist(db: Session) -> None:
     db.commit()
     reindex_tracks(db, [track.id, 99999])
     assert fts_count(db) == 1
+
+
+def test_levenshtein_and_fuzzy_distance() -> None:
+    assert levenshtein("kitten", "sitting") == 3
+    assert levenshtein("same", "same") == 0
+    assert levenshtein("", "abc") == 3
+    assert levenshtein("abc", "") == 3
+    assert fuzzy_distance("Beyoncé", "beyonce") == 0
+    assert fuzzy_distance("Radoihead", "Radiohead") == 1
+
+
+def test_search_track_ids_fuzzy_orders_by_distance_then_newest(db: Session) -> None:
+    artist = get_or_create_artist(db, "Somebody")
+    base = utcnow()
+    older = make_track(db, "older", "Radiohead", artist)
+    older.added_at = base - timedelta(days=1)
+    newer = make_track(db, "newer", "Radiohead", artist)
+    newer.added_at = base
+    exact = make_track(db, "exact", "Radoihead", artist)
+    exact.added_at = base - timedelta(days=2)
+    db.commit()
+
+    assert search_track_ids_fuzzy(db, "Radoihead", 10) == [exact.id, newer.id, older.id]
+    assert search_track_ids_fuzzy(db, "Radoihead", 10, exclude=[exact.id]) == [newer.id, older.id]
+    assert search_track_ids_fuzzy(db, "Radoihead", 1) == [exact.id]
+    assert search_track_ids_fuzzy(db, "", 10) == []
+
+
+def test_search_track_ids_fuzzy_threshold_depends_on_query_length(db: Session) -> None:
+    artist = get_or_create_artist(db, "Somebody")
+    nine = make_track(db, "nine", "abcdefghi", artist)
+    db.commit()
+
+    assert search_track_ids_fuzzy(db, "abcdxfghj", 10) == []
+    assert search_track_ids_fuzzy(db, "abcdxfghi", 10) == [nine.id]
+
+
+def test_search_track_ids_fuzzy_allows_two_typos_from_ten_characters(db: Session) -> None:
+    artist = get_or_create_artist(db, "Somebody")
+    track = make_track(db, "ten", "abcdefghij", artist)
+    db.commit()
+
+    assert search_track_ids_fuzzy(db, "abcdxfghiz", 10) == [track.id]
 
 
 def test_remove_from_index_drops_the_row(db: Session) -> None:
