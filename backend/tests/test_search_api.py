@@ -204,6 +204,69 @@ def test_limit_applies_to_each_group(client_factory) -> None:
     assert len(body["playlists"]) == 2
 
 
+def test_typo_query_finds_track_via_fuzzy_fallback(client_factory) -> None:
+    alice = client_factory("alice")
+    with db_session(alice) as db:
+        create_track(db, settings_for(alice), yid(1), title="Radiohead", artist="Some Artist")
+
+    body = do_search(alice, "Radoihead")
+
+    assert [track["title"] for track in body["tracks"]] == ["Radiohead"]
+
+
+def test_primary_matches_come_before_fuzzy_and_stay_unique(client_factory) -> None:
+    alice = client_factory("alice")
+    with db_session(alice) as db:
+        settings = settings_for(alice)
+        create_track(db, settings, yid(1), title="Radiohead", artist="Some Artist")
+        create_track(db, settings, yid(2), title="Radoihead", artist="Some Artist")
+
+    body = do_search(alice, "Radoihead")
+
+    tracks = body["tracks"]
+    assert [track["title"] for track in tracks] == ["Radoihead", "Radiohead"]
+    assert len(tracks) == len({track["id"] for track in tracks})
+
+
+def test_short_queries_skip_fuzzy_fallback(client_factory) -> None:
+    alice = client_factory("alice")
+    with db_session(alice) as db:
+        create_track(db, settings_for(alice), yid(1), title="AB", artist="Some Artist")
+
+    assert do_search(alice, "ac")["tracks"] == []
+    assert [track["title"] for track in do_search(alice, "abd")["tracks"]] == ["AB"]
+
+
+def test_fuzzy_fallback_for_artists_albums_and_playlists(client_factory) -> None:
+    alice = client_factory("alice")
+    with db_session(alice) as db:
+        create_track(
+            db,
+            settings_for(alice),
+            yid(1),
+            title="Song",
+            artist="Radiohead",
+            album="OK Computer",
+        )
+    create_playlist(alice, "Kid A")
+
+    assert [artist["name"] for artist in do_search(alice, "Radoihead")["artists"]] == ["Radiohead"]
+    assert [album["title"] for album in do_search(alice, "OK Computar")["albums"]] == ["OK Computer"]
+    assert [playlist["name"] for playlist in do_search(alice, "Kid B")["playlists"]] == ["Kid A"]
+
+
+def test_fuzzy_fallback_respects_limit(client_factory) -> None:
+    alice = client_factory("alice")
+    with db_session(alice) as db:
+        settings = settings_for(alice)
+        for index in range(1, 4):
+            create_track(db, settings, yid(index), title="Radiohead", artist="Some Artist")
+
+    body = do_search(alice, "Radoihead", limit=2)
+
+    assert len(body["tracks"]) == 2
+
+
 def test_invalid_limit(client_factory) -> None:
     alice = client_factory("alice")
 
