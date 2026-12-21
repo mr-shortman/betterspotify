@@ -1,11 +1,19 @@
-"""Spotify playlist links and CSV exports (SPEC §3.6). Pure functions, no network."""
+"""Spotify playlist links, CSV exports and the public web-player client (SPEC §3.6)."""
 
 import csv
 import io
+import json
 import re
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+from betterspotify.config import Settings
 from betterspotify.youtube_url import UrlError
 
 SPOTIFY_TRACK_LIMIT = 500
@@ -45,12 +53,252 @@ class SpotifyPlaylist:
 
 
 class SpotifyError(Exception):
-    """A CSV export could not be read: `code` is an appendix C code, `detail` the message."""
+    """A Spotify playlist could not be read: `code` is an appendix C code, `detail` the message."""
 
     def __init__(self, code: str, detail: str) -> None:
         super().__init__(detail)
         self.code = code
         self.detail = detail
+
+
+HttpFetch = Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]]
+
+_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
+_EMBED_URL = "https://open.spotify.com/embed/playlist/{playlist_id}"
+_QUERY_URL = "https://api-partner.spotify.com/pathfinder/v2/query"
+_NEXT_DATA_RE = re.compile(r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
+_TOKEN_MARGIN_MS = 60_000
+
+
+def urllib_fetch(method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, bytes]:
+    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+
+
+class SpotifyClient(Protocol):
+    def fetch_playlist(self, playlist_id: str) -> SpotifyPlaylist: ...
+
+
+class WebPlayerSpotifyClient:
+    """Reads public playlists through the anonymous web-player token and GraphQL endpoint."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        fetch: HttpFetch = urllib_fetch,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._settings = settings
+        self._fetch = fetch
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._token: str | None = None
+        self._expires_ms = 0
+
+    def fetch_playlist(self, playlist_id: str) -> SpotifyPlaylist:
+        body = json.dumps(
+            {
+                "variables": {
+                    "uri": f"spotify:playlist:{playlist_id}",
+                    "offset": 0,
+                    "limit": SPOTIFY_TRACK_LIMIT,
+                },
+                "operationName": "fetchPlaylist",
+                "extensions": {
+                    "persistedQuery": {
+                        "version": 1,
+                        "sha256Hash": self._settings.spotify_playlist_query_hash,
+                    }
+                },
+            }
+        ).encode("utf-8")
+        token = self._get_token(playlist_id)
+        for attempt in range(2):
+            headers = {
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                "User-Agent": _USER_AGENT,
+            }
+            try:
+                status, response_body = self._fetch("POST", _QUERY_URL, headers, body)
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                raise SpotifyError("spotify_unavailable", f"Spotify request failed: {exc}") from exc
+            if status == 401:
+                if attempt == 1:
+                    raise SpotifyError("spotify_unavailable", "Spotify rejected the access token")
+                token = self._get_token(playlist_id, renew=True)
+                continue
+            if status == 412:
+                raise SpotifyError(
+                    "spotify_unavailable",
+                    "Spotify rejected the query hash; update SPOTIFY_PLAYLIST_QUERY_HASH",
+                )
+            if status != 200:
+                text = response_body.decode("utf-8", errors="replace").strip()
+                detail = f"Spotify returned HTTP {status}"
+                if text:
+                    detail = f"{detail}: {text[:200]}"
+                raise SpotifyError("spotify_unavailable", detail)
+            return self._parse_playlist(playlist_id, response_body)
+        raise SpotifyError("spotify_unavailable", "Spotify request failed")
+
+    def _get_token(self, playlist_id: str, *, renew: bool = False) -> str:
+        with self._lock:
+            if renew:
+                self._token = None
+                self._expires_ms = 0
+            if self._token is not None and self._clock() * 1000 < self._expires_ms - _TOKEN_MARGIN_MS:
+                return self._token
+            token, expires_ms = self._fetch_token(playlist_id)
+            self._token = token
+            self._expires_ms = expires_ms
+            return token
+
+    def _fetch_token(self, playlist_id: str) -> tuple[str, int]:
+        url = _EMBED_URL.format(playlist_id=playlist_id)
+        try:
+            status, body = self._fetch("GET", url, {"User-Agent": _USER_AGENT}, None)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise SpotifyError("spotify_unavailable", f"Spotify request failed: {exc}") from exc
+        if status == 404:
+            raise SpotifyError("spotify_playlist_not_found", "Spotify playlist not found")
+        if status != 200:
+            raise SpotifyError("spotify_unavailable", f"Spotify embed page returned HTTP {status}")
+        text = body.decode("utf-8", errors="replace")
+        match = _NEXT_DATA_RE.search(text)
+        if match is None:
+            raise SpotifyError("spotify_unavailable", "Spotify embed page has no __NEXT_DATA__")
+        try:
+            payload = json.loads(match.group(1))
+            session = payload["props"]["pageProps"]["state"]["settings"]["session"]
+            token = session["accessToken"]
+            expires_ms = session["accessTokenExpirationTimestampMs"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise SpotifyError("spotify_unavailable", "Spotify embed page has an invalid token") from exc
+        if (
+            not isinstance(token, str)
+            or not token
+            or not isinstance(expires_ms, int)
+            or isinstance(expires_ms, bool)
+        ):
+            raise SpotifyError("spotify_unavailable", "Spotify embed page has an invalid token")
+        return token, expires_ms
+
+    def _parse_playlist(self, playlist_id: str, body: bytes) -> SpotifyPlaylist:
+        try:
+            payload = json.loads(body)
+        except ValueError as exc:
+            raise SpotifyError("spotify_unavailable", "Spotify returned invalid JSON") from exc
+        data = payload.get("data") if isinstance(payload, dict) else None
+        playlist = data.get("playlistV2") if isinstance(data, dict) else None
+        if not isinstance(playlist, dict):
+            raise SpotifyError("spotify_unavailable", "Spotify response has no playlist")
+        typename = playlist.get("__typename")
+        if typename == "NotFound":
+            raise SpotifyError("spotify_playlist_not_found", "Spotify playlist not found")
+        if typename != "Playlist":
+            raise SpotifyError("spotify_unavailable", f"Unexpected Spotify playlist type: {typename}")
+
+        raw_name = playlist.get("name")
+        name = raw_name.strip()[:100] if isinstance(raw_name, str) else ""
+        content = playlist.get("content")
+        content = content if isinstance(content, dict) else {}
+        total = content.get("totalCount")
+        truncated = isinstance(total, int) and not isinstance(total, bool) and total > SPOTIFY_TRACK_LIMIT
+        items = content.get("items")
+        items = items if isinstance(items, list) else []
+
+        tracks: list[SpotifyTrack] = []
+        for item in items:
+            if len(tracks) >= SPOTIFY_TRACK_LIMIT:
+                break
+            track = _parse_web_track(item)
+            if track is not None:
+                tracks.append(track)
+        if not tracks:
+            raise SpotifyError("empty_playlist", "The Spotify playlist has no usable tracks")
+        return SpotifyPlaylist(
+            playlist_id=playlist_id,
+            name=name or "Spotify playlist",
+            cover_url=_playlist_cover_url(playlist),
+            tracks=tuple(tracks),
+            truncated=truncated,
+        )
+
+
+def _playlist_cover_url(playlist: dict[str, Any]) -> str | None:
+    images = playlist.get("images")
+    items = images.get("items") if isinstance(images, dict) else None
+    first = items[0] if isinstance(items, list) and items and isinstance(items[0], dict) else None
+    sources = first.get("sources") if isinstance(first, dict) else None
+    if not isinstance(sources, list):
+        return None
+    best_url: str | None = None
+    best_width = -1
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        url = source.get("url")
+        if not isinstance(url, str) or not url:
+            continue
+        raw_width = source.get("width")
+        width = raw_width if isinstance(raw_width, int) and not isinstance(raw_width, bool) else 0
+        if width > best_width:
+            best_width = width
+            best_url = url
+    return best_url
+
+
+def _parse_web_track(item: Any) -> SpotifyTrack | None:
+    if not isinstance(item, dict):
+        return None
+    wrapper = item.get("itemV2")
+    if not isinstance(wrapper, dict) or wrapper.get("__typename") != "TrackResponseWrapper":
+        return None
+    data = wrapper.get("data")
+    if not isinstance(data, dict) or data.get("__typename") != "Track":
+        return None
+    raw_title = data.get("name")
+    if not isinstance(raw_title, str) or not raw_title.strip():
+        return None
+    artists_obj = data.get("artists")
+    artist_items = artists_obj.get("items") if isinstance(artists_obj, dict) else None
+    artists: list[str] = []
+    if isinstance(artist_items, list):
+        for artist in artist_items:
+            profile = artist.get("profile") if isinstance(artist, dict) else None
+            artist_name = profile.get("name") if isinstance(profile, dict) else None
+            if isinstance(artist_name, str) and artist_name.strip():
+                artists.append(artist_name.strip())
+    if not artists:
+        return None
+    uri = data.get("uri")
+    spotify_id = uri.rsplit(":", 1)[-1] if isinstance(uri, str) and uri else None
+    if not spotify_id:
+        spotify_id = None
+    album_obj = data.get("albumOfTrack")
+    album_name = album_obj.get("name") if isinstance(album_obj, dict) else None
+    album = album_name.strip() or None if isinstance(album_name, str) else None
+    duration_obj = data.get("trackDuration")
+    raw_duration = duration_obj.get("totalMilliseconds") if isinstance(duration_obj, dict) else None
+    duration_ms = (
+        raw_duration
+        if isinstance(raw_duration, int) and not isinstance(raw_duration, bool) and raw_duration > 0
+        else None
+    )
+    return SpotifyTrack(
+        spotify_id=spotify_id,
+        title=raw_title.strip(),
+        artists=tuple(artists),
+        album=album,
+        year=None,
+        duration_ms=duration_ms,
+    )
 
 
 def parse_spotify_playlist_url(text: str) -> str:
