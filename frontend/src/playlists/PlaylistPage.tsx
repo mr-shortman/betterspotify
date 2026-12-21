@@ -6,9 +6,11 @@ import { ListX, Play, Shuffle } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
+import { useConnection } from "../lib/connection";
 import { formatDuration } from "../lib/format";
 import type { PlaylistDetail, Track } from "../lib/types";
 import { currentTrack, usePlayer } from "../player/store";
+import { useOffline } from "../offline/store";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import type { MenuItem } from "../ui/Menu";
@@ -67,6 +69,8 @@ export function PlaylistPage() {
   const playContext = usePlayer((state) => state.playContext);
   const toggleShuffle = usePlayer((state) => state.toggleShuffle);
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
+  const online = useConnection((state) => state.online);
+  const available = useOffline((state) => state.available);
 
   const detailQuery = useQuery({
     queryKey: ["playlist", playlistId],
@@ -130,10 +134,14 @@ export function PlaylistPage() {
     playContext(tracks, 0, { type: "playlist", id: playlistId });
   }
 
+  function isTrackPlayable(track: Track): boolean {
+    return track.status === "ready" && (online || available.has(track.youtube_id));
+  }
+
   function shufflePlay() {
-    const ready = tracks.filter((track) => track.status === "ready");
-    if (ready.length === 0) return;
-    playContext(ready, Math.floor(Math.random() * ready.length), { type: "playlist", id: playlistId });
+    const playable = tracks.filter(isTrackPlayable);
+    if (playable.length === 0) return;
+    playContext(playable, Math.floor(Math.random() * playable.length), { type: "playlist", id: playlistId });
     toggleShuffle();
   }
 
@@ -174,7 +182,7 @@ export function PlaylistPage() {
           <div className="flex flex-wrap gap-2 pt-2">
             <Button
               variant="primary"
-              disabled={!tracks.some((track) => track.status === "ready")}
+              disabled={!tracks.some(isTrackPlayable)}
               onClick={playPlaylist}
             >
               <Play size={16} aria-hidden="true" />
@@ -182,7 +190,7 @@ export function PlaylistPage() {
             </Button>
             <Button
               variant="secondary"
-              disabled={!tracks.some((track) => track.status === "ready")}
+              disabled={!tracks.some(isTrackPlayable)}
               onClick={shufflePlay}
             >
               <Shuffle size={16} aria-hidden="true" />

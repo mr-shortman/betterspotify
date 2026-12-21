@@ -1,10 +1,11 @@
 import { useEffect } from "react";
 import { checkConnection, useConnection } from "../lib/connection";
 import { isIos } from "../lib/platform";
+import { isPlayable, nextPlayable, sourceUrl } from "../offline/playable";
+import { useOffline } from "../offline/store";
 import { effectiveVolume, useNormalization } from "./normalization";
 import type { PlayerStoreState } from "./store";
 import { currentTrack, usePlayer } from "./store";
-import { nextIndex, trackUrl } from "./queue";
 
 type AudioFactory = () => HTMLAudioElement;
 type Unsubscribe = () => void;
@@ -91,7 +92,7 @@ export class AudioEngine {
     this.syncing = true;
     try {
       const track = currentTrack(state);
-      const url = track ? trackUrl(track) : null;
+      const url = track ? sourceUrl(track) : null;
       const trackId = track ? track.id : null;
       const trackChanged = trackId !== this.lastTrackId;
 
@@ -171,7 +172,7 @@ export class AudioEngine {
     this.resumeAtMs = state.positionMs;
     this.needsReload = false;
     if (state.waitingForNetwork) usePlayer.setState({ waitingForNetwork: false });
-    this.current.src = trackUrl(track);
+    this.current.src = sourceUrl(track);
     this.current.currentTime = 0;
     if (state.isPlaying) this.startPlay();
   }
@@ -185,11 +186,11 @@ export class AudioEngine {
   private maybePreload(): void {
     if (!this.preload) return;
     const state = usePlayer.getState();
-    const next = nextIndex(state.queue.length, state.index, state.repeat);
+    const next = nextPlayable(state);
     if (next === null) return;
     const nextTrack = state.queue[next];
     if (!nextTrack) return;
-    const url = trackUrl(nextTrack);
+    const url = sourceUrl(nextTrack);
     if (this.preloadRequestedFor === url) return;
     this.preloadRequestedFor = url;
     if (!this.preload.src.endsWith(url)) this.preload.src = url;
@@ -271,6 +272,12 @@ export class AudioEngine {
     const state = usePlayer.getState();
     const trackId = this.lastTrackId;
     const index = state.index;
+    const track = currentTrack(state);
+    if (track && this.current.src.includes("/offline/audio/")) {
+      useOffline.getState().markMissing(track.youtube_id);
+      this.reload();
+      return;
+    }
     this.needsReload = true;
     if (!state.isPlaying) return;
     void checkConnection().then((online) => {
@@ -284,7 +291,14 @@ export class AudioEngine {
           usePlayer.getState().next();
         }
       } else {
-        usePlayer.setState({ waitingForNetwork: true });
+        const current = usePlayer.getState();
+        const candidate = nextPlayable(current);
+        const nextTrack = candidate === null ? null : current.queue[candidate];
+        if (nextTrack && isPlayable(nextTrack)) {
+          usePlayer.getState().next();
+        } else {
+          usePlayer.setState({ waitingForNetwork: true });
+        }
       }
     });
   };

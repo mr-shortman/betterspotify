@@ -2,6 +2,8 @@
 import { useEffect } from "react";
 import { api } from "../lib/api";
 import type { PlayerState, PlayerStateEnvelope, Track } from "../lib/types";
+import { offlineTracks } from "../offline/playable";
+import { waitForOffline } from "../offline/sync";
 import { currentTrack, usePlayer, type PlayerStoreState } from "./store";
 
 const LOCAL_KEY_PREFIX = "bs.player.";
@@ -132,7 +134,9 @@ export async function restorePlayerState(userId: number): Promise<void> {
       );
       tracks = page.items;
     } catch {
-      return; // without the tracks there is nothing to restore
+      await waitForOffline();
+      tracks = offlineTracks(ids);
+      if (tracks.length === 0) return; // without the tracks there is nothing to restore
     }
   }
   if (usePlayer.getState().queue.length > 0) return; // the user started playing meanwhile

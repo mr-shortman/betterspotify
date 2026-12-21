@@ -1,6 +1,8 @@
 import { create } from "zustand";
+import { useConnection } from "../lib/connection";
 import type { PlayerContext, RepeatMode, Track } from "../lib/types";
-import { insertAfter, moveItem, nextIndex, readyOnly, shuffleRest } from "./queue";
+import { isPlayable, nextPlayable } from "../offline/playable";
+import { insertAfter, moveItem, readyOnly, shuffleRest } from "./queue";
 
 export interface PlayerStoreState {
   queue: Track[];
@@ -60,7 +62,8 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
 
   playContext: (tracks, startIndex, context) => {
     const clicked = tracks[startIndex];
-    const queue = readyOnly(tracks);
+    const queue = tracks.filter(isPlayable);
+    if (queue.length === 0 && !useConnection.getState().online) return;
     let index = clicked ? queue.findIndex((track) => track.id === clicked.id) : -1;
     if (index < 0) {
       index = queue.length > 0 ? Math.min(Math.max(startIndex, 0), queue.length - 1) : -1;
@@ -245,7 +248,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
 
   next: () => {
     const state = get();
-    const next = nextIndex(state.queue.length, state.index, state.repeat);
+    const next = nextPlayable(state);
     if (next === null) {
       set({ isPlaying: false, positionMs: 0, durationMs: 0, waitingForNetwork: false });
       return;
@@ -272,7 +275,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       set({ positionMs: 0, seekRequest: 0, isPlaying: true });
       return;
     }
-    const next = nextIndex(state.queue.length, state.index, state.repeat);
+    const next = nextPlayable(state);
     if (next === null) {
       set({ isPlaying: false, positionMs: 0, durationMs: 0 });
       return;

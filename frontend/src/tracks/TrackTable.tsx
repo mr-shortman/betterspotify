@@ -7,12 +7,14 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Heart, Play } from "lucide-react";
+import { CircleArrowDown, Heart, Play } from "lucide-react";
 import { Link } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { formatDuration, formatRelative } from "../lib/format";
 import { isTouchDevice } from "../lib/platform";
+import { usePlayable } from "../offline/playable";
+import { useOffline } from "../offline/store";
 import type { Track } from "../lib/types";
 import { trackStatusLabel } from "../import/statusLabels";
 import { useLikeTrack } from "./mutations";
@@ -31,6 +33,7 @@ const messages = defineMessages({
     play: "Play",
     like: "Like",
     unlike: "Remove from liked songs",
+    downloaded: "Downloaded",
   },
   de: {
     number: "#",
@@ -42,6 +45,7 @@ const messages = defineMessages({
     play: "Abspielen",
     like: "Gefällt mir",
     unlike: "Aus den Favoriten entfernen",
+    downloaded: "Heruntergeladen",
   },
 });
 
@@ -138,6 +142,8 @@ function TrackRow({
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const ready = track.status === "ready";
+  const playable = usePlayable(track);
+  const downloaded = useOffline((state) => state.available.has(track.youtube_id));
   const isCurrent = currentTrackId === track.id;
 
   function playFromButton(event: MouseEvent<HTMLButtonElement>) {
@@ -153,17 +159,17 @@ function TrackRow({
       tabIndex={0}
       className={`group h-14 border-b border-surface-hover/60 outline-none focus-visible:bg-surface-hover ${
         isCurrent ? "bg-accent/10" : ""
-      } ${ready ? "" : "opacity-50"} ${rowClassName ?? ""}`}
+      } ${playable ? "" : "opacity-50"} ${rowClassName ?? ""}`}
       onClick={(event) => {
-        if (!isTouchDevice() || !ready || isInteractiveTarget(event.target)) return;
+        if (!isTouchDevice() || !playable || isInteractiveTarget(event.target)) return;
         onPlay(track, index);
       }}
       onDoubleClick={(event) => {
-        if (isTouchDevice() || !ready || isInteractiveTarget(event.target)) return;
+        if (isTouchDevice() || !playable || isInteractiveTarget(event.target)) return;
         onPlay(track, index);
       }}
       onKeyDown={(event) => {
-        if (event.key !== "Enter" || !ready) return;
+        if (event.key !== "Enter" || !playable) return;
         if (event.target !== event.currentTarget || isInteractiveTarget(event.target)) return;
         event.preventDefault();
         onPlay(track, index);
@@ -175,7 +181,7 @@ function TrackRow({
     >
       {dragHandle !== undefined && <td className="w-8 px-2 py-1 align-middle">{dragHandle}</td>}
       <td className="hidden px-2 py-1 text-right text-text-muted md:table-cell">
-        {ready ? (
+        {playable ? (
           <>
             <span className="group-hover:hidden">{number}</span>
             <button
@@ -196,13 +202,23 @@ function TrackRow({
       </td>
       <td className="w-full max-w-0 px-2 py-1 md:w-auto md:max-w-none">
         <div className="truncate font-medium">{track.title}</div>
-        <Link
-          to={`/artists/${track.artist.id}`}
-          className="truncate text-xs text-text-muted hover:underline"
-          onClick={(event) => event.stopPropagation()}
-        >
-          {track.artist.name}
-        </Link>
+        <div className="flex items-center gap-1 text-xs text-text-muted">
+          {downloaded && (
+            <CircleArrowDown
+              size={12}
+              className="shrink-0 text-accent"
+              role="img"
+              aria-label={t("downloaded")}
+            />
+          )}
+          <Link
+            to={`/artists/${track.artist.id}`}
+            className="truncate hover:underline"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {track.artist.name}
+          </Link>
+        </div>
       </td>
       {showAlbum && (
         <td className="hidden truncate px-2 py-1 text-text-muted md:table-cell">
