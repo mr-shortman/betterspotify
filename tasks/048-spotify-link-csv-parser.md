@@ -1,6 +1,6 @@
 # 048 Spotify: link parser and CSV parser
 
-Status: rework
+Status: in review
 Depends on: –
 Milestone: M4
 
@@ -79,7 +79,7 @@ A new module `spotify.py` turns a pasted Spotify playlist link into a playlist i
       duration 220626
 - [x] A TuneMyMusic-style CSV (`Track name,Artist name,Album,Playlist name,Type,ISRC,Spotify - id`) is parsed; the
       artist cell `KAROL G, Judeline;rusowsky` gives three artists
-- [ ] A UTF-8 file with BOM and lowercase headers is parsed; rows with empty title or artist are skipped
+- [x] A UTF-8 file with BOM and lowercase headers is parsed; rows with empty title or artist are skipped
 - [x] 501 usable rows → 500 tracks and `truncated` true; a CSV without an artist column → `invalid_csv`; only a header
       row → `empty_playlist`; bytes `b"\xff\xfe\x00"` → `invalid_csv`
 - [x] `scripts/check.sh` green
@@ -124,9 +124,17 @@ scripts/check.sh
   and the `playlist` segment are matched exactly in lower case; `spotify:` URI parts are compared case-insensitively.
 - The known comma-in-artist-name gap ("Tyler, The Creator" splits into two artists) is implemented as specified.
 
+### Rework 1
+
+- Changed files: `backend/src/betterspotify/spotify.py` (`_parse_spotify_track_id` now requires exactly
+  `["track", id]` path segments), `backend/tests/test_spotify_parsing.py` (BOM test now also skips rows with an empty
+  artist cell; new `test_parse_spotify_csv_track_id_forms` and `test_parse_spotify_csv_invalid_track_id_is_none`).
+- `scripts/check.sh`: green — backend tests passed (1 network test deselected), mypy and ruff clean, frontend tests,
+  typecheck and build green.
+
 ## Review
 
 ### Round 1 (DeepSeek, 2026-12-21)
 Checks: scripts/check.sh green, backend 420 passed (1 deselected), mypy and ruff clean, frontend 278 passed in 36 files, typecheck and vite build green
-- [ ] `backend/tests/test_spotify_parsing.py:95` `test_parse_spotify_csv_bom_lowercase_headers_and_skipped_rows`: the criterion says rows with an empty title **or artist** are skipped, but the test only includes a row with an empty title (`,Missing Title,Album`); a regression that keeps rows with no artist would still pass. Expected: include a row with a title and an empty artist cell, e.g. `"Missing Artist,,Album"` (or `"Missing Artist, ; ,Album"`), and keep the existing assertion that only `Kept Title` is returned. The implementation already skips such rows at `spotify.py:165-169`.
-- [ ] `backend/src/betterspotify/spotify.py:130` `_parse_spotify_track_id`: `len(segments) >= 2` accepts URLs with extra path segments, e.g. `Track URI` = `https://open.spotify.com/track/39lSeqnyjZJejRuaREfyLL/extra` yields id `39lSeqnyjZJejRuaREfyLL`, although the task accepts only an `open.spotify.com/track/{id}` URL and says anything else → None. Expected: require exactly `segments == ["track", id]` (`len(segments) == 2`; trailing slashes are already removed by filtering empty segments) and add a CSV test asserting the `spotify_id` is `None` for the `/extra` URL.
+- [x] `backend/tests/test_spotify_parsing.py:95` `test_parse_spotify_csv_bom_lowercase_headers_and_skipped_rows`: the criterion says rows with an empty title **or artist** are skipped, but the test only includes a row with an empty title (`,Missing Title,Album`); a regression that keeps rows with no artist would still pass. Expected: include a row with a title and an empty artist cell, e.g. `"Missing Artist,,Album"` (or `"Missing Artist, ; ,Album"`), and keep the existing assertion that only `Kept Title` is returned. The implementation already skips such rows at `spotify.py:165-169`. — Fixed: added the `"Missing Artist,,Album"` and `"Missing Artist, ; ,Album"` rows; only `Kept Title` is still asserted.
+- [x] `backend/src/betterspotify/spotify.py:130` `_parse_spotify_track_id`: `len(segments) >= 2` accepts URLs with extra path segments, e.g. `Track URI` = `https://open.spotify.com/track/39lSeqnyjZJejRuaREfyLL/extra` yields id `39lSeqnyjZJejRuaREfyLL`, although the task accepts only an `open.spotify.com/track/{id}` URL and says anything else → None. Expected: require exactly `segments == ["track", id]` (`len(segments) == 2`; trailing slashes are already removed by filtering empty segments) and add a CSV test asserting the `spotify_id` is `None` for the `/extra` URL. — Fixed: require `len(segments) == 2`; added `test_parse_spotify_csv_invalid_track_id_is_none` covering `/extra`, a short id, a `spotify:album:` URI and a foreign host, plus `test_parse_spotify_csv_track_id_forms` for the valid forms.

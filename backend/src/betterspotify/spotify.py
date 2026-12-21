@@ -127,7 +127,7 @@ def _parse_spotify_track_id(cell: str) -> str | None:
     if host != "open.spotify.com":
         return None
     segments = [segment for segment in parsed.path.split("/") if segment]
-    if len(segments) >= 2 and segments[0] == "track" and _TRACK_ID_RE.fullmatch(segments[1]):
+    if len(segments) == 2 and segments[0] == "track" and _TRACK_ID_RE.fullmatch(segments[1]):
         return segments[1]
     return None
 

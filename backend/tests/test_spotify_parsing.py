@@ -92,8 +92,42 @@ def test_parse_spotify_csv_tunemymusic() -> None:
     assert playlist.tracks[1].spotify_id == TRACK_ID
 
 
+@pytest.mark.parametrize(
+    "cell",
+    [
+        f"spotify:track:{TRACK_ID}",
+        TRACK_ID,
+        f"https://open.spotify.com/track/{TRACK_ID}",
+        f"https://open.spotify.com/track/{TRACK_ID}/",
+    ],
+)
+def test_parse_spotify_csv_track_id_forms(cell: str) -> None:
+    playlist = parse_spotify_csv(_csv(["Track URI,Title,Artist", f"{cell},Song,Artist"]), "Rio")
+    assert playlist.tracks[0].spotify_id == TRACK_ID
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        f"https://open.spotify.com/track/{TRACK_ID}/extra",
+        "https://open.spotify.com/track/short",
+        "spotify:album:02tfQwJSOLP77oCd9U8bqm",
+        "https://example.com/track/39lSeqnyjZJejRuaREfyLL",
+    ],
+)
+def test_parse_spotify_csv_invalid_track_id_is_none(cell: str) -> None:
+    playlist = parse_spotify_csv(_csv(["Track URI,Title,Artist", f"{cell},Song,Artist"]), "Rio")
+    assert playlist.tracks[0].spotify_id is None
+
+
 def test_parse_spotify_csv_bom_lowercase_headers_and_skipped_rows() -> None:
-    data = "\ufeffSong,Artist,Album\nKept Title,Kept Artist,Kept Album\n,Missing Title,Album\n"
+    data = (
+        "\ufeffSong,Artist,Album\n"
+        "Kept Title,Kept Artist,Kept Album\n"
+        ",Missing Title,Album\n"
+        "Missing Artist,,Album\n"
+        "Missing Artist, ; ,Album\n"
+    )
     playlist = parse_spotify_csv(data.encode("utf-8"), "")
     assert playlist.name == "Spotify playlist"
     assert playlist.tracks == (
