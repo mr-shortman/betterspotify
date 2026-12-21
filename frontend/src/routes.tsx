@@ -10,6 +10,7 @@ import { AlbumPage } from "./albums/AlbumPage";
 import { ArtistPage } from "./artists/ArtistPage";
 import { AppLayout } from "./layout/AppLayout";
 import { ImportPage } from "./import/ImportPage";
+import { SpotifyReviewPage } from "./import/SpotifyReviewPage";
 import { LibraryPage } from "./library/LibraryPage";
 import { HomePage } from "./home/HomePage";
 import { ComingSoon } from "./pages/ComingSoon";
@@ -42,6 +43,7 @@ export const routes: RouteObject[] = [
           { path: "artists/:id", element: <ArtistPage /> },
           { path: "albums/:id", element: <AlbumPage /> },
           { path: "import", element: <ImportPage /> },
+          { path: "import/spotify/:id", element: <SpotifyReviewPage /> },
           { path: "settings", element: <SettingsPage /> },
           {
             element: <AdminGuard />,

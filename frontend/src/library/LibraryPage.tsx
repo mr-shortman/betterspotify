@@ -43,14 +43,14 @@ export function LibraryPage() {
   const active: TabPath = tabs.some((entry) => entry.path === tab) ? (tab as TabPath) : "playlists";
 
   return (
-    <div className="p-6">
+    <div className="p-4 md:p-6">
       <h1 className="mb-4 text-2xl font-bold">{t("heading")}</h1>
-      <nav className="mb-6 flex gap-1 border-b border-surface-hover" aria-label={t("heading")}>
+      <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-surface-hover" aria-label={t("heading")}>
         {tabs.map(({ path, label }) => (
           <Link
             key={path}
             to={`/library/${path}`}
-            className={`rounded-t-md px-3 py-2 text-sm font-medium transition-colors ${
+            className={`whitespace-nowrap rounded-t-md px-3 py-2 text-sm font-medium transition-colors ${
               active === path
                 ? "border-b-2 border-accent text-text"
                 : "text-text-muted hover:bg-surface-hover hover:text-text"

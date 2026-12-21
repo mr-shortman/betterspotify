@@ -1,6 +1,6 @@
 # 067 Track list on phones: tap to play, fewer columns, working drag handles
 
-Status: open
+Status: done
 Depends on: 066
 Milestone: M5
 
@@ -33,13 +33,13 @@ On a phone one tap on a track plays it, the list fits the screen width, and trac
 
 ## Acceptance criteria
 
-- [ ] `matchMedia("(hover: none)")` matches: one click on a ready row calls `onPlay` once with its index; a click on the artist
+- [x] `matchMedia("(hover: none)")` matches: one click on a ready row calls `onPlay` once with its index; a click on the artist
       link, the like button or the "…" menu does not; a click on a `pending` row does not; a double click makes no extra call
       through `onDoubleClick`
-- [ ] No `matchMedia`, or no match: a single click does not play, a double click plays once (existing tests unchanged)
-- [ ] Number, album and added cells and headers have `hidden md:table-cell`
-- [ ] The drag handles in the queue and in the sortable playlist table have `touch-none`
-- [ ] `scripts/check.sh` green
+- [x] No `matchMedia`, or no match: a single click does not play, a double click plays once (existing tests unchanged)
+- [x] Number, album and added cells and headers have `hidden md:table-cell`
+- [x] The drag handles in the queue and in the sortable playlist table have `touch-none`
+- [x] `scripts/check.sh` green
 
 ## Manual check (human, after the merge, not part of "done")
 
@@ -58,8 +58,32 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `frontend/src/lib/platform.ts`: added `isTouchDevice(): boolean` using `matchMedia("(hover: none)")`.
+- `frontend/src/tracks/TrackTable.tsx`: tap-to-play on touch devices via row `onClick` with interactive-target and readiness checks, disabled row `onDoubleClick` on touch, hid number/album/added columns below `md`, truncated title cells with `w-full max-w-0 md:w-auto md:max-w-none`.
+- `frontend/src/tracks/TrackTable.test.tsx`: added cases for touch tap/double-click behavior, mouse behavior and responsive columns/title truncation.
+- `frontend/src/player/QueuePanel.tsx`: added `touch-none` to the queue row drag handle.
+- `frontend/src/playlists/SortableTrackTable.tsx`: added `touch-none` to the playlist row drag handle.
+- `frontend/src/library/LibraryPage.tsx`: horizontally scrollable, non-wrapping tab links and `p-4 md:p-6` padding.
+- `frontend/src/playlists/PlaylistPage.tsx`: `p-4 md:p-6` padding on all three page containers.
+
+Checks:
+- `scripts/check.sh`: green, backend 555 passed, frontend 318 passed, frontend build passed.
+- One earlier combined run hit two unrelated 5s timeouts in `share.test.ts` and `settings.test.tsx`; a rerun of those files and a full rerun of `scripts/check.sh` were green.
+
+Acceptance criteria:
+- Touch matchMedia: met (single click plays ready row once; artist link, like button and menu do not; pending row does not; `onDoubleClick` makes no extra call).
+- No matchMedia / no match: met (single click does not play, double click plays once; existing tests unchanged).
+- Number, album and added headers/cells: met (`hidden md:table-cell`).
+- Drag handles: met (`touch-none` in queue and sortable playlist table).
+- `scripts/check.sh` green: met.
+
+Deviations and open questions:
+- The title header cell also carries `w-full max-w-0 md:w-auto md:max-w-none` so header and body columns stay aligned.
+- No tests were added outside `frontend/src/tracks/TrackTable.test.tsx` as the task file only names that test file.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 331 passed, typecheck and build green
+
+No findings. All acceptance criteria met and covered by tests in `frontend/src/tracks/TrackTable.test.tsx`; tap-to-play, interactive-target filtering, double-click on touch, responsive columns, title truncation, `touch-none` handles and the responsive page/tab layout match the task and SPEC §6.1.

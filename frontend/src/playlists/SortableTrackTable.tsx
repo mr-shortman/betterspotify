@@ -50,7 +50,7 @@ function SortableRow({ trackId, row, label, hint }: SortableRowProps) {
         type="button"
         aria-label={label}
         title={hint}
-        className="cursor-grab rounded p-1 text-text-muted hover:text-text"
+        className="cursor-grab touch-none rounded p-1 text-text-muted hover:text-text"
         {...attributes}
         {...listeners}
       >

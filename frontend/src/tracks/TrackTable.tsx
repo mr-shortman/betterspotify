@@ -12,6 +12,7 @@ import { Link } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { formatDuration, formatRelative } from "../lib/format";
+import { isTouchDevice } from "../lib/platform";
 import type { Track } from "../lib/types";
 import { trackStatusLabel } from "../import/statusLabels";
 import { useLikeTrack } from "./mutations";
@@ -153,8 +154,12 @@ function TrackRow({
       className={`group h-14 border-b border-surface-hover/60 outline-none focus-visible:bg-surface-hover ${
         isCurrent ? "bg-accent/10" : ""
       } ${ready ? "" : "opacity-50"} ${rowClassName ?? ""}`}
+      onClick={(event) => {
+        if (!isTouchDevice() || !ready || isInteractiveTarget(event.target)) return;
+        onPlay(track, index);
+      }}
       onDoubleClick={(event) => {
-        if (!ready || isInteractiveTarget(event.target)) return;
+        if (isTouchDevice() || !ready || isInteractiveTarget(event.target)) return;
         onPlay(track, index);
       }}
       onKeyDown={(event) => {
@@ -169,7 +174,7 @@ function TrackRow({
       }}
     >
       {dragHandle !== undefined && <td className="w-8 px-2 py-1 align-middle">{dragHandle}</td>}
-      <td className="px-2 py-1 text-right text-text-muted">
+      <td className="hidden px-2 py-1 text-right text-text-muted md:table-cell">
         {ready ? (
           <>
             <span className="group-hover:hidden">{number}</span>
@@ -189,7 +194,7 @@ function TrackRow({
       <td className="px-2 py-1">
         <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="h-10 w-10" />
       </td>
-      <td className="min-w-0 px-2 py-1">
+      <td className="w-full max-w-0 px-2 py-1 md:w-auto md:max-w-none">
         <div className="truncate font-medium">{track.title}</div>
         <Link
           to={`/artists/${track.artist.id}`}
@@ -200,7 +205,7 @@ function TrackRow({
         </Link>
       </td>
       {showAlbum && (
-        <td className="truncate px-2 py-1 text-text-muted">
+        <td className="hidden truncate px-2 py-1 text-text-muted md:table-cell">
           {track.album ? (
             <Link
               to={`/albums/${track.album.id}`}
@@ -215,7 +220,9 @@ function TrackRow({
         </td>
       )}
       {showAdded && (
-        <td className="px-2 py-1 text-text-muted">{formatRelative(track.added_at, locale)}</td>
+        <td className="hidden px-2 py-1 text-text-muted md:table-cell">
+          {formatRelative(track.added_at, locale)}
+        </td>
       )}
       <td className="px-2 py-1 text-right">
         <LikeButton track={track} />
@@ -284,11 +291,11 @@ export function TrackTable({
       <thead>
         <tr className="border-b border-surface-hover text-xs uppercase text-text-muted">
           {dragColumn && <th className="w-8 px-2 py-2" />}
-          <th className="w-10 px-2 py-2 text-right">{t("number")}</th>
+          <th className="hidden w-10 px-2 py-2 text-right md:table-cell">{t("number")}</th>
           <th className="w-12 px-2 py-2">{t("cover")}</th>
-          <th className="px-2 py-2">{t("title")}</th>
-          {showAlbum && <th className="px-2 py-2">{t("album")}</th>}
-          {showAdded && <th className="px-2 py-2">{t("added")}</th>}
+          <th className="w-full max-w-0 px-2 py-2 md:w-auto md:max-w-none">{t("title")}</th>
+          {showAlbum && <th className="hidden px-2 py-2 md:table-cell">{t("album")}</th>}
+          {showAdded && <th className="hidden px-2 py-2 md:table-cell">{t("added")}</th>}
           <th className="w-10 px-2 py-2">
             <span className="sr-only">{t("like")}</span>
           </th>
