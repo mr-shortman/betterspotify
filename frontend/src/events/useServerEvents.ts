@@ -63,9 +63,15 @@ export function useServerEvents() {
         return;
       }
       applyServerEvent(queryClient, { type: "track", data } as ServerEvent, scheduleInvalidate);
-      const track = data as { id?: unknown; status?: unknown };
+      const track = data as { id?: unknown; status?: unknown; youtube_id?: unknown };
       if (track.status === "deleted" && typeof track.id === "number") {
         usePlayer.getState().removeTrackEverywhere(track.id);
+      } else if (
+        track.status === "ready" &&
+        typeof track.id === "number" &&
+        typeof track.youtube_id === "string"
+      ) {
+        usePlayer.getState().updateSource(track.id, track.youtube_id);
       }
     }
 

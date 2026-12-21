@@ -114,7 +114,7 @@ describe("AudioEngine", () => {
     const { audios, engine } = setupEngine();
     usePlayer.getState().setVolume(0.5);
     usePlayer.getState().playContext([track(1)], 0, ctx);
-    expect(audios[0]!.src.endsWith("/api/tracks/1/stream")).toBe(true);
+    expect(audios[0]!.src.endsWith("/api/tracks/1/stream?v=vid00000001")).toBe(true);
     expect(audios[0]!.volume).toBe(0.5);
     expect(audios[0]!.playCalls).toBe(1);
     engine.stop();
@@ -124,14 +124,14 @@ describe("AudioEngine", () => {
     const { audios, engine } = setupEngine();
     const [current, preload] = audios;
     usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
-    expect(current!.src.endsWith("/api/tracks/1/stream")).toBe(true);
+    expect(current!.src.endsWith("/api/tracks/1/stream?v=vid00000001")).toBe(true);
     expect(current!.srcHistory).toHaveLength(1);
 
     current!.duration = 100;
     current!.currentTime = 80;
     current!.dispatch("timeupdate");
     expect(usePlayer.getState().positionMs).toBe(80000);
-    expect(preload!.src.endsWith("/api/tracks/2/stream")).toBe(true);
+    expect(preload!.src.endsWith("/api/tracks/2/stream?v=vid00000002")).toBe(true);
     expect(preload!.srcHistory).toHaveLength(1);
 
     current!.currentTime = 85;
@@ -154,10 +154,10 @@ describe("AudioEngine", () => {
     usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
     current.dispatch("ended");
     expect(usePlayer.getState().index).toBe(1);
-    expect(current.src.endsWith("/api/tracks/2/stream")).toBe(true);
+    expect(current.src.endsWith("/api/tracks/2/stream?v=vid00000002")).toBe(true);
     current.dispatch("error");
     await waitFor(() => expect(usePlayer.getState().index).toBe(2));
-    expect(current.src.endsWith("/api/tracks/3/stream")).toBe(true);
+    expect(current.src.endsWith("/api/tracks/3/stream?v=vid00000003")).toBe(true);
     engine.stop();
   });
 
@@ -198,7 +198,7 @@ describe("AudioEngine", () => {
     const { audios, engine } = setupEngine();
     const current = audios[0]!;
     usePlayer.setState({ queue: [track(5)], index: 0, positionMs: 30000, isPlaying: false, context: ctx });
-    expect(current.src.endsWith("/api/tracks/5/stream")).toBe(true);
+    expect(current.src.endsWith("/api/tracks/5/stream?v=vid00000005")).toBe(true);
     expect(current.playCalls).toBe(0);
     current.dispatch("loadedmetadata");
     expect(current.currentTime).toBe(30);
@@ -223,7 +223,7 @@ describe("AudioEngine", () => {
     const current = audios[0]!;
     usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
     expect(audios).toHaveLength(1);
-    expect(current.src.endsWith("/api/tracks/1/stream")).toBe(true);
+    expect(current.src.endsWith("/api/tracks/1/stream?v=vid00000001")).toBe(true);
 
     current.duration = 100;
     current.currentTime = 80;
@@ -234,7 +234,7 @@ describe("AudioEngine", () => {
     current.currentTime = 100;
     current.ended = true;
     current.dispatch("ended");
-    expect(current.src.endsWith("/api/tracks/2/stream")).toBe(true);
+    expect(current.src.endsWith("/api/tracks/2/stream?v=vid00000002")).toBe(true);
     expect(current.playCalls).toBe(2);
     expect(current.paused).toBe(false);
     engine.stop();
@@ -363,7 +363,7 @@ describe("AudioEngine", () => {
     await checkConnection();
     expect(useConnection.getState().online).toBe(true);
     expect(usePlayer.getState().waitingForNetwork).toBe(false);
-    expect(current.src.endsWith("/api/tracks/1/stream")).toBe(true);
+    expect(current.src.endsWith("/api/tracks/1/stream?v=vid00000001")).toBe(true);
     expect(current.srcHistory).toHaveLength(2);
     expect(current.playCalls).toBe(2);
 
@@ -391,7 +391,7 @@ describe("AudioEngine", () => {
     online = true;
     await checkConnection();
     expect(usePlayer.getState().index).toBe(0);
-    expect(current.src.endsWith("/api/tracks/1/stream")).toBe(true);
+    expect(current.src.endsWith("/api/tracks/1/stream?v=vid00000001")).toBe(true);
     expect(current.srcHistory).toHaveLength(2);
     expect(current.playCalls).toBe(2);
     engine.stop();
@@ -471,7 +471,7 @@ describe("AudioEngine", () => {
     usePlayer.getState().next();
     expect(usePlayer.getState().waitingForNetwork).toBe(false);
     expect(usePlayer.getState().index).toBe(1);
-    expect(current.src.endsWith("/api/tracks/2/stream")).toBe(true);
+    expect(current.src.endsWith("/api/tracks/2/stream?v=vid00000002")).toBe(true);
     engine.stop();
   });
 
@@ -488,6 +488,40 @@ describe("AudioEngine", () => {
     usePlayer.getState().playContext([track(1)], 0, ctx);
     current.dispatch("waiting");
     await waitFor(() => expect(probes).toBe(1));
+    engine.stop();
+  });
+
+  it("does not assign a new src when the current track source changes", () => {
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    const position = usePlayer.getState().positionMs;
+    current.srcHistory.length = 0;
+
+    usePlayer.getState().updateSource(2, "newid000001");
+    usePlayer.getState().updateSource(1, "newid000001");
+
+    expect(usePlayer.getState().queue.map((item) => item.youtube_id)).toEqual([
+      "newid000001",
+      "newid000001",
+    ]);
+    expect(usePlayer.getState().index).toBe(0);
+    expect(usePlayer.getState().positionMs).toBe(position);
+    expect(current.srcHistory).toHaveLength(0);
+    engine.stop();
+  });
+
+  it("plays the new source after next when the queued track source changed", () => {
+    const { audios, engine } = setupEngine();
+    const current = audios[0]!;
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    usePlayer.getState().updateSource(2, "newid000001");
+    current.srcHistory.length = 0;
+
+    usePlayer.getState().next();
+    expect(usePlayer.getState().index).toBe(1);
+    expect(current.src.endsWith("/api/tracks/2/stream?v=newid000001")).toBe(true);
+    expect(current.srcHistory).toHaveLength(1);
     engine.stop();
   });
 });
