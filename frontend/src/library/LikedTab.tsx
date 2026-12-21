@@ -5,6 +5,7 @@ import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { matchesFilter } from "../lib/text";
 import type { Track } from "../lib/types";
+import { DownloadButton } from "../offline/DownloadButton";
 import { currentTrack, usePlayer } from "../player/store";
 import { TrackTable } from "../tracks/TrackTable";
 import { Spinner } from "../ui/Spinner";
@@ -85,6 +86,15 @@ export function LikedTab() {
             <option value="artist">{t("artist")}</option>
           </select>
         </label>
+        <DownloadButton
+          source={{
+            key: "liked",
+            type: "liked",
+            id: null,
+            name: "",
+            tracks: query.data ?? [],
+          }}
+        />
       </div>
 
       {query.isPending && <Spinner />}

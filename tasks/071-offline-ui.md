@@ -1,6 +1,6 @@
 # 071 Offline downloads: switch, settings section
 
-Status: open
+Status: done
 Depends on: 070
 Milestone: M5
 
@@ -48,16 +48,16 @@ Users download a playlist or their liked songs with a button, see the progress, 
 
 ## Acceptance criteria
 
-- [ ] No Cache Storage → neither button nor settings section is rendered; existing page tests pass unchanged
-- [ ] "Download" on a playlist with 2 ready and 1 pending track → source `playlist:{id}` enabled, toast shown, label "1/2" while one
+- [x] No Cache Storage → neither button nor settings section is rendered; existing page tests pass unchanged
+- [x] "Download" on a playlist with 2 ready and 1 pending track → source `playlist:{id}` enabled, toast shown, label "1/2" while one
       is missing, then "Downloaded"
-- [ ] Clicking the active button asks first; confirm removes the source, cancel does not
-- [ ] In the liked tab a text filter does not change what is downloaded
-- [ ] The settings show the sum of the sizes, one row per source, the status texts for `syncing`, `paused` and `full`, and "Delete
+- [x] Clicking the active button asks first; confirm removes the source, cancel does not
+- [x] In the liked tab a text filter does not change what is downloaded
+- [x] The settings show the sum of the sizes, one row per source, the status texts for `syncing`, `paused` and `full`, and "Delete
       all downloads" empties everything after the confirm
-- [ ] Status `full` shows one toast
-- [ ] German locale shows German texts
-- [ ] `scripts/check.sh` green
+- [x] Status `full` shows one toast
+- [x] German locale shows German texts
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -72,8 +72,34 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `frontend/src/offline/DownloadButton.tsx` (new): download switch with progress, confirm dialog for removal, start toast and resync on ready-id changes.
+- `frontend/src/offline/DownloadsSection.tsx` (new): settings section with used/free space, status lines, source rows with remove buttons, empty state, hint and delete-all confirmation.
+- `frontend/src/offline/OfflineToasts.tsx` (new): renders nothing and shows the device-full toast once per status change.
+- `frontend/src/offline/offlineUi.test.tsx` (new): component tests for unsupported devices, download flow, confirm/cancel, liked filter, settings texts, full toast and German locale.
+- `frontend/src/playlists/PlaylistPage.tsx`: added the download button next to Shuffle.
+- `frontend/src/library/LikedTab.tsx`: added the download button next to the sort select using all liked tracks.
+- `frontend/src/settings/SettingsPage.tsx`: inserted the downloads section between Playback and Password.
+- `frontend/src/layout/AppLayout.tsx`: mounted the offline toast component.
+
+Checks:
+- `scripts/check.sh`: green, backend 555 passed (1 deselected), frontend 417 passed, build green.
+
+Acceptance criteria:
+- [x] No Cache Storage → neither button nor settings section is rendered; existing page tests pass unchanged (explicit test and full suite green).
+- [x] "Download" on a playlist with 2 ready and 1 pending track → source `playlist:{id}` enabled, toast shown, label "1/2" while one is missing, then "Downloaded" (tested through `PlaylistPage`).
+- [x] Clicking the active button asks first; confirm removes the source, cancel does not (tested).
+- [x] In the liked tab a text filter does not change what is downloaded (tested).
+- [x] The settings show the sum of the sizes, one row per source, the status texts for `syncing`, `paused` and `full`, and "Delete all downloads" empties everything after the confirm (tested).
+- [x] Status `full` shows one toast (tested for each status change).
+- [x] German locale shows German texts (tested for button/confirm and settings section).
+- [x] `scripts/check.sh` green.
+
+Notes:
+- The row remove button and the confirm action use "Remove" / "Entfernen"; "Delete all downloads" has a short German/English confirmation message and the same label as its confirm action. No deviations from the task.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 417 passed, build green
+No findings.
+

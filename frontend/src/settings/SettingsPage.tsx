@@ -6,6 +6,7 @@ import { detectLocale, defineMessages, useLocale, useT, type Locale } from "../i
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { formatRelative } from "../lib/format";
+import { DownloadsSection } from "../offline/DownloadsSection";
 import type { Me, SessionInfo, Theme } from "../lib/types";
 import { Button } from "../ui/Button";
 import { describeUserAgent } from "./userAgent";
@@ -210,6 +211,8 @@ export function SettingsPage() {
         </label>
         <p className="text-sm text-text-muted">{t("normalizeVolumeHint")}</p>
       </section>
+
+      <DownloadsSection />
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">{t("password")}</h2>

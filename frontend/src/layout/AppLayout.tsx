@@ -5,6 +5,7 @@ import { useMe } from "../auth/useMe";
 import { useServerEvents } from "../events/useServerEvents";
 import { usePasteImport } from "../import/usePasteImport";
 import { useConnection, useConnectionMonitor } from "../lib/connection";
+import { OfflineToasts } from "../offline/OfflineToasts";
 import { useOfflineSync } from "../offline/sync";
 import { useAudioEngine } from "../player/engine";
 import { FullscreenPlayer } from "../player/FullscreenPlayer";
@@ -65,6 +66,7 @@ export function AppLayout() {
         <PlayerBar />
       </div>
       <FullscreenPlayer open={fullscreenOpen} onClose={() => setFullscreenOpen(false)} />
+      <OfflineToasts />
       <ToastViewport />
     </div>
   );
