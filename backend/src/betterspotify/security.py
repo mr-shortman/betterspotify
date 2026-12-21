@@ -11,13 +11,13 @@ from datetime import timedelta
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Depends, Request, Response
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
-from betterspotify.models import User, UserSession, utcnow
+from betterspotify.models import ApiToken, User, UserSession, utcnow
 
 SESSION_COOKIE = "bs_session"
 SESSION_DAYS = 30
@@ -75,6 +75,19 @@ def create_session(db: Session, settings: Settings, user: User, user_agent: str 
     return token
 
 
+def create_api_token(db: Session, settings: Settings, user: User, name: str) -> tuple[ApiToken, str]:
+    token = "bs_" + secrets.token_urlsafe(32)
+    api_token = ApiToken(
+        user_id=user.id,
+        name=name,
+        token_hash=session_id_for(token, settings.session_secret),
+        created_at=utcnow(),
+    )
+    db.add(api_token)
+    db.commit()
+    return api_token, token
+
+
 def set_session_cookie(response: Response, settings: Settings, token: str) -> None:
     response.set_cookie(
         key=SESSION_COOKIE,
@@ -122,6 +135,25 @@ def current_user(session: UserSession = Depends(current_session), db: Session = 
     user = db.get(User, session.user_id)
     if user is None:
         raise AppError(401, "not_authenticated", "Not authenticated")
+    return user
+
+
+def token_user(request: Request, db: Session = Depends(get_db)) -> User:
+    header = request.headers.get("authorization")
+    parts = header.split() if header else []
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        raise AppError(401, "not_authenticated", "Not authenticated")
+    token_hash = session_id_for(parts[1], _settings(request).session_secret)
+    api_token = db.scalar(select(ApiToken).where(ApiToken.token_hash == token_hash))
+    if api_token is None:
+        raise AppError(401, "not_authenticated", "Not authenticated")
+    user = db.get(User, api_token.user_id)
+    if user is None:
+        raise AppError(401, "not_authenticated", "Not authenticated")
+    now = utcnow()
+    if api_token.last_used_at is None or api_token.last_used_at < now - timedelta(hours=1):
+        api_token.last_used_at = now
+        db.commit()
     return user
 
 
