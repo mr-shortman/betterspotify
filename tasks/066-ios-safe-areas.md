@@ -1,6 +1,6 @@
 # 066 Safe areas, viewport height and input zoom on iPhone and iPad
 
-Status: in review
+Status: done
 Depends on: 064
 Milestone: M5
 
@@ -99,4 +99,6 @@ Deviations/open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green (backend 555 passed, 1 deselected; frontend 38 files / 311 tests passed; build green), `grep -rn "h-screen" frontend/src` empty, built CSS contains `env(safe-area-inset-top)` and `@media (hover:none)`.
+- No findings. All acceptance criteria are met: `StatusBarInset` is the first child of `AppLayout` and `FullscreenPlayer`; `<main>` and the full-screen controls include `safe-area-inset-bottom`; the listed class changes match the task table; existing swipe tests are untouched and pass; index.html and manifest are unchanged.
