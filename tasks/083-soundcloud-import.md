@@ -1,6 +1,6 @@
 # 083 SoundCloud single-track import
 
-Status: open
+Status: in review
 Depends on: 081
 Milestone: M6
 
@@ -44,13 +44,13 @@ Decisions:
 
 ## Acceptance criteria
 
-- [ ] `parse_soundcloud_url("https://soundcloud.com/artist/slug")` returns the canonical track URL; `/sets/…` and
+- [x] `parse_soundcloud_url("https://soundcloud.com/artist/slug")` returns the canonical track URL; `/sets/…` and
       non-SoundCloud hosts raise the right `UrlError`.
-- [ ] Importing a SoundCloud link creates a track with `youtube_id` = the extractor id and `soundcloud_url` set; a
+- [x] Importing a SoundCloud link creates a track with `youtube_id` = the extractor id and `soundcloud_url` set; a
       second import of the same link reuses the track (duplicate check by `youtube_id`).
-- [ ] The worker downloads SoundCloud tracks through `download_url` (fake downloader test).
-- [ ] `TrackOut`/frontend `Track` expose `soundcloud_url`; the menu shows "Open on SoundCloud" for such tracks.
-- [ ] Migration 0005 applies and downgrades; `scripts/check.sh` green.
+- [x] The worker downloads SoundCloud tracks through `download_url` (fake downloader test).
+- [x] `TrackOut`/frontend `Track` expose `soundcloud_url`; the menu shows "Open on SoundCloud" for such tracks.
+- [x] Migration 0005 applies and downgrades; `scripts/check.sh` green.
 
 ## Check commands
 
@@ -65,7 +65,37 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `backend/src/betterspotify/soundcloud.py`: new SoundCloud track URL parser returning `SoundcloudRef(kind="track", url=...)`, rejecting `/sets/`, non-track paths and other hosts with `UrlError`.
+- `backend/src/betterspotify/migrations/versions/0005_soundcloud.py`: new migration adding and dropping the indexed nullable `tracks.soundcloud_url`.
+- `backend/src/betterspotify/models.py`: `Track` gains nullable `soundcloud_url` and its index.
+- `backend/src/betterspotify/downloader.py`: `Downloader` protocol and `YtDlpDownloader` gain `fetch_video_info(url)` and `download_url(url, work_dir, progress)`.
+- `backend/src/betterspotify/importer.py`: preview/create branch on SoundCloud vs YouTube, cache SoundCloud metadata by URL, create tracks with extractor id and canonical `soundcloud_url`, duplicate check by `youtube_id`.
+- `backend/src/betterspotify/worker.py`: downloads SoundCloud tracks via `download_url(track.soundcloud_url)` and other tracks via `download(item.youtube_id)`.
+- `backend/src/betterspotify/schemas.py`: `TrackOut` exposes `soundcloud_url`.
+- `backend/tests/fakes.py`: `FakeDownloader` implements `fetch_video_info`/`download_url` with URL metadata and download recording.
+- `backend/tests/test_soundcloud.py`: parser tests for canonical URLs, query/trailing slash handling, `/sets/` and invalid hosts.
+- `backend/tests/test_import_preview.py`, `backend/tests/test_import_jobs.py`: SoundCloud preview, existing-track lookup, invalid sets/mode, track creation/reuse, `TrackOut.soundcloud_url` and worker `download_url` tests.
+- `backend/tests/test_models.py`, `backend/tests/test_api_tokens.py`: updated head-version assertions to `0005`; added migration `0005` upgrade/downgrade test.
+- `frontend/src/lib/types.ts`: `Track` gains `soundcloud_url: string | null`.
+- `frontend/src/tracks/TrackMenu.tsx`: shows "Open on SoundCloud"/"Auf SoundCloud öffnen" and opens the SoundCloud URL for SoundCloud tracks.
+- `frontend/src/tracks/TrackMenu.test.tsx` and other frontend test fixture builders: added the new required `soundcloud_url: null` field; menu test for SoundCloud.
+- `tasks/083-soundcloud-import.md`: task status/report/checklist updated.
+
+Check commands:
+- `scripts/check.sh`: green, backend 582 passed (1 network test deselected), frontend 432 passed, build green.
+
+Acceptance criteria:
+- `parse_soundcloud_url("https://soundcloud.com/artist/slug")` returns canonical track URL; `/sets/` and non-SoundCloud hosts raise right `UrlError`: met (tested in `test_soundcloud.py`).
+- Importing SoundCloud link creates track with `youtube_id` = extractor id and `soundcloud_url` set; second import reuses track by `youtube_id`: met (tested in `test_import_jobs.py`).
+- Worker downloads SoundCloud tracks through `download_url`: met (`test_soundcloud_worker_downloads_via_download_url` in `test_import_jobs.py`).
+- `TrackOut`/frontend `Track` expose `soundcloud_url`; menu shows "Open on SoundCloud": met (`test_import_jobs.py`, `TrackMenu.test.tsx`).
+- Migration 0005 applies and downgrades; `scripts/check.sh` green: met (`test_migration_0005_adds_and_drops_soundcloud_url`, full check green).
+
+Deviations / notes:
+- Extended shared `backend/tests/fakes.py` because adding methods to the `Downloader` protocol requires `FakeDownloader` to implement them; added URL-keyed metadata/download support for SoundCloud tests.
+- Updated frontend Track fixture builders with `soundcloud_url: null` because the new `Track` field is required.
+- Updated existing migration head-version assertions to `0005` and added the 0005 migration test, which are outside the task's listed files but required for `scripts/check.sh` green.
+- SoundCloud URLs intentionally accept an optional `m.` subdomain like the YouTube parser; playlists/sets and non-track paths are rejected with `unsupported_url`. No frontend paste-link detection or replace-source support for SoundCloud was added (out of task scope).
 
 ## Review
 

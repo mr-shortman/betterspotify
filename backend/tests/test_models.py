@@ -403,7 +403,7 @@ def test_startup_creates_spotify_schema(client: TestClient) -> None:
     with app_for(client).state.engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         columns = {row[1] for row in connection.execute(text("PRAGMA table_info(playlists)"))}
-    assert version == "0004"
+    assert version == "0005"
     assert "source_spotify_playlist_id" in columns
 
 
@@ -480,7 +480,7 @@ def test_upgrade_from_0001_preserves_data(tmp_path: Any) -> None:
             is None
         )
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0004"
+    assert version == "0005"
     engine.dispose()
 
 
@@ -498,6 +498,27 @@ def test_migration_0004_adds_and_drops_source_added_at(tmp_path: Any) -> None:
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0003"
         columns = {row[1] for row in connection.execute(text("PRAGMA table_info(spotify_import_tracks)"))}
     assert "source_added_at" not in columns
+    engine.dispose()
+
+
+def test_migration_0005_adds_and_drops_soundcloud_url(tmp_path: Any) -> None:
+    engine = make_engine(tmp_path / "soundcloud.db")
+    config = alembic_config(engine)
+    command.upgrade(config, "0005")
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0005"
+        columns = {row[1] for row in connection.execute(text("PRAGMA table_info(tracks)"))}
+        indexes = {row[1] for row in connection.execute(text("PRAGMA index_list(tracks)"))}
+    assert "soundcloud_url" in columns
+    assert "ix_tracks_soundcloud_url" in indexes
+
+    command.downgrade(config, "0004")
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0004"
+        columns = {row[1] for row in connection.execute(text("PRAGMA table_info(tracks)"))}
+        indexes = {row[1] for row in connection.execute(text("PRAGMA index_list(tracks)"))}
+    assert "soundcloud_url" not in columns
+    assert "ix_tracks_soundcloud_url" not in indexes
     engine.dispose()
 
 

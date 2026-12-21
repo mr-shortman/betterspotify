@@ -25,6 +25,7 @@ from betterspotify.metadata import extract_metadata
 from betterspotify.models import ImportJob, ImportJobItem, Playlist, Track, User, utcnow
 from betterspotify.playlists import add_tracks, can_add, get_visible_playlist
 from betterspotify.schemas import ApiModel, UserRefOut, UtcDateTime
+from betterspotify.soundcloud import SoundcloudRef, parse_soundcloud_url
 from betterspotify.youtube_url import UrlError, YoutubeRef, parse_youtube_url, resolve_mode
 
 PLAYLIST_LIMIT = 500
@@ -75,6 +76,30 @@ def get_playlist_info(downloader: Downloader, cache: PreviewCache, playlist_id: 
     info = downloader.playlist_info(playlist_id, limit=PLAYLIST_LIMIT + 1)
     cache.put(key, info)
     return info
+
+
+def get_soundcloud_info(downloader: Downloader, cache: PreviewCache, url: str) -> VideoInfo:
+    """Cached SoundCloud track metadata, fetched from the downloader on a miss."""
+    key = ("soundcloud", url)
+    cached = cache.get(key)
+    if isinstance(cached, VideoInfo):
+        return cached
+    info = downloader.fetch_video_info(url)
+    cache.put(key, info)
+    return info
+
+
+def _parse_ref(url: str, mode: Literal["video", "playlist"] | None) -> YoutubeRef | SoundcloudRef:
+    try:
+        return resolve_mode(parse_youtube_url(url), mode)
+    except UrlError as youtube_error:
+        try:
+            ref = parse_soundcloud_url(url)
+        except UrlError as soundcloud_error:
+            raise youtube_error from soundcloud_error
+        if mode == "playlist":
+            raise UrlError("unsupported_url", "Cannot import a track as a playlist") from None
+        return ref
 
 
 class VideoPreviewOut(ApiModel):
@@ -184,11 +209,14 @@ def preview(
     mode: Literal["video", "playlist"] | None,
 ) -> PreviewOut:
     try:
-        ref = resolve_mode(parse_youtube_url(url), mode)
+        ref = _parse_ref(url, mode)
     except UrlError as exc:
         raise AppError(400, exc.code, str(exc)) from exc
 
     try:
+        if isinstance(ref, SoundcloudRef):
+            info = get_soundcloud_info(downloader, cache, ref.url)
+            return VideoPreviewResponse(kind="video", video=_video_preview(db, info))
         if ref.kind == "needs_choice":
             return NeedsChoiceOut(
                 kind="needs_choice",
@@ -335,7 +363,7 @@ def create_import(
     `playlist_id` with `mode: "playlist"` is ignored. Commits; returns the job and the tracks that were
     created or reset (for track events)."""
     try:
-        ref = resolve_mode(parse_youtube_url(req.url), req.mode)
+        ref = _parse_ref(req.url, req.mode)
     except UrlError as exc:
         raise AppError(400, exc.code, str(exc)) from exc
 
@@ -345,6 +373,8 @@ def create_import(
         if not can_add(target_playlist, user):
             raise AppError(403, "forbidden", "You cannot add tracks to this playlist")
 
+    if isinstance(ref, SoundcloudRef):
+        return _create_soundcloud_import(db, downloader, cache, user, ref, req, target_playlist)
     if ref.kind == "playlist":
         return _create_playlist_import(db, downloader, cache, user, ref)
     return _create_video_import(db, downloader, cache, user, ref, req, target_playlist)
@@ -363,7 +393,39 @@ def _create_video_import(
         info = get_video_info(downloader, cache, cast(str, ref.video_id))
     except DownloadError as exc:
         raise AppError(422, exc.code, exc.detail) from exc
+    return _create_single_track_import(
+        db, user, info, req, target_playlist, job_url=ref.canonical_url(), soundcloud_url=None
+    )
 
+
+def _create_soundcloud_import(
+    db: Session,
+    downloader: Downloader,
+    cache: PreviewCache,
+    user: User,
+    ref: SoundcloudRef,
+    req: ImportRequest,
+    target_playlist: Playlist | None,
+) -> tuple[ImportJob, list[Track]]:
+    try:
+        info = get_soundcloud_info(downloader, cache, ref.url)
+    except DownloadError as exc:
+        raise AppError(422, exc.code, exc.detail) from exc
+    return _create_single_track_import(
+        db, user, info, req, target_playlist, job_url=ref.url, soundcloud_url=ref.url
+    )
+
+
+def _create_single_track_import(
+    db: Session,
+    user: User,
+    info: VideoInfo,
+    req: ImportRequest,
+    target_playlist: Playlist | None,
+    *,
+    job_url: str,
+    soundcloud_url: str | None,
+) -> tuple[ImportJob, list[Track]]:
     video_id = info.youtube_id
     metadata = extract_metadata(info.raw)
     track = db.scalar(select(Track).where(Track.youtube_id == video_id))
@@ -374,6 +436,7 @@ def _create_video_import(
         album = get_or_create_album(db, artist, metadata.album, metadata.year) if metadata.album else None
         track = Track(
             youtube_id=video_id,
+            soundcloud_url=soundcloud_url,
             title=title,
             artist=artist,
             album=album,
@@ -401,7 +464,7 @@ def _create_video_import(
 
     job = ImportJob(
         user_id=user.id,
-        url=ref.canonical_url(),
+        url=job_url,
         type="video",
         title=track.title,
         status="queued",

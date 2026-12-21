@@ -40,6 +40,7 @@ const messages = defineMessages({
     goToArtist: "Go to artist",
     goToAlbum: "Go to album",
     openOnYoutube: "Open on YouTube",
+    openOnSoundcloud: "Open on SoundCloud",
     delete: "Delete",
     deleteTitle: "Delete track",
     deleteMessage: "Really delete “{title}”?",
@@ -56,6 +57,7 @@ const messages = defineMessages({
     goToArtist: "Zum Künstler",
     goToAlbum: "Zum Album",
     openOnYoutube: "Auf YouTube öffnen",
+    openOnSoundcloud: "Auf SoundCloud öffnen",
     delete: "Löschen",
     deleteTitle: "Titel löschen",
     deleteMessage: "„{title}“ wirklich löschen?",
@@ -170,9 +172,14 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
         ]
       : []),
     {
-      label: t("openOnYoutube"),
+      label: track.soundcloud_url ? t("openOnSoundcloud") : t("openOnYoutube"),
       icon: <ExternalLink size={16} aria-hidden="true" />,
-      onSelect: () => window.open(`https://www.youtube.com/watch?v=${track.youtube_id}`, "_blank", "noopener,noreferrer"),
+      onSelect: () =>
+        window.open(
+          track.soundcloud_url ?? `https://www.youtube.com/watch?v=${track.youtube_id}`,
+          "_blank",
+          "noopener,noreferrer",
+        ),
     },
     ...(extraItems ?? []),
     ...(track.can_delete

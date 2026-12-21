@@ -196,7 +196,11 @@ class Worker:
             try:
                 work_dir.mkdir(parents=True, exist_ok=True)
                 downloader = self._get_downloader()
-                result = downloader.download(item.youtube_id, work_dir, self._progress_callback(item_id))
+                progress = self._progress_callback(item_id)
+                if track is not None and track.soundcloud_url is not None:
+                    result = downloader.download_url(track.soundcloud_url, work_dir, progress)
+                else:
+                    result = downloader.download(item.youtube_id, work_dir, progress)
                 item.status = "processing"
                 if track is not None:
                     track.status = "processing"

@@ -45,6 +45,7 @@ class FakeDownloader:
     def __init__(self, delay_s: float = 0.0) -> None:
         self.delay_s = delay_s
         self.videos: dict[str, VideoInfo | DownloadError] = {}
+        self.urls: dict[str, VideoInfo | DownloadError] = {}
         self.playlists: dict[str, PlaylistInfo | DownloadError] = {}
         self.searches: dict[str, list[VideoInfo] | DownloadError] = {}
         self.download_errors: dict[str, list[DownloadError]] = {}
@@ -62,6 +63,15 @@ class FakeDownloader:
             raise entry
         if entry is None:
             raise DownloadError("video_unavailable", f"Unknown video {video_id}")
+        return entry
+
+    def fetch_video_info(self, url: str) -> VideoInfo:
+        self._record("fetch_video_info", url)
+        entry = self.urls.get(url)
+        if isinstance(entry, DownloadError):
+            raise entry
+        if entry is None:
+            raise DownloadError("video_unavailable", f"Unknown URL {url}")
         return entry
 
     def playlist_info(self, playlist_id: str, limit: int = 500) -> PlaylistInfo:
@@ -92,6 +102,23 @@ class FakeDownloader:
             raise info
         if info is None:
             raise DownloadError("video_unavailable", f"Unknown video {video_id}")
+        return self._write_download(video_id, info, work_dir, progress)
+
+    def download_url(self, url: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
+        self._record("download_url", url)
+        queued = self.download_errors.get(url)
+        if queued:
+            raise queued.pop(0)
+        info = self.urls.get(url)
+        if isinstance(info, DownloadError):
+            raise info
+        if info is None:
+            raise DownloadError("video_unavailable", f"Unknown URL {url}")
+        return self._write_download(info.youtube_id, info, work_dir, progress)
+
+    def _write_download(
+        self, video_id: str, info: VideoInfo, work_dir: Path, progress: ProgressCallback
+    ) -> DownloadResult:
         with self._lock:
             self._active += 1
             self.max_concurrent = max(self.max_concurrent, self._active)

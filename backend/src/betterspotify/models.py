@@ -127,11 +127,13 @@ class Track(Base):
         Index("ix_tracks_added_at", "added_at"),
         Index("ix_tracks_artist_id", "artist_id"),
         Index("ix_tracks_album_id", "album_id"),
+        Index("ix_tracks_soundcloud_url", "soundcloud_url"),
         _in_check("status", TRACK_STATUSES, "ck_tracks_status"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     youtube_id: Mapped[str] = mapped_column(String, unique=True)
+    soundcloud_url: Mapped[str | None] = mapped_column(String)
     title: Mapped[str] = mapped_column(String)
     artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id"))
     album_id: Mapped[int | None] = mapped_column(ForeignKey("albums.id", ondelete="SET NULL"))

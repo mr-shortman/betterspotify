@@ -39,6 +39,7 @@ export interface AlbumRef {
 export interface Track {
   id: number;
   youtube_id: string;
+  soundcloud_url: string | null;
   title: string;
   artist: ArtistRef;
   album: AlbumRef | null;
