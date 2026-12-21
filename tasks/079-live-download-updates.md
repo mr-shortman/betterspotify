@@ -1,6 +1,6 @@
 # 079 Live updates while downloading: track lists refresh without reload
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -54,4 +54,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, frontend 47 files / 430 tests passed, typecheck and build passed
+No findings. `refetchType: "none"` is changed to `"active"` in the batched `invalidateQueries` call, batching and key set are unchanged, and the batching test asserts both `refetchType: "active"` and the existing `isInvalidated` expectations.
