@@ -1,6 +1,6 @@
 # 049 Spotify: web-player client for public playlists
 
-Status: in review
+Status: done
 Depends on: 048
 Milestone: M4
 
@@ -135,4 +135,12 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 443 passed (1 deselected), frontend 278 passed
+
+No findings. All acceptance criteria are met and covered by tests using the fake HTTP fetch (no network).
+
+Note on criterion 1: the sample response has `totalCount: 150`, so `truncated = totalCount > 500` yields `False`. The
+implementation follows the explicit mapping rule and SPEC §3.6; `truncated=True` is proven with `totalCount: 501` in
+`test_truncated_when_total_count_above_500`. The acceptance wording ("truncated true" for the sample) is a typo in the
+task, not an implementation defect.
