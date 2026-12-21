@@ -1,6 +1,6 @@
 # 069 Offline downloads: files, store and sync
 
-Status: open
+Status: in review
 Depends on: 065, 068
 Milestone: M5
 
@@ -63,20 +63,20 @@ ones and survives restarts, a lost connection and a full device. No UI and no pl
 
 ## Acceptance criteria
 
-- [ ] `enableSource` for a playlist with tracks A (ready), B (ready), C (pending) → the audio cache has A and B, `available` =
+- [x] `enableSource` for a playlist with tracks A (ready), B (ready), C (pending) → the audio cache has A and B, `available` =
       {A, B}, `bytes` from `Content-Length`, their covers are in `bs-covers`, `persist()` was called
-- [ ] A track in two sources is downloaded once; removing one source keeps its file, removing the other deletes it
-- [ ] The next sync downloads a track added to the playlist on the server and deletes a removed one
-- [ ] The server answers 404 for the playlist → the source and its files are gone; 500 → everything stays
-- [ ] The second of three downloads throws and `/api/health` fails → status `paused`, the first file stays; back online the
+- [x] A track in two sources is downloaded once; removing one source keeps its file, removing the other deletes it
+- [x] The next sync downloads a track added to the playlist on the server and deletes a removed one
+- [x] The server answers 404 for the playlist → the source and its files are gone; 500 → everything stays
+- [x] The second of three downloads throws and `/api/health` fails → status `paused`, the first file stays; back online the
       other two are downloaded and the first is not fetched again
-- [ ] `cache.put` throws `QuotaExceededError` → status `full`, no further download in this run
-- [ ] A track whose stream answers 404 does not block the others and does not loop
-- [ ] `loadOffline` with a file missing in the cache → not in `available`, downloaded again by the next sync
-- [ ] `loadOffline` with another user id → all files and sources deleted
-- [ ] Two parallel `syncOffline()` calls never download a file twice
-- [ ] Without `caches` nothing happens and nothing throws
-- [ ] `scripts/check.sh` green
+- [x] `cache.put` throws `QuotaExceededError` → status `full`, no further download in this run
+- [x] A track whose stream answers 404 does not block the others and does not loop
+- [x] `loadOffline` with a file missing in the cache → not in `available`, downloaded again by the next sync
+- [x] `loadOffline` with another user id → all files and sources deleted
+- [x] Two parallel `syncOffline()` calls never download a file twice
+- [x] Without `caches` nothing happens and nothing throws
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -92,7 +92,26 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+### Changed files
+
+- `frontend/src/offline/files.ts`: new Cache Storage helpers for audio, covers and state, plus the offline source/state types.
+- `frontend/src/offline/store.ts`: new Zustand offline store with `wantedTracks` and `missingTracks`.
+- `frontend/src/offline/sync.ts`: new load/enable/disable/clear/sync logic, lock and concurrency handling, and `useOfflineSync`.
+- `frontend/src/test/fakeCaches.ts`: new in-memory Cache Storage stub with `installFakeCaches()` for caches and `navigator.serviceWorker`.
+- `frontend/src/offline/offline.test.ts`: new tests covering files, store helpers, sync, error handling, quota, offline pauses, cache truth, user switching, parallel runs and missing support.
+- `frontend/src/layout/AppLayout.tsx`: calls `useOfflineSync(me.data?.id ?? null)`.
+
+### Checks
+
+- `scripts/check.sh`: green; backend 555 passed (1 deselected), frontend 352 passed, typecheck and build green.
+
+### Acceptance criteria
+
+- All acceptance criteria met and checked off above.
+
+### Deviations and open questions
+
+- None.
 
 ## Review
 
