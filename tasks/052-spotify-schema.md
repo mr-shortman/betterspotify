@@ -1,6 +1,6 @@
 # 052 Schema: Spotify imports, remembered matches, playlist source column
 
-Status: open
+Status: done
 Depends on: –
 Milestone: M4
 
@@ -47,18 +47,18 @@ Migration `0002` adds the tables `spotify_imports`, `spotify_import_tracks`, `sp
 
 ## Acceptance criteria
 
-- [ ] After startup the three new tables exist and `playlists` has `source_spotify_playlist_id`;
+- [x] After startup the three new tables exist and `playlists` has `source_spotify_playlist_id`;
       `alembic_version` is `0002`
-- [ ] `test_models_match_migration` still passes (models and migrations compare empty)
-- [ ] Upgrade test: a fresh database upgraded to `0001` with a user, a track, a playlist with that track, a follow and an
+- [x] `test_models_match_migration` still passes (models and migrations compare empty)
+- [x] Upgrade test: a fresh database upgraded to `0001` with a user, a track, a playlist with that track, a follow and an
       import job with one item, then upgraded to `head` → every row is still there, `import_jobs.playlist_id` unchanged,
       `source_spotify_playlist_id` NULL
-- [ ] Deleting a user deletes their Spotify imports and those imports' tracks; deleting an import deletes its tracks;
+- [x] Deleting a user deletes their Spotify imports and those imports' tracks; deleting an import deletes its tracks;
       deleting the job or playlist an import points to sets `job_id`/`playlist_id` to NULL
-- [ ] `status = "other"` on `spotify_imports` and `search_status = "other"` on `spotify_import_tracks` violate the check
+- [x] `status = "other"` on `spotify_imports` and `search_status = "other"` on `spotify_import_tracks` violate the check
       constraints
-- [ ] A `SpotifyImportTrack` saved without `candidates` reads back `[]` and `search_status` `pending`
-- [ ] `scripts/check.sh` green
+- [x] A `SpotifyImportTrack` saved without `candidates` reads back `[]` and `search_status` `pending`
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -74,8 +74,31 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `backend/src/betterspotify/models.py`: added Spotify constants, `SpotifyImport`, `SpotifyImportTrack`,
+  `SpotifyTrackMatch` models and `Playlist.source_spotify_playlist_id`.
+- `backend/src/betterspotify/migrations/versions/0002_spotify.py`: hand-written `0002` migration creating the three
+  tables/indexes and adding `playlists.source_spotify_playlist_id` with plain `op.add_column`; no recreate or job type
+  change.
+- `backend/tests/test_models.py`: extended `test_all_tables_created` and added startup schema, 0001→head upgrade with
+  preserved rows, cascade/set-null, check-constraint and JSON/default tests.
+
+Check: `scripts/check.sh`: green, backend 488 passed (1 deselected), frontend 278 passed, build green.
+
+Acceptance criteria:
+- [x] After startup the three new tables exist, `playlists` has `source_spotify_playlist_id`, `alembic_version` is `0002`.
+- [x] `test_models_match_migration` passes with empty diff.
+- [x] Upgrade test from `0001` with existing rows preserves all rows, keeps `import_jobs.playlist_id`, and leaves
+  `source_spotify_playlist_id` NULL.
+- [x] Deleting a user deletes imports and their tracks; deleting an import deletes its tracks; deleting its job or
+  playlist nulls `job_id`/`playlist_id`.
+- [x] `status = "other"` and `search_status = "other"` violate the check constraints.
+- [x] Track saved without `candidates` reads back `[]` with `search_status = "pending"`.
+- [x] `scripts/check.sh` green.
+
+Deviations: none. Open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 488 passed (1 deselected), frontend 278 passed, build green
+Findings: 0. All acceptance criteria reviewed and met: migration 0002 is hand-written with plain `op.add_column`, models match appendix A and `compare_metadata` compares empty, upgrade preserves existing rows and leaves `import_jobs.playlist_id` intact, cascade/set-null and check constraints are covered by tests.
