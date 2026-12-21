@@ -1,6 +1,6 @@
 # 053 Spotify imports: create from link or CSV, list, detail, delete
 
-Status: in review
+Status: done
 Depends on: 049, 052
 Milestone: M4
 
@@ -110,4 +110,6 @@ Deviations: none. Output candidates are also sorted by score descending when ser
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 496 passed (1 deselected), frontend 278 passed, typecheck and build green
+No findings.
