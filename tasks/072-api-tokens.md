@@ -1,6 +1,6 @@
 # 072 API tokens: schema and endpoints
 
-Status: open
+Status: done
 Depends on: 052
 Milestone: M5
 
@@ -36,16 +36,16 @@ uses it yet (task 073).
 
 ## Acceptance criteria
 
-- [ ] POST `{name: " iPhone "}` → 201 with name `iPhone`, `last_used_at: null` and a `token` starting with `bs_`; GET lists it without
+- [x] POST `{name: " iPhone "}` → 201 with name `iPhone`, `last_used_at: null` and a `token` starting with `bs_`; GET lists it without
       `token`; the database contains only the HMAC
-- [ ] Empty name and 51 characters → 422
-- [ ] GET returns only own tokens, newest first; DELETE of another user's token → 404 `token_not_found` and it stays
-- [ ] `token_user` (tested with a small test route or by calling it): valid token → its user and `last_used_at` set; a second call
+- [x] Empty name and 51 characters → 422
+- [x] GET returns only own tokens, newest first; DELETE of another user's token → 404 `token_not_found` and it stays
+- [x] `token_user` (tested with a small test route or by calling it): valid token → its user and `last_used_at` set; a second call
       within the hour does not write again; wrong token, `Basic …`, no header → 401; a deleted token → 401
-- [ ] `GET /api/tracks` with a valid token but no cookie → 401
-- [ ] Deleting the user deletes the tokens; changing the password keeps them
-- [ ] `test_models_match_migration` passes; upgrading a `0002` database keeps its data
-- [ ] `scripts/check.sh` green
+- [x] `GET /api/tracks` with a valid token but no cookie → 401
+- [x] Deleting the user deletes the tokens; changing the password keeps them
+- [x] `test_models_match_migration` passes; upgrading a `0002` database keeps its data
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -63,6 +63,28 @@ scripts/check.sh
 
 (written by the implementer)
 
+- `backend/src/betterspotify/models.py`: added the `ApiToken` model with `ix_api_tokens_user_id`, `String(50)` name and unique `token_hash`.
+- `backend/src/betterspotify/security.py`: added `create_api_token` and the Bearer-only `token_user` dependency with hourly `last_used_at` throttling.
+- `backend/src/betterspotify/migrations/versions/0003_api_tokens.py`: new migration creating `api_tokens` and its user index.
+- `backend/src/betterspotify/api/tokens.py`: new `/api/me/tokens` router with list, create and delete endpoints and output models.
+- `backend/tests/test_models.py`: added `api_tokens` to expected tables and updated newest Alembic version expectations to `0003`.
+- `backend/tests/test_api_tokens.py`: covers token creation/listing/HMAC storage, validation, ownership, deletion, `token_user` auth and throttling, cookie-only tracks access, user deletion, password change and `0002` upgrade.
+
+`scripts/check.sh`: green, backend 532 passed (1 deselected), mypy/ruff/format green, frontend 278 passed, build green.
+
+- [x] POST `{name: " iPhone "}` → 201 with name `iPhone`, `last_used_at: null` and a `token` starting with `bs_`; GET lists it without `token`; the database contains only the HMAC — met, tested in `test_create_lists_and_stores_only_hmac`.
+- [x] Empty name and 51 characters → 422 — met, tested in `test_name_validation`.
+- [x] GET returns only own tokens, newest first; DELETE of another user's token → 404 `token_not_found` and it stays — met, tested in `test_list_returns_only_own_tokens_newest_first` and `test_delete_own_and_other_users_token`.
+- [x] `token_user` (tested with a small test route or by calling it): valid token → its user and `last_used_at` set; a second call within the hour does not write again; wrong token, `Basic …`, no header → 401; a deleted token → 401 — met, tested by calling `token_user` directly in `test_token_user_authenticates_and_updates_last_used` and `test_token_user_rejects_missing_malformed_and_unknown_tokens`.
+- [x] `GET /api/tracks` with a valid token but no cookie → 401 — met, tested in `test_tracks_endpoint_rejects_token_without_cookie`.
+- [x] Deleting the user deletes the tokens; changing the password keeps them — met, tested in `test_deleting_user_deletes_tokens` and `test_password_change_keeps_tokens`.
+- [x] `test_models_match_migration` passes; upgrading a `0002` database keeps its data — met, covered by existing model test and `test_upgrade_from_0002_preserves_data`.
+- [x] `scripts/check.sh` green — met.
+
+Deviations from the task and open questions: none.
+
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 532 passed (1 deselected), frontend 278 passed, build green
+No findings. All acceptance criteria are implemented and covered by tests; schema and API match SPEC appendix A/B/C.
