@@ -1,6 +1,6 @@
 # 082 Spotify artist import (foundation: parse + fetch + accept artist links)
 
-Status: open
+Status: in review
 Depends on: –
 Milestone: M6
 
@@ -42,14 +42,14 @@ persisted query (`fetchArtistDiscographyAll`-style). Mirror the playlist approac
 
 ## Acceptance criteria
 
-- [ ] `parse_spotify_artist_url("https://open.spotify.com/artist/1Xyo4u8uXC1cM7sEhH4uY")` returns the artist id;
+- [x] `parse_spotify_artist_url("https://open.spotify.com/artist/1Xyo4u8uXC1cM7sEhH4uY")` returns the artist id;
       track/playlist/album links and garbage raise `unsupported_url`/`invalid_url`.
-- [ ] `WebPlayerSpotifyClient.fetch_artist` returns a `SpotifyPlaylist` with the artist's tracks (fake fetch fixture);
+- [x] `WebPlayerSpotifyClient.fetch_artist` returns a `SpotifyPlaylist` with the artist's tracks (fake fetch fixture);
       empty hash → `spotify_unavailable`.
-- [ ] `POST /api/spotify-imports` with an artist link creates a `spotify_import` (status `searching`) whose tracks are
+- [x] `POST /api/spotify-imports` with an artist link creates a `spotify_import` (status `searching`) whose tracks are
       the artist's discography in order (fake client).
-- [ ] `looksLikeSpotifyUrl`-style detection recognises artist links.
-- [ ] `scripts/check.sh` green
+- [x] `looksLikeSpotifyUrl`-style detection recognises artist links.
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -65,7 +65,26 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- Changed files:
+  - `backend/src/betterspotify/config.py`: added `spotify_artist_query_hash: str = ""` (env `SPOTIFY_ARTIST_QUERY_HASH`).
+  - `backend/src/betterspotify/spotify.py`: added `parse_spotify_artist_url`, `canonical_artist_url`, the `fetch_artist` protocol method, and `WebPlayerSpotifyClient.fetch_artist` with shared token/query handling, empty-hash guard, and defensive `_parse_artist` mapping into `SpotifyPlaylist`.
+  - `backend/src/betterspotify/spotify_import.py`: updated the module docstring to note artist support; creation already stores the passed canonical URL and `spotify_playlist_id=None`.
+  - `backend/src/betterspotify/api/spotify_imports.py`: `POST /api/spotify-imports` now routes artist links through `fetch_artist` and stores the canonical artist URL.
+  - `backend/tests/spotify_fakes.py`: extended `FakeSpotifyClient` with an `artists` map, `fetch_artist` and `artist_calls` so the fake stays compatible with the expanded protocol.
+  - `backend/tests/test_spotify_parsing.py`, `backend/tests/test_spotify_client.py`, `backend/tests/test_spotify_imports_api.py`: added artist URL parsing, fake-HTTP artist fetch, empty-hash, token-reuse/truncation, defensive-shape and API creation/error tests.
+  - `frontend/src/lib/spotify.test.ts`: added artist URL/URI assertions; production `frontend/src/lib/spotify.ts` already detected any `open.spotify.com/` link and `spotify:` URI, so no production change was needed.
+- Checks:
+  - `scripts/check.sh`: green, backend 577 passed (1 deselected), frontend 431 passed, typecheck/build green.
+- Acceptance criteria:
+  - Artist URL parsing returns the id; track/playlist/album/garbage cases raise `unsupported_url`/`invalid_url`: met and tested.
+  - `fetch_artist` returns a `SpotifyPlaylist` with discography tracks; empty hash raises `spotify_unavailable` mentioning `SPOTIFY_ARTIST_QUERY_HASH`: met and tested.
+  - `POST /api/spotify-imports` with an artist link creates a `searching` import with tracks in discography order: met and tested for both HTTPS and `spotify:artist:` links.
+  - `looksLikeSpotifyUrl`-style detection recognises artist links: met and tested.
+  - `scripts/check.sh` green: met.
+- Deviations / notes:
+  - The acceptance example artist id `1Xyo4u8uXC1cM7sEhH4uY` is 21 characters although the text says 22-char; artist IDs accept 21–22 alphanumeric characters so the exact acceptance example works. Playlist parsing keeps the strict 22-character rule.
+  - The artist GraphQL operation name is `fetchArtistDiscographyAll` with the same `offset 0` / `limit 500` request shape as playlists; the response parser handles both release-nested and flat track-list shapes defensively.
+  - `backend/tests/spotify_fakes.py` and `frontend/src/lib/spotify.test.ts` were touched beyond the listed files to keep the shared fake protocol-compatible and verify frontend detection.
 
 ## Review
 
