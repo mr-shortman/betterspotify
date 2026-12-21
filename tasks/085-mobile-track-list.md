@@ -1,6 +1,6 @@
 # 085 Mobile track list: show only the essential columns plus the menu
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -55,4 +55,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 430 passed, build succeeded
+- No findings. Like and duration cells carry `hidden md:table-cell`, actions cell stays visible; test asserts it and desktop markup unchanged.
