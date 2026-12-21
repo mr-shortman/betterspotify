@@ -1,5 +1,5 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import type { Job, JobDetail, ServerEvent } from "../lib/types";
+import type { Job, JobDetail, ServerEvent, SpotifyImport, SpotifyImportDetail } from "../lib/types";
 
 function trackKeys(trackId: number): QueryKey[] {
   return [
@@ -46,6 +46,37 @@ export function applyServerEvent(
     queryClient.setQueryData<JobDetail>(["job", jobId], {
       ...current,
       items: current.items.map((existing) => (existing.id === item.id ? item : existing)),
+    });
+    return;
+  }
+
+  if (event.type === "spotify_import") {
+    const imp = event.data;
+    queryClient.setQueriesData<SpotifyImport[]>({ queryKey: ["spotify-imports"] }, (current) => {
+      if (!current) return current;
+      if (current.some((item) => item.id === imp.id)) {
+        return current.map((item) => (item.id === imp.id ? imp : item));
+      }
+      return [imp, ...current];
+    });
+    const detail = queryClient.getQueryData<SpotifyImportDetail>(["spotify-import", imp.id]);
+    if (detail) {
+      queryClient.setQueryData<SpotifyImportDetail>(["spotify-import", imp.id], {
+        ...detail,
+        ...imp,
+        tracks: detail.tracks,
+      });
+    }
+    return;
+  }
+
+  if (event.type === "spotify_import_track") {
+    const { import_id: importId, track } = event.data;
+    const current = queryClient.getQueryData<SpotifyImportDetail>(["spotify-import", importId]);
+    if (!current) return;
+    queryClient.setQueryData<SpotifyImportDetail>(["spotify-import", importId], {
+      ...current,
+      tracks: current.tracks.map((existing) => (existing.id === track.id ? track : existing)),
     });
     return;
   }

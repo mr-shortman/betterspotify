@@ -2,7 +2,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Job, JobDetail, JobItem, Track } from "../lib/types";
+import type {
+  Job,
+  JobDetail,
+  JobItem,
+  SpotifyImport,
+  SpotifyImportDetail,
+  SpotifyImportTrack,
+  Track,
+} from "../lib/types";
 import { currentTrack, resetPlayer, usePlayer } from "../player/store";
 import { applyServerEvent } from "./applyServerEvent";
 import { useServerEvents } from "./useServerEvents";
@@ -59,6 +67,44 @@ function jobItem(id: number, overrides: Partial<JobItem> = {}): JobItem {
     error_code: null,
     error: null,
     track_id: null,
+    ...overrides,
+  };
+}
+
+function spotifyImport(id: number, overrides: Partial<SpotifyImport> = {}): SpotifyImport {
+  return {
+    id,
+    source: "link",
+    url: "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe",
+    name: `Spotify ${id}`,
+    spotify_playlist_id: "37i9dQZF1DX4UtSsGT1Sbe",
+    cover_url: null,
+    status: "searching",
+    total: 2,
+    searched: 0,
+    truncated: false,
+    job_id: null,
+    playlist_id: null,
+    created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function spotifyTrack(id: number, overrides: Partial<SpotifyImportTrack> = {}): SpotifyImportTrack {
+  return {
+    id,
+    position: id,
+    spotify_track_id: `sp${id}`,
+    title: `Song ${id}`,
+    artists: ["Artist"],
+    album: null,
+    year: null,
+    duration_ms: 180000,
+    search_status: "done",
+    error_code: null,
+    query: null,
+    candidates: [],
+    selected_youtube_id: null,
     ...overrides,
   };
 }
@@ -149,6 +195,87 @@ describe("applyServerEvent", () => {
       ["home"],
       ["search"],
     ]);
+  });
+
+  it("updates a Spotify import in cached lists and prepends unknown imports", () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["spotify-imports"], [spotifyImport(8), spotifyImport(7)]);
+    queryClient.setQueryData(["spotify-imports", "mine"], [spotifyImport(7)]);
+    const schedule = vi.fn();
+
+    applyServerEvent(
+      queryClient,
+      { type: "spotify_import", data: spotifyImport(7, { status: "review", searched: 2 }) },
+      schedule,
+    );
+    expect(queryClient.getQueryData(["spotify-imports"])).toEqual([
+      spotifyImport(8),
+      spotifyImport(7, { status: "review", searched: 2 }),
+    ]);
+    expect(queryClient.getQueryData(["spotify-imports", "mine"])).toEqual([
+      spotifyImport(7, { status: "review", searched: 2 }),
+    ]);
+
+    applyServerEvent(queryClient, { type: "spotify_import", data: spotifyImport(9) }, schedule);
+    expect(queryClient.getQueryData(["spotify-imports"])).toEqual([
+      spotifyImport(9),
+      spotifyImport(8),
+      spotifyImport(7, { status: "review", searched: 2 }),
+    ]);
+    expect(queryClient.getQueryData(["spotify-imports", "mine"])).toEqual([
+      spotifyImport(9),
+      spotifyImport(7, { status: "review", searched: 2 }),
+    ]);
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it("merges a Spotify import into cached detail and keeps its tracks", () => {
+    const queryClient = new QueryClient();
+    const tracks = [spotifyTrack(1), spotifyTrack(2)];
+    queryClient.setQueryData<SpotifyImportDetail>(["spotify-import", 7], {
+      ...spotifyImport(7),
+      tracks,
+    });
+
+    applyServerEvent(
+      queryClient,
+      { type: "spotify_import", data: spotifyImport(7, { status: "review", searched: 2 }) },
+      vi.fn(),
+    );
+    const updated = queryClient.getQueryData<SpotifyImportDetail>(["spotify-import", 7]);
+    expect(updated?.status).toBe("review");
+    expect(updated?.searched).toBe(2);
+    expect(updated?.tracks).toEqual(tracks);
+
+    applyServerEvent(queryClient, { type: "spotify_import", data: spotifyImport(99) }, vi.fn());
+    expect(queryClient.getQueryData(["spotify-import", 99])).toBeUndefined();
+  });
+
+  it("replaces a Spotify import track in cached detail and ignores missing detail", () => {
+    const queryClient = new QueryClient();
+    const schedule = vi.fn();
+    queryClient.setQueryData<SpotifyImportDetail>(["spotify-import", 7], {
+      ...spotifyImport(7),
+      tracks: [spotifyTrack(1), spotifyTrack(2)],
+    });
+
+    const replacement = spotifyTrack(2, { selected_youtube_id: "dQw4w9WgXcQ" });
+    applyServerEvent(
+      queryClient,
+      { type: "spotify_import_track", data: { import_id: 7, track: replacement } },
+      schedule,
+    );
+    expect(
+      queryClient.getQueryData<SpotifyImportDetail>(["spotify-import", 7])?.tracks,
+    ).toEqual([spotifyTrack(1), replacement]);
+
+    applyServerEvent(
+      queryClient,
+      { type: "spotify_import_track", data: { import_id: 99, track: replacement } },
+      schedule,
+    );
+    expect(queryClient.getQueryData(["spotify-import", 99])).toBeUndefined();
+    expect(schedule).not.toHaveBeenCalled();
   });
 });
 
@@ -330,5 +457,34 @@ describe("useServerEvents", () => {
 
     unmount();
     resetPlayer();
+  });
+
+  it("listens to spotify_import and spotify_import_track events", () => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const { queryClient, unmount } = setupHook();
+    const source = FakeEventSource.instances[0];
+    queryClient.setQueryData(["spotify-imports"], [spotifyImport(7)]);
+    queryClient.setQueryData<SpotifyImportDetail>(["spotify-import", 7], {
+      ...spotifyImport(7),
+      tracks: [spotifyTrack(1), spotifyTrack(2)],
+    });
+
+    act(() => {
+      source?.emit("spotify_import", spotifyImport(7, { status: "review", searched: 2 }));
+      source?.emit("spotify_import_track", {
+        import_id: 7,
+        track: spotifyTrack(2, { selected_youtube_id: "dQw4w9WgXcQ" }),
+      });
+    });
+    expect(queryClient.getQueryData<SpotifyImport[]>(["spotify-imports"])?.[0]?.status).toBe(
+      "review",
+    );
+    expect(
+      queryClient.getQueryData<SpotifyImportDetail>(["spotify-import", 7])?.tracks[1]
+        ?.selected_youtube_id,
+    ).toBe("dQw4w9WgXcQ");
+    expect(source?.listeners.get("spotify_import")).toHaveLength(1);
+    expect(source?.listeners.get("spotify_import_track")).toHaveLength(1);
+    unmount();
   });
 });
