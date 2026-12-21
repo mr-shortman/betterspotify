@@ -69,7 +69,7 @@ scripts/check.sh
 - `backend/tests/test_youtube_url.py`: added `find_youtube_url` cases matching the frontend extraction rule.
 
 Checks:
-- `scripts/check.sh`: green, backend 546 passed (1 deselected), mypy and ruff clean, frontend 291 passed, typecheck and build green.
+- `scripts/check.sh`: green, backend 555 passed (1 deselected), mypy and ruff clean, frontend 291 passed, typecheck and build green.
 
 Acceptance criteria:
 - Client without cookie/Origin and a valid token gets 201 with title, `kind: "video"`, `already_in_library: false`; the job belongs to the token user; job and track events are published and the worker is woken — met.
