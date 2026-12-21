@@ -375,6 +375,7 @@ describe("useServerEvents", () => {
       vi.advanceTimersByTime(1);
     });
     expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ refetchType: "active" }));
     for (const key of keys) {
       expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
     }

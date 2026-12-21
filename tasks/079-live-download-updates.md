@@ -1,6 +1,6 @@
 # 079 Live updates while downloading: track lists refresh without reload
 
-Status: open
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -23,10 +23,10 @@ That marks the affected queries stale but never refetches mounted queries, so th
 
 ## Acceptance criteria
 
-- [ ] The `invalidateQueries` call for track events passes `refetchType: "active"`.
-- [ ] The existing "batches track invalidations for 500 ms into one invalidateQueries call" test is updated and still
+- [x] The `invalidateQueries` call for track events passes `refetchType: "active"`.
+- [x] The existing "batches track invalidations for 500 ms into one invalidateQueries call" test is updated and still
       green (assert `isInvalidated` and the `refetchType` value).
-- [ ] `scripts/check.sh` green
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -41,8 +41,19 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `frontend/src/events/useServerEvents.ts`: changed batched `invalidateQueries` from `refetchType: "none"` to `refetchType: "active"` so active track lists refetch live.
+- `frontend/src/events/applyServerEvent.test.ts`: asserted the batched track invalidation call uses `refetchType: "active"` while retaining the `isInvalidated` assertions.
+- `tasks/079-live-download-updates.md`: updated status, acceptance criteria, and report.
+
+- `scripts/check.sh`: green, backend 555 passed (1 deselected), frontend 47 files / 430 tests passed, typecheck and build passed.
+- Acceptance criteria:
+  - `invalidateQueries` passes `refetchType: "active"` for track events: met.
+  - Batching test updated and green, asserting `isInvalidated` and `refetchType`: met.
+  - `scripts/check.sh` green: met.
+- Deviations: none. Open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, frontend 47 files / 430 tests passed, typecheck and build passed
+No findings. `refetchType: "none"` is changed to `"active"` in the batched `invalidateQueries` call, batching and key set are unchanged, and the batching test asserts both `refetchType: "active"` and the existing `isInvalidated` expectations.
