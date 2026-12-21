@@ -14,6 +14,7 @@ import { NavLink, useNavigate } from "react-router";
 import { useMe } from "../auth/useMe";
 import { defineMessages, useT } from "../i18n";
 import { api } from "../lib/api";
+import { clearApiCache } from "../lib/apiCache";
 import type { Playlist } from "../lib/types";
 import { PlaylistCover } from "../playlists/PlaylistCover";
 
@@ -78,6 +79,7 @@ export function Sidebar() {
     setLoggingOut(true);
     try {
       await api.post("/api/auth/logout");
+      await clearApiCache();
       queryClient.clear();
       navigate("/login", { replace: true });
     } finally {
