@@ -1,6 +1,6 @@
 # 051 Downloader: YouTube search for the Spotify matcher
 
-Status: in review
+Status: done
 Depends on: 049
 Milestone: M4
 
@@ -88,4 +88,6 @@ Acceptance criteria: all met (checked above); no deviations or open questions.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 481 passed (1 deselected network), frontend 278 passed
+No findings. All acceptance criteria met and covered by tests.
