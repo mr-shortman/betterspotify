@@ -13,14 +13,27 @@ from sqlalchemy import asc, desc, nulls_last, select
 from sqlalchemy.orm import Session, selectinload
 
 from betterspotify import catalog, paths
+from betterspotify.api.imports import get_downloader, get_preview_cache
 from betterspotify.config import Settings
 from betterspotify.db import get_db
+from betterspotify.downloader import Downloader, DownloadError
 from betterspotify.errors import AppError
 from betterspotify.events import Event, EventBus
-from betterspotify.importer import refresh_job
-from betterspotify.models import Album, Artist, ImportJob, ImportJobItem, Track, User
+from betterspotify.importer import PreviewCache, get_video_info, job_out, refresh_job
+from betterspotify.models import (
+    Album,
+    Artist,
+    ImportJob,
+    ImportJobItem,
+    SpotifyTrackMatch,
+    Track,
+    User,
+    utcnow,
+)
 from betterspotify.schemas import TrackOut, track_out, track_outs
 from betterspotify.security import current_user
+from betterspotify.worker import Worker
+from betterspotify.youtube_url import UrlError, YoutubeRef, parse_youtube_url
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +51,10 @@ STREAM_CACHE_CONTROL = "private, max-age=31536000, immutable"
 class TrackPage(BaseModel):
     items: list[TrackOut]
     next_cursor: str | None
+
+
+class SourceBody(BaseModel):
+    url: str
 
 
 class TrackPatch(BaseModel):
@@ -286,6 +303,130 @@ def update_track(
             data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status},
         )
     )
+    return track_out(db, track, user)
+
+
+@router.post("/{track_id}/source", response_model=TrackOut)
+def replace_track_source(
+    body: SourceBody,
+    request: Request,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    downloader: Downloader = Depends(get_downloader),
+    cache: PreviewCache = Depends(get_preview_cache),
+    user: User = Depends(current_user),
+) -> TrackOut:
+    track = db.get(Track, track_id)
+    if track is None:
+        raise AppError(404, "track_not_found", "Track not found")
+    if track.status in ("downloading", "processing"):
+        raise AppError(409, "track_busy", "Track is being downloaded")
+
+    try:
+        ref = parse_youtube_url(body.url)
+    except UrlError as exc:
+        raise AppError(400, exc.code, str(exc)) from exc
+    if ref.kind == "playlist":
+        raise AppError(400, "unsupported_url", "Cannot replace the source with a playlist")
+    if ref.kind == "needs_choice":
+        ref = YoutubeRef("video", ref.video_id)
+    video_id = ref.video_id
+    assert video_id is not None
+
+    if video_id == track.youtube_id:
+        raise AppError(400, "same_source", "The track already uses this video")
+    other = db.scalar(select(Track).where(Track.youtube_id == video_id, Track.id != track.id))
+    if other is not None:
+        raise AppError(
+            409,
+            "source_in_use",
+            "Another track already uses this video",
+            extra={"other_id": other.id},
+        )
+
+    try:
+        info = get_video_info(downloader, cache, video_id)
+    except DownloadError as exc:
+        raise AppError(422, exc.code, exc.detail) from exc
+
+    old_youtube_id = track.youtube_id
+    items = db.scalars(select(ImportJobItem).where(ImportJobItem.track_id == track.id)).all()
+    job_ids: set[int] = set()
+    for item in items:
+        if item.status == "queued":
+            item.status = "skipped"
+            job_ids.add(item.job_id)
+        elif item.status == "failed":
+            item.track_id = None
+    db.flush()
+    for job_id in job_ids:
+        old_job = db.get(ImportJob, job_id)
+        if old_job is not None:
+            refresh_job(old_job)
+
+    settings = _settings(request)
+    if track.file_path is not None:
+        paths.absolute(settings, track.file_path).unlink(missing_ok=True)
+    for size in paths.COVER_SIZES:
+        paths.absolute(settings, paths.cover_rel_path(old_youtube_id, size)).unlink(missing_ok=True)
+
+    track.youtube_id = video_id
+    track.status = "pending"
+    track.file_path = None
+    track.file_size = None
+    track.codec = None
+    track.bitrate = None
+    track.loudness_lufs = None
+    track.gain_db = None
+    track.error_code = None
+    track.error = None
+    track.has_cover = False
+    track.duration_s = info.duration_s
+    track.source_title = info.title
+    track.source_channel = info.channel
+    track.needs_metadata = False
+
+    now = utcnow()
+    for match in db.scalars(
+        select(SpotifyTrackMatch).where(SpotifyTrackMatch.youtube_id == old_youtube_id)
+    ).all():
+        match.youtube_id = video_id
+        match.updated_at = now
+
+    job = ImportJob(
+        user_id=user.id,
+        url=ref.canonical_url(),
+        type="video",
+        title=track.title,
+        status="queued",
+        created_at=utcnow(),
+    )
+    db.add(job)
+    db.flush()
+    db.add(
+        ImportJobItem(
+            job_id=job.id,
+            position=0,
+            youtube_id=video_id,
+            title=track.title,
+            track_id=track.id,
+            status="queued",
+        )
+    )
+    db.flush()
+    refresh_job(job)
+    db.commit()
+
+    bus: EventBus = request.app.state.events
+    bus.publish(
+        Event(
+            type="track",
+            data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status},
+        )
+    )
+    bus.publish(Event(type="job", data=job_out(job).model_dump(mode="json"), user_id=user.id))
+    worker: Worker = request.app.state.worker
+    worker.wake()
     return track_out(db, track, user)
 
 
