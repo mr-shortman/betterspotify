@@ -4,7 +4,7 @@ import { isIos } from "../lib/platform";
 import { effectiveVolume, useNormalization } from "./normalization";
 import type { PlayerStoreState } from "./store";
 import { currentTrack, usePlayer } from "./store";
-import { nextIndex, streamUrl } from "./queue";
+import { nextIndex, trackUrl } from "./queue";
 
 type AudioFactory = () => HTMLAudioElement;
 type Unsubscribe = () => void;
@@ -18,10 +18,10 @@ export class AudioEngine {
   private unsubscribeConnection: Unsubscribe | null = null;
   private started = false;
   private syncing = false;
-  private lastUrl: string | null = null;
+  private lastTrackId: number | null = null;
   private lastPlaying = false;
   private preloadRequestedFor: string | null = null;
-  private restoredSeekFor: string | null = null;
+  private restoredSeekFor: number | null = null;
   private needsReload = false;
   private resumeAtMs: number | null = null;
   private errorCount = 0;
@@ -91,11 +91,12 @@ export class AudioEngine {
     this.syncing = true;
     try {
       const track = currentTrack(state);
-      const url = track ? streamUrl(track.id) : null;
-      const trackChanged = url !== this.lastUrl;
+      const url = track ? trackUrl(track) : null;
+      const trackId = track ? track.id : null;
+      const trackChanged = trackId !== this.lastTrackId;
 
       if (trackChanged) {
-        this.lastUrl = url;
+        this.lastTrackId = trackId;
         this.needsReload = false;
         this.resumeAtMs = null;
         this.preloadRequestedFor = null;
@@ -170,7 +171,7 @@ export class AudioEngine {
     this.resumeAtMs = state.positionMs;
     this.needsReload = false;
     if (state.waitingForNetwork) usePlayer.setState({ waitingForNetwork: false });
-    this.current.src = streamUrl(track.id);
+    this.current.src = trackUrl(track);
     this.current.currentTime = 0;
     if (state.isPlaying) this.startPlay();
   }
@@ -188,7 +189,7 @@ export class AudioEngine {
     if (next === null) return;
     const nextTrack = state.queue[next];
     if (!nextTrack) return;
-    const url = streamUrl(nextTrack.id);
+    const url = trackUrl(nextTrack);
     if (this.preloadRequestedFor === url) return;
     this.preloadRequestedFor = url;
     if (!this.preload.src.endsWith(url)) this.preload.src = url;
@@ -226,9 +227,9 @@ export class AudioEngine {
 
   /** Seek once to the restored position after the metadata loaded (restored playback stays paused). */
   private seekToRestoredPosition(): void {
-    const url = this.lastUrl;
-    if (url === null || url === this.restoredSeekFor) return;
-    this.restoredSeekFor = url;
+    const trackId = this.lastTrackId;
+    if (trackId === null || trackId === this.restoredSeekFor) return;
+    this.restoredSeekFor = trackId;
     const positionMs = usePlayer.getState().positionMs;
     if (positionMs > 0 && Math.abs(this.current.currentTime * 1000 - positionMs) > 1000) {
       this.current.currentTime = positionMs / 1000;
@@ -237,9 +238,9 @@ export class AudioEngine {
 
   private handleEnded = (event: Event): void => {
     if (event.currentTarget !== this.current) return;
-    const lastUrl = this.lastUrl;
+    const lastTrackId = this.lastTrackId;
     usePlayer.getState().ended();
-    if (usePlayer.getState().isPlaying && this.lastUrl === lastUrl) {
+    if (usePlayer.getState().isPlaying && this.lastTrackId === lastTrackId) {
       this.current.currentTime = 0;
       this.startPlay();
     }
@@ -268,12 +269,12 @@ export class AudioEngine {
   private handleError = (event: Event): void => {
     if (event.currentTarget !== this.current) return;
     const state = usePlayer.getState();
-    const url = this.lastUrl;
+    const trackId = this.lastTrackId;
     const index = state.index;
     this.needsReload = true;
     if (!state.isPlaying) return;
     void checkConnection().then((online) => {
-      if (!this.started || this.lastUrl !== url || usePlayer.getState().index !== index) return;
+      if (!this.started || this.lastTrackId !== trackId || usePlayer.getState().index !== index) return;
       if (online) {
         this.errorCount += 1;
         if (this.errorCount >= 3) {

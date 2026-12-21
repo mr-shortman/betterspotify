@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PlayerContext, Track } from "../lib/types";
-import { insertAfter, nextIndex, readyOnly, streamUrl } from "./queue";
+import { insertAfter, nextIndex, readyOnly, streamUrl, trackUrl } from "./queue";
 import { currentTrack, resetPlayer, usePlayer } from "./store";
 
 function track(id: number, overrides: Partial<Track> = {}): Track {
@@ -45,6 +45,9 @@ describe("queue helpers", () => {
     expect(readyOnly([a, b])).toEqual([b]);
     expect(insertAfter(["A", "B"], 0, ["X"])).toEqual(["A", "X", "B"]);
     expect(streamUrl(7)).toBe("/api/tracks/7/stream");
+    expect(trackUrl(track(7, { youtube_id: "dQw4w9WgXcQ" }))).toBe(
+      "/api/tracks/7/stream?v=dQw4w9WgXcQ",
+    );
   });
 });
 
@@ -138,5 +141,27 @@ describe("player store", () => {
     expect(usePlayer.getState().isPlaying).toBe(false);
     usePlayer.getState().play();
     expect(usePlayer.getState().isPlaying).toBe(true);
+  });
+
+  it("updates the source of queued tracks and keeps everything else", () => {
+    usePlayer.getState().playContext([track(1), track(2, { status: "ready" })], 0, ctx);
+    usePlayer.setState({ originalQueue: [track(1), track(2)], positionMs: 12000, index: 0 });
+    const before = usePlayer.getState();
+    usePlayer.getState().updateSource(2, "newid000001");
+    const state = usePlayer.getState();
+    expect(state.queue.map((item) => item.youtube_id)).toEqual(["vid00000001", "newid000001"]);
+    expect(state.originalQueue?.map((item) => item.youtube_id)).toEqual([
+      "vid00000001",
+      "newid000001",
+    ]);
+    expect(state.index).toBe(0);
+    expect(state.positionMs).toBe(12000);
+    expect(state.queue[0]).toBe(before.queue[0]);
+
+    const queue = state.queue;
+    const originalQueue = state.originalQueue;
+    usePlayer.getState().updateSource(99, "newid000002");
+    expect(usePlayer.getState().queue).toBe(queue);
+    expect(usePlayer.getState().originalQueue).toBe(originalQueue);
   });
 });

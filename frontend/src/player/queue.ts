@@ -44,3 +44,7 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
 export function streamUrl(trackId: number): string {
   return `/api/tracks/${trackId}/stream`;
 }
+
+export function trackUrl(track: Track): string {
+  return `${streamUrl(track.id)}?v=${encodeURIComponent(track.youtube_id)}`;
+}

@@ -26,6 +26,7 @@ export interface PlayerStore extends PlayerStoreState {
   moveInQueue: (from: number, to: number) => void;
   removeFromQueue: (index: number) => void;
   removeTrackEverywhere: (trackId: number) => void;
+  updateSource: (trackId: number, youtubeId: string) => void;
   play: () => void;
   pause: () => void;
   toggle: () => void;
@@ -211,6 +212,23 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       durationMs,
       ...(current?.id === trackId ? { waitingForNetwork: false } : {}),
     });
+  },
+
+  updateSource: (trackId, youtubeId) => {
+    const state = get();
+    function update(list: Track[]): Track[] {
+      let changed = false;
+      const next = list.map((track) => {
+        if (track.id !== trackId || track.youtube_id === youtubeId) return track;
+        changed = true;
+        return { ...track, youtube_id: youtubeId };
+      });
+      return changed ? next : list;
+    }
+    const queue = update(state.queue);
+    const originalQueue = state.originalQueue ? update(state.originalQueue) : null;
+    if (queue === state.queue && originalQueue === state.originalQueue) return;
+    set({ queue, originalQueue });
   },
 
   play: () => {

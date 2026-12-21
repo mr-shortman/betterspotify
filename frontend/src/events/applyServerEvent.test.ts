@@ -305,4 +305,30 @@ describe("useServerEvents", () => {
     unmount();
     resetPlayer();
   });
+
+  it("updates the queue source on a ready track event and ignores pending", () => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    resetPlayer();
+    usePlayer
+      .getState()
+      .playContext([track(1), track(2)], 0, { type: "tracks", id: null });
+    const { unmount } = setupHook();
+    const source = FakeEventSource.instances[0];
+
+    act(() => {
+      source?.emit("track", { id: 2, youtube_id: "newid000001", status: "ready" });
+    });
+    expect(usePlayer.getState().queue.map((item) => item.youtube_id)).toEqual([
+      "vid1",
+      "newid000001",
+    ]);
+
+    act(() => {
+      source?.emit("track", { id: 2, youtube_id: "other0000002", status: "pending" });
+    });
+    expect(usePlayer.getState().queue[1]?.youtube_id).toBe("newid000001");
+
+    unmount();
+    resetPlayer();
+  });
 });

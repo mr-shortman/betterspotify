@@ -1,6 +1,6 @@
 # 065 Stream URL changes when the source is replaced
 
-Status: open
+Status: in review
 Depends on: 064
 Milestone: M5
 
@@ -32,13 +32,13 @@ After "Replace source" every device plays the new audio, not the old file from t
 
 ## Acceptance criteria
 
-- [ ] `trackUrl` of track 7 with `youtube_id` `dQw4w9WgXcQ` → `/api/tracks/7/stream?v=dQw4w9WgXcQ`
-- [ ] Preload and swap still work: after `next()` no new `src` is assigned
-- [ ] `updateSource(2, "newid000001")` on queue `[1, 2]`: entry 2 has the new id, index and position stay, the playing element
+- [x] `trackUrl` of track 7 with `youtube_id` `dQw4w9WgXcQ` → `/api/tracks/7/stream?v=dQw4w9WgXcQ`
+- [x] Preload and swap still work: after `next()` no new `src` is assigned
+- [x] `updateSource(2, "newid000001")` on queue `[1, 2]`: entry 2 has the new id, index and position stay, the playing element
       gets no new `src`, not even when the updated track is the current one
-- [ ] A `track` event `{id: 2, youtube_id: "newid000001", status: "ready"}` updates the queue; the same event with status
+- [x] A `track` event `{id: 2, youtube_id: "newid000001", status: "ready"}` updates the queue; the same event with status
       `pending` does not
-- [ ] `scripts/check.sh` green
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -52,7 +52,31 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+### Changed files
+
+- `frontend/src/player/queue.ts`: added `trackUrl` using `streamUrl` and the track's current `youtube_id` query parameter.
+- `frontend/src/player/engine.ts`: switched playback/preload/reload URLs to `trackUrl`; track changes are detected by `lastTrackId` instead of URL, including restored-seek and ended/error guards.
+- `frontend/src/player/store.ts`: added `updateSource(trackId, youtubeId)` updating `queue` and `originalQueue` only, preserving array identity when nothing matches.
+- `frontend/src/events/useServerEvents.ts`: applies `ready` track events via `updateSource`, keeping `deleted` handling unchanged.
+- `frontend/src/player/engine.test.ts`: updated URL assertions and added cases for source updates without new `src` and new source after `next`.
+- `frontend/src/player/store.test.ts`: added `trackUrl` and `updateSource` cases.
+- `frontend/src/events/applyServerEvent.test.ts`: added ready/pending track event queue update cases.
+
+### Check commands
+
+- `scripts/check.sh`: green (backend 541 passed, 1 deselected; frontend 38 files / 313 tests passed, build passed).
+
+### Acceptance criteria
+
+- [x] `trackUrl` of track 7 with `youtube_id` `dQw4w9WgXcQ` → `/api/tracks/7/stream?v=dQw4w9WgXcQ`
+- [x] Preload and swap still work: after `next()` no new `src` is assigned
+- [x] `updateSource(2, "newid000001")` on queue `[1, 2]` updates entry 2, keeps index and position, and the playing element gets no new `src` (also when the current track is updated)
+- [x] A `track` event with status `ready` updates the queue; the same event with status `pending` does not
+- [x] `scripts/check.sh` green
+
+### Deviations and open questions
+
+- `restoredSeekFor` now tracks the track id instead of the URL, matching the switch from `lastUrl` to `lastTrackId`; `preloadRequestedFor` remains URL-based so a changed source for the next track is picked up.
 
 ## Review
 
