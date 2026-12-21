@@ -18,7 +18,9 @@ from betterspotify.security import current_user
 from betterspotify.spotify import (
     SpotifyClient,
     SpotifyError,
+    canonical_artist_url,
     canonical_playlist_url,
+    parse_spotify_artist_url,
     parse_spotify_csv,
     parse_spotify_playlist_url,
 )
@@ -77,12 +79,23 @@ def create_spotify_import_from_link(
     client: SpotifyClient = Depends(get_spotify_client),
     user: User = Depends(current_user),
 ) -> SpotifyImportDetailOut:
+    artist_id: str | None = None
+    playlist_id: str | None = None
     try:
         playlist_id = parse_spotify_playlist_url(body.url)
-    except UrlError as exc:
-        raise AppError(400, exc.code, str(exc)) from exc
+    except UrlError as playlist_error:
+        try:
+            artist_id = parse_spotify_artist_url(body.url)
+        except UrlError:
+            raise AppError(400, playlist_error.code, str(playlist_error)) from playlist_error
     try:
-        playlist = client.fetch_playlist(playlist_id)
+        if artist_id is not None:
+            playlist = client.fetch_artist(artist_id)
+            canonical_url = canonical_artist_url(artist_id)
+        else:
+            assert playlist_id is not None
+            playlist = client.fetch_playlist(playlist_id)
+            canonical_url = canonical_playlist_url(playlist_id)
     except SpotifyError as exc:
         raise spotify_app_error(exc) from exc
     imp = create_spotify_import(
@@ -90,7 +103,7 @@ def create_spotify_import_from_link(
         user,
         playlist,
         source="link",
-        url=canonical_playlist_url(playlist_id),
+        url=canonical_url,
     )
     request.app.state.matcher.wake()
     return import_detail_out(db, imp)

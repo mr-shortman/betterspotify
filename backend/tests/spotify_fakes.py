@@ -43,17 +43,33 @@ def fake_spotify_playlist(
 
 
 class FakeSpotifyClient:
-    """In-memory `SpotifyClient`: known playlists, queued errors and a call log."""
+    """In-memory `SpotifyClient`: known playlists/artists, queued errors and a call log."""
 
-    def __init__(self, playlists: dict[str, SpotifyPlaylist | SpotifyError] | None = None) -> None:
+    def __init__(
+        self,
+        playlists: dict[str, SpotifyPlaylist | SpotifyError] | None = None,
+        artists: dict[str, SpotifyPlaylist | SpotifyError] | None = None,
+    ) -> None:
         self.playlists: dict[str, SpotifyPlaylist | SpotifyError] = playlists or {}
+        self.artists: dict[str, SpotifyPlaylist | SpotifyError] = artists or {}
         self.calls: list[str] = []
+        self.artist_calls: list[str] = []
 
     def fetch_playlist(self, playlist_id: str) -> SpotifyPlaylist:
         self.calls.append(playlist_id)
         entry: Any = self.playlists.get(playlist_id)
         if entry is None:
             raise SpotifyError("spotify_playlist_not_found", f"Unknown playlist {playlist_id}")
+        if isinstance(entry, SpotifyError):
+            raise entry
+        return entry
+
+    def fetch_artist(self, artist_id: str) -> SpotifyPlaylist:
+        self.calls.append(artist_id)
+        self.artist_calls.append(artist_id)
+        entry: Any = self.artists.get(artist_id)
+        if entry is None:
+            raise SpotifyError("spotify_playlist_not_found", f"Unknown artist {artist_id}")
         if isinstance(entry, SpotifyError):
             raise entry
         return entry

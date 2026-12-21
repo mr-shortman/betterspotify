@@ -4,13 +4,16 @@ from betterspotify.spotify import (
     SPOTIFY_TRACK_LIMIT,
     SpotifyError,
     SpotifyTrack,
+    canonical_artist_url,
     canonical_playlist_url,
+    parse_spotify_artist_url,
     parse_spotify_csv,
     parse_spotify_playlist_url,
 )
 from betterspotify.youtube_url import UrlError
 
 PLAYLIST_ID = "37i9dQZF1DX4UtSsGT1Sbe"
+ARTIST_ID = "1Xyo4u8uXC1cM7sEhH4uY"
 TRACK_ID = "39lSeqnyjZJejRuaREfyLL"
 
 
@@ -52,6 +55,47 @@ def test_parse_spotify_playlist_url_invalid(text: str) -> None:
 
 def test_canonical_playlist_url() -> None:
     assert canonical_playlist_url(PLAYLIST_ID) == f"https://open.spotify.com/playlist/{PLAYLIST_ID}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"https://open.spotify.com/artist/{ARTIST_ID}?si=abc",
+        f"open.spotify.com/intl-de/artist/{ARTIST_ID}",
+        f"www.open.spotify.com/artist/{ARTIST_ID}/",
+        f"https://open.spotify.com/embed/artist/{ARTIST_ID}",
+        f"spotify:artist:{ARTIST_ID}",
+    ],
+)
+def test_parse_spotify_artist_url(text: str) -> None:
+    assert parse_spotify_artist_url(text) == ARTIST_ID
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"https://open.spotify.com/playlist/{PLAYLIST_ID}",
+        f"https://open.spotify.com/track/{TRACK_ID}",
+        "spotify:album:02tfQwJSOLP77oCd9U8bqm",
+        "https://open.spotify.com/artist/short",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    ],
+)
+def test_parse_spotify_artist_url_unsupported(text: str) -> None:
+    with pytest.raises(UrlError) as exc_info:
+        parse_spotify_artist_url(text)
+    assert exc_info.value.code == "unsupported_url"
+
+
+@pytest.mark.parametrize("text", ["", "hello world", "spotify"])
+def test_parse_spotify_artist_url_invalid(text: str) -> None:
+    with pytest.raises(UrlError) as exc_info:
+        parse_spotify_artist_url(text)
+    assert exc_info.value.code == "invalid_url"
+
+
+def test_canonical_artist_url() -> None:
+    assert canonical_artist_url(ARTIST_ID) == f"https://open.spotify.com/artist/{ARTIST_ID}"
 
 
 EXPORTIFY_CSV = (

@@ -19,10 +19,12 @@ function candidate(overrides: Partial<SpotifyCandidate> = {}): SpotifyCandidate 
 }
 
 describe("looksLikeSpotifyUrl", () => {
-  it("recognises Spotify playlist links and URIs", () => {
+  it("recognises Spotify playlist and artist links and URIs", () => {
     expect(looksLikeSpotifyUrl("https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe")).toBe(true);
     expect(looksLikeSpotifyUrl("spotify:playlist:x")).toBe(true);
     expect(looksLikeSpotifyUrl("  open.spotify.com/playlist/x")).toBe(true);
+    expect(looksLikeSpotifyUrl("https://open.spotify.com/artist/1Xyo4u8uXC1cM7sEhH4uY")).toBe(true);
+    expect(looksLikeSpotifyUrl("spotify:artist:1Xyo4u8uXC1cM7sEhH4uY")).toBe(true);
   });
 
   it("rejects other links and text", () => {
