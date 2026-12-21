@@ -11,8 +11,8 @@ from betterspotify.api.imports import get_downloader, get_preview_cache
 from betterspotify.db import get_db
 from betterspotify.downloader import Downloader
 from betterspotify.errors import AppError
-from betterspotify.events import EventPublisher
-from betterspotify.importer import PreviewCache
+from betterspotify.events import Event, EventPublisher
+from betterspotify.importer import JobDetailOut, PreviewCache, job_detail_out, job_out
 from betterspotify.models import SpotifyImport, SpotifyImportTrack, User
 from betterspotify.security import current_user
 from betterspotify.spotify import (
@@ -30,6 +30,7 @@ from betterspotify.spotify_import import (
     SpotifyTrackSearchRequest,
     SpotifyTrackSelectRequest,
     add_link_candidate,
+    confirm_spotify_import,
     create_spotify_import,
     get_own_import,
     get_own_track,
@@ -42,6 +43,7 @@ from betterspotify.spotify_import import (
     spotify_app_error,
     track_out,
 )
+from betterspotify.worker import Worker
 from betterspotify.youtube_url import UrlError
 
 router = APIRouter(prefix="/api/spotify-imports", tags=["spotify-imports"])
@@ -213,3 +215,26 @@ def link_spotify_import_track(
     row = _editable_track(imp, track_id)
     add_link_candidate(db, downloader, cache, row, body.url)
     return _finish_track_action(request, db, imp, row)
+
+
+@router.post("/{import_id}/confirm", response_model=JobDetailOut, status_code=201)
+def confirm_spotify_import_route(
+    import_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> JobDetailOut:
+    imp = get_own_import(db, import_id, user)
+    job, tracks = confirm_spotify_import(db, user, imp)
+    bus: EventPublisher = request.app.state.events
+    bus.publish(Event(type="job", data=job_out(job).model_dump(mode="json"), user_id=user.id))
+    for track in tracks:
+        bus.publish(
+            Event(type="track", data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status})
+        )
+    bus.publish(
+        Event(type="spotify_import", data=import_out(imp).model_dump(mode="json"), user_id=imp.user_id)
+    )
+    worker: Worker = request.app.state.worker
+    worker.wake()
+    return job_detail_out(job)
