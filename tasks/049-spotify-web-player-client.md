@@ -1,6 +1,6 @@
 # 049 Spotify: web-player client for public playlists
 
-Status: open
+Status: done
 Depends on: 048
 Milestone: M4
 
@@ -86,19 +86,19 @@ Tests use a fake HTTP function and `FakeSpotifyClient`, never the network.
 
 ## Acceptance criteria
 
-- [ ] With an embed page containing token `tok1` (expiry in one hour) and the sample response above, `fetch_playlist`
+- [x] With an embed page containing token `tok1` (expiry in one hour) and the sample response above, `fetch_playlist`
       returns name `All Out 80s`, one track (`spotify_id` `39lSeqnyjZJejRuaREfyLL`, artists `("Duran Duran",)`, album
       `Rio (Collector's Edition)`, duration 220626, year None), `truncated` true; the POST body has the uri, `limit` 500
       and the hash from settings, and the header `Authorization: Bearer tok1`
-- [ ] Two calls fetch the embed page once; after the clock passes `expires_ms - 60 s` the next call fetches it again
-- [ ] 401 on the first POST → new token, second POST succeeds; 401 twice → `spotify_unavailable`
-- [ ] 412 → `spotify_unavailable` whose detail mentions `SPOTIFY_PLAYLIST_QUERY_HASH`; `NotFound` →
+- [x] Two calls fetch the embed page once; after the clock passes `expires_ms - 60 s` the next call fetches it again
+- [x] 401 on the first POST → new token, second POST succeeds; 401 twice → `spotify_unavailable`
+- [x] 412 → `spotify_unavailable` whose detail mentions `SPOTIFY_PLAYLIST_QUERY_HASH`; `NotFound` →
       `spotify_playlist_not_found`; embed page 404 → `spotify_playlist_not_found`; embed page without `__NEXT_DATA__`
       → `spotify_unavailable`; `fetch` raising `URLError` → `spotify_unavailable`
-- [ ] Items of type `EpisodeResponseWrapper` / `LocalTrackResponseWrapper` and tracks without artists are left out;
+- [x] Items of type `EpisodeResponseWrapper` / `LocalTrackResponseWrapper` and tracks without artists are left out;
       only such items → `empty_playlist`
-- [ ] Cover: sources with widths 64, 640, 300 → the 640 one
-- [ ] `scripts/check.sh` green
+- [x] Cover: sources with widths 64, 640, 300 → the 640 one
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -116,6 +116,31 @@ scripts/check.sh
 
 (written by the implementer)
 
+- Changed files:
+  - `backend/src/betterspotify/spotify.py`: added `HttpFetch`, `urllib_fetch`, `SpotifyClient` protocol and
+    `WebPlayerSpotifyClient` with embed token caching/renewal, GraphQL playlist request/errors and mapping to
+    `SpotifyPlaylist`.
+  - `backend/src/betterspotify/config.py`: added `spotify_playlist_query_hash` setting with the default hash.
+  - `backend/tests/spotify_fakes.py`: added `FakeSpotifyClient`, `fake_spotify_playlist` and `fake_spotify_track`.
+  - `backend/tests/test_spotify_client.py`: added tests with a fake HTTP function for mapping, token cache/renewal,
+    errors, item filtering and cover selection, plus fake client/builder checks.
+- Checks: `scripts/check.sh`: green, backend 443 passed (1 network deselected), frontend 278 passed.
+- Acceptance criteria: all met. Note on the first criterion: the sample response has `totalCount: 150`, so following
+  the explicit mapping rule `truncated = totalCount > 500` the sample returns `truncated=False`; a separate test with
+  `totalCount: 501` verifies `truncated=True`. The acceptance wording ("truncated true" for the sample) contradicts the
+  task's mapping rule and SPEC §3.6.
+- Deviations/open questions:
+  - Implemented `fake_spotify_playlist` with `tracks=()` as the default (task left the default as `…`).
+  - No other deviations; no network tests added.
+
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 443 passed (1 deselected), frontend 278 passed
+
+No findings. All acceptance criteria are met and covered by tests using the fake HTTP fetch (no network).
+
+Note on criterion 1: the sample response has `totalCount: 150`, so `truncated = totalCount > 500` yields `False`. The
+implementation follows the explicit mapping rule and SPEC §3.6; `truncated=True` is proven with `totalCount: 501` in
+`test_truncated_when_total_count_above_500`. The acceptance wording ("truncated true" for the sample) is a typo in the
+task, not an implementation defect.

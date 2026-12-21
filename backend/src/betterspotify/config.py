@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     # Background loops (worker, daily jobs). Tests switch them off.
     run_background_tasks: bool = True
+    spotify_playlist_query_hash: str = "19ff1327c29e99c208c86d7a9d8f1929cfdf3d3202a0ff4253c821f1901aa94d"
 
     @property
     def db_path(self) -> Path:
