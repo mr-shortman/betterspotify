@@ -1,6 +1,6 @@
 # 080 Shuffle as a toggle on playlist/album/artist pages
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -77,4 +77,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed / 1 deselected, mypy and ruff clean, frontend 436 passed, build ok
+No findings.
