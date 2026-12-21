@@ -1,6 +1,6 @@
 # 063 Player on iOS: one audio element, lock screen buttons, pause from outside
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M5
 
@@ -102,4 +102,11 @@ Deviations: none. Note that `useMediaSession` effect now depends on `ios`.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 522 passed (1 deselected), frontend 291 passed, frontend build succeeded
+Findings: none. All acceptance criteria verified against the diff and tests: `isIos` detection (iPhone/iPad/iPod, MacIntel
+with touch points, false for Mac without touch points/Android/Windows), single-element engine (one factory call, no preload
+at 80 %, synchronous src+play on `ended`), preload/swap tests unchanged, rejected `play()` filtering
+(`AbortError`/`NotSupportedError` ignored, `NotAllowedError` stops), external `pause`/`playing` listeners guarded by
+current element and `paused`/`ended`, same-URL restart for `[A, A]` and repeat-all single track, `useMediaSession` handler
+set with and without iOS, no files outside the named list changed, no new dependencies, no UI texts.
