@@ -16,6 +16,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { defineMessages, useT } from "../i18n";
 import { api } from "../lib/api";
+import { restrictToVerticalAxis } from "../lib/dndModifiers";
 import type { PlaylistDetail, PlaylistEntry, Track } from "../lib/types";
 import { TrackTable, type TrackRowProps } from "../tracks/TrackTable";
 import type { MenuItem } from "../ui/Menu";
@@ -97,7 +98,12 @@ export function SortableTrackTable({
   );
 
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      modifiers={[restrictToVerticalAxis]}
+      onDragEnd={handleDragEnd}
+    >
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         <TrackTable
           tracks={entries.map((entry) => entry.track)}
