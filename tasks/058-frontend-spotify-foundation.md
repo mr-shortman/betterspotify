@@ -1,6 +1,6 @@
 # 058 Frontend: Spotify types, error texts, link detection, server events
 
-Status: open
+Status: in review
 Depends on: 056, 057, 065
 Milestone: M4
 
@@ -62,17 +62,17 @@ paste), score levels, and live cache updates from the two new server events. No 
 
 ## Acceptance criteria
 
-- [ ] `looksLikeSpotifyUrl("https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe")`, `("spotify:playlist:x")` → true;
+- [x] `looksLikeSpotifyUrl("https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe")`, `("spotify:playlist:x")` → true;
       `("https://youtu.be/x")` → false
-- [ ] `scoreLevel(80)` → `"good"`, `scoreLevel(79)` and `scoreLevel(60)` → `"check"`, `scoreLevel(59)` → `"poor"`
-- [ ] `youtubeThumbnail` uses `thumbnail_url` when set, else the `i.ytimg.com` URL
-- [ ] `errorMessage` returns the EN and DE texts above for every new code (one test per code is enough as a loop over
+- [x] `scoreLevel(80)` → `"good"`, `scoreLevel(79)` and `scoreLevel(60)` → `"check"`, `scoreLevel(59)` → `"poor"`
+- [x] `youtubeThumbnail` uses `thumbnail_url` when set, else the `i.ytimg.com` URL
+- [x] `errorMessage` returns the EN and DE texts above for every new code (one test per code is enough as a loop over
       the table)
-- [ ] A `spotify_import` event updates the import in a cached list and in a cached detail (tracks kept) and prepends an
+- [x] A `spotify_import` event updates the import in a cached list and in a cached detail (tracks kept) and prepends an
       unknown import to the list; a `spotify_import_track` event replaces exactly that track in the cached detail
-- [ ] Pasting `https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe` outside a text field navigates to
+- [x] Pasting `https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe` outside a text field navigates to
       `/import?url=…`
-- [ ] `scripts/check.sh` green
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -87,7 +87,27 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `frontend/src/lib/types.ts`: added Spotify import status/source types, `ScoreBreakdown`, `SpotifyCandidate`, `SpotifyImportTrack`, `SpotifyImport`, `SpotifyImportDetail` and the two new `ServerEvent` variants.
+- `frontend/src/i18n/errors.ts`: added EN/DE texts for the 11 new Spotify/source error codes and updated `unsupported_url` to mention Spotify playlist links.
+- `frontend/src/lib/spotify.ts` (new): Spotify URL detection, score thresholds and `scoreLevel`, thumbnail and watch URL helpers.
+- `frontend/src/import/usePasteImport.ts`: opens `/import?url=…` for pasted Spotify links as well as YouTube links.
+- `frontend/src/events/applyServerEvent.ts`: handles `spotify_import` (lists and cached detail, tracks kept) and `spotify_import_track` (cached detail track replacement).
+- `frontend/src/events/useServerEvents.ts`: subscribes to `spotify_import` and `spotify_import_track`.
+- `frontend/src/lib/spotify.test.ts` (new), `frontend/src/i18n/errors.test.ts`, `frontend/src/import/usePasteImport.test.tsx`, `frontend/src/events/applyServerEvent.test.ts`: tests for all acceptance criteria including event listener wiring.
+
+Checks:
+- `scripts/check.sh`: green, backend 555 passed (1 network deselected), frontend 326 passed, typecheck and build green.
+
+Acceptance criteria:
+- [x] `looksLikeSpotifyUrl` returns true for Spotify playlist links/URIs and false for YouTube.
+- [x] `scoreLevel(80)` good, 79/60 check, 59 poor.
+- [x] `youtubeThumbnail` prefers `thumbnail_url`, otherwise uses `i.ytimg.com`.
+- [x] `errorMessage` returns the specified EN and DE texts for every new code; `unsupported_url` updated.
+- [x] `spotify_import` updates cached lists/details (tracks kept) and prepends unknown imports; `spotify_import_track` replaces the matching track in cached detail.
+- [x] Pasting a Spotify playlist link outside a text field navigates to `/import?url=…`.
+- [x] `scripts/check.sh` green.
+
+Deviations: none. Open questions: none.
 
 ## Review
 

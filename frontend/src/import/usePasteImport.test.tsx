@@ -57,6 +57,17 @@ describe("usePasteImport", () => {
     expect(screen.getByTestId("location").textContent).toBe("/");
   });
 
+
+  it("navigates to the import page when a Spotify playlist link is pasted", async () => {
+    renderProbe();
+    pasteOn(document.body, "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe");
+    await waitFor(() => {
+      expect(screen.getByTestId("location").textContent).toBe(
+        "/import?url=https%3A%2F%2Fopen.spotify.com%2Fplaylist%2F37i9dQZF1DX4UtSsGT1Sbe",
+      );
+    });
+  });
+
   it("ignores plain text", async () => {
     renderProbe();
     pasteOn(document.body, "hello world");
