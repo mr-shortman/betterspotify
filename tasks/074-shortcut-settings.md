@@ -1,6 +1,6 @@
 # 074 Settings: API tokens and iOS shortcut instructions
 
-Status: in review
+Status: done
 Depends on: 058, 071, 073
 Milestone: M5
 
@@ -98,4 +98,6 @@ Deviations: added small unspecified UI labels ("Token", "Address"/"Adresse", "No
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 425 passed (47 files), build green
+No findings. All acceptance criteria are met and covered by tests; copy behavior matches `admin/InvitesSection.tsx`, token stays in component state only, all UI texts are in `defineMessages` EN/DE, changes are limited to the named files.
