@@ -20,6 +20,9 @@ const messages = defineMessages({
     previewError: "Preview failed",
     addToPlaylist: "Add to playlist",
     noPlaylist: "None",
+    spotifyPlaylist: "Spotify playlist",
+    spotifyHint:
+      "The tracks are searched on YouTube. You review the matches before anything is downloaded.",
   },
   de: {
     title: "Titel",
@@ -35,6 +38,9 @@ const messages = defineMessages({
     previewError: "Vorschau fehlgeschlagen",
     addToPlaylist: "Zu Playlist hinzufügen",
     noPlaylist: "Keine",
+    spotifyPlaylist: "Spotify-Playlist",
+    spotifyHint:
+      "Die Titel werden auf YouTube gesucht. Du prüfst die Treffer, bevor etwas heruntergeladen wird.",
   },
 });
 
@@ -50,6 +56,7 @@ export type PreviewCardState =
       playlistId: number | null;
     }
   | { id: string; url: string; kind: "playlist"; preview: PlaylistPreview; checked: boolean }
+  | { id: string; url: string; kind: "spotify"; checked: boolean }
   | {
       id: string;
       url: string;
@@ -81,6 +88,9 @@ export function PreviewCard({ card, onChange, onRemove, onChoose, playlists }: P
           )}
           {card.kind === "playlist" && (
             <span className="text-sm font-medium">{card.preview.title}</span>
+          )}
+          {card.kind === "spotify" && (
+            <span className="text-sm font-medium">{t("spotifyPlaylist")}</span>
           )}
           {card.kind === "needs_choice" && <span className="text-sm">{t("needsChoice")}</span>}
           {card.kind === "error" && (
@@ -181,6 +191,21 @@ export function PreviewCard({ card, onChange, onRemove, onChoose, playlists }: P
             ))}
           </ul>
           {card.preview.truncated && <p className="text-sm text-text-muted">{t("truncated")}</p>}
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={card.checked}
+              onChange={(event) => onChange({ ...card, checked: event.target.checked })}
+            />
+            <span>{t("import")}</span>
+          </label>
+        </div>
+      )}
+
+      {card.kind === "spotify" && (
+        <div className="space-y-3">
+          <p className="break-all text-sm text-text-muted">{card.url}</p>
+          <p className="text-sm text-text-muted">{t("spotifyHint")}</p>
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"

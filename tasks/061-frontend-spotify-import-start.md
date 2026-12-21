@@ -1,6 +1,6 @@
 # 061 Frontend: start Spotify imports from the import page (link, CSV, list)
 
-Status: open
+Status: in review
 Depends on: 059
 Milestone: M4
 
@@ -41,18 +41,18 @@ list shows the user's Spotify imports with their status. Starting an import open
 
 ## Acceptance criteria
 
-- [ ] Previewing a Spotify playlist link and a YouTube link calls `/api/import/preview` only for the YouTube link and
+- [x] Previewing a Spotify playlist link and a YouTube link calls `/api/import/preview` only for the YouTube link and
       shows a Spotify card with the hint text
-- [ ] Import with one checked Spotify card posts `{url}` to `/api/spotify-imports` and navigates to
+- [x] Import with one checked Spotify card posts `{url}` to `/api/spotify-imports` and navigates to
       `/import/spotify/{id}` of the response; a 404 `spotify_playlist_not_found` is shown translated and nothing
       navigates
-- [ ] Uploading a CSV posts `FormData` with `file` to `/api/spotify-imports/csv` and navigates to the review page; a 400
+- [x] Uploading a CSV posts `FormData` with `file` to `/api/spotify-imports/csv` and navigates to the review page; a 400
       `invalid_csv` shows "This CSV file has no title and artist columns."
-- [ ] The Spotify imports list shows "Searching 3/10" for a searching import and an "Open" link to its review page;
+- [x] The Spotify imports list shows "Searching 3/10" for a searching import and an "Open" link to its review page;
       delete asks via the dialog and sends `DELETE`
-- [ ] `/import?url=https%3A%2F%2Fopen.spotify.com%2Fplaylist%2F37i9dQZF1DX4UtSsGT1Sbe` shows the Spotify card
-- [ ] German locale shows German texts
-- [ ] `scripts/check.sh` green
+- [x] `/import?url=https%3A%2F%2Fopen.spotify.com%2Fplaylist%2F37i9dQZF1DX4UtSsGT1Sbe` shows the Spotify card
+- [x] German locale shows German texts
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -67,7 +67,25 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+Changed files:
+- `frontend/src/import/ImportPage.tsx`: Spotify links become local cards without preview calls, checked Spotify cards create imports and navigate to the review page when exactly one succeeds, CSV upload via hidden file input posts FormData, and `SpotifyImportList` is rendered above `JobList`.
+- `frontend/src/import/PreviewCard.tsx`: new `spotify` card kind showing "Spotify playlist", URL, hint and import checkbox.
+- `frontend/src/import/SpotifyImportList.tsx` (new): lists own Spotify imports with source, status, created time, "Open" link and delete confirmation/invalidation, hidden when empty.
+- `frontend/src/import/import.test.tsx`: tests for Spotify/YouTube preview selection, `?url=` Spotify card, Spotify import navigation and 404 error, CSV success and `invalid_csv` error, import list/delete dialog, and German texts.
+
+Checks:
+- `scripts/check.sh`: green, backend 555 passed (1 deselected), frontend 357 passed, typecheck and build green.
+
+Acceptance criteria:
+- [x] Previewing a Spotify playlist link and a YouTube link calls `/api/import/preview` only for the YouTube link and shows a Spotify card with the hint text.
+- [x] Import with one checked Spotify card posts `{url}` to `/api/spotify-imports` and navigates to `/import/spotify/{id}` of the response; a 404 `spotify_playlist_not_found` is shown translated and nothing navigates.
+- [x] Uploading a CSV posts `FormData` with `file` to `/api/spotify-imports/csv` and navigates to the review page; a 400 `invalid_csv` shows "This CSV file has no title and artist columns."
+- [x] The Spotify imports list shows "Searching 3/10" for a searching import and an "Open" link to its review page; delete asks via the dialog and sends `DELETE`.
+- [x] `/import?url=https%3A%2F%2Fopen.spotify.com%2Fplaylist%2F37i9dQZF1DX4UtSsGT1Sbe` shows the Spotify card.
+- [x] German locale shows German texts.
+- [x] `scripts/check.sh` green.
+
+Deviations: none. Open questions: none.
 
 ## Review
 

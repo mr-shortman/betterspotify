@@ -1,7 +1,15 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useLocale } from "../i18n";
-import type { Job, JobDetail, PlaylistPreview, Preview, VideoPreview } from "../lib/types";
+import type {
+  Job,
+  JobDetail,
+  PlaylistPreview,
+  Preview,
+  SpotifyImport,
+  VideoPreview,
+} from "../lib/types";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { ImportPage } from "./ImportPage";
 
@@ -57,6 +65,55 @@ function job(id: number, overrides: Partial<Job> = {}): Job {
 
 function bodyOf(init?: RequestInit): Record<string, unknown> {
   return JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+}
+
+function spotifyImport(overrides: Partial<SpotifyImport> = {}): SpotifyImport {
+  return {
+    id: 5,
+    source: "link",
+    url: "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe",
+    name: "Road trip",
+    spotify_playlist_id: "37i9dQZF1DX4UtSsGT1Sbe",
+    cover_url: null,
+    status: "searching",
+    total: 10,
+    searched: 3,
+    truncated: false,
+    job_id: null,
+    playlist_id: null,
+    created_at: "2026-01-01T10:00:00Z",
+    ...overrides,
+  };
+}
+
+function errorResponse(status: number, code: string, message: string) {
+  return new Response(JSON.stringify({ error: { code, message } }), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname}</div>;
+}
+
+function renderImportWithProbe(route = "/import") {
+  return renderWithProviders(
+    <Routes>
+      <Route
+        path="/import"
+        element={
+          <>
+            <ImportPage />
+            <LocationProbe />
+          </>
+        }
+      />
+      <Route path="/import/spotify/:id" element={<LocationProbe />} />
+    </Routes>,
+    { route },
+  );
 }
 
 beforeEach(() => {
@@ -237,5 +294,210 @@ describe("ImportPage", () => {
     await screen.findByDisplayValue("Auto Song");
     expect((screen.getByLabelText("Links") as HTMLTextAreaElement).value).toBe(url);
     expect(bodies[0]).toEqual({ url });
+  });
+
+  it("previews a Spotify link locally and only posts the YouTube link", async () => {
+    const previewBodies: Record<string, unknown>[] = [];
+    mockFetch({
+      "GET /api/import/jobs": () => [],
+      "GET /api/spotify-imports": () => [],
+      "GET /api/playlists": () => [],
+      "POST /api/import/preview": (init) => {
+        previewBodies.push(bodyOf(init));
+        return { kind: "video", video: video() };
+      },
+    });
+    renderWithProviders(<ImportPage />, { route: "/import" });
+    const spotifyUrl = "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe";
+    fireEvent.change(screen.getByLabelText("Links"), {
+      target: { value: `${spotifyUrl}\nhttps://youtu.be/a` },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+
+    await screen.findByText("Spotify playlist");
+    expect(
+      screen.getByText(
+        "The tracks are searched on YouTube. You review the matches before anything is downloaded.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(spotifyUrl)).toBeTruthy();
+    await screen.findByDisplayValue("Song A");
+    expect(previewBodies).toEqual([{ url: "https://youtu.be/a" }]);
+  });
+
+  it("shows the Spotify card for a Spotify ?url= parameter without previewing", async () => {
+    let previewCalls = 0;
+    mockFetch({
+      "GET /api/import/jobs": () => [],
+      "GET /api/spotify-imports": () => [],
+      "GET /api/playlists": () => [],
+      "POST /api/import/preview": () => {
+        previewCalls += 1;
+        return { kind: "video", video: video() };
+      },
+    });
+    const spotifyUrl = "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe";
+    renderWithProviders(<ImportPage />, {
+      route: `/import?url=${encodeURIComponent(spotifyUrl)}`,
+    });
+    await screen.findByText("Spotify playlist");
+    expect(screen.getAllByText(spotifyUrl)).toHaveLength(2);
+    expect(previewCalls).toBe(0);
+  });
+
+  it("imports a checked Spotify card and navigates to its review page", async () => {
+    const importBodies: Record<string, unknown>[] = [];
+    const spotifyUrl = "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe";
+    mockFetch({
+      "GET /api/import/jobs": () => [],
+      "GET /api/spotify-imports": () => [],
+      "GET /api/playlists": () => [],
+      "POST /api/spotify-imports": (init) => {
+        importBodies.push(bodyOf(init));
+        return spotifyImport({ id: 9, url: spotifyUrl });
+      },
+    });
+    renderImportWithProbe();
+    fireEvent.change(screen.getByLabelText("Links"), { target: { value: spotifyUrl } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByText("Spotify playlist");
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    await waitFor(() => expect(importBodies).toEqual([{ url: spotifyUrl }]));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/import/spotify/9"));
+  });
+
+  it("shows a translated error when the Spotify playlist is not found", async () => {
+    const spotifyUrl = "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe";
+    mockFetch({
+      "GET /api/import/jobs": () => [],
+      "GET /api/spotify-imports": () => [],
+      "GET /api/playlists": () => [],
+      "POST /api/spotify-imports": () =>
+        errorResponse(404, "spotify_playlist_not_found", "not found"),
+    });
+    renderImportWithProbe();
+    fireEvent.change(screen.getByLabelText("Links"), { target: { value: spotifyUrl } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByText("Spotify playlist");
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    await screen.findByText("Spotify does not know this playlist or it is private.");
+    expect(screen.getByTestId("location").textContent).toBe("/import");
+  });
+
+  it("uploads a Spotify CSV file and navigates to the review page", async () => {
+    let uploadInit: RequestInit | undefined;
+    mockFetch({
+      "GET /api/import/jobs": () => [],
+      "GET /api/spotify-imports": () => [],
+      "GET /api/playlists": () => [],
+      "POST /api/spotify-imports/csv": (init) => {
+        uploadInit = init;
+        return spotifyImport({ id: 12, source: "csv", url: "" });
+      },
+    });
+    renderImportWithProbe();
+    await screen.findByRole("heading", { name: "Import" });
+    const file = new File(["Title,Artist\nSong A,Artist A\n"], "playlist.csv", {
+      type: "text/csv",
+    });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input.accept).toBe(".csv,text/csv");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    fireEvent.change(input);
+
+    await waitFor(() => expect(uploadInit?.method).toBe("POST"));
+    const form = uploadInit?.body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    expect((form.get("file") as File).name).toBe("playlist.csv");
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe("/import/spotify/12"),
+    );
+  });
+
+  it("shows the translated invalid_csv error for a CSV upload", async () => {
+    mockFetch({
+      "GET /api/import/jobs": () => [],
+      "GET /api/spotify-imports": () => [],
+      "GET /api/playlists": () => [],
+      "POST /api/spotify-imports/csv": () =>
+        errorResponse(400, "invalid_csv", "bad columns"),
+    });
+    renderImportWithProbe();
+    const file = new File(["foo,bar\n1,2\n"], "bad.csv", { type: "text/csv" });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    fireEvent.change(input);
+
+    await screen.findByText("This CSV file has no title and artist columns.");
+    expect(screen.getByTestId("location").textContent).toBe("/import");
+  });
+
+  it("lists Spotify imports with status, open link and delete confirmation", async () => {
+    let deletePath = "";
+    mockFetch({
+      "GET /api/import/jobs": () => [],
+      "GET /api/playlists": () => [],
+      "GET /api/spotify-imports": () => [spotifyImport({ id: 5, status: "searching" })],
+      "DELETE /api/spotify-imports/5": (init) => {
+        deletePath = init?.method ?? "";
+        return new Response(null, { status: 204 });
+      },
+    });
+    renderWithProviders(<ImportPage />, { route: "/import" });
+    await screen.findByText("Spotify imports");
+    expect(screen.getByText("Road trip")).toBeTruthy();
+    expect(screen.getByText("Spotify link")).toBeTruthy();
+    expect(screen.getByText("Searching 3/10")).toBeTruthy();
+    const open = screen.getByRole("link", { name: "Open" });
+    expect(open.getAttribute("href")).toBe("/import/spotify/5");
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this Spotify import?" });
+    expect(
+      within(dialog).getByText("Playlists and tracks that were already imported stay."),
+    ).toBeTruthy();
+    expect(deletePath).toBe("");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deletePath).toBe("DELETE"));
+  });
+
+  it("shows German texts on the import page and Spotify import list", async () => {
+    useLocale.setState({ locale: "de" });
+    const spotifyUrl = "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe";
+    mockFetch({
+      "GET /api/import/jobs": () => [],
+      "GET /api/playlists": () => [],
+      "GET /api/spotify-imports": () => [spotifyImport({ id: 5, status: "searching" })],
+    });
+    renderWithProviders(<ImportPage />, { route: "/import" });
+    expect(
+      screen.getByPlaceholderText("Ein YouTube- oder Spotify-Playlist-Link pro Zeile"),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Spotify-CSV hochladen" })).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Private Playlists und Lieblingssongs: Exportiere sie als CSV (z. B. mit Exportify) und lade die Datei hoch.",
+      ),
+    ).toBeTruthy();
+    await screen.findByText("Spotify-Importe");
+    expect(screen.getByText("Suche 3/10")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Öffnen" })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Links"), { target: { value: spotifyUrl } });
+    fireEvent.click(screen.getByRole("button", { name: "Vorschau" }));
+    await screen.findByText("Spotify-Playlist");
+    expect(
+      screen.getByText(
+        "Die Titel werden auf YouTube gesucht. Du prüfst die Treffer, bevor etwas heruntergeladen wird.",
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Löschen" }));
+    const dialog = screen.getByRole("dialog", { name: "Diesen Spotify-Import löschen?" });
+    expect(
+      within(dialog).getByText("Bereits importierte Playlists und Titel bleiben erhalten."),
+    ).toBeTruthy();
   });
 });
