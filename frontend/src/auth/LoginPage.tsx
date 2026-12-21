@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
+import { clearApiCache } from "../lib/apiCache";
 import type { Me } from "../lib/types";
 
 const messages = defineMessages({
@@ -42,7 +43,8 @@ export function LoginPage() {
   const login = useMutation({
     mutationFn: (credentials: { username: string; password: string }) =>
       api.post<Me>("/api/auth/login", credentials),
-    onSuccess: (user) => {
+    onSuccess: async (user) => {
+      await clearApiCache();
       queryClient.setQueryData(["me"], user);
       queryClient.setQueryData(["auth-status"], { setup_required: false });
       navigate(next);

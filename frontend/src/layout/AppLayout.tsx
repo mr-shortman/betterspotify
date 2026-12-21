@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Outlet } from "react-router";
 import { useMe } from "../auth/useMe";
 import { useServerEvents } from "../events/useServerEvents";
 import { usePasteImport } from "../import/usePasteImport";
-import { useConnectionMonitor } from "../lib/connection";
+import { useConnection, useConnectionMonitor } from "../lib/connection";
 import { useAudioEngine } from "../player/engine";
 import { FullscreenPlayer } from "../player/FullscreenPlayer";
 import { usePlayHistory } from "../player/history";
@@ -22,6 +23,9 @@ import { Sidebar } from "./Sidebar";
 
 export function AppLayout() {
   const me = useMe();
+  const queryClient = useQueryClient();
+  const online = useConnection((state) => state.online);
+  const wasOnline = useRef(online);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   useServerEvents();
   useConnectionMonitor();
@@ -35,6 +39,11 @@ export function AppLayout() {
   useEffect(() => {
     if (me.data) useNormalization.getState().setEnabled(me.data.normalize_volume);
   }, [me.data]);
+
+  useEffect(() => {
+    if (!wasOnline.current && online) void queryClient.invalidateQueries();
+    wasOnline.current = online;
+  }, [online, queryClient]);
   return (
     <div className="flex h-dvh flex-col pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       <StatusBarInset />

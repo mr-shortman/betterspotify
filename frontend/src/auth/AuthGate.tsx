@@ -1,10 +1,19 @@
 /** Gate for all protected routes: setup redirect, login redirect and user preferences (SPEC §6.1, §6.3). */
 import { useEffect } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
-import { useLocale } from "../i18n";
+import { defineMessages, useLocale, useT } from "../i18n";
+import { errorMessage } from "../i18n/errors";
+import { Button } from "../ui/Button";
 import { useAuthStatus, useMe } from "./useMe";
 
+const messages = defineMessages({
+  en: { tryAgain: "Try again" },
+  de: { tryAgain: "Erneut versuchen" },
+});
+
 export function AuthGate() {
+  const t = useT(messages);
+  const locale = useLocale((state) => state.locale);
   const location = useLocation();
   const status = useAuthStatus();
   const me = useMe();
@@ -21,6 +30,22 @@ export function AuthGate() {
     return (
       <div className="flex h-dvh items-center justify-center">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-text-muted border-t-transparent" />
+      </div>
+    );
+  }
+  if (!me.data && me.isError) {
+    return (
+      <div className="flex h-dvh flex-col items-center justify-center gap-3 p-4">
+        <p className="text-sm text-text-muted">{errorMessage("offline", locale)}</p>
+        <Button
+          variant="primary"
+          onClick={() => {
+            void me.refetch();
+            void status.refetch();
+          }}
+        >
+          {t("tryAgain")}
+        </Button>
       </div>
     );
   }
