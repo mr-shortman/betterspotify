@@ -1,6 +1,6 @@
 # 058 Frontend: Spotify types, error texts, link detection, server events
 
-Status: in review
+Status: done
 Depends on: 056, 057, 065
 Milestone: M4
 
@@ -111,4 +111,6 @@ Deviations: none. Open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 network deselected), frontend 326 passed
+No findings. All acceptance criteria met and covered by tests; types, error texts and event handling match SPEC appendix B/C and §3.6.
