@@ -1,6 +1,6 @@
 # 059 Frontend: Spotify review page (list, selected match, confirm, delete)
 
-Status: open
+Status: done
 Depends on: 058
 Milestone: M4
 
@@ -51,18 +51,18 @@ import and opens the new playlist.
 
 ## Acceptance criteria
 
-- [ ] A `searching` import with `searched: 1, total: 3` shows "1 of 3" and a disabled import button; pending rows show
+- [x] A `searching` import with `searched: 1, total: 3` shows "1 of 3" and a disabled import button; pending rows show
       "Searching…"
-- [ ] A `review` import with 3 tracks (selected 92, selected 65, none) shows the badges "Good" and "Check", "No match
+- [x] A `review` import with 3 tracks (selected 92, selected 65, none) shows the badges "Good" and "Check", "No match
       selected", the summary "1 good · 1 to check · 1 without match" and "Import 2 tracks"
-- [ ] "Needs attention" hides the 92-point track and shows the other two
-- [ ] A failed track shows the translated error (e.g. `bot_detected`)
-- [ ] Import posts to `/api/spotify-imports/7/confirm` and navigates to `/playlists/{playlist_id}`; a 409
+- [x] "Needs attention" hides the 92-point track and shows the other two
+- [x] A failed track shows the translated error (e.g. `bot_detected`)
+- [x] Import posts to `/api/spotify-imports/7/confirm` and navigates to `/playlists/{playlist_id}`; a 409
       `spotify_import_not_ready` shows "The search is still running."
-- [ ] An `imported` import shows "Imported", the playlist link and a disabled import button
-- [ ] Delete asks via the dialog, sends `DELETE` and navigates to `/import`
-- [ ] German locale shows German texts
-- [ ] `scripts/check.sh` green
+- [x] An `imported` import shows "Imported", the playlist link and a disabled import button
+- [x] Delete asks via the dialog, sends `DELETE` and navigates to `/import`
+- [x] German locale shows German texts
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -77,8 +77,32 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+Changed files:
+- `frontend/src/import/SpotifyReviewPage.tsx` (new): header with cover, source, status/progress, truncation note and delete action; summary counts, All/Needs attention filter, sticky footer with confirm and translated errors; delete confirmation dialog and navigation.
+- `frontend/src/import/SpotifyTrackRow.tsx` (new): track row with position, Spotify metadata, duration, pending/failed/selected/none state, thumbnail, ScoreBadge, "In library" hint and expandable area for task 060.
+- `frontend/src/import/ScoreBadge.tsx` (new): score number and good/check/poor/known label with accent, amber and red colouring.
+- `frontend/src/routes.tsx`: registered `import/spotify/:id` → `SpotifyReviewPage`.
+- `frontend/src/import/spotifyReview.test.tsx` (new): component tests for search progress, review summary and badges, attention filter, failed track error, confirm navigation and 409 error, imported state, delete flow and German locale.
+
+Checks:
+- `scripts/check.sh`: green, backend 555 passed (1 deselected), frontend 337 passed, typecheck and build green.
+
+Acceptance criteria:
+- [x] A `searching` import with `searched: 1, total: 3` shows "1 of 3" and a disabled import button; pending rows show "Searching…".
+- [x] A `review` import with 3 tracks (selected 92, selected 65, none) shows badges "Good" and "Check", "No match selected", summary "1 good · 1 to check · 1 without match" and "Import 2 tracks".
+- [x] "Needs attention" hides the 92-point track and shows the other two.
+- [x] A failed track shows the translated error (e.g. `bot_detected`).
+- [x] Import posts to `/api/spotify-imports/7/confirm` and navigates to `/playlists/{playlist_id}`; a 409 `spotify_import_not_ready` shows "The search is still running."
+- [x] An `imported` import shows "Imported", the playlist link and a disabled import button.
+- [x] Delete asks via the dialog, sends `DELETE` and navigates to `/import`.
+- [x] German locale shows German texts.
+- [x] `scripts/check.sh` green.
+
+Deviations: none. Open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 337 passed
+
+- No findings.
