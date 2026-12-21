@@ -1,6 +1,6 @@
 # 061 Frontend: start Spotify imports from the import page (link, CSV, list)
 
-Status: in review
+Status: done
 Depends on: 059
 Milestone: M4
 
@@ -89,4 +89,15 @@ Deviations: none. Open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 357 passed (41 files), typecheck and build green
+- [x] Preview of Spotify + YouTube link: only the YouTube link posts to `/api/import/preview`; Spotify card shows label, URL, hint and checkbox. Tested.
+- [x] Spotify import posts `{url}`, navigates to `/import/spotify/9`; 404 `spotify_playlist_not_found` shows translated error and stays on `/import`. Tested.
+- [x] CSV upload posts `FormData` with `file`, navigates to `/import/spotify/12`; 400 `invalid_csv` shows the English message. Tested.
+- [x] List shows heading, name, source, "Searching 3/10", created time, "Open" link to `/import/spotify/5`, delete confirmation dialog with same text as review page, then `DELETE`. Tested.
+- [x] `/import?url=<spotify>` shows the Spotify card without calling preview. Tested.
+- [x] German texts for placeholder, buttons, help, list statuses/labels and dialog. Tested.
+- [x] Diff limited to named files; no dependency changes; no hard-coded UI strings; SPEC §3.6/appendix B/C names and statuses match.
+
+No findings.
+
