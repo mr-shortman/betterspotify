@@ -10,6 +10,7 @@ import { useConnection } from "../lib/connection";
 import { formatDuration } from "../lib/format";
 import type { PlaylistDetail, Track } from "../lib/types";
 import { currentTrack, usePlayer } from "../player/store";
+import { DownloadButton } from "../offline/DownloadButton";
 import { useOffline } from "../offline/store";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
@@ -196,6 +197,15 @@ export function PlaylistPage() {
               <Shuffle size={16} aria-hidden="true" />
               {t("shuffle")}
             </Button>
+            <DownloadButton
+              source={{
+                key: `playlist:${playlistId}`,
+                type: "playlist",
+                id: playlistId,
+                name: detail.name,
+                tracks,
+              }}
+            />
             {!detail.is_owner && (
               <Button
                 variant={detail.followed ? "secondary" : "primary"}
