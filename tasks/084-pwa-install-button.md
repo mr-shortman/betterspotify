@@ -1,6 +1,6 @@
 # 084 PWA install button
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -55,4 +55,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 435 passed, typecheck and build green
+No findings. Acceptance criteria met and covered by tests.
