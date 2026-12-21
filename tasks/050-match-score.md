@@ -1,6 +1,6 @@
 # 050 Matching: search query and candidate score
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M4
 
@@ -115,4 +115,8 @@ Deviations: none. Open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 474 passed (1 deselected), frontend 278 passed
+
+No findings. The module matches the task definitions, SPEC §3.6 and decisions 25/26; all acceptance criteria are met and
+covered by passing tests without network access.
