@@ -10,6 +10,7 @@ import type { JobDetail, SpotifyImportDetail } from "../lib/types";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
+import { SpotifyCandidatePanel } from "./SpotifyCandidatePanel";
 import { SpotifyTrackRow, selectedCandidate } from "./SpotifyTrackRow";
 
 const messages = defineMessages({
@@ -223,7 +224,13 @@ export function SpotifyReviewPage() {
 
       <div className="space-y-2">
         {visibleTracks.map((track) => (
-          <SpotifyTrackRow key={track.id} track={track} />
+          <SpotifyTrackRow key={track.id} track={track}>
+            <SpotifyCandidatePanel
+              importId={detail.id}
+              track={track}
+              disabled={detail.status === "imported"}
+            />
+          </SpotifyTrackRow>
         ))}
       </div>
 
