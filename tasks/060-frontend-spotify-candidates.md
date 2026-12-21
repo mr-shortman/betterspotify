@@ -1,6 +1,6 @@
 # 060 Frontend: Spotify review candidate panel (pick, search again, paste link)
 
-Status: in review
+Status: done
 Depends on: 059
 Milestone: M4
 
@@ -90,4 +90,10 @@ Deviations and open questions:
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 358 passed, build succeeded
+
+No findings. All acceptance criteria are met and covered by tests: candidate rendering with score breakdown and
+penalty, pick/don't-import PATCH bodies and row summary update, search-again query and empty body, pasted link with
+translated 422 error and input clearing, Open on YouTube attributes, disabled imported state, pending state, and German
+texts. Only the task's named files were changed.
