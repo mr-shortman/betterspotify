@@ -1,6 +1,6 @@
 # 075 Fix player progress bar stuck at 100 %
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -104,4 +104,13 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-07-15)
+Checks: scripts/check.sh green, backend 555 passed (1 deselected), frontend 47 files / 427 passed
+
+No findings.
+
+- Acceptance 1: proven by "keeps position and duration at zero after the last track ends and ignores trailing timeupdate"; `handleTimeUpdate` returns early on `audio.ended`.
+- Acceptance 2: proven by "ignores stale timeupdate and durationchange after next on the single-element path"; end-of-duration guard drops the stale `timeupdate`, `trackChangePending` drops the stale `durationchange`, new `loadedmetadata` sets the new duration and a real `timeupdate` sets position.
+- Acceptance 3: existing "sets position, duration and applies seeks" test untouched and passing; `loadedmetadata` is never suppressed.
+- Acceptance 4: `scripts/check.sh` green.
+- Diff only touches the two named files, no test weakening, no new dependencies.
