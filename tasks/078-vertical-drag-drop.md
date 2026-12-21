@@ -1,6 +1,6 @@
 # 078 Vertical-only drag & drop for queue and playlist reordering
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -65,4 +65,6 @@ Deviations: none. `Modifier` in the installed dnd-kit version returns `Transform
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, frontend 431 passed
+- No findings. All acceptance criteria met; modifier keeps y/scale and zeroes x, wired into both `DndContext`s, unit test meaningful, no out-of-scope changes or new dependencies.
