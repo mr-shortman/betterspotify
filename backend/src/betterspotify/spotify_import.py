@@ -2,6 +2,7 @@
 status bookkeeping and ownership. Matching, review and confirm live in later tasks."""
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -76,6 +77,7 @@ class SpotifyImportTrackOut(ApiModel):
     album: str | None
     year: int | None
     duration_ms: int | None
+    added_at: UtcDateTime | None
     search_status: Literal["pending", "done", "failed"]
     error_code: str | None
     query: str | None
@@ -108,6 +110,23 @@ def spotify_app_error(exc: SpotifyError) -> AppError:
     return AppError(status, exc.code, exc.detail)
 
 
+def _parse_source_added_at(value: str | None) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+    return parsed
+
+
 def create_spotify_import(
     db: Session,
     user: User,
@@ -138,6 +157,7 @@ def create_spotify_import(
             album=track.album,
             year=track.year,
             duration_ms=track.duration_ms,
+            source_added_at=_parse_source_added_at(track.added_at),
             search_status="pending",
             candidates=[],
         )
@@ -188,6 +208,7 @@ def _track_out(row: SpotifyImportTrack, existing: dict[str, int]) -> SpotifyImpo
         album=row.album,
         year=row.year,
         duration_ms=row.duration_ms,
+        added_at=row.source_added_at,
         search_status=row.search_status,
         error_code=row.error_code,
         query=row.query,
@@ -526,7 +547,8 @@ def confirm_spotify_import(db: Session, user: User, imp: SpotifyImport) -> tuple
         if row.spotify_track_id is not None:
             _upsert_match(db, row.spotify_track_id, youtube_id)
     db.flush()
-    add_tracks(db, playlist, playlist_track_ids, user)
+    added_dates = [row.source_added_at or now for row in selected_rows]
+    add_tracks(db, playlist, playlist_track_ids, user, added_at=added_dates)
     refresh_job(job)
     reindex_tracks(db, [track.id for track in created_or_reset])
     imp.status = "imported"

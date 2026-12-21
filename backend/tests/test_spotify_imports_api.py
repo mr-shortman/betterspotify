@@ -1,6 +1,7 @@
 """Spotify import API tests (task 053, SPEC §3.6, appendix B "Spotify imports")."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import cast
 
 from fastapi import FastAPI
@@ -39,7 +40,10 @@ def three_track_playlist() -> SpotifyPlaylist:
         playlist_id=PLAYLIST_ID,
         name="Road Trip",
         tracks=[
-            fake_spotify_track("Song One", ("Artist A",), album="Album A", spotify_id="track1"),
+            replace(
+                fake_spotify_track("Song One", ("Artist A",), album="Album A", spotify_id="track1"),
+                added_at="2024-03-02T01:02:03Z",
+            ),
             fake_spotify_track("Song Two", ("Artist B", "Artist C"), duration_ms=180_000),
             fake_spotify_track("Song Three", ("Artist D",), duration_ms=None),
         ],
@@ -104,8 +108,11 @@ def test_create_from_link(admin_client: TestClient) -> None:
     assert imp["tracks"][0]["album"] == "Album A"
     assert imp["tracks"][0]["year"] is None
     assert imp["tracks"][0]["duration_ms"] == 200_000
+    assert imp["tracks"][0]["added_at"] == "2024-03-02T01:02:03Z"
     assert imp["tracks"][1]["artists"] == ["Artist B", "Artist C"]
+    assert imp["tracks"][1]["added_at"] is None
     assert imp["tracks"][2]["duration_ms"] is None
+    assert imp["tracks"][2]["added_at"] is None
 
 
 def test_create_link_errors(admin_client: TestClient) -> None:
@@ -172,6 +179,7 @@ def test_create_from_csv_name_and_url(admin_client: TestClient) -> None:
     assert imp["tracks"][0]["spotify_track_id"] == "39lSeqnyjZJejRuaREfyLL"
     assert imp["tracks"][0]["year"] == 1982
     assert imp["tracks"][0]["duration_ms"] == 220626
+    assert imp["tracks"][0]["added_at"] is None
 
     named = admin_client.post(
         "/api/spotify-imports/csv",

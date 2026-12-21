@@ -321,6 +321,7 @@ class SpotifyImportTrack(Base):
     album: Mapped[str | None] = mapped_column(String)
     year: Mapped[int | None] = mapped_column(Integer)
     duration_ms: Mapped[int | None] = mapped_column(Integer)
+    source_added_at: Mapped[datetime | None] = mapped_column(DateTime)
     search_status: Mapped[str] = mapped_column(String, default="pending", server_default=text("'pending'"))
     error_code: Mapped[str | None] = mapped_column(String)
     query: Mapped[str | None] = mapped_column(String)

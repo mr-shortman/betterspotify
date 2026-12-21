@@ -323,6 +323,7 @@ export interface SpotifyImportTrack {
   album: string | null;
   year: number | null;
   duration_ms: number | null;
+  added_at: string | null;
   search_status: SpotifySearchStatus;
   error_code: string | null;
   query: string | null;

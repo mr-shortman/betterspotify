@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any, cast
 
 from fastapi import FastAPI
@@ -97,6 +98,7 @@ def make_import(
             album=row.get("album"),
             year=row.get("year"),
             duration_ms=row.get("duration_ms"),
+            source_added_at=row.get("source_added_at"),
             search_status="done",
             candidates=row.get("candidates", []),
             selected_youtube_id=row.get("selected_youtube_id"),
@@ -478,3 +480,54 @@ def test_confirm_publishes_events_and_wakes_worker(admin_client: TestClient) -> 
     assert import_event.data["job_id"] == job["id"]
     assert import_event.data["playlist_id"] == job["playlist_id"]
     assert worker.wakes == 1
+
+
+def test_confirm_sets_playlist_entry_added_at_from_spotify(admin_client: TestClient) -> None:
+    first_added = datetime(2022, 5, 6, 7, 8, 9)
+    second_added = datetime(2021, 1, 2, 3, 4, 5)
+    with db_session(admin_client) as db:
+        imp = make_import(
+            db,
+            admin_id(admin_client),
+            [
+                {
+                    "spotify_track_id": "sp-newest",
+                    "title": "Newest Song",
+                    "source_added_at": first_added,
+                    "candidates": [candidate(NEW_ID)],
+                    "selected_youtube_id": NEW_ID,
+                },
+                {
+                    "spotify_track_id": "sp-older",
+                    "title": "Older Song",
+                    "source_added_at": second_added,
+                    "candidates": [candidate(READY_ID)],
+                    "selected_youtube_id": READY_ID,
+                },
+                {
+                    "spotify_track_id": "sp-missing",
+                    "title": "Missing Date Song",
+                    "source_added_at": None,
+                    "candidates": [candidate(FAILED_ID)],
+                    "selected_youtube_id": FAILED_ID,
+                },
+            ],
+        )
+    before = utcnow()
+
+    response = admin_client.post(f"/api/spotify-imports/{imp.id}/confirm")
+    after = utcnow()
+
+    assert response.status_code == 201
+    job = response.json()
+    with db_session(admin_client) as db:
+        entries = list(
+            db.scalars(
+                select(PlaylistTrack)
+                .where(PlaylistTrack.playlist_id == job["playlist_id"])
+                .order_by(PlaylistTrack.position)
+            )
+        )
+        assert [entry.position for entry in entries] == [0, 1, 2]
+        assert [entry.added_at for entry in entries[:2]] == [first_added, second_added]
+        assert before <= entries[2].added_at <= after
