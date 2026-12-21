@@ -1,6 +1,6 @@
 # 052 Schema: Spotify imports, remembered matches, playlist source column
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M4
 
@@ -99,4 +99,6 @@ Deviations: none. Open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 488 passed (1 deselected), frontend 278 passed, build green
+Findings: 0. All acceptance criteria reviewed and met: migration 0002 is hand-written with plain `op.add_column`, models match appendix A and `compare_metadata` compares empty, upgrade preserves existing rows and leaves `import_jobs.playlist_id` intact, cascade/set-null and check constraints are covered by tests.
