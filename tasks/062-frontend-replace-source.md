@@ -1,6 +1,6 @@
 # 062 Frontend: "Replace source" in the track menu
 
-Status: done
+Status: rework
 Depends on: 058
 Milestone: M4
 
@@ -83,3 +83,7 @@ Deviations / open questions: added the German label "Aktuelles Video:" and "YouT
 
 ### Round 1 (DeepSeek, 2026-12-21)
 Checks: scripts/check.sh green (backend 555 passed, 1 deselected; frontend 346 passed; typecheck and build green). All acceptance criteria met, diff matches SPEC §3.7, §6.2 and appendix B/C; tests cover menu availability/disabled state, POST body, toast/close, `source_in_use` and `same_source` errors, current-video link, autofocus, stale error reset and German texts. No findings.
+
+### Round 2 (DeepSeek, 2026-12-21)
+Checks: `tasks/merge.sh 062` failed with exit code 3 (check red after merge with develop `ed03c9c`): `frontend/src/library/library.test.tsx:294` (`NewPlaylistDialog > posts the name and navigates to the new playlist`) expected location `/playlists/9`, received `/library`; full run 1 failed / 357 passed of 358. Rerunning only `src/library/library.test.tsx` passed (14/14), so the test is flaky under full-suite load.
+- [ ] `frontend/src/library/library.test.tsx:284-295` (`NewPlaylistDialog` > "posts the name and navigates to the new playlist"): the assertion reads the route before the post-create navigation has committed, so the merged result fails `scripts/check.sh` intermittently. Expected: wait for the location to become `/playlists/9` (e.g. `await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/playlists/9"))` instead of an immediate `getByTestId` after `findByTestId`) so the test is deterministic. Note this test is outside task 062's files; it is recorded here because `scripts/check.sh` on the merge result was red.
