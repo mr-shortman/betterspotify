@@ -1,6 +1,6 @@
 # 087 Typo-tolerant search
 
-Status: in review
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -93,4 +93,8 @@ Deviations and open questions:
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 564 passed (1 deselected), frontend 430 passed
+
+No findings. Acceptance criteria are met and covered by tests; the documented OSA transposition deviation is needed
+for the `Radoihead`/`Radiohead` acceptance case and keeps `kitten`/`sitting` at 3.
