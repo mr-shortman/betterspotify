@@ -1,6 +1,6 @@
 # 054 Spotify matcher: search YouTube for every pending track
 
-Status: in review
+Status: done
 Depends on: 050, 051, 053
 Milestone: M4
 
@@ -114,4 +114,6 @@ Deviations: none. Open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 505 passed (1 deselected), frontend 278 passed, ruff/mypy/typecheck/build green
+- No findings. All acceptance criteria are met and verified by tests: sorting/selection/preselecting, events addressed to the owner, search order (import id then position), known-match skip and deleted-track fallback, search error isolation, link candidate retention and selection, API wake on both create endpoints, and matcher lifecycle in `main.py`. Diff stays within the named files and matches SPEC §3.6, §8 and appendices A/B.
