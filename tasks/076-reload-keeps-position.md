@@ -1,6 +1,6 @@
 # 076 Keep the exact playback position through a page reload
 
-Status: open
+Status: done
 Depends on: –
 Milestone: M6
 
@@ -26,11 +26,11 @@ flush the exact position on `pagehide`/`visibilitychange` (hidden) and restore i
 
 ## Acceptance criteria
 
-- [ ] `pagehide` (and `visibilitychange` to hidden) writes the current `positionMs` to localStorage immediately
+- [x] `pagehide` (and `visibilitychange` to hidden) writes the current `positionMs` to localStorage immediately
       (test: set `positionMs`, dispatch `pagehide`, `readLocal` returns that position).
-- [ ] The restored state keeps `isPlaying === false` (no auto-play).
-- [ ] The 5 s throttle still applies to normal position writes (no regression to the existing throttle test).
-- [ ] `scripts/check.sh` green
+- [x] The restored state keeps `isPlaying === false` (no auto-play).
+- [x] The 5 s throttle still applies to normal position writes (no regression to the existing throttle test).
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -47,6 +47,37 @@ scripts/check.sh
 
 (written by the implementer)
 
+### Changed files
+
+- `frontend/src/player/persistence.ts`: `usePlayerPersistence` now registers a `pagehide` listener and a
+  `visibilitychange` listener (fires only when `document.visibilityState === "hidden"`) that call `writeLocal`
+  immediately with the current `toPlayerState(...)` and a fresh `updated_at`, bypassing the 5 s throttle; both are
+  removed on cleanup. The flush skips an empty queue so a stale local copy is never overwritten with nothing.
+- `frontend/src/player/persistence.test.tsx`: three new tests — `pagehide` flush, `visibilitychange` (hidden) flush,
+  and a reload round-trip (flush, unmount, `resetPlayer`, `restorePlayerState` → exact position, paused).
+
+### Check commands
+
+- `scripts/check.sh`: green — backend 555 passed / 1 deselected, mypy and ruff clean, frontend typecheck, 430 tests
+  passed, build ok.
+
+### Acceptance criteria
+
+- `pagehide`/`visibilitychange`-hidden writes the position immediately: met — new tests dispatch the events right
+  after a throttled `setPosition` and `readLocal` returns the flushed position.
+- Restored state keeps `isPlaying === false`: met — `applyRestoredState` is unchanged and the round-trip test
+  asserts `isPlaying === false` after restore (also covered by the existing restore tests).
+- 5 s throttle unchanged: met — the existing "writes the position to localStorage at most every 5 s" test still
+  passes; the flush listeners do not alter the throttled subscription path.
+- `scripts/check.sh` green: met (see above).
+
+### Deviations and open questions
+
+- None. The flush also refreshes `lastLocalWrite` so a throttled position write right after the flush is not
+  duplicated within the 5 s window.
+
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 555 passed / 1 deselected, frontend 430 passed, build ok
+No findings. All acceptance criteria are met and covered by tests: `pagehide` and `visibilitychange` (hidden) flush the exact position past the 5 s throttle, restore stays paused, the existing throttle test still passes, and the diff stays within the named files without new dependencies.

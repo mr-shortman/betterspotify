@@ -198,10 +198,25 @@ export function usePlayerPersistence(userId: number | null): void {
       if (usePlayer.getState().isPlaying) void push();
     }, SERVER_PUSH_MS);
 
+    // A page reload destroys the audio element; flush the exact position past the 5 s throttle.
+    const flushLocal = (): void => {
+      const state = usePlayer.getState();
+      if (state.queue.length === 0) return; // nothing worth persisting
+      lastLocalWrite = Date.now();
+      writeLocal(userId, { state: toPlayerState(state), updated_at: new Date().toISOString() });
+    };
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === "hidden") flushLocal();
+    };
+    window.addEventListener("pagehide", flushLocal);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
     return () => {
       unsubscribe();
       clearInterval(interval);
       if (debounceTimer !== null) clearTimeout(debounceTimer);
+      window.removeEventListener("pagehide", flushLocal);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [userId]);
 }
