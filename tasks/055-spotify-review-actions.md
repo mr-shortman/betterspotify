@@ -1,6 +1,6 @@
 # 055 Spotify review: pick a candidate, search again, paste a YouTube link
 
-Status: in review
+Status: done
 Depends on: 054
 Milestone: M4
 
@@ -97,4 +97,6 @@ Deviations and open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 514 passed (1 deselected), frontend 278 passed, ruff/mypy/typecheck/build green
+- No findings. All acceptance criteria are met and verified by tests: candidate selection and `not_a_candidate`, search with own query and known-match shortcut, search error handling with candidates retained, link candidate addition/selection and URL/error validation, retention of link candidate and selection across later searches, ownership and imported-import guards on all three endpoints, and searching-to-review transition with event publication. Diff stays within the named files and matches SPEC §3.6 and appendices A/B/C; the event helper was moved into `spotify_import.py` and reused by the matcher.
