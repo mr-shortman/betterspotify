@@ -278,7 +278,70 @@ export interface AdminStats {
   jobs_active: number;
 }
 
+export type SpotifyImportStatus = "searching" | "review" | "imported";
+export type SpotifySearchStatus = "pending" | "done" | "failed";
+export type SpotifyCandidateSource = "search" | "known" | "link";
+
+export interface ScoreBreakdown {
+  title: number;
+  artist: number;
+  duration: number;
+  channel: number;
+  penalty: number;
+}
+
+export interface SpotifyCandidate {
+  youtube_id: string;
+  title: string;
+  channel: string;
+  duration_s: number | null;
+  thumbnail_url: string | null;
+  source: SpotifyCandidateSource;
+  score: number;
+  breakdown: ScoreBreakdown;
+  penalty_words: string[];
+  existing_track_id: number | null;
+}
+
+export interface SpotifyImportTrack {
+  id: number;
+  position: number;
+  spotify_track_id: string | null;
+  title: string;
+  artists: string[];
+  album: string | null;
+  year: number | null;
+  duration_ms: number | null;
+  search_status: SpotifySearchStatus;
+  error_code: string | null;
+  query: string | null;
+  candidates: SpotifyCandidate[];
+  selected_youtube_id: string | null;
+}
+
+export interface SpotifyImport {
+  id: number;
+  source: "link" | "csv";
+  url: string;
+  name: string;
+  spotify_playlist_id: string | null;
+  cover_url: string | null;
+  status: SpotifyImportStatus;
+  total: number;
+  searched: number;
+  truncated: boolean;
+  job_id: number | null;
+  playlist_id: number | null;
+  created_at: string;
+}
+
+export interface SpotifyImportDetail extends SpotifyImport {
+  tracks: SpotifyImportTrack[];
+}
+
 export type ServerEvent =
   | { type: "job"; data: Job }
   | { type: "job_item"; data: { job_id: number; item: JobItem } }
-  | { type: "track"; data: { id: number; youtube_id: string; status: TrackStatus | "deleted" } };
+  | { type: "track"; data: { id: number; youtube_id: string; status: TrackStatus | "deleted" } }
+  | { type: "spotify_import"; data: SpotifyImport }
+  | { type: "spotify_import_track"; data: { import_id: number; track: SpotifyImportTrack } };
