@@ -8,10 +8,11 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from betterspotify.catalog import get_or_create_album, get_or_create_artist, reindex_tracks
 from betterspotify.downloader import Downloader, DownloadError, VideoInfo
 from betterspotify.errors import AppError
 from betterspotify.events import Event, EventPublisher
-from betterspotify.importer import PreviewCache, get_video_info
+from betterspotify.importer import PreviewCache, get_video_info, refresh_job
 from betterspotify.matching import (
     AUTO_SELECT_SCORE,
     KNOWN_SCORE,
@@ -20,6 +21,9 @@ from betterspotify.matching import (
     score_candidate,
 )
 from betterspotify.models import (
+    ImportJob,
+    ImportJobItem,
+    Playlist,
     SpotifyImport,
     SpotifyImportTrack,
     SpotifyTrackMatch,
@@ -27,6 +31,7 @@ from betterspotify.models import (
     User,
     utcnow,
 )
+from betterspotify.playlists import add_tracks
 from betterspotify.schemas import ApiModel, UtcDateTime
 from betterspotify.spotify import SpotifyError, SpotifyPlaylist
 from betterspotify.youtube_url import UrlError, parse_youtube_url
@@ -397,3 +402,135 @@ class SpotifyTrackSelectRequest(BaseModel):
 
 class SpotifyTrackSearchRequest(BaseModel):
     query: str | None = None
+
+
+def _selected_candidate(row: SpotifyImportTrack) -> dict[str, Any]:
+    for candidate in row.candidates:
+        if candidate.get("youtube_id") == row.selected_youtube_id:
+            return candidate
+    raise AppError(400, "nothing_selected", "No candidate is selected for this track")
+
+
+def _tracks_by_youtube_id(db: Session, youtube_ids: Sequence[str]) -> dict[str, Track]:
+    unique = list(dict.fromkeys(youtube_ids))
+    if not unique:
+        return {}
+    tracks = db.scalars(select(Track).where(Track.youtube_id.in_(unique))).all()
+    return {track.youtube_id: track for track in tracks}
+
+
+def _upsert_match(db: Session, spotify_track_id: str, youtube_id: str) -> None:
+    match = db.get(SpotifyTrackMatch, spotify_track_id)
+    if match is None:
+        db.add(
+            SpotifyTrackMatch(spotify_track_id=spotify_track_id, youtube_id=youtube_id, updated_at=utcnow())
+        )
+        db.flush()
+    else:
+        match.youtube_id = youtube_id
+        match.updated_at = utcnow()
+
+
+def confirm_spotify_import(db: Session, user: User, imp: SpotifyImport) -> tuple[ImportJob, list[Track]]:
+    """Turn a reviewed Spotify import into a new private playlist and one import job (SPEC §3.6, appendix B):
+    one item per selected track in Spotify order; known library tracks are reused, failed ones reset and new
+    ones created as pending tracks with Spotify metadata. Confirmed picks with a Spotify id are remembered.
+    Commits; returns the job and the tracks that were created or reset (for track events)."""
+    if imp.status == "imported":
+        raise AppError(409, "spotify_import_done", "Spotify import was already imported")
+    if imp.status == "searching":
+        raise AppError(409, "spotify_import_not_ready", "The search is still running")
+    selected_rows = [
+        row
+        for row in sorted(imp.tracks, key=lambda item: item.position)
+        if row.selected_youtube_id is not None
+    ]
+    if not selected_rows:
+        raise AppError(400, "nothing_selected", "No track has a selected candidate")
+
+    now = utcnow()
+    playlist = Playlist(
+        owner_id=user.id,
+        name=imp.name[:100] or "Spotify playlist",
+        visibility="private",
+        source_spotify_playlist_id=imp.spotify_playlist_id,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(playlist)
+    db.flush()
+    job = ImportJob(
+        user_id=user.id,
+        url=imp.url,
+        type="playlist",
+        title=imp.name,
+        status="queued",
+        playlist_id=playlist.id,
+        created_at=utcnow(),
+    )
+    db.add(job)
+    db.flush()
+
+    existing = _tracks_by_youtube_id(
+        db, [row.selected_youtube_id for row in selected_rows if row.selected_youtube_id is not None]
+    )
+    created_or_reset: list[Track] = []
+    playlist_track_ids: list[int] = []
+    for item_position, row in enumerate(selected_rows):
+        youtube_id = row.selected_youtube_id
+        assert youtube_id is not None
+        candidate = _selected_candidate(row)
+        track = existing.get(youtube_id)
+        if track is None:
+            artist = get_or_create_artist(db, row.artists[0])
+            album = get_or_create_album(db, artist, row.album, row.year) if row.album else None
+            duration_s = round(row.duration_ms / 1000) if row.duration_ms else candidate["duration_s"]
+            track = Track(
+                youtube_id=youtube_id,
+                title=row.title,
+                artist=artist,
+                album=album,
+                year=row.year,
+                duration_s=duration_s,
+                status="pending",
+                needs_metadata=False,
+                source_title=candidate["title"],
+                source_channel=candidate["channel"],
+                added_by=user.id,
+                added_at=utcnow(),
+            )
+            db.add(track)
+            db.flush()
+            created_or_reset.append(track)
+            item_status = "queued"
+        elif track.status == "failed":
+            track.status = "pending"
+            track.error_code = None
+            track.error = None
+            created_or_reset.append(track)
+            item_status = "queued"
+        else:
+            item_status = "reused"
+        existing[youtube_id] = track
+        playlist_track_ids.append(track.id)
+        db.add(
+            ImportJobItem(
+                job_id=job.id,
+                position=item_position,
+                youtube_id=youtube_id,
+                title=row.title,
+                track_id=track.id,
+                status=item_status,
+            )
+        )
+        if row.spotify_track_id is not None:
+            _upsert_match(db, row.spotify_track_id, youtube_id)
+    db.flush()
+    add_tracks(db, playlist, playlist_track_ids, user)
+    refresh_job(job)
+    reindex_tracks(db, [track.id for track in created_or_reset])
+    imp.status = "imported"
+    imp.job_id = job.id
+    imp.playlist_id = playlist.id
+    db.commit()
+    return job, created_or_reset

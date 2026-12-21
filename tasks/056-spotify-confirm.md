@@ -1,6 +1,6 @@
 # 056 Spotify review: confirm → playlist and import job
 
-Status: open
+Status: done
 Depends on: 055
 Milestone: M4
 
@@ -49,22 +49,22 @@ metadata and downloaded by the worker. Confirmed picks are remembered for later 
 
 ## Acceptance criteria
 
-- [ ] An import in `review` with 4 rows: row 0 selects a new video, row 1 a video that is a `ready` library track,
+- [x] An import in `review` with 4 rows: row 0 selects a new video, row 1 a video that is a `ready` library track,
       row 2 nothing, row 3 a video of a `failed` library track → 201; job `type: "playlist"`, `url` = the import's url,
       `title` = import name, items at positions 0–2 with statuses `queued`, `reused`, `queued`; a new private playlist
       named like the import with `source_spotify_playlist_id` set, entries in that order (3 tracks); the import is
       `imported` with `job_id` and `playlist_id`
-- [ ] The new track has title, artist, album and year from the Spotify row, `needs_metadata` false, `source_title` /
+- [x] The new track has title, artist, album and year from the Spotify row, `needs_metadata` false, `source_title` /
       `source_channel` from the candidate; it is findable by title through FTS search
-- [ ] After `worker.run_until_idle()` (fake downloader) the job is `done` and the new track keeps its Spotify title
+- [x] After `worker.run_until_idle()` (fake downloader) the job is `done` and the new track keeps its Spotify title
       (the full-info metadata heuristic did not overwrite it)
-- [ ] Two rows selecting the same video → items `queued` and `reused`, the playlist contains the track once
-- [ ] `spotify_track_matches` holds one row per confirmed Spotify track id; confirming another import that picks a
+- [x] Two rows selecting the same video → items `queued` and `reused`, the playlist contains the track once
+- [x] `spotify_track_matches` holds one row per confirmed Spotify track id; confirming another import that picks a
       different video for the same id overwrites it
-- [ ] Confirm on a `searching` import → 409 `spotify_import_not_ready`; a second confirm → 409 `spotify_import_done`;
+- [x] Confirm on a `searching` import → 409 `spotify_import_not_ready`; a second confirm → 409 `spotify_import_done`;
       no selection at all → 400 `nothing_selected` and no playlist/job created; another user's import → 404
-- [ ] Events: `job`, `track` per created/reset track, `spotify_import`; the worker is woken
-- [ ] `scripts/check.sh` green
+- [x] Events: `job`, `track` per created/reset track, `spotify_import`; the worker is woken
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -82,6 +82,28 @@ scripts/check.sh
 
 (written by the implementer)
 
+- `backend/src/betterspotify/spotify_import.py`: added `confirm_spotify_import` (validation, new private playlist, playlist job with selected rows in position order, track reuse/reset/creation with Spotify metadata, playlist entries, job/item refresh, FTS reindex, match upsert, import status/job/playlist links) plus local helpers.
+- `backend/src/betterspotify/api/spotify_imports.py`: added `POST /api/spotify-imports/{import_id}/confirm` returning `JobDetailOut` (201), publishing `job`, `track` events for created/reset tracks and `spotify_import`, and waking the worker.
+- `backend/tests/test_spotify_confirm.py`: new tests for confirm results, Spotify metadata and FTS, worker completion retaining Spotify title, duplicate picks, remembered match upsert/overwrite, error cases and permissions, events and worker wake.
+
+Check commands:
+- `scripts/check.sh`: green, backend 522 passed (1 deselected), frontend 278 passed, build green.
+
+Acceptance criteria:
+- [x] An import in `review` with 4 rows: row 0 selects a new video, row 1 a video that is a `ready` library track, row 2 nothing, row 3 a video of a `failed` library track → 201; job `type: "playlist"`, `url` = the import's url, `title` = import name, items at positions 0–2 with statuses `queued`, `reused`, `queued`; a new private playlist named like the import with `source_spotify_playlist_id` set, entries in that order (3 tracks); the import is `imported` with `job_id` and `playlist_id` — met in `test_confirm_creates_playlist_job_and_items`.
+- [x] The new track has title, artist, album and year from the Spotify row, `needs_metadata` false, `source_title` / `source_channel` from the candidate; it is findable by title through FTS search — met in `test_confirm_new_track_takes_spotify_metadata_and_is_searchable`.
+- [x] After `worker.run_until_idle()` (fake downloader) the job is `done` and the new track keeps its Spotify title (the full-info metadata heuristic did not overwrite it) — met in `test_confirm_worker_completes_job_and_keeps_spotify_title`.
+- [x] Two rows selecting the same video → items `queued` and `reused`, the playlist contains the track once — met in `test_confirm_same_video_twice_is_reused_and_added_once`.
+- [x] `spotify_track_matches` holds one row per confirmed Spotify track id; confirming another import that picks a different video for the same id overwrites it — met in `test_confirm_remembers_matches_and_later_pick_overwrites`.
+- [x] Confirm on a `searching` import → 409 `spotify_import_not_ready`; a second confirm → 409 `spotify_import_done`; no selection at all → 400 `nothing_selected` and no playlist/job created; another user's import → 404 — met in `test_confirm_state_and_selection_errors` and `test_confirm_other_users_import_is_not_found`.
+- [x] Events: `job`, `track` per created/reset track, `spotify_import`; the worker is woken — met in `test_confirm_publishes_events_and_wakes_worker`.
+- [x] `scripts/check.sh` green — met.
+
+Deviations from the task and open questions: none.
+
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 522 passed (1 deselected), frontend 278 passed, build green
+
+No findings. All acceptance criteria are met and covered by meaningful tests; the implementation follows SPEC §3.6, appendix A/B/C and the task's check order.
