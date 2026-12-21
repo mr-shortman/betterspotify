@@ -1,6 +1,6 @@
 # 057 Replace the YouTube source of a track
 
-Status: in review
+Status: done
 Depends on: 052
 Milestone: M4
 
@@ -100,4 +100,7 @@ Deviations/open questions: none.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 531 passed (1 deselected), frontend 278 passed, typecheck and build green
+
+No findings. Acceptance criteria met and covered by tests in `backend/tests/test_track_source.py`; check order, transaction, cleanup, job/event behavior and error codes match §3.7 and appendices B/C.
