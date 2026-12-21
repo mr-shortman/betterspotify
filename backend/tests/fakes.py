@@ -46,6 +46,7 @@ class FakeDownloader:
         self.delay_s = delay_s
         self.videos: dict[str, VideoInfo | DownloadError] = {}
         self.playlists: dict[str, PlaylistInfo | DownloadError] = {}
+        self.searches: dict[str, list[VideoInfo] | DownloadError] = {}
         self.download_errors: dict[str, list[DownloadError]] = {}
         self.audio_codec: dict[str, str] = {}
         self.no_thumbnail: set[str] = set()
@@ -71,6 +72,15 @@ class FakeDownloader:
         if entry is None:
             raise DownloadError("video_unavailable", f"Unknown playlist {playlist_id}")
         return entry
+
+    def search(self, query: str, limit: int = 8) -> list[VideoInfo]:
+        self._record("search", query)
+        entry = self.searches.get(query)
+        if isinstance(entry, DownloadError):
+            raise entry
+        if entry is None:
+            return []
+        return entry[:limit]
 
     def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
         self._record("download", video_id)

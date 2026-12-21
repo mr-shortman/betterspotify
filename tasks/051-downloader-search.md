@@ -1,6 +1,6 @@
 # 051 Downloader: YouTube search for the Spotify matcher
 
-Status: open
+Status: done
 Depends on: 049
 Milestone: M4
 
@@ -47,15 +47,15 @@ request), paced by `SEARCH_PAUSE_S`. The fake downloader supports it for tests.
 
 ## Acceptance criteria
 
-- [ ] `YtDlpDownloader.search("Duran Duran - Hungry Like the Wolf", 8)` calls yt-dlp with the URL
+- [x] `YtDlpDownloader.search("Duran Duran - Hungry Like the Wolf", 8)` calls yt-dlp with the URL
       `ytsearch8:Duran Duran - Hungry Like the Wolf` and options with `extract_flat == "in_playlist"`, without `format`
-- [ ] Entries: a valid one, one with `live_status: "is_live"`, one with id `UCxxxx` (channel), one without id → only
+- [x] Entries: a valid one, one with `live_status: "is_live"`, one with id `UCxxxx` (channel), one without id → only
       the valid one is returned, with title, channel, duration and the last thumbnail URL
-- [ ] `uploader` is used when `channel` is missing
-- [ ] A yt-dlp error containing `"confirm you’re not a bot"` raises `DownloadError("bot_detected", …)`
-- [ ] With `search_pause_s = 5` and a fake clock/sleep, two searches sleep once between them (the pacer is used)
-- [ ] `FakeDownloader.search` returns stored results limited to `limit` and records the call
-- [ ] `scripts/check.sh` green
+- [x] `uploader` is used when `channel` is missing
+- [x] A yt-dlp error containing `"confirm you’re not a bot"` raises `DownloadError("bot_detected", …)`
+- [x] With `search_pause_s = 5` and a fake clock/sleep, two searches sleep once between them (the pacer is used)
+- [x] `FakeDownloader.search` returns stored results limited to `limit` and records the call
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -71,8 +71,23 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `backend/src/betterspotify/config.py`: added `search_pause_s: float = 3` (`SEARCH_PAUSE_S`).
+- `backend/src/betterspotify/downloader.py`: added `Downloader.search`, `YtDlpDownloader.search` with its own
+  `_search_pacer`, `build_options(search=True)` (`extract_flat: "in_playlist"`, no download options), entry filtering
+  (video id, live status) and field mapping (channel/uploader, optional duration, last thumbnail with a URL).
+- `backend/tests/fakes.py`: extended `FakeDownloader` with `searches`, `search()` recording the call, raising stored
+  errors, limiting results and returning `[]` for unknown queries. This was required because the `Downloader` protocol
+  gained a method and every fake must implement it.
+- `backend/tests/test_downloader.py`: tests for search URL/options, entry filtering and mapping, uploader fallback,
+  `bot_detected`, search pacer, and `FakeDownloader.search`.
+
+Checks:
+- `scripts/check.sh`: green, backend 481 passed (1 deselected network), frontend 278 passed.
+
+Acceptance criteria: all met (checked above); no deviations or open questions.
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green, backend 481 passed (1 deselected network), frontend 278 passed
+No findings. All acceptance criteria met and covered by tests.
