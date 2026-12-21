@@ -34,6 +34,9 @@ VISIBILITIES = ("private", "shared", "collaborative")
 JOB_TYPES = ("video", "playlist")
 JOB_STATUSES = ("queued", "running", "done", "failed")
 ITEM_STATUSES = ("queued", "downloading", "processing", "done", "reused", "failed", "skipped")
+SPOTIFY_SOURCES = ("link", "csv")
+SPOTIFY_IMPORT_STATUSES = ("searching", "review", "imported")
+SEARCH_STATUSES = ("pending", "done", "failed")
 
 
 def _in_check(column: str, values: tuple[str, ...], name: str) -> CheckConstraint:
@@ -154,6 +157,7 @@ class Playlist(Base):
     visibility: Mapped[str] = mapped_column(String, default="private", server_default=text("'private'"))
     cover_path: Mapped[str | None] = mapped_column(String)
     source_youtube_playlist_id: Mapped[str | None] = mapped_column(String)
+    source_spotify_playlist_id: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
@@ -257,6 +261,67 @@ class ImportJobItem(Base):
     error: Mapped[str | None] = mapped_column(String)
 
     track: Mapped[Track | None] = relationship()
+
+
+class SpotifyImport(Base):
+    __tablename__ = "spotify_imports"
+    __table_args__ = (
+        Index("ix_spotify_imports_user_id", "user_id"),
+        _in_check("source", SPOTIFY_SOURCES, "ck_spotify_imports_source"),
+        _in_check("status", SPOTIFY_IMPORT_STATUSES, "ck_spotify_imports_status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    source: Mapped[str] = mapped_column(String)
+    url: Mapped[str] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String(100))
+    spotify_playlist_id: Mapped[str | None] = mapped_column(String)
+    cover_url: Mapped[str | None] = mapped_column(String)
+    status: Mapped[str] = mapped_column(String)
+    total: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    searched: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    truncated: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("import_jobs.id", ondelete="SET NULL"))
+    playlist_id: Mapped[int | None] = mapped_column(ForeignKey("playlists.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+    user: Mapped[User] = relationship()
+    tracks: Mapped[list[SpotifyImportTrack]] = relationship(
+        order_by="SpotifyImportTrack.position", cascade="all, delete-orphan"
+    )
+
+
+class SpotifyImportTrack(Base):
+    __tablename__ = "spotify_import_tracks"
+    __table_args__ = (
+        Index("ix_spotify_import_tracks_import_position", "import_id", "position"),
+        Index("ix_spotify_import_tracks_search_status", "search_status"),
+        _in_check("search_status", SEARCH_STATUSES, "ck_spotify_import_tracks_search_status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    import_id: Mapped[int] = mapped_column(ForeignKey("spotify_imports.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer)
+    spotify_track_id: Mapped[str | None] = mapped_column(String)
+    title: Mapped[str] = mapped_column(String)
+    artists: Mapped[list[str]] = mapped_column(JSON)
+    album: Mapped[str | None] = mapped_column(String)
+    year: Mapped[int | None] = mapped_column(Integer)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    search_status: Mapped[str] = mapped_column(String, default="pending", server_default=text("'pending'"))
+    error_code: Mapped[str | None] = mapped_column(String)
+    query: Mapped[str | None] = mapped_column(String)
+    candidates: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=text("'[]'"))
+    selected_youtube_id: Mapped[str | None] = mapped_column(String)
+
+
+class SpotifyTrackMatch(Base):
+    __tablename__ = "spotify_track_matches"
+
+    spotify_track_id: Mapped[str] = mapped_column(String, primary_key=True)
+    youtube_id: Mapped[str] = mapped_column(String)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class ServerState(Base):
