@@ -56,6 +56,7 @@ async def _read_csv(file: UploadFile) -> bytes:
 @router.post("", response_model=SpotifyImportDetailOut, status_code=201)
 def create_spotify_import_from_link(
     body: SpotifyImportLinkRequest,
+    request: Request,
     db: Session = Depends(get_db),
     client: SpotifyClient = Depends(get_spotify_client),
     user: User = Depends(current_user),
@@ -75,11 +76,13 @@ def create_spotify_import_from_link(
         source="link",
         url=canonical_playlist_url(playlist_id),
     )
+    request.app.state.matcher.wake()
     return import_detail_out(db, imp)
 
 
 @router.post("/csv", response_model=SpotifyImportDetailOut, status_code=201)
 async def create_spotify_import_from_csv(
+    request: Request,
     file: UploadFile = File(...),
     name: str | None = Form(None),
     db: Session = Depends(get_db),
@@ -94,6 +97,7 @@ async def create_spotify_import_from_csv(
     except SpotifyError as exc:
         raise spotify_app_error(exc) from exc
     imp = create_spotify_import(db, user, playlist, source="csv", url=filename)
+    request.app.state.matcher.wake()
     return import_detail_out(db, imp)
 
 

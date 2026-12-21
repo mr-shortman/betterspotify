@@ -1,6 +1,6 @@
 # 054 Spotify matcher: search YouTube for every pending track
 
-Status: open
+Status: in review
 Depends on: 050, 051, 053
 Milestone: M4
 
@@ -61,21 +61,21 @@ as server events.
 
 ## Acceptance criteria
 
-- [ ] An import with 2 tracks (`"Hungry Like the Wolf - 2009 Remaster"` / `Duran Duran` / 220626 ms and
+- [x] An import with 2 tracks (`"Hungry Like the Wolf - 2009 Remaster"` / `Duran Duran` / 220626 ms and
       `"Unknown Song"` / `Nobody`) where the fake search for `"Duran Duran - Hungry Like the Wolf"` returns the Topic
       video (100 points, see task 050) and a live video, and the search for `"Nobody - Unknown Song"` returns one video
       scoring < 60 → after `run_until_idle`: track 1 has both candidates sorted by score with the Topic one selected and
       `query` set; track 2 has its candidate but `selected_youtube_id` null; import `status: "review"`, `searched: 2`
-- [ ] Events: one `spotify_import_track` and one `spotify_import` per searched track, addressed to the owner
-- [ ] Search order: tracks of the older import first, then by position
-- [ ] A `SpotifyTrackMatch("39lSeqnyjZJejRuaREfyLL" → "abcdefghijk")` with a library track `abcdefghijk` → no search
+- [x] Events: one `spotify_import_track` and one `spotify_import` per searched track, addressed to the owner
+- [x] Search order: tracks of the older import first, then by position
+- [x] A `SpotifyTrackMatch("39lSeqnyjZJejRuaREfyLL" → "abcdefghijk")` with a library track `abcdefghijk` → no search
       call, one candidate with `source: "known"`, `score: 100`, selected; if the library track was deleted, a normal
       search runs
-- [ ] A search raising `DownloadError("bot_detected", …)` → that track `failed` with `error_code: "bot_detected"`, the
+- [x] A search raising `DownloadError("bot_detected", …)` → that track `failed` with `error_code: "bot_detected"`, the
       next track is still searched, the import still reaches `review`
-- [ ] `search_candidates` with an existing `link` candidate that is selected keeps both the candidate and the selection
-- [ ] Creating an import via the API wakes the matcher (check with a fake matcher or by calling `run_until_idle`)
-- [ ] `scripts/check.sh` green
+- [x] `search_candidates` with an existing `link` candidate that is selected keeps both the candidate and the selection
+- [x] Creating an import via the API wakes the matcher (check with a fake matcher or by calling `run_until_idle`)
+- [x] `scripts/check.sh` green
 
 ## Check commands
 
@@ -91,7 +91,26 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `backend/src/betterspotify/spotify_import.py`: added `candidate_dict`, the known-match helper and `search_candidates` (known match, default/explicit query, scored sorted candidates, link candidate retention, selection rules, search error state).
+- `backend/src/betterspotify/spotify_matcher.py`: new `SpotifyMatcher` with `next_pending`, `search_one`, `run`, `run_until_idle`, `wake`, publishing `spotify_import_track` and `spotify_import` events and marking unexpected failures `unknown_error`.
+- `backend/src/betterspotify/main.py`: created `app.state.matcher` and started/cancelled its task in the lifespan with `run_background_tasks`.
+- `backend/src/betterspotify/api/spotify_imports.py`: both creation endpoints call `matcher.wake()` after creating the import.
+- `backend/tests/test_spotify_matcher.py`: new tests covering all acceptance criteria plus unexpected matcher errors and the production run loop wake path.
+
+Checks:
+- `scripts/check.sh`: green, backend 505 passed (1 deselected), frontend 278 passed, ruff/mypy/typecheck/build green.
+
+Acceptance criteria:
+- [x] 2-track import searches both tracks, sorts Topic (100) before live, selects Topic with query set; unknown track has one candidate below 60, nothing selected; import ends `review` with `searched: 2`.
+- [x] Two `spotify_import_track` and two `spotify_import` events are published, one pair per searched track, all with the owner's `user_id`.
+- [x] Older import's tracks are searched before the newer import, in position order.
+- [x] Known match skips searching and yields one `known` candidate with score 100 selected; after deleting the library track the same Spotify id runs a normal search.
+- [x] `DownloadError("bot_detected", ...)` marks that track `failed` with `error_code: "bot_detected"`, the next track is still searched and the import reaches `review`.
+- [x] Existing selected link candidate is kept (search result with the same id dropped in its favour) and remains selected after searching.
+- [x] Creating link and CSV imports via the API wakes the matcher; the run loop wake path is also tested.
+- [x] `scripts/check.sh` green.
+
+Deviations: none. Open questions: none.
 
 ## Review
 

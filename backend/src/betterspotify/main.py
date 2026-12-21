@@ -27,6 +27,7 @@ from betterspotify.migrate import upgrade_to_head
 from betterspotify.ratelimit import RateLimiter
 from betterspotify.scheduler import Scheduler
 from betterspotify.spotify import WebPlayerSpotifyClient
+from betterspotify.spotify_matcher import SpotifyMatcher
 from betterspotify.worker import Worker
 from betterspotify.ytdlp_admin import RestartController
 
@@ -73,16 +74,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         for directory in (settings.audio_dir, settings.covers_dir, settings.backups_dir):
             directory.mkdir(parents=True, exist_ok=True)
         worker_task: asyncio.Task[None] | None = None
+        matcher_task: asyncio.Task[None] | None = None
         scheduler_task: asyncio.Task[None] | None = None
         if settings.run_background_tasks:
             worker: Worker = app.state.worker
             worker_task = asyncio.create_task(worker.run())
+            matcher_task = asyncio.create_task(app.state.matcher.run())
             scheduler_task = asyncio.create_task(app.state.scheduler.run())
         yield
         if worker_task is not None:
             worker_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await worker_task
+        if matcher_task is not None:
+            matcher_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await matcher_task
         if scheduler_task is not None:
             scheduler_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -107,6 +114,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lambda: app.state.downloader,
         app.state.events,
         restart=app.state.restart,
+    )
+    app.state.matcher = SpotifyMatcher(
+        app.state.sessionmaker,
+        lambda: app.state.downloader,
+        app.state.events,
     )
 
     install_error_handlers(app)

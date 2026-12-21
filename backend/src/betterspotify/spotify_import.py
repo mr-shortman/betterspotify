@@ -2,16 +2,33 @@
 status bookkeeping and ownership. Matching, review and confirm live in later tasks."""
 
 from collections.abc import Sequence
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from betterspotify.downloader import Downloader, DownloadError, VideoInfo
 from betterspotify.errors import AppError
-from betterspotify.models import SpotifyImport, SpotifyImportTrack, Track, User, utcnow
+from betterspotify.matching import (
+    AUTO_SELECT_SCORE,
+    KNOWN_SCORE,
+    SEARCH_RESULTS,
+    default_query,
+    score_candidate,
+)
+from betterspotify.models import (
+    SpotifyImport,
+    SpotifyImportTrack,
+    SpotifyTrackMatch,
+    Track,
+    User,
+    utcnow,
+)
 from betterspotify.schemas import ApiModel, UtcDateTime
 from betterspotify.spotify import SpotifyError, SpotifyPlaylist
+
+CandidateSource = Literal["search", "known", "link"]
 
 _SPOTIFY_ERROR_STATUS: dict[str, int] = {
     "spotify_playlist_not_found": 404,
@@ -195,6 +212,106 @@ def import_detail_out(db: Session, imp: SpotifyImport) -> SpotifyImportDetailOut
     existing = _existing_track_ids(db, _candidate_ids(imp))
     tracks = [_track_out(row, existing) for row in sorted(imp.tracks, key=lambda item: item.position)]
     return SpotifyImportDetailOut(**import_out(imp).model_dump(), tracks=tracks)
+
+
+def candidate_dict(video: VideoInfo, row: SpotifyImportTrack, source: CandidateSource) -> dict[str, Any]:
+    breakdown = score_candidate(row.title, row.artists, row.album, row.duration_ms, video)
+    return {
+        "youtube_id": video.youtube_id,
+        "title": video.title,
+        "channel": video.channel,
+        "duration_s": video.duration_s,
+        "thumbnail_url": video.thumbnail_url,
+        "source": source,
+        "score": breakdown.total,
+        "breakdown": {
+            "title": breakdown.title,
+            "artist": breakdown.artist,
+            "duration": breakdown.duration,
+            "channel": breakdown.channel,
+            "penalty": breakdown.penalty,
+        },
+        "penalty_words": list(breakdown.penalty_words),
+    }
+
+
+def _known_candidate(db: Session, row: SpotifyImportTrack) -> dict[str, Any] | None:
+    if row.spotify_track_id is None:
+        return None
+    match = db.get(SpotifyTrackMatch, row.spotify_track_id)
+    if match is None:
+        return None
+    track = db.scalar(select(Track).where(Track.youtube_id == match.youtube_id))
+    if track is None:
+        return None
+    raw: dict[str, Any] = {
+        "id": track.youtube_id,
+        "title": track.source_title,
+        "channel": track.source_channel,
+    }
+    if track.duration_s is not None:
+        raw["duration"] = track.duration_s
+    video = VideoInfo(
+        youtube_id=track.youtube_id,
+        title=track.source_title,
+        channel=track.source_channel,
+        duration_s=track.duration_s,
+        thumbnail_url=None,
+        raw=raw,
+    )
+    candidate = candidate_dict(video, row, "known")
+    candidate["score"] = KNOWN_SCORE
+    return candidate
+
+
+def search_candidates(
+    db: Session,
+    downloader: Downloader,
+    row: SpotifyImportTrack,
+    query: str | None,
+) -> None:
+    """Search YouTube for one Spotify import track and update `row` without committing
+    (SPEC §3.6): known matches skip the search, otherwise the candidates are scored and sorted."""
+    if query is None:
+        known = _known_candidate(db, row)
+        if known is not None:
+            row.candidates = [known]
+            row.selected_youtube_id = known["youtube_id"]
+            row.search_status = "done"
+            row.error_code = None
+            row.query = None
+            return
+
+    stripped = query.strip() if query is not None else ""
+    q = stripped if stripped else default_query(row.title, row.artists)
+    try:
+        results = downloader.search(q, SEARCH_RESULTS)
+    except DownloadError as exc:
+        row.search_status = "failed"
+        row.error_code = exc.code
+        row.query = q
+        return
+    link_candidates = [item for item in row.candidates if item.get("source") == "link"]
+    link_ids = {item["youtube_id"] for item in link_candidates}
+    candidates = [
+        *link_candidates,
+        *(candidate_dict(video, row, "search") for video in results if video.youtube_id not in link_ids),
+    ]
+    candidates.sort(key=lambda item: item.get("score", 0), reverse=True)
+    row.candidates = candidates
+    row.query = q
+    row.search_status = "done"
+    row.error_code = None
+    selected = row.selected_youtube_id
+    keeps_link = any(
+        item.get("source") == "link" and item.get("youtube_id") == selected for item in candidates
+    )
+    if keeps_link:
+        row.selected_youtube_id = selected
+    elif candidates and candidates[0].get("score", 0) >= AUTO_SELECT_SCORE:
+        row.selected_youtube_id = candidates[0]["youtube_id"]
+    else:
+        row.selected_youtube_id = None
 
 
 class SpotifyImportLinkRequest(BaseModel):
