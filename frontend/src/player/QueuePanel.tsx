@@ -13,6 +13,7 @@ import {
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { defineMessages, useT } from "../i18n";
+import { restrictToVerticalAxis } from "../lib/dndModifiers";
 import type { Track } from "../lib/types";
 import { Cover } from "../tracks/Cover";
 import { IconButton } from "../ui/Button";
@@ -166,6 +167,7 @@ export function QueuePanel({ open, onClose }: QueuePanelProps) {
             <DndContext
               sensors={sensors}
               collisionDetection={closestCenter}
+              modifiers={[restrictToVerticalAxis]}
               onDragEnd={handleDragEnd}
             >
               <SortableContext
