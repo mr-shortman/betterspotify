@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { formatRelative } from "../lib/format";
 import { DownloadsSection } from "../offline/DownloadsSection";
 import type { Me, SessionInfo, Theme } from "../lib/types";
+import { InstallSection } from "./InstallSection";
 import { ShortcutSection } from "./ShortcutSection";
 import { Button } from "../ui/Button";
 import { describeUserAgent } from "./userAgent";
@@ -214,6 +215,8 @@ export function SettingsPage() {
       </section>
 
       <DownloadsSection />
+
+      <InstallSection />
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">{t("password")}</h2>

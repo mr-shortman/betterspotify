@@ -1,6 +1,6 @@
 # 084 PWA install button
 
-Status: open
+Status: in review
 Depends on: –
 Milestone: M6
 
@@ -27,10 +27,10 @@ such event — installation is manual via the share sheet. No new dependency is 
 
 ## Acceptance criteria
 
-- [ ] The hook captures `beforeinstallprompt` and calls `prompt()` on `install()` (fake event test).
-- [ ] `appinstalled` clears the prompt so the button hides.
-- [ ] When no prompt is available the section shows the iOS instructions (not a dead button).
-- [ ] Texts in both languages; `scripts/check.sh` green.
+- [x] The hook captures `beforeinstallprompt` and calls `prompt()` on `install()` (fake event test).
+- [x] `appinstalled` clears the prompt so the button hides.
+- [x] When no prompt is available the section shows the iOS instructions (not a dead button).
+- [x] Texts in both languages; `scripts/check.sh` green.
 
 ## Check commands
 
@@ -45,7 +45,13 @@ scripts/check.sh
 
 ## Report
 
-(written by the implementer)
+- `frontend/src/lib/installPrompt.ts` (new): captures `beforeinstallprompt` once at module level, prevents the default browser prompt, tracks the event via `useSyncExternalStore`, exposes `useInstallPrompt()` with `canInstall` and `install()`, and clears the prompt on `appinstalled` (also after `prompt()` consumes it).
+- `frontend/src/settings/InstallSection.tsx` (new): settings section with the Install button while a prompt is available, otherwise the "Add to Home Screen" instructions; English and German texts via `defineMessages`.
+- `frontend/src/settings/SettingsPage.tsx`: renders `<InstallSection />` next to `<DownloadsSection />`.
+- `frontend/src/settings/install.test.tsx` (new): tests hook capture and `prompt()`, `appinstalled` clearing, button click, fallback instructions and German texts.
+- `scripts/check.sh`: green, backend 555 passed (1 deselected), frontend 435 passed, typecheck and build green.
+- Acceptance criteria: all met (hook capture/prompt, `appinstalled` clears, fallback instructions without a prompt, both languages, check green).
+- Deviations: install clears its captured prompt after `prompt()` resolves (and on `appinstalled`) so a consumed prompt is not left as a dead button; no new dependencies.
 
 ## Review
 
