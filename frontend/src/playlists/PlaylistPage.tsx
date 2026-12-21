@@ -107,14 +107,14 @@ export function PlaylistPage() {
 
   if (detailQuery.isPending) {
     return (
-      <div className="p-6">
+      <div className="p-4 md:p-6">
         <Spinner />
       </div>
     );
   }
   if (detailQuery.isError || !detail) {
     return (
-      <div className="p-6">
+      <div className="p-4 md:p-6">
         <p className="text-sm text-red-400">{errorMessage(detailQuery.error, locale)}</p>
       </div>
     );
@@ -158,7 +158,7 @@ export function PlaylistPage() {
       : [];
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 p-4 md:p-6">
       <header className="flex flex-col gap-5 sm:flex-row sm:items-end">
         <PlaylistCover playlist={detail} size={200} />
         <div className="min-w-0 flex-1 space-y-2">

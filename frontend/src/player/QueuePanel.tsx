@@ -71,7 +71,7 @@ function SortableQueueRow({
         type="button"
         aria-label={reorderLabel}
         title={reorderHint}
-        className="cursor-grab rounded p-1 text-text-muted hover:text-text"
+        className="cursor-grab touch-none rounded p-1 text-text-muted hover:text-text"
         {...attributes}
         {...listeners}
       >
