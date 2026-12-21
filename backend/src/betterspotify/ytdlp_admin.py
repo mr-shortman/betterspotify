@@ -20,7 +20,8 @@ UPGRADE_TIMEOUT_S = 120
 # Reading the version from a fresh subprocess must not hang either.
 VERSION_TIMEOUT_S = 30
 
-_UPGRADE_COMMAND = ("uv", "pip", "install", "--python", sys.executable, "--upgrade", "yt-dlp")
+# The `default` extra pins the matching yt-dlp-ejs (YouTube challenge solver), so both upgrade together.
+_UPGRADE_COMMAND = ("uv", "pip", "install", "--python", sys.executable, "--upgrade", "yt-dlp[default]")
 
 
 class RestartController:

@@ -1,5 +1,7 @@
 """Tests for `betterspotify.downloader` and its fake (task 008, SPEC §3.3)."""
 
+import importlib.util
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from betterspotify.downloader import (
     TRANSIENT_CODES,
     Downloader,
     DownloadError,
+    DownloadPacer,
     PlaylistEntry,
     PlaylistInfo,
     YtDlpDownloader,
@@ -274,6 +277,62 @@ def test_build_options_download(tmp_path: Path) -> None:
     assert str(options["outtmpl"]).endswith("%(id)s.%(ext)s")
     assert options["writethumbnail"] is True
     assert len(options["progress_hooks"]) == 1
+
+
+def test_ytdlp_warnings_and_errors_are_logged(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.WARNING, logger="betterspotify.downloader")
+    with yt_dlp.YoutubeDL(_downloader(tmp_path / "data").build_options()) as ydl:
+        ydl.report_warning("challenge solving failed")
+        with pytest.raises(yt_dlp.utils.DownloadError):
+            ydl.report_error("no formats")
+    logged = [(record.levelno, record.getMessage()) for record in caplog.records]
+    assert (logging.WARNING, "challenge solving failed") in logged
+    assert any(level == logging.ERROR and "no formats" in message for level, message in logged)
+
+
+def test_challenge_solver_scripts_are_installed() -> None:
+    assert importlib.util.find_spec("yt_dlp_ejs") is not None
+
+
+def test_pacer_spaces_out_starts() -> None:
+    now = 100.0
+    sleeps: list[float] = []
+    pacer = DownloadPacer(10, clock=lambda: now, sleep=sleeps.append)
+    pacer.wait()
+    assert sleeps == []
+    pacer.wait()
+    pacer.wait()
+    assert len(sleeps) == 2
+    assert 10 <= sleeps[0] <= 15
+    assert 10 <= sleeps[1] - sleeps[0] <= 15
+    now = 200.0
+    pacer.wait()
+    assert len(sleeps) == 2
+
+
+def test_pacer_without_pause_never_sleeps() -> None:
+    sleeps: list[float] = []
+    pacer = DownloadPacer(0, clock=lambda: 100.0, sleep=sleeps.append)
+    pacer.wait()
+    pacer.wait()
+    assert sleeps == []
+
+
+def test_download_waits_for_the_pacer_before_calling_ytdlp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    downloader = _downloader(tmp_path / "data")
+
+    def fake_extract(url: str, options: object, *, download: bool = False) -> dict[str, object]:
+        calls.append("extract")
+        (tmp_path / "abc12345678.m4a").touch()
+        return {"id": "abc12345678", "title": "Fake Song"}
+
+    monkeypatch.setattr(downloader._pacer, "wait", lambda: calls.append("wait"))
+    monkeypatch.setattr(downloader, "_extract", fake_extract)
+    downloader.download("abc12345678", tmp_path, lambda value: None)
+    assert calls == ["wait", "extract"]
 
 
 def test_ytdlp_version() -> None:

@@ -2,6 +2,10 @@
 flat playlist metadata and the audio download with progress. yt-dlp errors become the download
 codes of SPEC appendix C. Tests use `tests.fakes.FakeDownloader` and never touch the network."""
 
+import logging
+import random
+import threading
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,6 +14,8 @@ from typing import Any, Protocol
 import yt_dlp
 
 from betterspotify.config import Settings
+
+logger = logging.getLogger(__name__)
 
 DOWNLOAD_ERROR_CODES: tuple[str, ...] = (
     "video_private",
@@ -202,11 +208,39 @@ def _find_audio(video_id: str, work_dir: Path, info: Mapping[str, Any]) -> Path:
     raise DownloadError("unknown_error", f"yt-dlp left no audio file for {video_id} in {work_dir}")
 
 
+class DownloadPacer:
+    """Spaces out download starts across all worker threads (SPEC §3.3): each start comes at least
+    `pause_s` after the previous one, plus up to 50 % random jitter. The first one never waits."""
+
+    def __init__(
+        self,
+        pause_s: float,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._pause_s = pause_s
+        self._clock = clock
+        self._sleep = sleep
+        self._lock = threading.Lock()
+        self._next_start = 0.0
+
+    def wait(self) -> None:
+        """Reserve the next free start and sleep until then. The lock is not held while sleeping."""
+        with self._lock:
+            now = self._clock()
+            start = max(now, self._next_start)
+            self._next_start = start + self._pause_s * random.uniform(1.0, 1.5)
+        if start > now:
+            self._sleep(start - now)
+
+
 class YtDlpDownloader:
     """The production `Downloader` (SPEC §3.3): yt-dlp as a library, never as a subprocess."""
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        self._pacer = DownloadPacer(settings.download_pause_s)
 
     def build_options(
         self,
@@ -217,8 +251,8 @@ class YtDlpDownloader:
     ) -> dict[str, Any]:
         """yt-dlp options for one call. `work_dir` selects the download options, `flat_playlist_limit`
         the playlist options; `cookiefile` is only set when the cookie file exists at call time
-        (SPEC §3.5)."""
-        options: dict[str, Any] = {"quiet": True, "no_warnings": True}
+        (SPEC §3.5). yt-dlp sends its warnings and errors to `logger` even with `no_warnings`."""
+        options: dict[str, Any] = {"quiet": True, "no_warnings": True, "logger": logger}
         if flat_playlist_limit is not None:
             options["extract_flat"] = "in_playlist"
             options["playlistend"] = flat_playlist_limit
@@ -266,6 +300,7 @@ class YtDlpDownloader:
     def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
         work_dir.mkdir(parents=True, exist_ok=True)
         url = f"https://www.youtube.com/watch?v={video_id}"
+        self._pacer.wait()
         info = self._extract(url, self.build_options(work_dir=work_dir, progress=progress), download=True)
         return DownloadResult(
             audio_path=_find_audio(video_id, work_dir, info),

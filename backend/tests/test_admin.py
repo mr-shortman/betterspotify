@@ -186,7 +186,7 @@ def test_upgrade_ytdlp_runs_expected_command_and_reports_versions() -> None:
     versions = iter(["2025.1.1", "2025.2.1"])
     result = upgrade_ytdlp(run=ok_run, version_fn=lambda: next(versions))
     assert result == UpgradeResult(old_version="2025.1.1", new_version="2025.2.1", changed=True)
-    assert commands == [["uv", "pip", "install", "--python", sys.executable, "--upgrade", "yt-dlp"]]
+    assert commands == [["uv", "pip", "install", "--python", sys.executable, "--upgrade", "yt-dlp[default]"]]
 
     same_commands: list[list[str]] = []
 

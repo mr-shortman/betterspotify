@@ -108,7 +108,9 @@ Paste link(s)
      same words in square brackets. Collapse whitespace.
   3. Fallback: channel name as artist (with a trailing ` - Topic` and `VEVO` suffix removed), video title as title.
   - No album → `album_id = NULL`.
-- **Parallelism:** 2 downloads at the same time by default (`MAX_PARALLEL_DOWNLOADS`).
+- **Parallelism:** 2 downloads at the same time by default (`MAX_PARALLEL_DOWNLOADS`). Download starts are at least 10 s
+  apart (`DOWNLOAD_PAUSE_S`, plus up to 50 % random jitter), across all jobs and retries. This keeps large playlists below
+  YouTube's limit for guests of about 300 videos per hour; a waiting item is already `downloading` with progress 0.
 - **Errors and retries:** the downloader maps yt-dlp/ffmpeg errors to codes (appendix C). Transient codes
   (`network_error`, `unknown_error`) are retried up to 3 attempts in total, waiting 10 s, then 60 s. Permanent codes
   (`video_private`, `age_restricted`, `geo_blocked`, `video_unavailable`, `members_only`, `live_stream`, `bot_detected`,
@@ -132,12 +134,14 @@ Only `ready` tracks are playable. All others are shown greyed out with a status 
 
 ### 3.5 Robustness against YouTube changes
 
-- Update yt-dlp on container start (entrypoint: `pip install -U yt-dlp` into the app's venv, 60 s timeout, a failure is
-  logged and ignored), plus a daily check in the app and an "Update yt-dlp" button in the admin area.
+- Update yt-dlp on container start (entrypoint: `pip install -U "yt-dlp[default]"` into the app's venv, 60 s timeout, a
+  failure is logged and ignored), plus a daily check in the app and an "Update yt-dlp" button in the admin area.
 - yt-dlp is imported as a library, so a new version needs a process restart: after a successful update the app sets
   `restart_pending`, stops taking new download items, waits until running items are finished and then exits with code 0.
   Docker (`restart: unless-stopped`) starts it again. The admin page shows "restart pending".
-- **Deno** ships in the container as the JavaScript runtime that current yt-dlp versions need for YouTube.
+- **Deno** ships in the container as the JavaScript runtime that current yt-dlp versions need for YouTube. The solver
+  scripts it runs come from `yt-dlp-ejs`, which must match the yt-dlp version; the extra `yt-dlp[default]` ensures that.
+- yt-dlp warnings and errors go to the app log (logger `betterspotify.downloader`).
 - The admin can upload a `cookies.txt` (Netscape format, max 1 MB) for age-restricted videos or bot detection; it can be
   removed again. If present, it is passed to yt-dlp as `cookiefile`.
 - The admin area shows the yt-dlp version, the time of the last check/update and of the last successful download.
@@ -332,6 +336,7 @@ Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, 
   |---|---|---|
   | `DATA_DIR` | `./data` (image: `/data`) | Database, audio, covers, backups |
   | `MAX_PARALLEL_DOWNLOADS` | `2` | Parallel download items |
+  | `DOWNLOAD_PAUSE_S` | `10` | Minimum seconds between two download starts, `0` = no pause |
   | `PUBLIC_URL` | `http://localhost:8000` | URL users open; Origin check; `https://` → Secure cookies |
   | `SESSION_SECRET` | dev value | HMAC key for session ids; the app refuses to start with the dev value when `PUBLIC_URL` is https |
   | `FRONTEND_DIST` | unset (image: `/app/frontend`) | Built SPA to serve |

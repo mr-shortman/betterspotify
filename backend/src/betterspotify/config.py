@@ -11,6 +11,8 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("./data")
     max_parallel_downloads: int = 2
+    # Minimum seconds between two download starts, 0 = no pause (YouTube rate limit, SPEC §3.3).
+    download_pause_s: float = 10
     public_url: str = "http://localhost:8000"
     session_secret: str = "dev-insecure-change-me"
     frontend_dist: Path | None = None
