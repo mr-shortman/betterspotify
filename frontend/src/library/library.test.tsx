@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocation } from "react-router";
 import { useLocale } from "../i18n";
@@ -289,8 +289,7 @@ describe("NewPlaylistDialog", () => {
     renderWithProviders(<NewPlaylistHarness />, { route: "/library" });
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "My mix" } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
-    await screen.findByTestId("location");
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/playlists/9"));
     expect(postedBody).toEqual({ name: "My mix" });
-    expect(screen.getByTestId("location").textContent).toBe("/playlists/9");
   });
 });
