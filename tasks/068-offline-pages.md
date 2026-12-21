@@ -1,6 +1,6 @@
 # 068 Library pages without a connection: service worker cache
 
-Status: in review
+Status: done
 Depends on: 066
 Milestone: M5
 
@@ -127,4 +127,6 @@ scripts/check.sh
 
 ## Review
 
-(written by the reviewer)
+### Round 1 (DeepSeek, 2026-12-21)
+Checks: scripts/check.sh green (backend 555 passed, frontend 337 passed, typecheck and build green); `dist/sw.js` contains `bs-offline-audio`, `bs-covers`, `bs-api`, `RangeRequestsPlugin` and the `/^\/api\//` denylist. All acceptance criteria met, no findings.
+
