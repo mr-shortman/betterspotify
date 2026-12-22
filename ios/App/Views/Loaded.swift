@@ -31,7 +31,8 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
                     Button("Try again") { attempt += 1 }.buttonStyle(QuietButtonStyle())
                 }
             } else {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                // As large as the page, because the ground of the page is only as large as what stands on it.
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task(id: key) {

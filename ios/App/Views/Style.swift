@@ -53,6 +53,7 @@ private struct PageGround: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollContentBackground(.hidden)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(palette(.canvas).ignoresSafeArea())
             .foregroundStyle(palette(.text))
     }

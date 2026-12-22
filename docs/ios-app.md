@@ -49,7 +49,8 @@ SERVER=http://localhost:8000 ios/test-core.sh      # also two apps against this 
 ```
 
 The workflow `.github/workflows/ios.yml` runs with every push to `feature/ios-app` and `develop` that touches `ios/`. It builds
-the `.ipa`, runs all tests in the simulator (both on Intel Macs, ARM ones are often not available) and puts the screenshots into `ios/screenshots/`. Errors stand at the commit.
+the `.ipa`, tests the core on Linux and the app in simulators on several Intel Macs (ARM ones are often not available), and puts the
+screenshots into `ios/screenshots/`. Errors stand at the commit.
 
 ## 5. Installation
 

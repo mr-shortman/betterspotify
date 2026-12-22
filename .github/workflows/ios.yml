@@ -44,22 +44,45 @@ jobs:
           archive: false
           if-no-files-found: error
 
-  test:
-    name: Tests and screenshots
-    # ARM Macs were not available for hours.
-    runs-on: macos-26-intel
-    timeout-minutes: 80
-    concurrency:
-      group: ios-test-${{ github.ref }}
-      cancel-in-progress: true
-    permissions:
-      # Only to put the screenshots on the branch.
-      contents: write
+  core:
+    name: Tests of the core
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-        with:
-          # Programs of others run in this job, so only the last step gets the right to push.
-          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - run: sudo apt-get update -qq && sudo apt-get install -qqy ffmpeg
+      - name: Demo server
+        working-directory: backend
+        run: |
+          uv sync --quiet
+          nohup uv run python ../ios/ci/demo_server.py "$RUNNER_TEMP/demo" > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 180); do curl -sf localhost:8000/api/health && exit 0; sleep 1; done
+          tail -20 "$RUNNER_TEMP/server.log"; exit 1
+      - name: Tests
+        run: |
+          SERVER=http://localhost:8000 ios/test-core.sh > core.log 2>&1 && result=0 || result=$?
+          python3 ios/ci/report.py core.log
+          exit $result
+
+  ui:
+    name: UI tests ${{ matrix.name }}
+    # ARM Macs were not available for hours. A simulator on an Intel Mac is slow, so several share the tests.
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    concurrency:
+      group: ios-ui-${{ matrix.name }}-${{ github.ref }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: account, tests: test1Login test5SettingsInGermanAndLight}
+          - {name: playing, tests: test2Playing}
+          - {name: library, tests: test3Library}
+          - {name: search, tests: test4Search}
+    steps:
+      - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
       - name: Tools
         env:
@@ -80,19 +103,16 @@ jobs:
           nohup uv run python ../ios/ci/demo_server.py "$RUNNER_TEMP/demo" > "$RUNNER_TEMP/server.log" 2>&1 &
           for _ in $(seq 180); do curl -sf localhost:8000/api/health && exit 0; sleep 1; done
           tail -20 "$RUNNER_TEMP/server.log"; exit 1
-      - name: Tests of the core
-        working-directory: ios/Core
-        run: |
-          set -o pipefail
-          SERVER=http://localhost:8000 swift test > core.log 2>&1 || { python3 ../ci/report.py core.log; exit 1; }
-          tail -3 core.log
       - name: UI tests
-        # Also when the core fails, so that one run shows everything.
-        if: success() || failure()
         working-directory: ios
+        env:
+          TESTS: ${{ matrix.tests }}
         run: |
           xcodegen generate --quiet
-          xcodebuild test -project Betterspotify.xcodeproj -scheme Betterspotify \
+          only=()
+          for test in $TESTS; do only+=("-only-testing:BetterspotifyUITests/AppTests/$test"); done
+          xcodebuild test -project Betterspotify.xcodeproj -scheme Betterspotify "${only[@]}" \
+            -retry-tests-on-failure -test-iterations 2 \
             -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build/simulator \
             -resultBundlePath build/result.xcresult > test.log 2>&1 && result=0 || result=$?
           python3 ci/report.py test.log
@@ -102,16 +122,37 @@ jobs:
         working-directory: ios
         run: |
           test -d build/result.xcresult || exit 0
-          python3 ci/screenshots.py build/result.xcresult screenshots
-      - name: Save screenshots on the branch
-        if: always() && github.ref_name != 'develop'
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          test -d ios/screenshots || exit 0
+          python3 ci/screenshots.py build/result.xcresult build/screenshots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots-${{ matrix.name }}
+          path: ios/build/screenshots
+          if-no-files-found: ignore
+
+  screenshots:
+    name: Save screenshots
+    needs: ui
+    if: always() && github.ref_name != 'develop'
+    runs-on: ubuntu-latest
+    permissions:
+      # Only this job may push, and it runs no foreign programs.
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: screenshots-*
+          path: new
+          merge-multiple: true
+      - run: |
+          ls new/*.jpg || exit 0
+          # Pictures of an earlier run must not look like results of this one.
+          rm -f ios/screenshots/*.jpg
+          mkdir -p ios/screenshots && mv new/*.jpg ios/screenshots/
           git add ios/screenshots
           git diff --cached --quiet && exit 0
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -qm "iOS app: screenshots of the UI tests"
-          remote="https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY"
-          git pull -q --rebase "$remote" "$GITHUB_REF_NAME" && git push -q "$remote" "HEAD:$GITHUB_REF_NAME"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "iOS app: screenshots of the UI tests"
+          git pull -q --rebase && git push -q

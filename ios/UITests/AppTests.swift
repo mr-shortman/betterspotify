@@ -46,8 +46,19 @@ final class AppTests: XCTestCase {
     private func type(_ id: String, _ text: String) {
         let field = app.descendants(matching: .any)[id].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 40), "field \(id)")
-        field.tap()
+        focus(field)
         field.typeText(text)
+    }
+
+    /// A slow simulator needs a moment, or a second tap, until the keyboard belongs to the field.
+    private func focus(_ field: XCUIElement) {
+        for _ in 0..<5 {
+            field.tap()
+            for _ in 0..<15 {
+                if field.value(forKey: "hasKeyboardFocus") as? Bool == true { return }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            }
+        }
     }
 
     private func picture(_ name: String) {
@@ -101,7 +112,7 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["message"].waitForExistence(timeout: 40))
         picture("01-login")
         let field = app.secureTextFields["password"]
-        field.tap()
+        focus(field)
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "demodemo")
         app.buttons["login"].tap()
         refuseToSavePassword()
@@ -202,7 +213,7 @@ final class AppTests: XCTestCase {
         app.tabBars.buttons["Search"].tap()
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 40))
-        field.tap()
+        focus(field)
         field.typeText("ember\n")
         XCTAssertTrue(app.buttons["track-Ember"].waitForExistence(timeout: 40), "found in the library")
         tap("import-Salt", timeout: 40)
