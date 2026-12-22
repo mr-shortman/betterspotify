@@ -21,7 +21,9 @@ async def run(config: Config) -> None:
     bridge = Bridge(config, audio)
     if config.local_output is not None:
         bridge.add(LocalOutput(config.local_name, config.local_output))
-    snapserver = Snapserver(*config.snapserver) if config.snapserver is not None else None
+    snapserver = None
+    if config.snapserver is not None:
+        snapserver = Snapserver(*config.snapserver, config.snapserver_buffer_ms)
     if snapserver is not None:
         snapserver.start()
     stop = asyncio.Event()

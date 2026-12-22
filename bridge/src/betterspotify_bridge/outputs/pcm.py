@@ -21,21 +21,23 @@ BYTES_PER_MS = SAMPLE_RATE * 4 // 1000
 # snapserver reads 20 ms at once. Only whole pieces are sent, so that samples never get out of step.
 CHUNK_MS = 20
 CHUNK_BYTES = CHUNK_MS * BYTES_PER_MS
-# How much is sent in advance, for short delays on this computer and in the network.
-LEAD_S = 0.2
+# How much is sent in advance, for short delays on this computer. A pause is heard that much later.
+LEAD_S = 0.06
 # Decoded audio kept here for interruptions of the connection to the server; up to twice this much.
 READ_AHEAD_BYTES = 10_000 * BYTES_PER_MS
-# From sending to hearing: the default `buffer` of snapserver and the lead.
-DELAY_MS = 1000 + round(LEAD_S * 1000)
 
 
 class PcmStream:
-    """`changed` is called when the status changed without a call from outside."""
+    """`changed` is called when the status changed without a call from outside.
 
-    def __init__(self, changed: Callable[[], None]) -> None:
+    `buffer_ms` is the time from snapserver to the ear.
+    """
+
+    def __init__(self, changed: Callable[[], None], buffer_ms: int) -> None:
         self.status: Status | None = None
         self.address = ""
         self._changed = changed
+        self._delay_ms = buffer_ms + round(LEAD_S * 1000)
         self._server: asyncio.Server | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._connected = asyncio.Event()
@@ -89,7 +91,7 @@ class PcmStream:
     def position_ms(self) -> int:
         """What can be heard now. After a pause everything that was sent is still played."""
         if self.status is Status.PLAYING:
-            return self._start_ms + max(0, self._sent_ms - DELAY_MS)
+            return self._start_ms + max(0, self._sent_ms - self._delay_ms)
         return self._start_ms + self._sent_ms
 
     async def load(self, url: str, gain_db: float, position_ms: int) -> None:
