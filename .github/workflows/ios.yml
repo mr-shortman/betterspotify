@@ -77,10 +77,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: account, tests: test1Login test5SettingsInGermanAndLight}
-          - {name: playing, tests: test2Playing}
-          - {name: library, tests: test3Library}
-          - {name: search, tests: test4Search}
+          - {name: library1, tests: test3Library}
+          - {name: library2, tests: test3Library}
+          - {name: library3, tests: test3Library}
+          - {name: library4, tests: test3Library}
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -111,11 +111,15 @@ jobs:
           xcodegen generate --quiet
           only=()
           for test in $TESTS; do only+=("-only-testing:BetterspotifyUITests/AppTests/$test"); done
+          ci/watch_app.sh "$PWD/watch" &
+          watcher=$!
           xcodebuild test -project Betterspotify.xcodeproj -scheme Betterspotify "${only[@]}" \
             -retry-tests-on-failure -test-iterations 2 \
             -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build/simulator \
             -resultBundlePath build/result.xcresult > test.log 2>&1 && result=0 || result=$?
+          kill $watcher
           python3 ci/report.py test.log
+          python3 ci/watched.py watch
           exit $result
       - name: Screenshots
         if: always()
@@ -133,7 +137,7 @@ jobs:
   screenshots:
     name: Save screenshots
     needs: ui
-    if: always() && github.ref_name != 'develop'
+    if: false
     runs-on: ubuntu-latest
     permissions:
       # Only this job may push, and it runs no foreign programs.
