@@ -7,7 +7,14 @@ import { useEffect } from "react";
 import { api, ApiError } from "../lib/api";
 import { checkConnection, useConnection } from "../lib/connection";
 import { clientId, readDeviceVolume, supportsVolume } from "../lib/device";
-import type { PlayerChanges, PlayerQueue, PlayerSession, Target, Track } from "../lib/types";
+import type {
+  AliveAnswer,
+  PlayerChanges,
+  PlayerQueue,
+  PlayerSession,
+  Target,
+  Track,
+} from "../lib/types";
 import { readLocal, restorePlayerState, updateLocalMeta } from "./persistence";
 import {
   currentTrack,
@@ -24,11 +31,15 @@ const VOLUME_MS = 200;
 /** The slider ignores answers from the server this long after the user moved it. */
 const VOLUME_ECHO_MS = 1000;
 const RETRY_MS = 5000;
+/** The event stream brings the session at the start; after this time it is loaded instead. */
+const SYNC_WAIT_MS = 2000;
 /** Smaller differences are not worth an audible jump. */
 const MIN_JUMP_MS = 400;
 
 /** What the server knows; a missing field is unknown and therefore always sent. */
 interface Base {
+  epoch: string | null;
+  seq: number;
   revision: number;
   positionRevision: number;
   queueRevision: number | null;
@@ -60,6 +71,8 @@ function sameIds(a: number[] | null | undefined, b: number[] | null): boolean {
 
 function baseOf(state: PlayerStoreState, session: PlayerSession): Base {
   return {
+    epoch: session.epoch,
+    seq: session.seq,
     revision: session.revision,
     positionRevision: session.position_revision,
     queueRevision: session.queue_revision,
@@ -144,15 +157,22 @@ export class PlayerSync {
   private noticeKey: string | null = null;
   /** Sessions up to this revision do not know yet that the browser refused to play. */
   private blockedRevision = -1;
+  /** The newest state that arrived, applied or not. */
+  private epoch: string | null = null;
+  private seq = -1;
+  private pastEpochs = new Set<string>();
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
   private cleanups: Array<() => void> = [];
 
   constructor(readonly clientId: string) {}
 
-  start(userId: number): void {
+  /** With `streamed` the event stream delivers the first session. */
+  start(userId: number, streamed = false): void {
     this.stop();
     this.userId = userId;
     this.phase = "starting";
-    this.needsLoad = true;
+    if (streamed) this.syncTimer = setTimeout(() => this.load(), SYNC_WAIT_MS);
+    else this.needsLoad = true;
     const local = readLocal(userId);
     updateLocalMeta(userId, {
       revision: local?.revision ?? null,
@@ -166,7 +186,11 @@ export class PlayerSync {
     }, REPORT_MS);
     const ticker = setInterval(() => this.tick(), 1000);
     const unsubscribe = useConnection.subscribe((state, previous) => {
-      if (previous.online && !state.online) this.goOffline();
+      if (previous.online && !state.online) {
+        // Still waiting for the first session: loading it fails and falls back to the local copy.
+        if (this.syncTimer !== null) this.load();
+        else this.goOffline();
+      }
       if (!previous.online && state.online) this.load();
     });
     this.cleanups = [
@@ -185,9 +209,13 @@ export class PlayerSync {
     if (this.retryTimer !== null) clearTimeout(this.retryTimer);
     this.volumeTimer = null;
     this.retryTimer = null;
+    this.stopWaiting();
     this.userId = null;
     if (usePlayer.getState().role === "remote") usePlayer.setState({ role: "local", isPlaying: false });
-    usePlayer.setState({ target: null });
+    usePlayer.setState({ target: null, pendingTarget: null });
+    this.epoch = null;
+    this.seq = -1;
+    this.pastEpochs.clear();
     this.base = null;
     this.activeIsMe = false;
     this.pending = [];
@@ -207,27 +235,58 @@ export class PlayerSync {
   /** Get the session again, for example after the page came back from the back/forward cache. */
   load(): void {
     if (this.userId === null) return;
+    this.stopWaiting();
     this.needsLoad = true;
     void this.pump();
+  }
+
+  private stopWaiting(): void {
+    if (this.syncTimer !== null) clearTimeout(this.syncTimer);
+    this.syncTimer = null;
+  }
+
+  /** Remember the newest state; false for one that something newer has overtaken. */
+  private note(session: PlayerSession): boolean {
+    if (session.epoch !== this.epoch) {
+      if (this.pastEpochs.has(session.epoch)) return false;
+      if (this.epoch !== null) this.pastEpochs.add(this.epoch);
+      this.epoch = session.epoch;
+      this.seq = session.seq;
+      return true;
+    }
+    if (session.seq < this.seq) return false;
+    this.seq = session.seq;
+    return true;
+  }
+
+  /** Whether this page has seen what the server knows. A running request brings its own answer. */
+  isCurrent(answer: Pick<AliveAnswer, "epoch" | "seq">): boolean {
+    if (this.userId === null || this.pumping || this.transferring || this.reporting) return true;
+    return answer.epoch === this.epoch && this.seq >= answer.seq;
   }
 
   /** A `PlayerSession` from an event or an answer. */
   receive(session: PlayerSession): void {
     if (this.userId === null) return;
-    if (this.base !== null && session.revision < this.base.revision) return;
-    if (this.incoming !== null && session.revision < this.incoming.revision) return;
+    if (!this.note(session)) return;
     if (session.revision <= this.blockedRevision) return;
+    this.stopWaiting();
     // Now and not when it is applied: the next session may replace this one before.
     this.showNotice(session);
     this.incoming = session;
     void this.pump();
   }
 
-  /** The page closes or the user logs out. */
-  leave(): void {
-    if (this.userId === null) return;
+  /** The user logs out; the server notices that by itself. */
+  loggedOut(): void {
     this.phase = "offline";
     this.activeIsMe = false;
+  }
+
+  /** The page closes. */
+  leave(): void {
+    if (this.userId === null) return;
+    this.loggedOut();
     void fetch("/api/player/leave", {
       method: "POST",
       keepalive: true,
@@ -286,6 +345,7 @@ export class PlayerSync {
       const session = await api.post<PlayerSession>("/api/player/transfer", {
         kind: target.kind,
         id: target.id,
+        client_id: this.clientId,
       });
       this.lastActionAt = performance.now();
       this.incoming = null;
@@ -296,6 +356,18 @@ export class PlayerSync {
     } finally {
       this.transferring = false;
       void this.pump();
+    }
+  }
+
+  /** Another device wants the music to play here. */
+  async acceptTransfer(transferId: string): Promise<void> {
+    if (this.userId === null) return;
+    try {
+      this.receive(
+        await api.post<PlayerSession>(`/api/player/transfer/${encodeURIComponent(transferId)}/accept`),
+      );
+    } catch {
+      // Too late or no connection: the music stays where it is and the server tells everyone.
     }
   }
 
@@ -322,7 +394,8 @@ export class PlayerSync {
   }
 
   /** `player_volume`: another device or the speaker itself changed the volume of the active device. */
-  receiveVolume(volume: number | null): void {
+  receiveVolume(volume: number | null, seq = this.seq): void {
+    this.seq = Math.max(this.seq, seq);
     const state = usePlayer.getState();
     if (this.activeIsMe) {
       if (volume !== null) state.setVolume(volume);
@@ -408,7 +481,9 @@ export class PlayerSync {
       while (this.userId !== null && !this.transferring) {
         if (this.needsLoad) {
           this.needsLoad = false;
-          this.incoming = await api.get<PlayerSession>("/api/player");
+          const session = await api.get<PlayerSession>("/api/player");
+          // An event may have overtaken this answer.
+          if (this.note(session)) this.incoming = session;
         } else if (this.incoming !== null && (this.phase !== "synced" || this.pending.length === 0)) {
           const session = this.incoming;
           this.incoming = null;
@@ -449,7 +524,13 @@ export class PlayerSync {
     if (this.userId === null) return;
     if (this.phase === "starting" && this.base === null) {
       const local = readLocal(this.userId);
-      this.base = { revision: local?.revision ?? -1, positionRevision: -1, queueRevision: null };
+      this.base = {
+        epoch: null,
+        seq: -1,
+        revision: local?.revision ?? -1,
+        positionRevision: -1,
+        queueRevision: null,
+      };
       if (local?.changed_offline) this.dirty = true;
     }
     this.phase = "offline";
@@ -461,6 +542,7 @@ export class PlayerSync {
       usePlayer.setState({ role: "local", isPlaying: false, target: null });
       if (this.base !== null) this.base.isPlaying = false;
     }
+    usePlayer.setState({ pendingTarget: null });
   }
 
   private setDirty(dirty: boolean): void {
@@ -478,7 +560,11 @@ export class PlayerSync {
   }
 
   private async handle(session: PlayerSession): Promise<void> {
-    if (this.base !== null && this.phase === "synced" && session.revision < this.base.revision) return;
+    const base = this.base;
+    // An answer that was adopted meanwhile may be newer.
+    if (base !== null && this.phase === "synced" && session.epoch === base.epoch && session.seq < base.seq) {
+      return;
+    }
     if (this.phase === "starting") {
       await this.begin(session);
       return;
@@ -525,6 +611,8 @@ export class PlayerSync {
   private async sendOfflineChanges(session: PlayerSession): Promise<void> {
     if (this.phase === "starting" || this.base === null) {
       this.base = {
+        epoch: session.epoch,
+        seq: session.seq,
         revision: session.revision,
         positionRevision: session.position_revision,
         queueRevision: null,
@@ -594,6 +682,7 @@ export class PlayerSync {
 
   /** The server now has exactly `state`. */
   private adopt(state: PlayerStoreState, session: PlayerSession): void {
+    this.note(session);
     const wasMe = this.activeIsMe;
     this.base = baseOf(state, session);
     this.activeIsMe = this.isMe(session);
@@ -604,6 +693,7 @@ export class PlayerSync {
     usePlayer.setState({
       role,
       target: session.active,
+      pendingTarget: session.pending,
       ...(role === "remote" ? { durationMs: session.duration_ms ?? 0 } : {}),
       // The other device was gone, so "play" plays here.
       ...(role === "local" && now.role === "remote" ? { seekRequest: now.positionMs } : {}),
@@ -662,6 +752,7 @@ export class PlayerSync {
 
   /** Make the store show `session`. False when newer news arrived while its queue was loading. */
   private async apply(session: PlayerSession, force = false): Promise<boolean> {
+    this.note(session);
     const me = this.isMe(session);
     const role = session.active !== null && !me ? "remote" : "local";
     if (role === "remote" && usePlayer.getState().role === "local") {
@@ -719,6 +810,7 @@ export class PlayerSync {
       isPlaying: session.is_playing,
       role,
       target,
+      pendingTarget: session.pending,
       ...(role === "remote" || seek ? { positionMs: session.position_ms } : {}),
       ...(seek ? { seekRequest: session.position_ms } : {}),
       ...(role === "remote" || !sameTrack ? { durationMs: session.duration_ms ?? 0 } : {}),
@@ -771,7 +863,7 @@ export const playerSync = new PlayerSync(clientId);
 export function usePlayerSync(userId: number | null): void {
   useEffect(() => {
     if (userId === null) return;
-    playerSync.start(userId);
+    playerSync.start(userId, typeof EventSource !== "undefined");
     function onPageHide() {
       playerSync.leave();
     }

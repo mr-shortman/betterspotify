@@ -6,20 +6,23 @@ import { usePanels } from "./panelStore";
 import { usePlayer } from "./store";
 
 const messages = defineMessages({
-  en: { playingOn: "Playing on {name}", thisDevice: "This device", choose: "Play on another device" },
-  de: { playingOn: "Wiedergabe auf {name}", thisDevice: "Dieses Gerät", choose: "Auf anderem Gerät abspielen" },
+  en: { playingOn: "Playing on {name}", connecting: "Connecting to {name}…", thisDevice: "This device", choose: "Play on another device" },
+  de: { playingOn: "Wiedergabe auf {name}", connecting: "Verbinde mit {name} …", thisDevice: "Dieses Gerät", choose: "Auf anderem Gerät abspielen" },
 });
 
 export function DeviceButton({ className = "", compact = false }: { className?: string; compact?: boolean }) {
   const t = useT(messages);
-  const name = usePlayer((state) => (state.role === "remote" ? (state.target?.name ?? null) : null));
-  const type = usePlayer((state) => (state.role === "remote" ? state.target?.type : undefined));
+  // While the music moves, the device that was asked; until it answers the old one goes on playing.
+  const pending = usePlayer((state) => state.pendingTarget);
+  const remote = usePlayer((state) => (state.role === "remote" ? state.target : null));
+  const shown = pending ?? remote;
+  const name = shown?.name ?? null;
   const open = usePanels((state) => state.panel === "devices");
   const togglePanel = usePanels((state) => state.togglePanel);
-  const Icon = DEVICE_ICONS[type ?? deviceType()];
+  const Icon = DEVICE_ICONS[shown?.type ?? deviceType()];
   // In narrow bars only another device is worth its name.
   const compactClass = compact ? "max-lg:sr-only" : "";
-  const label = name === null ? t("choose") : t("playingOn", { name });
+  const label = name === null ? t("choose") : t(pending ? "connecting" : "playingOn", { name });
   return (
     <button
       type="button"
@@ -31,7 +34,7 @@ export function DeviceButton({ className = "", compact = false }: { className?: 
       } ${className}`}
       onClick={() => togglePanel("devices")}
     >
-      <Icon size={18} aria-hidden="true" className="shrink-0" />
+      <Icon size={18} aria-hidden="true" className={`shrink-0 ${pending ? "animate-pulse" : ""}`} />
       <span className={`truncate ${name === null ? compactClass : ""}`}>{name ?? t("thisDevice")}</span>
     </button>
   );

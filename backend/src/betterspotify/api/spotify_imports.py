@@ -8,12 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from betterspotify.api.imports import get_downloader, get_preview_cache
+from betterspotify.api.playlists import publish_playlist
 from betterspotify.db import get_db
 from betterspotify.downloader import Downloader
 from betterspotify.errors import AppError
-from betterspotify.events import Event, EventPublisher
+from betterspotify.events import Event, EventPublisher, publish_changed
 from betterspotify.importer import JobDetailOut, PreviewCache, job_detail_out, job_out
-from betterspotify.models import SpotifyImport, SpotifyImportTrack, User
+from betterspotify.models import Playlist, SpotifyImport, SpotifyImportTrack, User
 from betterspotify.security import current_user
 from betterspotify.spotify import (
     SpotifyClient,
@@ -106,6 +107,7 @@ def create_spotify_import_from_link(
         url=canonical_url,
     )
     request.app.state.matcher.wake()
+    publish_changed(request, "spotify_imports", user.id)
     return import_detail_out(db, imp)
 
 
@@ -127,6 +129,7 @@ async def create_spotify_import_from_csv(
         raise spotify_app_error(exc) from exc
     imp = create_spotify_import(db, user, playlist, source="csv", url=filename)
     request.app.state.matcher.wake()
+    publish_changed(request, "spotify_imports", user.id)
     return import_detail_out(db, imp)
 
 
@@ -157,12 +160,14 @@ def get_spotify_import(
 @router.delete("/{import_id}", status_code=204)
 def delete_spotify_import(
     import_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> None:
     imp = get_own_import(db, import_id, user)
     db.delete(imp)
     db.commit()
+    publish_changed(request, "spotify_imports", user.id)
 
 
 def _editable_track(imp: SpotifyImport, track_id: int) -> SpotifyImportTrack:
@@ -248,6 +253,9 @@ def confirm_spotify_import_route(
     bus.publish(
         Event(type="spotify_import", data=import_out(imp).model_dump(mode="json"), user_id=imp.user_id)
     )
+    playlist = db.get(Playlist, job.playlist_id) if job.playlist_id is not None else None
+    if playlist is not None:
+        publish_playlist(request, playlist)
     worker: Worker = request.app.state.worker
     worker.wake()
     return job_detail_out(job)

@@ -30,6 +30,11 @@ function match(patterns: ReadonlyArray<[RegExp, string]>, ua: string): string | 
   return null;
 }
 
+/** The device name a native app gave at its login. */
+export function appDeviceName(ua: string | null): string | null {
+  return /^betterspotify app \((.*)\)$/.exec(ua ?? "")?.[1] ?? null;
+}
+
 /** `{ browser, os }` for a recognizable user agent, `null` for `null` or an unknown agent. */
 export function describeUserAgent(ua: string | null): UserAgentInfo | null {
   if (ua === null) return null;

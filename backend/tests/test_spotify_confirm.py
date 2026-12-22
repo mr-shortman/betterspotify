@@ -464,8 +464,10 @@ def test_confirm_publishes_events_and_wakes_worker(admin_client: TestClient) -> 
         "track",
         "track",
         "spotify_import",
+        "changed",
     ]
-    job_event, first_track_event, second_track_event, import_event = recorder.events
+    assert recorder.events[-1].data["playlist_id"] == job["playlist_id"]
+    job_event, first_track_event, second_track_event, import_event = recorder.events[:4]
     assert job_event.user_id == admin_id(admin_client)
     assert job_event.data["id"] == job["id"]
     assert job_event.data["status"] == "queued"

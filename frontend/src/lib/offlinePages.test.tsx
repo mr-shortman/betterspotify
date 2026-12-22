@@ -105,6 +105,21 @@ describe("pwaCaching", () => {
   });
 });
 
+describe("answers from the cache of the service worker", () => {
+  it("are marked, so that the app fetches them again", async () => {
+    type Plugin = {
+      cachedResponseWillBeUsed?: (options: { cachedResponse?: Response }) => Promise<Response | undefined>;
+    };
+    const plugin = (pwaCaching[2]?.options as { plugins?: Plugin[] }).plugins?.[0];
+    const stored = new Response("[1]", { headers: { "Content-Type": "application/json" } });
+    const used = await plugin?.cachedResponseWillBeUsed?.({ cachedResponse: stored });
+    expect(used?.headers.get("X-BS-Cached")).toBe("1");
+    expect(used?.headers.get("Content-Type")).toBe("application/json");
+    expect(await used?.json()).toEqual([1]);
+    expect(await plugin?.cachedResponseWillBeUsed?.({})).toBeUndefined();
+  });
+});
+
 describe("service worker caching behaviour", () => {
   it("calls fetch for a query with the app defaults while navigator.onLine is false", async () => {
     setNavigatorOnline(false);

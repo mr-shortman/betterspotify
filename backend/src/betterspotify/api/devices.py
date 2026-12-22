@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from betterspotify.api.player import TargetOut, get_player
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
-from betterspotify.events import Event
+from betterspotify.events import publish_changed
 from betterspotify.models import Bridge, Output, User, UserOutput, utcnow
 from betterspotify.player import PlayerHub
 from betterspotify.schemas import ApiModel, UtcDateTime
@@ -26,6 +26,8 @@ class DeviceOut(TargetOut):
     online: bool
     active: bool
     is_group: bool
+    # Only for a browser or app that is not reachable; its `id` is the `device_id`.
+    last_seen_at: str | None
 
 
 class BridgeRefOut(ApiModel):
@@ -110,8 +112,16 @@ def _own_bridge(db: Session, user: User, bridge_id: int) -> Bridge:
 
 @router.get("/devices", response_model=list[DeviceOut])
 def list_devices(user: User = Depends(current_user), player: PlayerHub = Depends(get_player)) -> Any:
-    """Online browser devices and all outputs the user added."""
+    """Browsers and apps, online ones first, and all outputs the user added."""
     return player.devices(user.id)
+
+
+@router.delete("/devices/{device_id}", status_code=204)
+def delete_device(
+    device_id: str, user: User = Depends(current_user), player: PlayerHub = Depends(get_player)
+) -> None:
+    """Forget a browser or app that is offline."""
+    player.forget_device(user.id, device_id)
 
 
 @router.get("/outputs", response_model=list[OutputOut])
@@ -144,10 +154,6 @@ def list_outputs(
     ]
 
 
-def _devices_changed(request: Request, user_id: int) -> None:
-    request.app.state.events.publish(Event("devices", {}, user_id=user_id, private=True))
-
-
 @router.put("/outputs/{output_id}/added", status_code=204)
 def add_output(
     request: Request,
@@ -161,7 +167,7 @@ def add_output(
     if db.get(UserOutput, (user.id, output_id)) is None:
         db.add(UserOutput(user_id=user.id, output_id=output_id, created_at=utcnow()))
         db.commit()
-    _devices_changed(request, user.id)
+    publish_changed(request, "devices", user.id)
 
 
 @router.delete("/outputs/{output_id}/added", status_code=204)
@@ -179,7 +185,7 @@ def remove_output(
         db.delete(row)
         db.commit()
         player.outputs.removed_from_account(user.id, output_id)
-    _devices_changed(request, user.id)
+    publish_changed(request, "devices", user.id)
 
 
 @router.get("/bridges", response_model=list[BridgeOut])
@@ -229,7 +235,7 @@ def update_bridge(
     db.commit()
     for other_id, output_id in removed:
         player.outputs.removed_from_account(other_id, output_id)
-    request.app.state.events.publish(Event("devices", {}))
+    publish_changed(request, "devices")
     return BridgeOut(**_bridge_fields(bridge, player))
 
 

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from betterspotify import catalog
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
-from betterspotify.events import Event, EventBus
+from betterspotify.events import Event, EventBus, publish_changed
 from betterspotify.models import Album, Artist, Track, User
 from betterspotify.schemas import (
     AlbumOut,
@@ -111,6 +111,7 @@ def get_artist(
 @router.patch("/{artist_id}", response_model=ArtistOut)
 def rename_artist(
     body: ArtistPatch,
+    request: Request,
     artist_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
     _user: User = Depends(current_user),
@@ -132,6 +133,7 @@ def rename_artist(
     track_ids = list(db.scalars(select(Track.id).where(Track.artist_id == artist.id)))
     catalog.reindex_tracks(db, track_ids)
     db.commit()
+    publish_changed(request, "library")
     return artist_outs(db, [artist])[0]
 
 
@@ -153,7 +155,9 @@ def merge_artist(
         raise AppError(404, "artist_not_found", "Artist not found")
     moved_ids = catalog.merge_artists(db, source, target)
     db.commit()
-    if moved_ids:
+    if not moved_ids:
+        publish_changed(request, "library")
+    else:
         tracks = list(db.scalars(select(Track).where(Track.id.in_(moved_ids))))
         bus: EventBus = request.app.state.events
         for track in tracks:

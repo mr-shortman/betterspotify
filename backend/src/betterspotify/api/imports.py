@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from betterspotify.api.playlists import publish_playlist
 from betterspotify.db import get_db
 from betterspotify.downloader import Downloader
 from betterspotify.errors import AppError
@@ -23,7 +24,7 @@ from betterspotify.importer import (
     preview,
     refresh_job,
 )
-from betterspotify.models import ImportJob, Track, User
+from betterspotify.models import ImportJob, Playlist, Track, User
 from betterspotify.security import current_user
 from betterspotify.worker import Worker
 
@@ -56,13 +57,18 @@ def import_preview(
     return preview(db, downloader, cache, body.url, body.mode)
 
 
-def publish_import(request: Request, job: ImportJob, tracks: list[Track], user: User) -> None:
+def publish_import(
+    request: Request, job: ImportJob, tracks: list[Track], user: User, playlist: Playlist | None = None
+) -> None:
+    """`playlist` is the one that was created or got the track."""
     bus: EventBus = request.app.state.events
     bus.publish(Event(type="job", data=job_out(job).model_dump(mode="json"), user_id=user.id))
     for track in tracks:
         bus.publish(
             Event(type="track", data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status})
         )
+    if playlist is not None:
+        publish_playlist(request, playlist)
     worker: Worker = request.app.state.worker
     worker.wake()
 
@@ -77,7 +83,9 @@ def create_import_job(
     user: User = Depends(current_user),
 ) -> JobDetailOut:
     job, tracks = create_import(db, downloader, cache, user, body)
-    publish_import(request, job, tracks, user)
+    playlist_id = job.playlist_id or body.playlist_id
+    playlist = db.get(Playlist, playlist_id) if playlist_id is not None else None
+    publish_import(request, job, tracks, user, playlist)
     return job_detail_out(job)
 
 

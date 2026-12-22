@@ -5,9 +5,9 @@ import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import { MAX_DEVICE_NAME, useDeviceName } from "../lib/device";
+import { deviceId, MAX_DEVICE_NAME, useDeviceName } from "../lib/device";
 import { formatRelative } from "../lib/format";
-import type { Bridge, BridgeCreated, Output, OutputKind } from "../lib/types";
+import type { Bridge, BridgeCreated, Device, Output, OutputKind } from "../lib/types";
 import { Button, IconButton } from "../ui/Button";
 import { ConfirmDialog, Dialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
@@ -18,6 +18,11 @@ const messages = defineMessages({
     deviceName: "Name of this device",
     save: "Save",
     saved: "Saved.",
+    known: "My devices",
+    knownIntro: "Browsers and apps with your account. One that was not used for 30 days disappears by itself.",
+    thisDevice: "This device",
+    lastOnline: "Last online {when}",
+    removeDevice: "Remove {name}",
     speakers: "Speakers",
     speakersIntro: "Added speakers appear in the device menu of the player.",
     noSpeakers: "No speakers found. A bridge in your home network finds them.",
@@ -65,6 +70,12 @@ const messages = defineMessages({
     deviceName: "Name dieses Geräts",
     save: "Speichern",
     saved: "Gespeichert.",
+    known: "Meine Geräte",
+    knownIntro:
+      "Browser und Apps mit deinem Konto. Was 30 Tage nicht benutzt wurde, verschwindet von selbst.",
+    thisDevice: "Dieses Gerät",
+    lastOnline: "Zuletzt online {when}",
+    removeDevice: "{name} entfernen",
     speakers: "Lautsprecher",
     speakersIntro: "Hinzugefügte Lautsprecher erscheinen im Gerätemenü des Players.",
     noSpeakers: "Keine Lautsprecher gefunden. Eine Bridge in deinem Heimnetz findet sie.",
@@ -149,6 +160,7 @@ export function DevicesSection() {
   return (
     <section className="space-y-9" aria-label={t("heading")}>
       <DeviceNameForm />
+      <KnownDevices />
       <Speakers />
       <Bridges />
     </section>
@@ -194,6 +206,64 @@ function DeviceNameForm() {
         </p>
       )}
     </form>
+  );
+}
+
+function KnownDevices() {
+  const t = useT(messages);
+  const locale = useLocale((state) => state.locale);
+  const queryClient = useQueryClient();
+  const devices = useQuery({
+    queryKey: ["devices"],
+    queryFn: () => api.get<Device[]>("/api/devices"),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api.delete<void>(`/api/devices/${encodeURIComponent(id)}`),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["devices"] }),
+  });
+  const clients = (devices.data ?? []).filter((device) => device.kind === "client");
+  if (clients.length === 0) return null;
+
+  return (
+    <div className="space-y-3">
+      <h2>{t("known")}</h2>
+      <p className="text-sm text-text-muted">{t("knownIntro")}</p>
+      {remove.isError && (
+        <p className="text-sm text-danger" role="alert">
+          {errorMessage(remove.error, locale)}
+        </p>
+      )}
+      <ul className="space-y-2">
+        {clients.map((device) => (
+          <li
+            key={device.id}
+            className="flex items-center justify-between gap-3 rounded-2xl bg-surface-raised px-4 py-3"
+          >
+            <div className={`min-w-0 ${device.online ? "" : "opacity-50"}`}>
+              <div className="truncate text-sm font-medium">{device.name}</div>
+              <div className="truncate text-xs text-text-muted">
+                {device.device_id === deviceId
+                  ? t("thisDevice")
+                  : device.last_seen_at === null
+                    ? t("online")
+                    : t("lastOnline", { when: formatRelative(device.last_seen_at, locale) })}
+              </div>
+            </div>
+            {!device.online && device.device_id !== deviceId && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={remove.isPending}
+                aria-label={t("removeDevice", { name: device.name })}
+                onClick={() => remove.mutate(device.id)}
+              >
+                {t("remove")}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

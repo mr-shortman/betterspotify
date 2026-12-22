@@ -17,9 +17,12 @@ from sqlalchemy.orm import Session
 from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
+from betterspotify.middleware import has_bearer
 from betterspotify.models import ApiToken, Bridge, User, UserSession, utcnow
 
 SESSION_COOKIE = "bs_session"
+# Native apps send the token of their login as a bearer token instead of a cookie.
+APP_TOKEN_PREFIX = "ba_"
 SESSION_DAYS = 30
 SESSION_MAX_AGE = SESSION_DAYS * 24 * 60 * 60
 
@@ -58,8 +61,10 @@ def session_id_for(token: str, secret: str) -> str:
     return hmac.new(secret.encode("utf-8"), token.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def create_session(db: Session, settings: Settings, user: User, user_agent: str | None) -> str:
-    token = secrets.token_urlsafe(32)
+def create_session(
+    db: Session, settings: Settings, user: User, user_agent: str | None, prefix: str = ""
+) -> str:
+    token = prefix + secrets.token_urlsafe(32)
     now = utcnow()
     db.add(
         UserSession(
@@ -130,7 +135,13 @@ def _settings(request: Request) -> Settings:
 
 
 def current_session(request: Request, db: Session = Depends(get_db)) -> UserSession:
-    token = request.cookies.get(SESSION_COOKIE)
+    if has_bearer(request.headers):
+        # The Origin check is skipped for these requests, so the cookie must not count.
+        token = _bearer_token(request)
+        if token is not None and not token.startswith(APP_TOKEN_PREFIX):
+            token = None
+    else:
+        token = request.cookies.get(SESSION_COOKIE)
     if not token:
         raise AppError(401, "not_authenticated", "Not authenticated")
     session_id = session_id_for(token, _settings(request).session_secret)

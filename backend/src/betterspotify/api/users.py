@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
+from betterspotify.events import EventBus, publish_changed
 from betterspotify.models import Track, User
 from betterspotify.player import PlayerHub
 from betterspotify.schemas import AdminUserOut, UserOut
@@ -56,6 +57,7 @@ def list_users(
 @router.patch("/{user_id}", response_model=UserOut)
 def patch_user(
     patch: UserPatch,
+    request: Request,
     user_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
     _admin: User = Depends(require_admin),
@@ -67,6 +69,10 @@ def patch_user(
         raise AppError(409, "last_admin", "The last admin cannot be demoted")
     user.role = patch.role
     db.commit()
+    publish_changed(request, "me", user.id)
+    # The role decides which events a stream gets: the user's clients connect again.
+    bus: EventBus = request.app.state.events
+    bus.close_streams(user.id)
     return UserOut.model_validate(user)
 
 
@@ -89,3 +95,7 @@ def delete_user(
     db.commit()
     player: PlayerHub = request.app.state.player
     player.user_deleted(user_id)
+    bus: EventBus = request.app.state.events
+    bus.close_streams(user_id)
+    publish_changed(request, "playlists")
+    publish_changed(request, "library")

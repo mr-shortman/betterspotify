@@ -1,0 +1,117 @@
+# Design system
+
+The look and the interaction rules of all betterspotify apps: the web app (implemented 2026-12-22), the desktop app (a shell
+around it) and the native Android app. SPEC.md §6 says what is on which page; this document says how it looks and behaves.
+Where a platform has its own way (system back gesture, share sheet), the platform wins.
+
+## 1. Idea
+
+**The music brings the color.** The app has no brand color of its own while something plays: it takes the hue of the current
+cover and fades to the next one. Everything else stays calm: few surfaces, one typeface, round shapes.
+
+## 2. Color
+
+### 2.1 Two inputs
+
+Every color follows from a **hue** (0 to 359, OKLCH) and a **tint** (0 = gray, 1 = full color). The lightness of every role is
+fixed. That is why text stays readable with every cover, and why no app may pick its own lightness.
+
+| Setting `color` | Hue | Tint |
+|---|---|---|
+| `cover` (default) | `cover_color.hue` of the current track | `cover_color.saturation` |
+| `cover`, nothing plays or no cover | 232 | 1 |
+| `ocean` | 232 | 1 |
+| `honey` | 85 | 1 |
+| `coral` | 28 | 1 |
+| `fir` | 160 | 1 |
+| `lilac` | 310 | 1 |
+| `graphite` | 250 | 0.12 |
+
+The server measures `cover_color` once per cover (`cover_color.py`). Apps never analyze covers themselves, also not with Material
+You, so that all devices show the same color. Pages of albums and playlists do not bring their own color: there is only one
+source, the playing track.
+
+### 2.2 Roles
+
+`oklch(L, C × tint, hue)`; the values live in `frontend/src/index.css`.
+
+| Role | Dark L / C | Light L / C | Used for |
+|---|---|---|---|
+| canvas | 0.17 / 0.028 | 0.945 / 0.022 | Window, on phones the page |
+| surface | 0.215 / 0.036 | 0.985 / 0.008 | Content area, dialogs, sheets |
+| surface-raised | 0.275 / 0.046 | 0.915 / 0.035 | Cards, fields, chips, hovered rows |
+| surface-hover | 0.33 / 0.055 | 0.87 / 0.045 | Hover on raised surfaces |
+| text | 0.97 / 0.008 | 0.22 / 0.03 | Text, active chip |
+| text-muted | 0.76 / 0.03 | 0.45 / 0.035 | Second line, hints |
+| accent | 0.82 / 0.13 | 0.48 / 0.13 | Main button, progress, active state |
+| on-accent | 0.2 / 0.05 | white | Text on accent |
+| hero → hero-end | 0.42 / 0.115 → 0.29 / 0.07 | 0.85 / 0.085 → 0.92 / 0.045 | Heads of pages, active device, player background |
+| danger | 0.78 / 0.13, hue 25 | 0.48 / 0.17, hue 25 | Errors, deleting; never tinted |
+
+Checked for every hue in both themes: at least 4.5 : 1 for text and buttons (`theme/oklch.test.ts`). A new pair of roles needs a
+line there.
+
+Brightness (`theme`) is `system` by default, `dark` or `light` by choice. Both settings belong to the account and apply live on
+all devices (SPEC §5.4).
+
+## 3. Type
+
+**Instrument Sans** (variable, 400 to 700, SIL Open Font License), bundled with the app; the system font for other scripts.
+
+| Style | Size / weight | Notes |
+|---|---|---|
+| Page title | 36 px, phones 30 px / 600 | letter-spacing −0.025 em |
+| Section | 20 px / 600 | −0.012 em |
+| Title of a track, album, … | 16 px / 600 | one line, cut off with … |
+| Second line | 14 px / 400 | text-muted |
+| Tab bar | 12 px / 500 | the smallest text |
+
+Times and counts use tabular figures. Sentence case everywhere, no capitals for labels.
+
+## 4. Shape and space
+
+- **Corners:** 24 px content area, sheets, dialogs, heads; 16 px cards, rows, large covers; 12 px small covers; fully round
+  buttons, chips and the search field. Artists are circles, everything else is square.
+- **Touch targets:** at least 44 × 44 px; in lists with a mouse 36 px are allowed.
+- **Page padding:** 24 px, phones 16 px. Horizontal rows run to the edge of the screen.
+- **Depth:** areas differ by lightness, not by lines. Only what floats (player, tab bar, menus, dialogs) has a shadow.
+- **Icons:** Lucide, 2 px stroke; play, pause, next and previous are filled.
+
+## 5. Motion
+
+| What | How |
+|---|---|
+| Color of the app | 700 ms, the short way around the color wheel |
+| Full-screen player | Slides up in 300 ms, closes with a swipe down |
+| Sheets on phones | Slide up in 220 ms |
+| Bars at the current track | Move while it plays, stand still when paused |
+
+With "reduce motion" in the system nothing moves; colors change at once.
+
+## 6. Interaction rules
+
+1. **One search.** A single field finds the library and YouTube Music and takes links. Results of the library come first.
+2. **Where it plays is always visible.** The device name stands at the player; tapping it opens the devices.
+3. **Nothing technical in the navigation:** Home, (Search,) Library. Downloads are a button with the number of loading tracks and
+   a dot when something needs the user.
+4. **The player never moves.** It keeps its place when panels open.
+5. **Menus and panels** stand next to their button in wide windows and come from the bottom edge on phones, with the cover and
+   title of what they are about.
+6. **Deleting asks first** and says what else is affected.
+7. **Changes show at once** and are taken back when the server refuses them.
+
+## 7. Layout by width
+
+| Width | Navigation | Player | Panels |
+|---|---|---|---|
+| < 768 px | Floating tab bar | Floating mini player above it, full screen on tap | Sheets |
+| 768 to 1023 px | Sidebar with icons only | Floating bar without shuffle and repeat (they are in the full-screen player) | Column on the right |
+| ≥ 1024 px | Sidebar with names | Floating bar; volume from 1440 px, always in the devices panel | Column on the right |
+
+Android: the first row on phones, the second on tablets and unfolded foldables.
+
+## 8. Logo
+
+"Play-b": a stem and a play triangle that read as a "b" (`frontend/src/ui/Logo.tsx`, 64 × 64 grid). Inside the app it takes the
+accent color. The app icon is fixed: ink `#17191c` on honey yellow `#f9c737` (`assets/icon.svg`); the maskable icon scales the
+mark to 58 %. On Android the mark alone is the monochrome layer of the themed icon.

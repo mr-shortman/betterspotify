@@ -300,11 +300,22 @@ export interface Device extends Target {
   online: boolean;
   active: boolean;
   is_group: boolean;
+  /** Only for a browser or app that is not reachable; its `id` is the `device_id`. */
+  last_seen_at: string | null;
 }
 
-export type PlayerNoticeCode = "target_lost" | "taken_over" | "play_blocked" | "tracks_failed";
+export type PlayerNoticeCode =
+  | "target_lost"
+  | "taken_over"
+  | "play_blocked"
+  | "tracks_failed"
+  | "transfer_failed";
 
 export interface PlayerSession {
+  /** New at every start of the server. */
+  epoch: string;
+  /** Which of two states of one epoch is newer. */
+  seq: number;
   revision: number;
   queue_revision: number;
   index: number;
@@ -317,6 +328,8 @@ export interface PlayerSession {
   position_revision: number;
   duration_ms: number | null;
   active: Target | null;
+  /** The device that was asked to take over the music and has not answered yet. */
+  pending: Target | null;
   notice: PlayerNoticeCode | null;
   notice_name: string | null;
 }
@@ -481,12 +494,47 @@ export interface SpotifyImportDetail extends SpotifyImport {
   tracks: SpotifyImportTrack[];
 }
 
+export type Topic =
+  | "library"
+  | "playlists"
+  | "likes"
+  | "history"
+  | "me"
+  | "devices"
+  | "jobs"
+  | "spotify_imports";
+
+/** How often each topic changed since the server started. */
+export type Versions = Partial<Record<Topic, number>>;
+
+/** First event of every stream: the complete current state. */
+export interface SyncEvent {
+  epoch: string;
+  stream_id: string;
+  player: PlayerSession;
+  devices: Device[];
+  versions: Versions;
+}
+
+/** Answer to `POST /api/events/alive`. */
+export interface AliveAnswer {
+  epoch: string;
+  seq: number;
+  versions: Versions;
+}
+
+export type ChangedEvent = { by: string | null } & (
+  | { topic: "playlists"; playlist_id: number }
+  | { topic: "likes"; track_id: number; liked: boolean }
+  | { topic: Exclude<Topic, "playlists" | "likes"> }
+);
+
 export type ServerEvent =
   | { type: "job"; data: Job }
   | { type: "job_item"; data: { job_id: number; item: JobItem } }
   | { type: "track"; data: { id: number; youtube_id: string; status: TrackStatus | "deleted" } }
   | { type: "player"; data: PlayerSession }
-  | { type: "player_volume"; data: { volume: number | null } }
-  | { type: "devices"; data: Record<string, never> }
+  | { type: "player_volume"; data: { volume: number | null; seq: number } }
+  | { type: "changed"; data: ChangedEvent }
   | { type: "spotify_import"; data: SpotifyImport }
   | { type: "spotify_import_track"; data: { import_id: number; track: SpotifyImportTrack } };

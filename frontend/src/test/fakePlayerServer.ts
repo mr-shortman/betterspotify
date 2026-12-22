@@ -45,6 +45,8 @@ interface Request {
 
 export class FakePlayerServer {
   session: PlayerSession = {
+    epoch: "epoch",
+    seq: 0,
     revision: 0,
     queue_revision: 0,
     index: -1,
@@ -57,6 +59,7 @@ export class FakePlayerServer {
     position_revision: 0,
     duration_ms: null,
     active: null,
+    pending: null,
     notice: null,
     notice_name: null,
   };
@@ -92,6 +95,12 @@ export class FakePlayerServer {
         route("GET", "/api/tracks", () => ({
           items: [...new Set([...this.queue, ...(this.originalQueue ?? [])])].map((id) => fakeTrack(id)),
         })),
+        route("POST", "/api/player/transfer/t1/accept", () => {
+          this.change({}, this.session.pending);
+          this.session.pending = null;
+          this.session.position_revision = this.session.revision;
+          return { ...this.session };
+        }),
         route("PATCH", "/api/player", (body) => this.patch(body)),
         route("POST", "/api/player/claim", (body) => this.claim(body)),
         route("POST", "/api/player/transfer", (body) => {
@@ -129,6 +138,7 @@ export class FakePlayerServer {
     const oldTrack = session.track_id;
     const oldIndex = session.index;
     session.revision += 1;
+    session.seq += 1;
     session.notice = null;
     session.notice_name = null;
     if (changes.queue !== undefined) this.queue = changes.queue;

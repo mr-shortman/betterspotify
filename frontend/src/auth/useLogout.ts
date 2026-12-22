@@ -14,7 +14,7 @@ export function useLogout(): { logout: () => Promise<void>; pending: boolean } {
     if (pending) return;
     setPending(true);
     try {
-      playerSync.leave();
+      playerSync.loggedOut();
       await api.post("/api/auth/logout");
       await clearApiCache();
       queryClient.clear();

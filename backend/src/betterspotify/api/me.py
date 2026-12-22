@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
+from betterspotify.events import EventBus, publish_changed
 from betterspotify.models import User, UserSession, utcnow
 from betterspotify.schemas import ApiModel, MeOut, UtcDateTime
 from betterspotify.security import (
@@ -55,6 +56,7 @@ class SessionOut(ApiModel):
 @router.patch("", response_model=MeOut)
 def patch_me(
     body: MePatch,
+    request: Request,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> MeOut:
@@ -69,12 +71,14 @@ def patch_me(
     if "normalize_volume" in fields and body.normalize_volume is not None:
         user.normalize_volume = body.normalize_volume
     db.commit()
+    publish_changed(request, "me", user.id)
     return MeOut.model_validate(user)
 
 
 @router.post("/password", status_code=204)
 def change_password(
     body: PasswordChange,
+    request: Request,
     user: User = Depends(current_user),
     session: UserSession = Depends(current_session),
     db: Session = Depends(get_db),
@@ -86,6 +90,8 @@ def change_password(
     user.password_hash = hash_password(body.new_password)
     delete_user_sessions(db, user.id, except_id=session.id)
     db.commit()
+    bus: EventBus = request.app.state.events
+    bus.close_streams(user.id, except_session=session.id)
 
 
 @router.get("/sessions", response_model=list[SessionOut])
@@ -116,6 +122,7 @@ def list_sessions(
 @router.delete("/sessions/{session_id}", status_code=204)
 def delete_session(
     session_id: str,
+    request: Request,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> None:
@@ -125,3 +132,5 @@ def delete_session(
         raise AppError(404, "session_not_found", "Session not found")
     db.delete(target)
     db.commit()
+    bus: EventBus = request.app.state.events
+    bus.close_sessions({session_id})

@@ -44,7 +44,7 @@ export function AppLayout() {
     [deviceName],
   );
   usePlayerSync(me.data?.id ?? null);
-  useServerEvents(registration);
+  useServerEvents(registration, Boolean(me.data));
   useConnectionMonitor();
   useAudioEngine();
   useMediaSession();
