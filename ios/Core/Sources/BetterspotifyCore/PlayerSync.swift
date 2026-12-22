@@ -242,7 +242,7 @@ public final class PlayerSync {
     public func setRepeat(_ mode: RepeatMode) { record { state, _ in state.repeat = mode } }
     public func move(from: Int, to: Int) { record { $1.move(&$0, from: from, to: to) } }
     public func remove(at index: Int) { record { $1.remove(&$0, at: index) } }
-    public func clearUpcoming() { record { $1.clearUpcoming(&$0) } }
+    public func clearUpcoming(_ part: QueueRules.Part = .all) { record { $1.clearUpcoming(&$0, part) } }
     public func jump(to index: Int) { record { $1.jump(&$0, to: index) } }
     public func play() { record { $1.play(&$0) } }
     public func pause() { record { $1.pause(&$0) } }

@@ -691,6 +691,16 @@
         }
       }
     },
+    "In the queue": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In der Warteschlange"
+          }
+        }
+      }
+    },
     "Is being downloaded": {
       "localizations": {
         "de": {
@@ -1637,6 +1647,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Das Video ist nicht verfügbar oder wurde entfernt."
+          }
+        }
+      }
+    },
+    "Then": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danach"
           }
         }
       }

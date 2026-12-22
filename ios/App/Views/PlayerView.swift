@@ -329,28 +329,11 @@ struct QueueView: View {
                 if let track = player.current {
                     Section { row(track, at: player.index) } header: { Text("Now playing").style(.second) }
                 }
-                Section {
-                    // A track can be in the queue twice, so its place belongs to its identity.
-                    ForEach(Array(player.upcoming.enumerated()), id: \.offset) { offset, track in
-                        row(track, at: player.index + 1 + offset)
-                    }
-                    .onMove { from, to in
-                        guard let first = from.first else { return }
-                        let start = player.index + 1
-                        account.sync.move(from: start + first, to: start + (to > first ? to - 1 : to))
-                    }
-                    .onDelete { offsets in
-                        for offset in offsets.sorted(by: >) { account.sync.remove(at: player.index + 1 + offset) }
-                    }
-                } header: {
-                    HStack {
-                        Text("Next up").style(.second)
-                        Spacer()
-                        if !player.upcoming.isEmpty {
-                            Button("Clear") { account.sync.clearUpcoming() }.style(.second)
-                                .foregroundStyle(palette(.accent))
-                        }
-                    }
+                let upcoming = Array(player.upcoming)
+                let queued = min(player.upcomingQueued, upcoming.count)
+                section("In the queue", upcoming, 0..<queued) { account.sync.clearUpcoming(.queued) }
+                section(queued > 0 ? "Then" : "Next up", upcoming, queued..<upcoming.count) {
+                    account.sync.clearUpcoming(.context)
                 }
                 if player.upcoming.isEmpty {
                     Text("Nothing comes after this track.").style(.second).foregroundStyle(palette(.muted)).plainRow()
@@ -366,10 +349,39 @@ struct QueueView: View {
         .buttonStyle(.plain)
     }
 
+    /// The part `range` of what comes next; what the user queued stands apart from the playlist or album.
+    @ViewBuilder private func section(
+        _ title: LocalizedStringKey, _ upcoming: [Track], _ range: Range<Int>, clear: @escaping () -> Void
+    ) -> some View {
+        let start = player.index + 1 + range.lowerBound
+        if !range.isEmpty {
+            Section {
+                // A track can be in the queue twice, so its place belongs to its identity.
+                ForEach(Array(upcoming[range].enumerated()), id: \.offset) { offset, track in
+                    row(track, at: start + offset)
+                }
+                .onMove { from, to in
+                    guard let first = from.first else { return }
+                    account.sync.move(from: start + first, to: start + (to > first ? to - 1 : to))
+                }
+                .onDelete { offsets in
+                    for offset in offsets.sorted(by: >) { account.sync.remove(at: start + offset) }
+                }
+            } header: {
+                HStack {
+                    Text(title).style(.second)
+                    Spacer()
+                    Button("Clear", action: clear).style(.second).foregroundStyle(palette(.accent))
+                }
+            }
+        }
+    }
+
     private func row(_ track: Track, at index: Int) -> some View {
         Button { account.sync.jump(to: index) } label: {
             ResultRow(title: track.title, second: track.artist.name) { Cover(track) }
         }
+        .accessibilityIdentifier("queue-\(track.title)")
         .plainRow()
         .deleteDisabled(index == player.index)
         .moveDisabled(index == player.index)

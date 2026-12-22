@@ -144,7 +144,10 @@ final class AppTests: XCTestCase {
         tap("queue")
         sleep(1)
         picture("03-queue")
+        let beforeJump = title
+        tap("queue-Afterimage")
         app.buttons["Done"].firstMatch.tap()
+        wait("jumped") { self.title == "Afterimage" && beforeJump != "Afterimage" }
         tap("devices")
         sleep(2)
         picture("04-devices")
