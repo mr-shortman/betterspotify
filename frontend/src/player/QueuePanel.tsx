@@ -1,4 +1,7 @@
-/** Content of the "Next up" panel: the current track and what follows, to play, reorder and remove. */
+/**
+ * Content of the "Next up" panel: the current track, what the user queued and how the playlist or album goes on, to play,
+ * reorder and remove.
+ */
 import { GripVertical, X } from "lucide-react";
 import {
   DndContext,
@@ -19,11 +22,14 @@ import { Cover } from "../tracks/Cover";
 import { IconButton } from "../ui/Button";
 import { useContextLabel } from "./contextLabel";
 import { usePanels } from "./panelStore";
+import { queuedEnd } from "./queue";
 import { usePlayer } from "./store";
 
 const messages = defineMessages({
   en: {
     nowPlaying: "Now playing",
+    queued: "Next in queue",
+    clearQueue: "Clear queue",
     then: "Then",
     nextFrom: "Next from {name}",
     clear: "Clear",
@@ -35,6 +41,8 @@ const messages = defineMessages({
   },
   de: {
     nowPlaying: "Läuft gerade",
+    queued: "In der Warteschlange",
+    clearQueue: "Warteschlange leeren",
     then: "Danach",
     nextFrom: "Weiter mit {name}",
     clear: "Leeren",
@@ -54,7 +62,7 @@ function closeCoveringPanel() {
 
 interface SortableQueueRowProps {
   track: Track;
-  offset: number;
+  position: number;
   reorderLabel: string;
   reorderHint: string;
   removeLabel: string;
@@ -66,7 +74,7 @@ interface SortableQueueRowProps {
 /** One sortable upcoming row: cover, title, artist, a remove button and the drag handle. */
 function SortableQueueRow({
   track,
-  offset,
+  position,
   reorderLabel,
   reorderHint,
   removeLabel,
@@ -74,7 +82,7 @@ function SortableQueueRow({
   onPlay,
   onRemove,
 }: SortableQueueRowProps) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: offset });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: position });
   const style = transform ? { transform: CSS.Transform.toString(transform), transition } : undefined;
   return (
     <li
@@ -115,25 +123,86 @@ function SortableQueueRow({
   );
 }
 
+interface QueueSectionProps {
+  title: string;
+  clearLabel: string;
+  /** The part of the queue from `start` up to `end`. */
+  start: number;
+  end: number;
+  onClear: () => void;
+}
+
+/** One part of what comes next. Tracks are moved within it. */
+function QueueSection({ title, clearLabel, start, end, onClear }: QueueSectionProps) {
+  const t = useT(messages);
+  const queue = usePlayer((state) => state.queue);
+  const moveInQueue = usePlayer((state) => state.moveInQueue);
+  const removeFromQueue = usePlayer((state) => state.removeFromQueue);
+  const playFromQueue = usePlayer((state) => state.playFromQueue);
+  const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor));
+  const tracks = queue.slice(start, end);
+
+  function handleDragEnd({ active, over }: DragEndEvent) {
+    if (over && active.id !== over.id) moveInQueue(Number(active.id), Number(over.id));
+  }
+
+  return (
+    <section className="mt-3">
+      <div className="flex min-h-9 items-center justify-between gap-3 px-2">
+        <h3 className="min-w-0 truncate text-sm text-text-muted">{title}</h3>
+        {tracks.length > 0 && (
+          <button
+            type="button"
+            aria-label={clearLabel}
+            className="min-h-9 shrink-0 rounded-full px-2 text-sm text-text-muted hover:text-text"
+            onClick={onClear}
+          >
+            {t("clear")}
+          </button>
+        )}
+      </div>
+      {tracks.length === 0 ? (
+        <p className="px-2 py-2 text-sm text-text-muted">{t("empty")}</p>
+      ) : (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          modifiers={[restrictToVerticalAxis]}
+          onDragEnd={handleDragEnd}
+        >
+          <SortableContext items={tracks.map((_, offset) => start + offset)} strategy={verticalListSortingStrategy}>
+            <ul>
+              {tracks.map((track, offset) => (
+                <SortableQueueRow
+                  key={`${track.id}-${offset}`}
+                  track={track}
+                  position={start + offset}
+                  reorderLabel={t("reorder")}
+                  reorderHint={t("reorderHint")}
+                  removeLabel={t("remove")}
+                  playLabel={t("play", { title: track.title })}
+                  onPlay={() => playFromQueue(start + offset)}
+                  onRemove={() => removeFromQueue(start + offset)}
+                />
+              ))}
+            </ul>
+          </SortableContext>
+        </DndContext>
+      )}
+    </section>
+  );
+}
+
 export function QueuePanel() {
   const t = useT(messages);
   const contextLabel = useContextLabel();
   const queue = usePlayer((state) => state.queue);
   const index = usePlayer((state) => state.index);
-  const moveInQueue = usePlayer((state) => state.moveInQueue);
-  const removeFromQueue = usePlayer((state) => state.removeFromQueue);
   const clearUpcoming = usePlayer((state) => state.clearUpcoming);
-  const playFromQueue = usePlayer((state) => state.playFromQueue);
-  const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor));
 
   const current = index >= 0 ? queue[index] : null;
-  const upcoming = queue.slice(index + 1);
-
-  function handleDragEnd(event: DragEndEvent) {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    moveInQueue(index + 1 + Number(active.id), index + 1 + Number(over.id));
-  }
+  const end = queuedEnd(queue, index);
+  const hasQueued = end > index + 1;
 
   return (
     <>
@@ -156,50 +225,24 @@ export function QueuePanel() {
           </div>
         </section>
       )}
-      <section className="mt-3">
-        <div className="flex min-h-9 items-center justify-between gap-3 px-2">
-          <h3 className="min-w-0 truncate text-sm text-text-muted">
-            {contextLabel === null ? t("then") : t("nextFrom", { name: contextLabel })}
-          </h3>
-          {upcoming.length > 0 && (
-            <button
-              type="button"
-              className="min-h-9 rounded-full px-2 text-sm text-text-muted hover:text-text"
-              onClick={clearUpcoming}
-            >
-              {t("clear")}
-            </button>
-          )}
-        </div>
-        {upcoming.length === 0 ? (
-          <p className="px-2 py-2 text-sm text-text-muted">{t("empty")}</p>
-        ) : (
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            modifiers={[restrictToVerticalAxis]}
-            onDragEnd={handleDragEnd}
-          >
-            <SortableContext items={upcoming.map((_, offset) => offset)} strategy={verticalListSortingStrategy}>
-              <ul>
-                {upcoming.map((track, offset) => (
-                  <SortableQueueRow
-                    key={`${track.id}-${offset}`}
-                    track={track}
-                    offset={offset}
-                    reorderLabel={t("reorder")}
-                    reorderHint={t("reorderHint")}
-                    removeLabel={t("remove")}
-                    playLabel={t("play", { title: track.title })}
-                    onPlay={() => playFromQueue(index + 1 + offset)}
-                    onRemove={() => removeFromQueue(index + 1 + offset)}
-                  />
-                ))}
-              </ul>
-            </SortableContext>
-          </DndContext>
-        )}
-      </section>
+      {hasQueued && (
+        <QueueSection
+          title={t("queued")}
+          clearLabel={t("clearQueue")}
+          start={index + 1}
+          end={end}
+          onClear={() => clearUpcoming("queued")}
+        />
+      )}
+      {(!hasQueued || end < queue.length) && (
+        <QueueSection
+          title={contextLabel === null ? t("then") : t("nextFrom", { name: contextLabel })}
+          clearLabel={t("clear")}
+          start={end}
+          end={queue.length}
+          onClear={() => clearUpcoming("context")}
+        />
+      )}
     </>
   );
 }

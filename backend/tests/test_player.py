@@ -70,6 +70,7 @@ def test_new_user_has_an_empty_session(player: Player, a: Browser) -> None:
         "queue_revision": 0,
         "queue": [],
         "original_queue": None,
+        "queued": [],
     }
 
 
@@ -168,6 +169,42 @@ def test_deleted_tracks_in_a_new_queue_are_dropped_with_an_extra_revision(
     assert session["index"] == 0
     assert session["track_id"] == tracks[0]
     assert session["is_playing"] is True
+
+
+def queue_of(browser: Browser) -> tuple[list[int], list[int]]:
+    answer = browser.http.get("/api/player/queue").json()
+    return answer["queue"], answer["queued"]
+
+
+def test_deleting_a_track_keeps_what_is_queued(client: TestClient, player: Player, a: Browser) -> None:
+    first, second, queued, last = make_tracks(client, 4)
+    a.play([first, second, queued, last], 1, queued=[2])
+    player.hub.track_deleted(first)
+    assert queue_of(a) == ([second, queued, last], [1])
+
+
+def test_an_app_that_only_sends_the_index_drops_what_was_queued_when_it_goes_round(
+    client: TestClient, a: Browser
+) -> None:
+    first, queued, last = make_tracks(client, 3)
+    started = a.play([first, queued, last], 2, queued=[1], repeat="all")
+    back = a.patch(index=1, position_ms=0).json()
+    assert back["queue_revision"] == started["queue_revision"]
+    a.patch(index=2, position_ms=0)
+    before = a.session()
+    session = a.patch(index=0, position_ms=0, automatic=True).json()
+    assert (session["track_id"], session["index"]) == (first, 0)
+    # The extra revision tells the app to load the queue.
+    assert session["revision"] == session["queue_revision"] == before["revision"] + 2
+    assert queue_of(a) == ([first, last], [])
+
+
+def test_a_queue_without_marks_comes_from_the_context(client: TestClient, a: Browser) -> None:
+    tracks = make_tracks(client, 3)
+    a.play(tracks, queued=[1, 7])
+    assert queue_of(a) == (tracks, [1])
+    a.patch(queue=tracks[:2], index=0)
+    assert queue_of(a) == (tracks[:2], [])
 
 
 def test_sessions_are_per_user(

@@ -107,7 +107,8 @@ export class NativeEngine {
       this.sentQueue = state.queue;
       const { index, playing: isPlaying, positionMs, durationMs, waiting: waitingForNetwork, volume } = event;
       if (event.unsent) state.follow({ index, isPlaying, positionMs });
-      usePlayer.setState({ index, isPlaying, positionMs, durationMs, waitingForNetwork, volume });
+      else usePlayer.setState({ index });
+      usePlayer.setState({ isPlaying, positionMs, durationMs, waitingForNetwork, volume });
       this.attached = true;
       await playerSync.load();
     } else {
@@ -234,7 +235,7 @@ export class NativeEngine {
       if (change.index !== undefined || (event.jumped && event.cause !== "page")) change.positionMs = event.positionMs;
       else if (event.cause !== "page") state.setPosition(event.positionMs);
       if (Object.keys(change).length > 0) {
-        const follow = () => usePlayer.getState().follow(change);
+        const follow = () => usePlayer.getState().follow(change, event.cause === "auto");
         if (event.cause === "auto") automatically(follow);
         else follow();
       }
@@ -246,6 +247,8 @@ export class NativeEngine {
     } finally {
       this.busy = false;
     }
+    // The queue went round and lost what the user had queued.
+    if (usePlayer.getState().queue !== state.queue) this.sync(usePlayer.getState());
   }
 
   private onTick(event: AppEvents["tick"]): void {

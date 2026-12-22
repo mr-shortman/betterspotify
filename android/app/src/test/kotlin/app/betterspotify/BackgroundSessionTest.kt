@@ -313,6 +313,14 @@ class BackgroundSessionTest {
     }
 
     @Test
+    fun `claims with what the user queued`() = test(clean.copy(queued = listOf(1))) {
+        server.change { copy(active = null, isPlaying = false) }
+        server.publish()
+        runCurrent()
+        assertEquals("[1]", server.bodies.last()["state"]!!.jsonObject["queued"].toString())
+    }
+
+    @Test
     fun `claims only once when the server gave the device up`() = test {
         server.change { copy(active = null, isPlaying = false) }
         server.publish()

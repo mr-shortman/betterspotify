@@ -50,6 +50,8 @@ export interface Handover {
   positionRevision: number;
   queueRevision: number | null;
   originalQueue: number[] | null;
+  /** Positions of what the user queued. An app that does not know this field forgets which tracks those are. */
+  queued: number[];
   context: { type: string | null; id: number | null };
   shuffle: boolean;
   clean: boolean;

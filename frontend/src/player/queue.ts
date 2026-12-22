@@ -1,5 +1,56 @@
 import type { RepeatMode, Track } from "../lib/types";
 
+/**
+ * The queue is one list in the order it plays. `queued` marks the tracks the user put there; the others come from the
+ * context (playlist, album, …). What is queued and has not played yet always stands right after the current track.
+ */
+export interface QueueTrack extends Track {
+  queued?: boolean;
+}
+
+export function withQueued(track: QueueTrack, queued: boolean): QueueTrack {
+  return (track.queued ?? false) === queued ? track : { ...track, queued };
+}
+
+export function queuedPositions(queue: QueueTrack[]): number[] {
+  return queue.flatMap((track, position) => (track.queued ? [position] : []));
+}
+
+export function contextOnly(queue: QueueTrack[]): QueueTrack[] {
+  return queue.filter((track) => !track.queued);
+}
+
+/** The position after the queued tracks that come next. */
+export function queuedEnd(queue: QueueTrack[], index: number): number {
+  let end = index + 1;
+  while (queue[end]?.queued) end += 1;
+  return end;
+}
+
+/** Where the context stands in its original order; -1 when nothing of it has played. */
+export function contextPosition(queue: QueueTrack[], index: number, original: Track[]): number {
+  const played = contextOnly(queue.slice(0, index + 1)).at(-1);
+  if (played === undefined) return -1;
+  const at = original.findIndex((track) => track.id === played.id);
+  return at >= 0 ? at : Math.min(index, original.length - 1);
+}
+
+/**
+ * The queue goes round and `next` is the next entry. What was queued has played and is dropped, unless there is nothing
+ * else.
+ */
+export function beginAgain(
+  { queue, index }: { queue: QueueTrack[]; index: number },
+  next: number,
+): { index: number; queue?: QueueTrack[] } {
+  const dropped = queuedPositions(queue).filter((position) => position !== next);
+  if (next >= index || dropped.length === 0 || queue.every((track) => track.queued)) return { index: next };
+  return {
+    queue: queue.filter((track, position) => !track.queued || position === next),
+    index: next - dropped.filter((position) => position < next).length,
+  };
+}
+
 export function readyOnly(tracks: Track[]): Track[] {
   return tracks.filter((track) => track.status === "ready");
 }

@@ -180,6 +180,21 @@ describe("NativeEngine from the app", () => {
     expect(port.take()).toEqual([]);
   });
 
+  it("drops what was queued when the app goes round and sends the shorter queue", () => {
+    welcome();
+    usePlayer.getState().playContext(tracks.slice(0, 1), 0, context);
+    usePlayer.getState().addToQueue([fakeTrack(2)]);
+    usePlayer.getState().cycleRepeat();
+    usePlayer.getState().next();
+    port.take();
+    port.emit("player", { ...state(0, true), cause: "auto", jumped: false, failed: false });
+    expect(usePlayer.getState()).toMatchObject({ index: 0, isPlaying: true });
+    const [message, ...rest] = port.take();
+    expect(rest).toEqual([]);
+    expect((message?.queue as { id: number }[]).map(({ id }) => id)).toEqual([1]);
+    expect(message).not.toHaveProperty("positionMs");
+  });
+
   it("follows the buttons of the notification", () => {
     port.emit("player", { cause: "user", jumped: false, failed: false, ...state(0, false, 12_000) });
     expect(usePlayer.getState()).toMatchObject({ isPlaying: false, positionMs: 12_000 });

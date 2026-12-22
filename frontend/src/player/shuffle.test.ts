@@ -92,24 +92,22 @@ describe("toggleShuffle", () => {
     expect(currentTrack(restored)?.id).toBe(2);
   });
 
-  it("keeps tracks added while shuffled, appended at the end when restored", () => {
+  it("keeps tracks added while shuffled after the current one when restored", () => {
     usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
     usePlayer.getState().toggleShuffle();
     usePlayer.getState().addToQueue([track(6)]);
-    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 2, 6]);
-    expect(usePlayer.getState().originalQueue?.map((item) => item.id)).toEqual([1, 2, 6]);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 6, 2]);
+    expect(usePlayer.getState().originalQueue?.map((item) => item.id)).toEqual([1, 2]);
 
     usePlayer.getState().toggleShuffle();
-    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 2, 6]);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 6, 2]);
     expect(usePlayer.getState().index).toBe(0);
   });
 
-  it("inserts play-next tracks into the original queue too", () => {
+  it("keeps play-next tracks when restored", () => {
     usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
     usePlayer.getState().toggleShuffle();
     usePlayer.getState().playNext([track(3)]);
-    expect(usePlayer.getState().originalQueue?.map((item) => item.id)).toEqual([1, 3, 2]);
-
     usePlayer.getState().toggleShuffle();
     expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 2]);
   });
