@@ -38,14 +38,15 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
         .task(id: key) {
             if loaded != key { await load() }
         }
-        .refreshable { await load() }
+        .refreshable { await load(retries: false) }
     }
 
     private var key: Key {
         Key(path: path, changes: account.live.count(topics), attempt: attempt, also: also)
     }
 
-    private func load() async {
+    /// After trouble with the connection it tries again by itself, except when the user pulled the page down.
+    private func load(retries: Bool = true) async {
         let key = key
         if value?.path != path {
             error = nil
@@ -53,20 +54,26 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
                 value = (path, decoded)
             }
         }
-        do {
-            let data = try await account.api.send("GET", path)
-            let decoded = try Json.decode(Value.self, from: data)
-            account.answers[path] = data
-            guard !Task.isCancelled else { return }
-            value = (path, decoded)
-            error = nil
-            loaded = key
-        } catch is CancellationError {
-        } catch {
-            if (error as? APIError)?.isTemporary == true { Task { await account.connectivity.check() } }
-            // What is gone on the server must not stay on the screen.
-            if (error as? APIError)?.status == 404 { value = nil }
-            if value?.path != path { self.error = error }
+        for pause in Account.pauses {
+            do {
+                let data = try await account.api.send("GET", path)
+                let decoded = try Json.decode(Value.self, from: data)
+                account.answers[path] = data
+                guard !Task.isCancelled else { return }
+                value = (path, decoded)
+                error = nil
+                loaded = key
+                return
+            } catch is CancellationError {
+                return
+            } catch {
+                // What is gone on the server must not stay on the screen.
+                if (error as? APIError)?.status == 404 { value = nil }
+                if value?.path != path { self.error = error }
+                guard retries, (error as? APIError)?.isTemporary == true else { return }
+                await account.connectivity.check()
+                guard (try? await Task.sleep(for: pause)) != nil else { return }
+            }
         }
     }
 }

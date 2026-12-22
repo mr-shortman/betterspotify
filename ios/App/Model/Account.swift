@@ -268,6 +268,25 @@ final class Account {
 
     // MARK: Requests
 
+    /// Between the attempts to load something; the list never ends.
+    static var pauses: some Sequence<Duration> {
+        sequence(first: Duration.seconds(2)) { min($0 * 2, .seconds(30)) }
+    }
+
+    /// For parts of a page: tries again until it is there or nobody waits for it any more.
+    func fetch<T: Decodable>(_ path: String) async -> T? {
+        for pause in Self.pauses {
+            do {
+                return try await api.get(path)
+            } catch let error as APIError where error.isTemporary {
+                guard (try? await Task.sleep(for: pause)) != nil else { return nil }
+            } catch {
+                return nil
+            }
+        }
+        return nil
+    }
+
     /// Runs a change. When the server refuses it, `undo` takes it back and the user reads why.
     func attempt(
         success: LocalizedStringResource? = nil, _ run: @escaping @MainActor () async throws -> Void,

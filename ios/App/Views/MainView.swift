@@ -158,7 +158,7 @@ private struct ImportsBadge: View {
             .symbolEffect(.pulse, isActive: open > 0)
             .accessibilityLabel(open > 0 ? Text("Imports, \(open) tracks loading") : Text("Imports"))
             .task(id: account.live.count(["jobs"])) {
-                guard let jobs: [Job] = try? await account.api.get("/api/import/jobs") else { return }
+                guard let jobs: [Job] = await account.fetch("/api/import/jobs") else { return }
                 open = jobs.filter(\.isActive).reduce(0) { $0 + max(0, $1.total - $1.done - $1.failed - $1.skipped) }
             }
     }

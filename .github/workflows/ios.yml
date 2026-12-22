@@ -77,10 +77,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: library1, tests: test3Library}
-          - {name: library2, tests: test3Library}
-          - {name: library3, tests: test3Library}
-          - {name: library4, tests: test3Library}
+          - {name: account, tests: test1Login test5SettingsInGermanAndLight}
+          - {name: playing, tests: test2Playing}
+          - {name: library, tests: test3Library}
+          - {name: search, tests: test4Search}
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -111,11 +111,19 @@ jobs:
           xcodegen generate --quiet
           only=()
           for test in $TESTS; do only+=("-only-testing:BetterspotifyUITests/AppTests/$test"); done
+          common=(-project Betterspotify.xcodeproj -scheme Betterspotify -derivedDataPath build/simulator
+            -destination "platform=iOS Simulator,name=iPhone 17")
+          xcodebuild build-for-testing "${common[@]}" > build.log 2>&1 || { python3 ci/report.py build.log; exit 1; }
+          # A simulator that just started keeps the whole Mac busy for minutes; tests would only run into timeouts.
+          xcrun simctl bootstatus "iPhone 17" -b
+          for _ in $(seq 60); do
+            sleep 10
+            [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt 12 ] && break
+          done
           ci/watch_app.sh "$PWD/watch" &
           watcher=$!
-          xcodebuild test -project Betterspotify.xcodeproj -scheme Betterspotify "${only[@]}" \
+          xcodebuild test-without-building "${common[@]}" "${only[@]}" -parallel-testing-enabled NO \
             -retry-tests-on-failure -test-iterations 2 \
-            -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build/simulator \
             -resultBundlePath build/result.xcresult > test.log 2>&1 && result=0 || result=$?
           kill $watcher
           python3 ci/report.py test.log
@@ -137,7 +145,7 @@ jobs:
   screenshots:
     name: Save screenshots
     needs: ui
-    if: false
+    if: always() && github.ref_name != 'develop'
     runs-on: ubuntu-latest
     permissions:
       # Only this job may push, and it runs no foreign programs.

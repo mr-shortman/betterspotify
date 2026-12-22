@@ -44,7 +44,7 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $creates) { PlaylistForm() }
         .task(id: account.live.count(["playlists"])) {
-            if let lists: [Playlist] = try? await account.api.get("/api/playlists?scope=discover") { others = lists }
+            if let lists: [Playlist] = await account.fetch("/api/playlists?scope=discover") { others = lists }
         }
     }
 

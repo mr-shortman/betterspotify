@@ -34,7 +34,9 @@ def used() -> set[str]:
         for pattern in PATTERNS:
             found |= {normal(match) for match in re.findall(pattern, source)}
     # Symbols, ids and formats have no capital letter at the start, names of fonts have a hyphen.
-    return {text for text in found - {"Instrument Sans"} if re.match(r"(?!\w+-\w+$)([A-Z][a-z]|% [a-z])", text)}
+    return {
+        text for text in found - {"Instrument Sans"} if re.match(r"(?!\w+-\w+$)([A-Z][a-z]|% [a-z])", text)
+    }
 
 
 def main() -> None:

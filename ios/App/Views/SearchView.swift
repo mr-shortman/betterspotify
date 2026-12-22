@@ -45,7 +45,7 @@ struct SearchView: View {
         }
         .task(id: Key(query: query, changes: account.live.count(["library"]))) {
             guard !query.isEmpty, !isLink else { return library = nil }
-            if let found: SearchResult = try? await account.api.get("/api/search?q=\(escaped(query))&limit=8") {
+            if let found: SearchResult = await account.fetch("/api/search?q=\(escaped(query))&limit=8") {
                 library = found
             }
         }

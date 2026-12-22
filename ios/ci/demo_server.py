@@ -237,6 +237,24 @@ class DemoMusic:
         raise NotImplementedError
 
 
+class FailsOnce:
+    """Refuses the first request for the playlists of others from every client: the app has to try again."""
+
+    def __init__(self, app: FastAPI) -> None:
+        self.app = app
+        self.seen: set[bytes] = set()
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and b"scope=discover" in scope["query_string"]:
+            client = dict(scope["headers"]).get(b"x-client-id", b"")
+            if client not in self.seen:
+                self.seen.add(client)
+                await send({"type": "http.response.start", "status": 503, "headers": []})
+                await send({"type": "http.response.body", "body": b""})
+                return
+        await self.app(scope, receive, send)
+
+
 def main() -> None:
     data = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/betterspotify-demo")
     if data.exists() and any(data.iterdir()) and not (data / "betterspotify.db").exists():
@@ -275,7 +293,7 @@ def main() -> None:
                     await task
 
     app.router.lifespan_context = lifespan
-    uvicorn.run(app, host="0.0.0.0", port=port, log_config=None, timeout_graceful_shutdown=2)
+    uvicorn.run(FailsOnce(app), host="0.0.0.0", port=port, log_config=None, timeout_graceful_shutdown=2)
 
 
 if __name__ == "__main__":
