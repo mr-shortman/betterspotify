@@ -8,10 +8,6 @@ on:
     paths: ["ios/**", "shared/queue-cases.json", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
-concurrency:
-  group: ios-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
@@ -52,6 +48,9 @@ jobs:
     name: Tests and screenshots
     runs-on: macos-26
     timeout-minutes: 45
+    concurrency:
+      group: ios-test-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       # Only to put the screenshots on the branch.
       contents: write

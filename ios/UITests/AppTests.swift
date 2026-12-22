@@ -60,7 +60,8 @@ final class AppTests: XCTestCase {
         login.httpMethod = "POST"
         login.setValue("application/json", forHTTPHeaderField: "Content-Type")
         login.httpBody = Data(#"{"username":"demo","password":"demodemo","device_name":"UI test"}"#.utf8)
-        let token = try XCTUnwrap(try await json(login)["token"] as? String)
+        let answer = try await json(login)
+        let token = try XCTUnwrap(answer["token"] as? String)
         var request = URLRequest(url: URL(string: "http://localhost:8000/api/player")!)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return try await json(request)
