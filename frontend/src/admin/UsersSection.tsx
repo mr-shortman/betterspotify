@@ -79,13 +79,13 @@ export function UsersSection() {
 
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold">{t("heading")}</h2>
+      <h2>{t("heading")}</h2>
       {users.isPending && <Spinner />}
       {users.isError && (
-        <p className="text-sm text-red-400">{errorMessage(users.error, locale)}</p>
+        <p className="text-sm text-danger">{errorMessage(users.error, locale)}</p>
       )}
       {users.data && (
-        <div className="overflow-x-auto rounded-lg border border-surface-hover">
+        <div className="overflow-x-auto rounded-2xl bg-surface-raised">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-surface-hover text-left text-text-muted">
@@ -103,7 +103,7 @@ export function UsersSection() {
                   <td className="px-4 py-2">
                     <select
                       aria-label={`${t("role")}: ${user.username}`}
-                      className="rounded border border-surface-hover bg-surface px-2 py-1"
+                      className="field w-auto py-2"
                       value={user.role}
                       disabled={patchRole.isPending}
                       onChange={(event) =>
@@ -136,7 +136,7 @@ export function UsersSection() {
         </div>
       )}
       {actionError !== null && (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {actionError}
         </p>
       )}

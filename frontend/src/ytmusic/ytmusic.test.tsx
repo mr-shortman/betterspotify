@@ -110,7 +110,7 @@ afterEach(() => {
 });
 
 describe("YouTube Music search", () => {
-  it("is asked only after switching the source, with the same query", async () => {
+  it("is asked a moment after the library, with the same query", async () => {
     const music = vi.fn(() => ({
       songs: [song(1)],
       albums: [release(1, "ep")],
@@ -121,13 +121,9 @@ describe("YouTube Music search", () => {
       "GET /api/ytmusic/search": music,
     });
     renderAt("/search?q=daft");
-    await screen.findByText('No results for "daft"');
-    expect(music).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "YouTube Music" }));
+    await screen.findByText('Nothing in your library for "daft"');
     await screen.findByText("Song 1");
-    expect(screen.getByTestId("location").textContent).toBe("/search?q=daft&source=ytmusic");
-    expect(screen.queryByText('No results for "daft"')).toBeNull();
+    expect(music).toHaveBeenCalledTimes(1);
     expect(screen.getByText("EP · Daft Punk · 2001")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Daft Punk" }).getAttribute("href")).toBe(`/ytmusic/artists/${ARTIST_ID}`);
     expect(screen.getByRole("link", { name: /Release 1/ }).getAttribute("href")).toBe("/ytmusic/albums/MPREb_1");
@@ -148,7 +144,7 @@ describe("YouTube Music search", () => {
       }),
       "POST /api/import": post,
     });
-    renderAt("/search?q=daft&source=ytmusic");
+    renderAt("/search?q=daft");
     fireEvent.click(await screen.findByRole("button", { name: "Download Song 1" }));
     await screen.findByText("Download started: Song 1");
     await screen.findByRole("img", { name: "In the library" });
@@ -160,11 +156,11 @@ describe("YouTube Music search", () => {
       "GET /api/ytmusic/search": () =>
         new Response(JSON.stringify({ error: { code: "ytmusic_unavailable", message: "x" } }), { status: 502 }),
     });
-    renderAt("/search?q=daft&source=ytmusic");
+    renderAt("/search?q=daft");
     await screen.findByText("YouTube Music could not be reached. Try again later.");
     cleanup();
     mockFetch({ "GET /api/ytmusic/search": () => ({ songs: [], albums: [], artists: [] }) });
-    renderAt("/search?q=daft&source=ytmusic");
+    renderAt("/search?q=daft");
     await screen.findByText('Nothing found on YouTube Music for "daft"');
   });
 
@@ -173,7 +169,7 @@ describe("YouTube Music search", () => {
       "GET /api/search": () => ({ youtube: null, tracks: [], artists: [], albums: [], playlists: [] }),
     });
     const link = `https://music.youtube.com/channel/${ARTIST_ID}`;
-    renderAt(`/search?source=ytmusic&q=${encodeURIComponent(link)}`);
+    renderAt(`/search?q=${encodeURIComponent(link)}`);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     expect(screen.getByTestId("location").textContent).toBe(`/ytmusic/artists/${ARTIST_ID}`);
   });

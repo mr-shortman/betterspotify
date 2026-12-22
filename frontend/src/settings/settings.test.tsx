@@ -17,6 +17,7 @@ function me(overrides: Partial<Me> = {}): Me {
     created_at: "2026-01-01T00:00:00Z",
     locale: null,
     theme: "dark",
+    color: "cover",
     normalize_volume: true,
     ...overrides,
   };
@@ -57,6 +58,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function renderSection(section: string) {
+  return renderWithProviders(<SettingsPage />, { route: `/settings/${section}`, path: "/settings/:section?" });
+}
+
 describe("SettingsPage", () => {
   it("switching the theme to Light sets the html class and saves it", async () => {
     const patches: unknown[] = [];
@@ -92,10 +97,51 @@ describe("SettingsPage", () => {
       "GET /api/auth/me": () => me({ locale: "de" }),
       "GET /api/me/sessions": () => [],
     });
-    renderWithProviders(<SettingsPage />, { route: "/settings" });
+    renderSection("playback");
     await screen.findByRole("heading", { name: "Einstellungen" });
     expect(screen.getByText("Lautstärke normalisieren")).toBeDefined();
-    expect(screen.getByText("Aktive Sitzungen")).toBeDefined();
+    cleanup();
+    renderSection("account");
+    expect(await screen.findByText("Aktive Sitzungen")).toBeDefined();
+  });
+
+  it("offers one tab per section and the admin area only to admins", async () => {
+    mockFetch({ "GET /api/auth/me": () => me({ role: "admin" }) });
+    renderSection("appearance");
+    const tab = await screen.findByRole("link", { name: "Appearance" });
+    expect(tab.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Account" }).getAttribute("href")).toBe("/settings/account");
+    expect(screen.getByRole("link", { name: "Admin" }).getAttribute("href")).toBe("/admin");
+    cleanup();
+    mockFetch({ "GET /api/auth/me": () => me({ role: "user" }) });
+    renderSection("appearance");
+    await screen.findByRole("link", { name: "Appearance" });
+    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
+  });
+
+  it("a fixed color shows at once, is saved, and is taken back when saving fails", async () => {
+    const patches: unknown[] = [];
+    let fail = false;
+    mockFetch({
+      "GET /api/auth/me": () => me(),
+      "PATCH /api/me": (init) =>
+        fail
+          ? errorResponse(500, "unknown_error", "boom")
+          : patchRecorder(patches, { color: "honey" })(init),
+    });
+    renderSection("appearance");
+    fireEvent.click(await screen.findByRole("button", { name: "Honey" }));
+    expect(document.documentElement.style.getPropertyValue("--hue")).toBe("85");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Honey" }).getAttribute("aria-pressed")).toBe("true"),
+    );
+    expect(patches).toEqual([{ color: "honey" }]);
+
+    fail = true;
+    fireEvent.click(screen.getByRole("button", { name: "Graphite" }));
+    expect(document.documentElement.style.getPropertyValue("--tint")).toBe("0.12");
+    await screen.findByRole("alert");
+    expect(document.documentElement.style.getPropertyValue("--tint")).toBe("1");
   });
 
   it("a mismatching password shows an error and sends nothing", async () => {
@@ -105,7 +151,7 @@ describe("SettingsPage", () => {
       "GET /api/me/sessions": () => [],
       "POST /api/me/password": post,
     });
-    renderWithProviders(<SettingsPage />, { route: "/settings" });
+    renderSection("account");
     await screen.findByRole("heading", { name: "Settings" });
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "secret1" } });
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "abcdefgh" } });
@@ -131,7 +177,7 @@ describe("SettingsPage", () => {
       },
       "POST /api/me/password": post,
     });
-    renderWithProviders(<SettingsPage />, { route: "/settings" });
+    renderSection("account");
     await screen.findByRole("heading", { name: "Settings" });
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "wrong" } });
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "abcdefgh" } });
@@ -160,7 +206,7 @@ describe("SettingsPage", () => {
       ],
       "DELETE /api/me/sessions/other": remove,
     });
-    renderWithProviders(<SettingsPage />, { route: "/settings" });
+    renderSection("account");
     await screen.findByText("Firefox on Linux");
     expect(await screen.findByText("Safari on iPhone")).toBeDefined();
     expect(screen.getByText("This device")).toBeDefined();

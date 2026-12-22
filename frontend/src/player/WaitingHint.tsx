@@ -14,5 +14,5 @@ export function WaitingHint() {
   const t = useT(messages);
   const waitingForNetwork = usePlayer((state) => state.waitingForNetwork);
   if (!waitingForNetwork) return null;
-  return <div className="text-xs text-accent">{t("waiting")}</div>;
+  return <div className="truncate text-sm text-accent">{t("waiting")}</div>;
 }

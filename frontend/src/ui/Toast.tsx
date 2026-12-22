@@ -1,4 +1,4 @@
-/** Small transient messages at the bottom right (SPEC §6.2 feedback, task 031). Auto-hide after 3 s. */
+/** Small transient messages above the player (SPEC §6.2 feedback, task 031). Auto-hide after 3 s. */
 import { create } from "zustand";
 
 export const TOAST_HIDE_MS = 3000;
@@ -36,12 +36,12 @@ export function ToastViewport() {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed bottom-[calc(8rem+env(safe-area-inset-bottom))] right-4 z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-2 md:bottom-24"
+      className="pointer-events-none fixed inset-x-4 bottom-[calc(11rem+env(safe-area-inset-bottom))] z-50 flex flex-col items-center gap-2 md:bottom-32"
     >
       {messages.map((toast) => (
         <div
           key={toast.id}
-          className="pointer-events-auto rounded-md border border-surface-hover bg-surface-raised px-4 py-2 text-sm shadow-lg"
+          className="pointer-events-auto max-w-md rounded-3xl bg-text px-5 py-3 text-center text-sm font-medium text-canvas shadow-float"
         >
           {toast.message}
         </div>

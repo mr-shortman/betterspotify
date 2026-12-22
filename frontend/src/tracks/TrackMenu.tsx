@@ -22,6 +22,7 @@ import type { Track } from "../lib/types";
 import { IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import { Menu, type MenuItem } from "../ui/Menu";
+import { Cover } from "./Cover";
 import { AddToPlaylistDialog } from "./AddToPlaylistDialog";
 import { EditTrackDialog } from "./EditTrackDialog";
 import { ReplaceSourceDialog } from "./ReplaceSourceDialog";
@@ -47,12 +48,12 @@ const messages = defineMessages({
   },
   de: {
     options: "Titel-Optionen",
-    playNext: "Nächster Titel",
-    addToQueue: "Zur Warteschlange hinzufügen",
+    playNext: "Als Nächstes spielen",
+    addToQueue: "An Warteschlange anhängen",
     addToPlaylist: "Zu Playlist hinzufügen",
     like: "Gefällt mir",
-    unlike: "Aus den Favoriten entfernen",
-    editDetails: "Details bearbeiten",
+    unlike: "Aus den Lieblingssongs entfernen",
+    editDetails: "Angaben bearbeiten",
     replaceSource: "Quelle ersetzen",
     goToArtist: "Zum Künstler",
     goToAlbum: "Zum Album",
@@ -80,10 +81,10 @@ function AutoOpenTrigger({ onClick, onOpened }: { onClick: () => void; onOpened:
 }
 
 const VIEWPORT_MARGIN = 8;
-const FALLBACK_MENU_WIDTH = 176;
-const MENU_ITEM_HEIGHT = 32;
-const MENU_SEPARATOR_HEIGHT = 9;
-const MENU_VERTICAL_PADDING = 8;
+const FALLBACK_MENU_WIDTH = 288;
+const MENU_ITEM_HEIGHT = 44;
+const MENU_SEPARATOR_HEIGHT = 13;
+const MENU_VERTICAL_PADDING = 16;
 
 function estimateMenuSize(items: MenuItem[]): { width: number; height: number } {
   const height = items.reduce(
@@ -146,17 +147,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       icon: <Heart size={16} fill={track.liked ? "currentColor" : "none"} aria-hidden="true" />,
       onSelect: () => like.mutate(track),
     },
-    {
-      label: t("editDetails"),
-      icon: <Pencil size={16} aria-hidden="true" />,
-      onSelect: () => setEditOpen(true),
-    },
-    {
-      label: t("replaceSource"),
-      icon: <Replace size={16} aria-hidden="true" />,
-      onSelect: () => setReplaceOpen(true),
-      disabled: track.status === "downloading" || track.status === "processing",
-    },
+    { separator: true },
     {
       label: t("goToArtist"),
       icon: <User size={16} aria-hidden="true" />,
@@ -171,6 +162,18 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
           },
         ]
       : []),
+    { separator: true },
+    {
+      label: t("editDetails"),
+      icon: <Pencil size={16} aria-hidden="true" />,
+      onSelect: () => setEditOpen(true),
+    },
+    {
+      label: t("replaceSource"),
+      icon: <Replace size={16} aria-hidden="true" />,
+      onSelect: () => setReplaceOpen(true),
+      disabled: track.status === "downloading" || track.status === "processing",
+    },
     {
       label: track.soundcloud_url ? t("openOnSoundcloud") : t("openOnYoutube"),
       icon: <ExternalLink size={16} aria-hidden="true" />,
@@ -197,6 +200,16 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
         ] satisfies MenuItem[])
       : []),
   ];
+
+  const header = (
+    <div className="flex items-center gap-3">
+      <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-12 shrink-0" />
+      <div className="min-w-0">
+        <div className="truncate font-semibold">{track.title}</div>
+        <div className="truncate text-sm text-text-muted">{track.artist.name}</div>
+      </div>
+    </div>
+  );
 
   useLayoutEffect(() => {
     if (!contextPoint) {
@@ -273,10 +286,11 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       <Menu
         trigger={(props) => (
           <IconButton label={t("options")} size="sm" {...props}>
-            <MoreHorizontal size={16} aria-hidden="true" />
+            <MoreHorizontal size={20} aria-hidden="true" />
           </IconButton>
         )}
         items={items}
+        header={header}
       />
       {contextPoint &&
         createPortal(
@@ -292,6 +306,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
                 <AutoOpenTrigger onClick={props.onClick} onOpened={() => setOpenTick((tick) => tick + 1)} />
               )}
               items={items}
+              header={header}
             />
           </div>,
           document.body,
@@ -306,7 +321,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
           deleteError ? (
             <div className="space-y-2">
               <p>{t("deleteMessage", { title: track.title })}</p>
-              <p className="text-red-400">{deleteError}</p>
+              <p className="text-danger">{deleteError}</p>
             </div>
           ) : (
             t("deleteMessage", { title: track.title })

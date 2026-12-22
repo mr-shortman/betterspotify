@@ -25,6 +25,7 @@ const messages = defineMessages({
     removeCover: "Remove cover",
     save: "Save",
     cancel: "Cancel",
+    delete: "Delete",
   },
   de: {
     heading: "Playlist bearbeiten",
@@ -42,6 +43,7 @@ const messages = defineMessages({
     removeCover: "Cover entfernen",
     save: "Speichern",
     cancel: "Abbrechen",
+    delete: "Löschen",
   },
 });
 
@@ -51,9 +53,13 @@ interface EditPlaylistDialogProps {
   open: boolean;
   onClose: () => void;
   playlist: Playlist;
+  /** Where the user starts: "Share" goes straight to the visibility. */
+  focus?: "name" | "visibility";
+  /** Asks before the playlist is deleted. */
+  onDelete: () => void;
 }
 
-export function EditPlaylistDialog({ open, onClose, playlist }: EditPlaylistDialogProps) {
+export function EditPlaylistDialog({ open, onClose, playlist, focus = "name", onDelete }: EditPlaylistDialogProps) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const queryClient = useQueryClient();
@@ -113,6 +119,13 @@ export function EditPlaylistDialog({ open, onClose, playlist }: EditPlaylistDial
     setVisibility(playlist.visibility);
   }, [open, playlist, save, updateCover, removeCover]);
 
+  const visibilityField = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (open && focus === "visibility") {
+      visibilityField.current?.querySelector<HTMLInputElement>("input:checked")?.focus();
+    }
+  }, [open, focus]);
+
   const error = save.error ?? updateCover.error ?? removeCover.error;
 
   function handleCoverChange(event: ChangeEvent<HTMLInputElement>) {
@@ -140,6 +153,9 @@ export function EditPlaylistDialog({ open, onClose, playlist }: EditPlaylistDial
       title={t("heading")}
       footer={
         <>
+          <Button variant="ghost" className="mr-auto text-danger" onClick={onDelete}>
+            {t("delete")}
+          </Button>
           <Button variant="ghost" onClick={onClose}>
             {t("cancel")}
           </Button>
@@ -156,7 +172,7 @@ export function EditPlaylistDialog({ open, onClose, playlist }: EditPlaylistDial
           </label>
           <input
             id="edit-playlist-name"
-            className="mt-1 w-full rounded border border-surface-hover bg-surface px-2 py-1.5 text-sm"
+            className="field mt-1.5"
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
@@ -168,12 +184,12 @@ export function EditPlaylistDialog({ open, onClose, playlist }: EditPlaylistDial
           <textarea
             id="edit-playlist-description"
             rows={3}
-            className="mt-1 w-full rounded border border-surface-hover bg-surface px-2 py-1.5 text-sm"
+            className="field mt-1.5"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
           />
         </div>
-        <fieldset>
+        <fieldset ref={visibilityField}>
           <legend className="text-sm text-text-muted">{t("visibilityLabel")}</legend>
           <div className="mt-2 space-y-2">
             {VISIBILITIES.map((value) => (
@@ -218,7 +234,7 @@ export function EditPlaylistDialog({ open, onClose, playlist }: EditPlaylistDial
             </Button>
           )}
         </div>
-        {error && <p className="text-sm text-red-400">{errorMessage(error, locale)}</p>}
+        {error && <p className="text-sm text-danger">{errorMessage(error, locale)}</p>}
       </div>
     </Dialog>
   );

@@ -10,6 +10,7 @@ interface CoverProps {
 
 export function Cover({ youtubeId, hasCover, size, className = "" }: CoverProps) {
   const [failed, setFailed] = useState(false);
+  const shape = className.includes("rounded") ? className : `rounded-xl ${className}`;
 
   useEffect(() => {
     setFailed(false);
@@ -18,7 +19,7 @@ export function Cover({ youtubeId, hasCover, size, className = "" }: CoverProps)
   if (!hasCover || failed) {
     return (
       <div
-        className={`flex items-center justify-center rounded bg-surface-hover text-text-muted ${className}`}
+        className={`flex items-center justify-center bg-surface-hover text-text-muted ${shape}`}
         aria-hidden="true"
       >
         <Music size={size === 120 ? 18 : 48} />
@@ -31,7 +32,7 @@ export function Cover({ youtubeId, hasCover, size, className = "" }: CoverProps)
       src={`/api/covers/${youtubeId}?size=${size}`}
       alt=""
       loading="lazy"
-      className={`rounded object-cover ${className}`}
+      className={`object-cover ${shape}`}
       onError={() => setFailed(true)}
     />
   );

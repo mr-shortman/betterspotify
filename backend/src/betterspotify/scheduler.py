@@ -15,6 +15,7 @@ from sqlalchemy import delete, or_
 from starlette.datastructures import State
 
 from betterspotify.backup import run_backup
+from betterspotify.cover_color import fill_missing_colors
 from betterspotify.models import Invite, UserSession, get_server_state, set_server_state, utcnow
 from betterspotify.player import PlayerHub
 from betterspotify.ytdlp_admin import RestartController, UpgradeResult, upgrade_ytdlp
@@ -44,10 +45,12 @@ class Scheduler:
         self.now: Callable[[], datetime] = utcnow
 
     async def tick(self, now: datetime) -> None:
-        """One tick: backup and yt-dlp check when due, then outdated rows are deleted."""
+        """One tick: backup and yt-dlp check when due, then outdated rows are deleted and covers without
+        a color are measured."""
         await self._maybe_backup(now)
         await self._maybe_check_ytdlp(now)
         self._cleanup(now)
+        await asyncio.to_thread(fill_missing_colors, self._sessionmaker, self._settings)
 
     async def run(self) -> None:
         """Tick at startup, then every hour until cancelled; a failing tick is logged and the loop

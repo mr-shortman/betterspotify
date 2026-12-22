@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { Link } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -8,11 +9,10 @@ import type { Page, Track } from "../lib/types";
 import { currentTrack, usePlayer } from "../player/store";
 import { Spinner } from "../ui/Spinner";
 import { TrackTable } from "../tracks/TrackTable";
+import { ListTools } from "./ListTools";
 
 const messages = defineMessages({
   en: {
-    heading: "All tracks",
-    sortBy: "Sort by",
     addedAt: "Date added",
     title: "Title",
     artist: "Artist",
@@ -22,15 +22,11 @@ const messages = defineMessages({
     ascending: "Ascending",
     descending: "Descending",
     addedByMe: "Added by me",
-    statusLabel: "Status",
-    all: "All",
     readyOnly: "Ready only",
     empty: "No tracks yet.",
-    importLink: "Import tracks",
+    importLink: "Find music",
   },
   de: {
-    heading: "Alle Titel",
-    sortBy: "Sortieren nach",
     addedAt: "Hinzugefügt",
     title: "Titel",
     artist: "Künstler",
@@ -40,11 +36,9 @@ const messages = defineMessages({
     ascending: "Aufsteigend",
     descending: "Absteigend",
     addedByMe: "Von mir hinzugefügt",
-    statusLabel: "Status",
-    all: "Alle",
     readyOnly: "Nur bereit",
     empty: "Noch keine Titel.",
-    importLink: "Titel importieren",
+    importLink: "Musik finden",
   },
 });
 
@@ -98,60 +92,55 @@ export function TracksTab() {
     setOrder(next === "added_at" ? "desc" : "asc");
   }
 
+  const OrderIcon = order === "asc" ? ArrowUp : ArrowDown;
+
   return (
-    <div className="p-6">
-      <h1 className="mb-4 text-2xl font-bold">{t("heading")}</h1>
-      <div className="mb-4 flex flex-wrap items-center gap-4 text-sm">
-        <label className="flex items-center gap-2">
-          <span className="text-text-muted">{t("sortBy")}</span>
-          <select
-            className="rounded border border-surface-hover bg-surface-raised px-2 py-1.5"
-            value={sort}
-            onChange={(event) => handleSortChange(event.target.value as TrackSort)}
-          >
-            <option value="added_at">{t("addedAt")}</option>
-            <option value="title">{t("title")}</option>
-            <option value="artist">{t("artist")}</option>
-            <option value="album">{t("album")}</option>
-            <option value="duration">{t("duration")}</option>
-          </select>
-        </label>
+    <div className="space-y-4">
+      <ListTools
+        sort={sort}
+        sorts={[
+          { value: "added_at", label: t("addedAt") },
+          { value: "title", label: t("title") },
+          { value: "artist", label: t("artist") },
+          { value: "album", label: t("album") },
+          { value: "duration", label: t("duration") },
+        ]}
+        onSort={handleSortChange}
+      >
         <button
           type="button"
           aria-label={t("order")}
           title={t("order")}
-          className="rounded border border-surface-hover bg-surface-raised px-2 py-1.5"
+          className="chip"
           onClick={() => setOrder((value) => (value === "asc" ? "desc" : "asc"))}
         >
+          <OrderIcon size={18} aria-hidden="true" />
           {order === "asc" ? t("ascending") : t("descending")}
         </button>
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={addedByMe}
-            onChange={(event) => setAddedByMe(event.target.checked)}
-          />
-          <span>{t("addedByMe")}</span>
-        </label>
-        <label className="flex items-center gap-2">
-          <span className="text-text-muted">{t("statusLabel")}</span>
-          <select
-            className="rounded border border-surface-hover bg-surface-raised px-2 py-1.5"
-            value={status}
-            onChange={(event) => setStatus(event.target.value as "all" | "ready")}
-          >
-            <option value="all">{t("all")}</option>
-            <option value="ready">{t("readyOnly")}</option>
-          </select>
-        </label>
-      </div>
+        <button
+          type="button"
+          className="chip"
+          aria-pressed={addedByMe}
+          onClick={() => setAddedByMe((value) => !value)}
+        >
+          {t("addedByMe")}
+        </button>
+        <button
+          type="button"
+          className="chip"
+          aria-pressed={status === "ready"}
+          onClick={() => setStatus((value) => (value === "ready" ? "all" : "ready"))}
+        >
+          {t("readyOnly")}
+        </button>
+      </ListTools>
 
       {query.isPending && <Spinner />}
-      {query.isError && <p className="text-sm text-red-400">{errorMessage(query.error, locale)}</p>}
+      {query.isError && <p className="text-sm text-danger">{errorMessage(query.error, locale)}</p>}
       {!query.isPending && !query.isError && tracks.length === 0 && (
         <div className="space-y-2 text-text-muted">
           <p>{t("empty")}</p>
-          <Link to="/import" className="text-accent hover:underline">
+          <Link to="/search" className="text-accent hover:underline">
             {t("importLink")}
           </Link>
         </div>

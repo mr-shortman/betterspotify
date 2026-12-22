@@ -39,8 +39,14 @@ export interface PlayerStore extends PlayerStoreState {
   cycleRepeat: () => void;
   moveInQueue: (from: number, to: number) => void;
   removeFromQueue: (index: number) => void;
+  /** Drops everything after the current track. */
+  clearUpcoming: () => void;
+  /** Jumps to a track that is already in the queue. */
+  playFromQueue: (index: number) => void;
   removeTrackEverywhere: (trackId: number) => void;
   updateSource: (trackId: number, youtubeId: string) => void;
+  /** The queue holds copies of the tracks, so a like has to be written into them. */
+  updateLiked: (trackId: number, liked: boolean) => void;
   play: () => void;
   pause: () => void;
   toggle: () => void;
@@ -214,6 +220,29 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     set({ queue: state.queue.filter((_, position) => position !== index), originalQueue });
   }),
 
+  clearUpcoming: shared(() => {
+    const state = get();
+    const queue = state.queue.slice(0, state.index + 1);
+    if (queue.length === state.queue.length) return;
+    const kept = new Set(queue.map((track) => track.id));
+    set({ queue, originalQueue: state.originalQueue?.filter((track) => kept.has(track.id)) ?? null });
+  }),
+
+  playFromQueue: shared((index: number) => {
+    const state = get();
+    const track = state.queue[index];
+    if (!track) return;
+    const again = track.id === currentTrack(state)?.id;
+    set({
+      index,
+      isPlaying: true,
+      positionMs: 0,
+      durationMs: again ? state.durationMs : 0,
+      seekRequest: again ? 0 : null,
+      waitingForNetwork: false,
+    });
+  }),
+
   removeTrackEverywhere: (trackId) => {
     const state = get();
     const current = currentTrack(state);
@@ -285,6 +314,12 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     const originalQueue = state.originalQueue ? update(state.originalQueue) : null;
     if (queue === state.queue && originalQueue === state.originalQueue) return;
     set({ queue, originalQueue });
+  },
+
+  updateLiked: (trackId, liked) => {
+    const update = (list: Track[]) => list.map((track) => (track.id === trackId ? { ...track, liked } : track));
+    const state = get();
+    set({ queue: update(state.queue), originalQueue: state.originalQueue ? update(state.originalQueue) : null });
   },
 
   play: shared(() => {

@@ -1,19 +1,24 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Heart } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { matchesFilter } from "../lib/text";
 import type { Track } from "../lib/types";
 import { DownloadButton } from "../offline/DownloadButton";
+import { PlayActions } from "../player/PlayActions";
 import { currentTrack, usePlayer } from "../player/store";
 import { TrackTable } from "../tracks/TrackTable";
+import { DetailHeader } from "../ui/DetailHeader";
 import { Spinner } from "../ui/Spinner";
+import { ListTools } from "./ListTools";
 
 const messages = defineMessages({
   en: {
-    filter: "Filter",
-    sortBy: "Sort by",
+    kind: "Playlist, filled by your likes",
+    heading: "Liked songs",
+    trackCount: "{count} tracks",
     dateLiked: "Date liked",
     title: "Title",
     artist: "Artist",
@@ -21,20 +26,21 @@ const messages = defineMessages({
     noMatches: "No matches.",
   },
   de: {
-    filter: "Filtern",
-    sortBy: "Sortieren nach",
-    dateLiked: "Datum des Likens",
+    kind: "Playlist aus deinen Likes",
+    heading: "Lieblingssongs",
+    trackCount: "{count} Titel",
+    dateLiked: "Zuletzt geliked",
     title: "Titel",
     artist: "Künstler",
-    empty: "Noch keine favorisierten Titel.",
+    empty: "Noch keine Lieblingssongs.",
     noMatches: "Keine Treffer.",
   },
 });
 
 type LikedSort = "liked_at" | "title" | "artist";
 
-/** Library "Liked songs" tab: the liked tracks, with a client-side filter and sort. */
-export function LikedTab() {
+/** The liked songs (`/library/liked`) look like a playlist, with a client-side filter and sort. */
+export function LikedPage() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const [filter, setFilter] = useState("");
@@ -64,41 +70,38 @@ export function LikedTab() {
   }, [query.data, filter, sort]);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-4 text-sm">
-        <input
-          type="search"
-          aria-label={t("filter")}
-          placeholder={t("filter")}
-          className="w-64 rounded border border-surface-hover bg-surface px-2 py-1.5 text-sm"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        />
-        <label className="flex items-center gap-2">
-          <span className="text-text-muted">{t("sortBy")}</span>
-          <select
-            className="rounded border border-surface-hover bg-surface-raised px-2 py-1.5"
-            value={sort}
-            onChange={(event) => setSort(event.target.value as LikedSort)}
-          >
-            <option value="liked_at">{t("dateLiked")}</option>
-            <option value="title">{t("title")}</option>
-            <option value="artist">{t("artist")}</option>
-          </select>
-        </label>
-        <DownloadButton
-          source={{
-            key: "liked",
-            type: "liked",
-            id: null,
-            name: "",
-            tracks: query.data ?? [],
-          }}
-        />
-      </div>
+    <div className="page">
+      <DetailHeader
+        cover={
+          <div className="flex h-full w-full items-center justify-center bg-accent text-on-accent" aria-hidden="true">
+            <Heart size={76} fill="currentColor" />
+          </div>
+        }
+        kind={t("kind")}
+        title={t("heading")}
+        actions={
+          <>
+            <PlayActions tracks={tracks} context={{ type: "liked", id: null }} />
+            <DownloadButton source={{ key: "liked", type: "liked", id: null, name: "", tracks: query.data ?? [] }} />
+          </>
+        }
+      >
+        {query.data && t("trackCount", { count: query.data.length })}
+      </DetailHeader>
+      <ListTools
+        filter={filter}
+        onFilter={setFilter}
+        sort={sort}
+        sorts={[
+          { value: "liked_at", label: t("dateLiked") },
+          { value: "title", label: t("title") },
+          { value: "artist", label: t("artist") },
+        ]}
+        onSort={setSort}
+      />
 
       {query.isPending && <Spinner />}
-      {query.isError && <p className="text-sm text-red-400">{errorMessage(query.error, locale)}</p>}
+      {query.isError && <p className="text-sm text-danger">{errorMessage(query.error, locale)}</p>}
       {query.data && tracks.length === 0 && (
         <p className="text-text-muted">{filter === "" ? t("empty") : t("noMatches")}</p>
       )}

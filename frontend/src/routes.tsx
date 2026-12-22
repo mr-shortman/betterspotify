@@ -48,7 +48,7 @@ export const routes: RouteObject[] = [
           { path: "ytmusic/artists/:id", element: <YtMusicArtistPage /> },
           { path: "import", element: <ImportPage /> },
           { path: "import/spotify/:id", element: <SpotifyReviewPage /> },
-          { path: "settings", element: <SettingsPage /> },
+          { path: "settings/:section?", element: <SettingsPage /> },
           {
             element: <AdminGuard />,
             children: [{ path: "admin", element: <AdminPage /> }],

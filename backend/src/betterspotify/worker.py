@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from betterspotify import media, paths
 from betterspotify.catalog import delete_orphans, get_or_create_album, get_or_create_artist, reindex_tracks
 from betterspotify.config import Settings
+from betterspotify.cover_color import set_cover_color
 from betterspotify.downloader import (
     TRANSIENT_CODES,
     Downloader,
@@ -228,6 +229,7 @@ class Worker:
                     track.loudness_lufs = loudness
                     track.gain_db = media.gain_for(loudness)
                     track.has_cover = has_cover
+                    set_cover_color(self._settings, track)
                     track.error_code = None
                     track.error = None
                     if track.needs_metadata:

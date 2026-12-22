@@ -1,40 +1,44 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { CircleArrowDown, Heart } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { matchesFilter } from "../lib/text";
 import type { Playlist } from "../lib/types";
 import { PlaylistCard } from "../playlists/PlaylistCard";
-import { NewPlaylistDialog } from "../playlists/NewPlaylistDialog";
-import { Button } from "../ui/Button";
+import { offlineSupported } from "../offline/files";
+import { useOffline } from "../offline/store";
+import { CoverLink } from "../ui/CoverCard";
 import { Spinner } from "../ui/Spinner";
+import { ListTools } from "./ListTools";
 
 const messages = defineMessages({
   en: {
-    filter: "Filter",
-    newPlaylist: "New playlist",
+    liked: "Liked songs",
+    likedHint: "Filled by your likes",
+    downloaded: "On this device",
     sharedByOthers: "Shared by others",
     empty: "No playlists yet.",
     noMatches: "No matches.",
   },
   de: {
-    filter: "Filtern",
-    newPlaylist: "Neue Playlist",
+    liked: "Lieblingssongs",
+    likedHint: "Aus deinen Likes",
+    downloaded: "Auf diesem Gerät",
     sharedByOthers: "Von anderen geteilt",
     empty: "Noch keine Playlists.",
     noMatches: "Keine Treffer.",
   },
 });
 
-const gridClass = "grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5";
-
-/** Library "Playlists" tab: own and followed playlists, a new-playlist button, and the discover section. */
+/** Library "Playlists" tab: liked songs, own and followed playlists, and those others share. */
 export function PlaylistsTab() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const [filter, setFilter] = useState("");
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [onlyDownloaded, setOnlyDownloaded] = useState(false);
+  const sources = useOffline((state) => state.sources);
 
   const library = useQuery({
     queryKey: ["playlists", "library"],
@@ -45,33 +49,50 @@ export function PlaylistsTab() {
     queryFn: () => api.get<Playlist[]>("/api/playlists?scope=discover"),
   });
 
-  const libraryPlaylists = (library.data ?? []).filter((playlist) => matchesFilter(filter, playlist.name));
+  const isDownloaded = (key: string) => sources.some((source) => source.key === key);
+  const libraryPlaylists = (library.data ?? []).filter(
+    (playlist) =>
+      matchesFilter(filter, playlist.name) && (!onlyDownloaded || isDownloaded(`playlist:${playlist.id}`)),
+  );
+  const showLiked = matchesFilter(filter, t("liked")) && (!onlyDownloaded || isDownloaded("liked"));
   const discoverPlaylists = (discover.data ?? []).filter((playlist) => matchesFilter(filter, playlist.name));
-  const hasDiscover = (discover.data?.length ?? 0) > 0;
+  const hasDiscover = !onlyDownloaded && (discover.data?.length ?? 0) > 0;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="search"
-          aria-label={t("filter")}
-          placeholder={t("filter")}
-          className="w-64 rounded border border-surface-hover bg-surface px-2 py-1.5 text-sm"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        />
-        <Button variant="primary" size="sm" onClick={() => setDialogOpen(true)}>
-          {t("newPlaylist")}
-        </Button>
-      </div>
+      <ListTools filter={filter} onFilter={setFilter}>
+        {offlineSupported() && (
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={onlyDownloaded}
+            onClick={() => setOnlyDownloaded((value) => !value)}
+          >
+            <CircleArrowDown size={18} aria-hidden="true" />
+            {t("downloaded")}
+          </button>
+        )}
+      </ListTools>
 
       {library.isPending && <Spinner />}
-      {library.isError && <p className="text-sm text-red-400">{errorMessage(library.error, locale)}</p>}
-      {library.data && libraryPlaylists.length === 0 && (
-        <p className="text-text-muted">{filter === "" ? t("empty") : t("noMatches")}</p>
+      {library.isError && <p className="text-sm text-danger">{errorMessage(library.error, locale)}</p>}
+      {library.data && libraryPlaylists.length === 0 && (filter === "" || !showLiked) && (
+        <p className="text-text-muted">{filter === "" && !onlyDownloaded ? t("empty") : t("noMatches")}</p>
       )}
-      {libraryPlaylists.length > 0 && (
-        <div className={gridClass}>
+      {library.data && (showLiked || libraryPlaylists.length > 0) && (
+        <div className="cover-grid">
+          {showLiked && (
+            <CoverLink
+              to="/library/liked"
+              cover={
+                <span className="flex h-full w-full items-center justify-center bg-accent text-on-accent">
+                  <Heart size={56} fill="currentColor" aria-hidden="true" />
+                </span>
+              }
+              title={t("liked")}
+              subtitle={t("likedHint")}
+            />
+          )}
           {libraryPlaylists.map((playlist) => (
             <PlaylistCard key={playlist.id} playlist={playlist} />
           ))}
@@ -80,11 +101,11 @@ export function PlaylistsTab() {
 
       {hasDiscover && (
         <section>
-          <h2 className="mb-3 text-lg font-semibold">{t("sharedByOthers")}</h2>
+          <h2 className="mb-3">{t("sharedByOthers")}</h2>
           {discoverPlaylists.length === 0 ? (
             <p className="text-text-muted">{t("noMatches")}</p>
           ) : (
-            <div className={gridClass}>
+            <div className="cover-grid">
               {discoverPlaylists.map((playlist) => (
                 <PlaylistCard key={playlist.id} playlist={playlist} />
               ))}
@@ -92,8 +113,6 @@ export function PlaylistsTab() {
           )}
         </section>
       )}
-
-      <NewPlaylistDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />
     </div>
   );
 }

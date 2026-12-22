@@ -238,7 +238,7 @@ describe("SpotifyReviewPage", () => {
     expect(await screen.findByText("The search is still running.")).toBeTruthy();
   });
 
-  it("shows an imported import with playlist link and disabled button", async () => {
+  it("shows an imported import with its playlist and without the import button", async () => {
     mockFetch({
       "GET /api/spotify-imports/7": () =>
         detail({ status: "imported", playlist_id: 42 }),
@@ -247,10 +247,7 @@ describe("SpotifyReviewPage", () => {
     await screen.findByText("Imported");
     const link = screen.getByRole("link", { name: "Open playlist" });
     expect(link.getAttribute("href")).toBe("/playlists/42");
-    const button = screen.getByRole("button", {
-      name: "Import 2 tracks",
-    }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Import 2 tracks" })).toBeNull();
   });
 
   it("deletes the import after confirmation and navigates to /import", async () => {

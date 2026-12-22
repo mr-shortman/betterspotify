@@ -2,7 +2,9 @@
 
 export type Role = "admin" | "user";
 export type Locale = "en" | "de";
-export type Theme = "dark" | "light";
+export type Theme = "system" | "dark" | "light";
+/** `cover`: the color of the current track; the others are fixed (SPEC §6.5). */
+export type AppColor = "cover" | "ocean" | "honey" | "coral" | "fir" | "lilac" | "graphite";
 export type TrackStatus = "pending" | "downloading" | "processing" | "ready" | "failed";
 export type Visibility = "private" | "shared" | "collaborative";
 export type JobStatus = "queued" | "running" | "done" | "failed";
@@ -23,6 +25,7 @@ export interface User extends UserRef {
 export interface Me extends User {
   locale: Locale | null;
   theme: Theme;
+  color: AppColor;
   normalize_volume: boolean;
 }
 
@@ -34,6 +37,12 @@ export interface ArtistRef {
 export interface AlbumRef {
   id: number;
   title: string;
+}
+
+/** OKLCH hue in degrees and how colorful the cover is, from 0 (gray) to 1. */
+export interface CoverColor {
+  hue: number;
+  saturation: number;
 }
 
 export interface Track {
@@ -49,6 +58,7 @@ export interface Track {
   error_code: string | null;
   error: string | null;
   has_cover: boolean;
+  cover_color: CoverColor | null;
   gain_db: number | null;
   added_by: UserRef | null;
   added_at: string;

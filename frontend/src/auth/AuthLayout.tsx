@@ -1,0 +1,19 @@
+/** Frame of the pages before the app: log in, register and the first setup. */
+import type { ReactNode } from "react";
+import { Logo } from "../ui/Logo";
+
+export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+  return (
+    <main className="flex min-h-dvh items-center justify-center bg-linear-to-b from-hero to-canvas to-75% px-6 py-10">
+      <div className="w-full max-w-sm">
+        <div className="mb-10 flex items-center gap-2.5">
+          <Logo className="h-11 w-11 text-accent" />
+          <span className="text-2xl font-semibold tracking-tight">betterspotify</span>
+        </div>
+        <h1 className="text-2xl!">{title}</h1>
+        {subtitle !== undefined && <p className="mt-1.5 text-text/75">{subtitle}</p>}
+        {children}
+      </div>
+    </main>
+  );
+}

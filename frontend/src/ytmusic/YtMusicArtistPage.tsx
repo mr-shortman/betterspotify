@@ -1,7 +1,7 @@
 /** A YouTube Music artist (SPEC §3.9): all releases, preselected, downloaded with one job. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import { ArrowDownToLine } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -41,16 +41,16 @@ function ArtistView({ id }: { id: string }) {
 
   if (artistQuery.isPending) {
     return (
-      <div className="p-6">
+      <div className="page">
         <Spinner />
       </div>
     );
   }
   if (artistQuery.isError) {
     return (
-      <div className="space-y-3 p-6">
-        <p className="text-sm text-red-400">{errorMessage(artistQuery.error, locale)}</p>
-        <Link to="/search?source=ytmusic" className="text-sm text-accent hover:underline">
+      <div className="page">
+        <p className="text-sm text-danger">{errorMessage(artistQuery.error, locale)}</p>
+        <Link to="/search" className="text-sm text-accent hover:underline">
           {t("backToSearch")}
         </Link>
       </div>
@@ -82,39 +82,40 @@ function ArtistView({ id }: { id: string }) {
   }
 
   return (
-    <div className="space-y-6 p-6">
-      <header className="space-y-2">
-        <p className="text-xs uppercase tracking-wide text-text-muted">YouTube Music</p>
-        <h1 className="truncate text-3xl font-bold">{artist.name}</h1>
+    <div className="page">
+      <header className="hero space-y-2 rounded-3xl p-5 md:p-6">
+        <p className="text-text-muted">YouTube Music</p>
+        <h1 className="wrap-anywhere">{artist.name}</h1>
         <p className="text-sm text-text-muted">{t("releaseCount", { count: artist.releases.length })}</p>
         <div className="flex flex-wrap gap-2 pt-2">
           <Button
             variant="primary"
+            size="lg"
             disabled={selected.size === 0 || selected.size > max || importArtist.isPending}
             onClick={download}
           >
-            {importArtist.isPending ? <Spinner className="h-4 w-4" /> : <Download size={16} aria-hidden="true" />}
+            {importArtist.isPending ? <Spinner className="h-4 w-4" /> : <ArrowDownToLine size={20} aria-hidden="true" />}
             {t("downloadSelected", { count: selected.size })}
           </Button>
-          <Button onClick={() => setChosen(everything)}>{t("selectAll")}</Button>
-          <Button onClick={() => setChosen(new Set())}>{t("selectNone")}</Button>
+          <Button variant="tonal" onClick={() => setChosen(everything)}>{t("selectAll")}</Button>
+          <Button variant="tonal" onClick={() => setChosen(new Set())}>{t("selectNone")}</Button>
         </div>
         {importArtist.isPending && <p className="text-sm text-text-muted">{t("collecting")}</p>}
         {importArtist.isError && (
-          <p className="text-sm text-red-400" role="alert">
+          <p className="text-sm text-danger" role="alert">
             {errorMessage(importArtist.error, locale)}
           </p>
         )}
-        <p className="text-xs text-text-muted">{t("artistHint")}</p>
-        {artist.releases.length > max && <p className="text-xs text-text-muted">{t("limit", { max })}</p>}
+        <p className="text-sm text-text-muted">{t("artistHint")}</p>
+        {artist.releases.length > max && <p className="text-sm text-text-muted">{t("limit", { max })}</p>}
         {artist.truncated && (
-          <p className="text-xs text-text-muted">{t("truncated", { count: artist.releases.length })}</p>
+          <p className="text-sm text-text-muted">{t("truncated", { count: artist.releases.length })}</p>
         )}
       </header>
 
       {groups.map((group) => (
         <section key={group.label}>
-          <h2 className="mb-2 text-lg font-semibold">{t(group.label)}</h2>
+          <h2 className="mb-2">{t(group.label)}</h2>
           <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {group.releases.map((release) => (
               <ReleaseRow
@@ -140,20 +141,20 @@ interface ReleaseRowProps {
 function ReleaseRow({ release, checked, onToggle }: ReleaseRowProps) {
   const t = useT(messages);
   return (
-    <li className="flex items-center gap-3 rounded-lg bg-surface-raised p-2">
+    <li className="flex items-center gap-3 rounded-2xl bg-surface-raised p-2">
       <label className="flex shrink-0 cursor-pointer items-center gap-3">
         <input
           type="checkbox"
-          className="ml-1 h-4 w-4 accent-accent"
+          className="ml-2 size-5"
           checked={checked}
           aria-label={t("selectNamed", { title: release.title })}
           onChange={onToggle}
         />
-        <Thumbnail url={release.thumbnail_url} className="h-12 w-12 rounded" />
+        <Thumbnail url={release.thumbnail_url} className="size-12 rounded-xl" />
       </label>
       <Link to={`/ytmusic/albums/${release.browse_id}`} className="min-w-0 flex-1 hover:underline">
-        <div className="truncate text-sm font-medium">{release.title}</div>
-        {release.year !== null && <div className="text-xs text-text-muted">{release.year}</div>}
+        <div className="truncate font-semibold">{release.title}</div>
+        {release.year !== null && <div className="text-sm text-text-muted">{release.year}</div>}
       </Link>
     </li>
   );

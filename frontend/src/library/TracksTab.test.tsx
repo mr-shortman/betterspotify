@@ -20,6 +20,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     error_code: null,
     error: null,
     has_cover: false,
+    cover_color: null,
     gain_db: null,
     added_by: null,
     added_at: "2026-01-01T00:00:00Z",
@@ -94,7 +95,7 @@ describe("TracksTab", () => {
     await screen.findByText("Song 1");
     expect(urls[0]).toBe("/api/tracks?sort=added_at&order=desc&limit=50");
 
-    fireEvent.click(screen.getByLabelText("Added by me"));
+    fireEvent.click(screen.getByRole("button", { name: "Added by me" }));
     await waitFor(() => expect(urls.length).toBe(2));
     const params = new URL(urls[1]!, "http://localhost").searchParams;
     expect(params.get("added_by")).toBe("me");
@@ -154,10 +155,10 @@ describe("TracksTab", () => {
     expect(screen.queryByText("No tracks yet.")).toBeNull();
   });
 
-  it("shows an empty state linking to the import page", async () => {
+  it("shows an empty state linking to the search", async () => {
     stubTracksFetch(() => ({ items: [], next_cursor: null }));
     renderWithProviders(<TracksTab />, { route: "/library" });
-    const link = await screen.findByRole("link", { name: "Import tracks" });
-    expect(link.getAttribute("href")).toBe("/import");
+    const link = await screen.findByRole("link", { name: "Find music" });
+    expect(link.getAttribute("href")).toBe("/search");
   });
 });

@@ -95,7 +95,7 @@ export function AddToPlaylistDialog({ open, onClose, track }: AddToPlaylistDialo
     <Dialog open={open} onClose={onClose} title={t("heading")}>
       <div className="space-y-3">
         {query.isPending && <Spinner className="h-5 w-5" />}
-        {query.isError && <p className="text-sm text-red-400">{errorMessage(query.error, locale)}</p>}
+        {query.isError && <p className="text-sm text-danger">{errorMessage(query.error, locale)}</p>}
         {query.data && query.data.length === 0 && <p className="text-sm text-text-muted">{t("empty")}</p>}
         {query.data && query.data.length > 0 && (
           <ul className="max-h-56 space-y-1 overflow-y-auto">
@@ -122,7 +122,7 @@ export function AddToPlaylistDialog({ open, onClose, track }: AddToPlaylistDialo
           <div className="mt-1 flex gap-2">
             <input
               id="new-playlist-name"
-              className="min-w-0 flex-1 rounded border border-surface-hover bg-surface px-2 py-1.5 text-sm"
+              className="field min-w-0 flex-1"
               value={newName}
               onChange={(event) => setNewName(event.target.value)}
               onKeyDown={(event) => {
@@ -142,7 +142,7 @@ export function AddToPlaylistDialog({ open, onClose, track }: AddToPlaylistDialo
             </Button>
           </div>
         </div>
-        {error && <p className="text-sm text-red-400">{errorMessage(error, locale)}</p>}
+        {error && <p className="text-sm text-danger">{errorMessage(error, locale)}</p>}
       </div>
     </Dialog>
   );

@@ -1,12 +1,11 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
-import type { Me, PlayerContext, Track } from "../lib/types";
+import type { PlayerContext, Track } from "../lib/types";
 import { FullscreenPlayer } from "../player/FullscreenPlayer";
 import { MiniPlayer } from "../player/MiniPlayer";
 import { resetPlayer, usePlayer } from "../player/store";
 import { MobileTabBar } from "./MobileTabBar";
-import { MobileTopBar } from "./MobileTopBar";
 import { mockFetch, renderWithProviders } from "../test/render";
 
 function track(id: number, overrides: Partial<Track> = {}): Track {
@@ -23,24 +22,12 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     error_code: null,
     error: null,
     has_cover: false,
+    cover_color: null,
     gain_db: null,
     added_by: null,
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
-    ...overrides,
-  };
-}
-
-function me(overrides: Partial<Me> = {}): Me {
-  return {
-    id: 1,
-    username: "ada",
-    role: "user",
-    created_at: "2026-01-01T00:00:00Z",
-    locale: null,
-    theme: "dark",
-    normalize_volume: true,
     ...overrides,
   };
 }
@@ -184,65 +171,40 @@ describe("FullscreenPlayer", () => {
   });
 });
 
-describe("MobileTopBar", () => {
-  it("shows Settings and Log out but no Admin for a normal user", () => {
-    mockFetch({ "GET /api/auth/me": () => me({ role: "user" }) });
-    renderWithProviders(<MobileTopBar />, { route: "/" });
-    fireEvent.click(screen.getByRole("button", { name: "Profile" }));
-    expect(screen.getByRole("menuitem", { name: "Settings" })).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Log out" })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Admin" })).toBeNull();
-  });
-
-  it("shows Admin for an admin", async () => {
-    mockFetch({ "GET /api/auth/me": () => me({ role: "admin" }) });
-    renderWithProviders(<MobileTopBar />, { route: "/" });
-    fireEvent.click(screen.getByRole("button", { name: "Profile" }));
-    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Admin" })).toBeTruthy());
-  });
-
-  it("logs out, clears the cache and navigates to login", async () => {
-    let loggedOut = 0;
+describe("FullscreenPlayer likes", () => {
+  it("likes the current track and shows it at once", async () => {
+    let puts = 0;
     mockFetch({
-      "GET /api/auth/me": () => me(),
-      "POST /api/auth/logout": () => {
-        loggedOut += 1;
-        return new Response(null, { status: 204 });
+      "PUT /api/likes/1": () => {
+        puts += 1;
+        return null;
       },
     });
-    const { queryClient } = renderWithProviders(<MobileTopBar />, { route: "/" });
-    const clearSpy = vi.spyOn(queryClient, "clear");
-    fireEvent.click(screen.getByRole("button", { name: "Profile" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
-    await waitFor(() => expect(loggedOut).toBe(1));
-    expect(clearSpy).toHaveBeenCalled();
-  });
-
-  it("shows the app name in German", () => {
-    useLocale.setState({ locale: "de" });
-    mockFetch({ "GET /api/auth/me": () => me() });
-    renderWithProviders(<MobileTopBar />, { route: "/" });
-    expect(screen.getByRole("button", { name: "Profil" })).toBeTruthy();
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    renderWithProviders(<FullscreenPlayer open onClose={vi.fn()} />, { route: "/" });
+    fireEvent.click(screen.getByRole("button", { name: "Like" }));
+    const liked = await screen.findByRole("button", { name: "Remove from liked songs" });
+    expect(liked.getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(puts).toBe(1));
   });
 });
 
 describe("MobileTabBar", () => {
-  it("links to home, search, library and import", () => {
+  it("links to home, search and library", () => {
     renderWithProviders(<MobileTabBar />, { route: "/" });
     const nav = screen.getByRole("navigation");
     expect(within(nav).getByRole("link", { name: "Home" }).getAttribute("href")).toBe("/");
     expect(within(nav).getByRole("link", { name: "Search" }).getAttribute("href")).toBe("/search");
     expect(within(nav).getByRole("link", { name: "Library" }).getAttribute("href")).toBe("/library");
-    expect(within(nav).getByRole("link", { name: "Import" }).getAttribute("href")).toBe("/import");
+    expect(within(nav).getAllByRole("link")).toHaveLength(3);
   });
 
   it("shows German labels", () => {
     useLocale.setState({ locale: "de" });
     renderWithProviders(<MobileTabBar />, { route: "/" });
     const nav = screen.getByRole("navigation");
-    expect(within(nav).getByRole("link", { name: "Startseite" })).toBeTruthy();
-    expect(within(nav).getByRole("link", { name: "Suche" })).toBeTruthy();
+    expect(within(nav).getByRole("link", { name: "Start" })).toBeTruthy();
+    expect(within(nav).getByRole("link", { name: "Suchen" })).toBeTruthy();
     expect(within(nav).getByRole("link", { name: "Bibliothek" })).toBeTruthy();
-    expect(within(nav).getByRole("link", { name: "Importieren" })).toBeTruthy();
   });
 });

@@ -1,8 +1,7 @@
 /** Settings → Devices (SPEC §6.2): name of this device, speakers of all bridges and the own bridges. */
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
-import { useLocation } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
@@ -121,7 +120,7 @@ const KIND_KEYS = {
   snapcast: "kind_snapcast",
 } as const satisfies Record<OutputKind, string>;
 
-const inputClass = "mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2";
+const inputClass = "field mt-1.5";
 
 export function composeFile(serverUrl: string, token: string): string {
   return `services:
@@ -147,16 +146,8 @@ export function composeFile(serverUrl: string, token: string): string {
 
 export function DevicesSection() {
   const t = useT(messages);
-  const { hash } = useLocation();
-  const section = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    if (hash === "#devices") section.current?.scrollIntoView?.();
-  }, [hash]);
-
   return (
-    <section id="devices" ref={section} className="space-y-6">
-      <h2 className="text-lg font-semibold">{t("heading")}</h2>
+    <section className="space-y-9" aria-label={t("heading")}>
       <DeviceNameForm />
       <Speakers />
       <Bridges />
@@ -198,7 +189,7 @@ function DeviceNameForm() {
         {t("save")}
       </Button>
       {saved && (
-        <p className="w-full text-sm text-green-400" role="status">
+        <p className="w-full text-sm text-accent" role="status">
           {t("saved")}
         </p>
       )}
@@ -232,24 +223,24 @@ function Speakers() {
 
   return (
     <div className="space-y-3">
-      <h3 className="font-medium">{t("speakers")}</h3>
+      <h2>{t("speakers")}</h2>
       <p className="text-sm text-text-muted">{t("speakersIntro")}</p>
       {outputs.isPending && <Spinner />}
-      {outputs.isError && <p className="text-sm text-red-400">{errorMessage(outputs.error, locale)}</p>}
+      {outputs.isError && <p className="text-sm text-danger">{errorMessage(outputs.error, locale)}</p>}
       {setAdded.isError && (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {errorMessage(setAdded.error, locale)}
         </p>
       )}
       {outputs.data?.length === 0 && <p className="text-sm text-text-muted">{t("noSpeakers")}</p>}
       {[...byBridge].map(([id, group]) => (
         <div key={id}>
-          <h4 className="mb-1 text-xs uppercase tracking-wide text-text-muted">{group.name}</h4>
+          <h3 className="mb-2 text-sm text-text-muted">{group.name}</h3>
           <ul className="space-y-2">
             {group.outputs.map((output) => (
               <li
                 key={output.id}
-                className="flex items-center justify-between gap-3 rounded-lg bg-surface-raised px-4 py-3"
+                className="flex items-center justify-between gap-3 rounded-2xl bg-surface-raised px-4 py-3"
               >
                 <div className={`min-w-0 ${output.online ? "" : "opacity-50"}`}>
                   <div className="truncate text-sm font-medium">{output.name}</div>
@@ -324,17 +315,17 @@ function Bridges() {
 
   return (
     <div className="space-y-3">
-      <h3 className="font-medium">{t("bridges")}</h3>
+      <h2>{t("bridges")}</h2>
       <p className="text-sm text-text-muted">{t("bridgesIntro")}</p>
       {failed && (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {errorMessage(failed.error, locale)}
         </p>
       )}
-      {bridges.isError && <p className="text-sm text-red-400">{errorMessage(bridges.error, locale)}</p>}
+      {bridges.isError && <p className="text-sm text-danger">{errorMessage(bridges.error, locale)}</p>}
       <ul className="space-y-2">
         {(bridges.data ?? []).map((bridge) => (
-          <li key={bridge.id} className="rounded-lg bg-surface-raised px-4 py-3">
+          <li key={bridge.id} className="rounded-2xl bg-surface-raised px-4 py-3">
             <div className="flex items-center gap-2">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{bridge.name}</div>
@@ -361,9 +352,10 @@ function Bridges() {
                 <Trash2 size={16} aria-hidden="true" />
               </IconButton>
             </div>
-            <label className="mt-2 flex items-center gap-2 text-sm">
+            <label className="mt-3 flex flex-row-reverse items-center justify-between gap-4 text-sm">
               <input
                 type="checkbox"
+                className="switch"
                 checked={bridge.shared}
                 disabled={patchBridge.isPending}
                 onChange={(event) => patchBridge.mutate({ id: bridge.id, shared: event.target.checked })}
@@ -497,7 +489,7 @@ function BridgeSetup({ bridge }: { bridge: BridgeCreated }) {
   }
 
   return (
-    <div className="space-y-3 rounded-lg border border-surface-hover bg-surface-raised p-4">
+    <div className="space-y-3 card">
       <div>
         <label htmlFor="settings-bridge-token" className="block text-sm font-medium">
           {t("token")}
@@ -507,7 +499,7 @@ function BridgeSetup({ bridge }: { bridge: BridgeCreated }) {
             id="settings-bridge-token"
             ref={tokenInput}
             readOnly
-            className="min-w-0 flex-1 rounded border border-surface-hover bg-surface px-3 py-2 font-mono text-sm"
+            className="field min-w-0 flex-1 font-mono"
             value={bridge.token}
             onFocus={(event) => event.target.select()}
           />
@@ -538,12 +530,12 @@ function BridgeSetup({ bridge }: { bridge: BridgeCreated }) {
           ref={composeInput}
           readOnly
           rows={compose.split("\n").length}
-          className="mt-1 w-full resize-none overflow-x-auto whitespace-pre rounded border border-surface-hover bg-surface px-3 py-2 font-mono text-xs"
+          className="field mt-1.5 resize-none overflow-x-auto whitespace-pre font-mono text-xs"
           value={compose}
         />
       </div>
       {copied !== null && (
-        <p className="text-sm text-green-400" role="status">
+        <p className="text-sm text-accent" role="status">
           {t("copied")}
         </p>
       )}

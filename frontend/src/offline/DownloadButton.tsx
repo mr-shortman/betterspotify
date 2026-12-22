@@ -1,6 +1,6 @@
 /** Switch for downloading a playlist or the liked songs (SPEC §5.1). */
 import { useEffect, useRef, useState } from "react";
-import { CircleArrowDown } from "lucide-react";
+import { Check, CircleArrowDown } from "lucide-react";
 import { defineMessages, useT } from "../i18n";
 import { useConnection } from "../lib/connection";
 import { Button } from "../ui/Button";
@@ -79,14 +79,16 @@ function DownloadControl({ source }: { source: OfflineSource }) {
   return (
     <>
       <Button
-        variant="secondary"
+        variant="tonal"
         aria-pressed={on}
-        aria-label={on && !complete ? t("downloading", { done, total }) : undefined}
+        aria-label={on && !complete ? t("downloading", { done, total }) : label}
+        title={label}
+        className={`${on ? "text-accent" : ""} ${on && !complete ? "tabular-nums" : "w-11 px-0!"}`}
         disabled={!on && (!online || total === 0)}
         onClick={handleClick}
       >
-        <CircleArrowDown size={16} aria-hidden="true" />
-        {label}
+        {complete ? <Check size={20} aria-hidden="true" /> : <CircleArrowDown size={20} aria-hidden="true" />}
+        {on && !complete && label}
       </Button>
       <ConfirmDialog
         open={confirmOpen}

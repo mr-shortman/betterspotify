@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, PlainSerializer
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PlainSerializer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -34,7 +34,9 @@ class UserOut(UserRefOut):
 
 class MeOut(UserOut):
     locale: str | None
-    theme: str
+    # The API calls it theme; the column is `brightness` (migration 0011).
+    theme: str = Field(validation_alias=AliasChoices("brightness", "theme"))
+    color: str
     normalize_volume: bool
 
 
@@ -63,6 +65,11 @@ class AlbumRefOut(ApiModel):
     title: str
 
 
+class CoverColorOut(ApiModel):
+    hue: int
+    saturation: float
+
+
 class TrackOut(ApiModel):
     id: int
     youtube_id: str
@@ -76,6 +83,7 @@ class TrackOut(ApiModel):
     error_code: str | None
     error: str | None
     has_cover: bool
+    cover_color: CoverColorOut | None
     gain_db: float | None
     added_by: UserRefOut | None
     added_at: UtcDateTime
@@ -104,6 +112,12 @@ def track_out(db: Session, track: Track, user: User) -> TrackOut:
     return _track_out(track, user, liked_ids)
 
 
+def _cover_color_out(track: Track) -> CoverColorOut | None:
+    if track.cover_hue is None or track.cover_saturation is None:
+        return None
+    return CoverColorOut(hue=track.cover_hue, saturation=track.cover_saturation)
+
+
 def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
     added_by = track.added_by_user
     album = track.album
@@ -120,6 +134,7 @@ def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
         error_code=track.error_code,
         error=track.error,
         has_cover=track.has_cover,
+        cover_color=_cover_color_out(track),
         gain_db=track.gain_db,
         added_by=UserRefOut.model_validate(added_by) if added_by is not None else None,
         added_at=track.added_at,

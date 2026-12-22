@@ -27,12 +27,13 @@ router = APIRouter(prefix="/api/me", tags=["me"])
 
 class MePatch(BaseModel):
     locale: Literal["en", "de"] | None = None
-    theme: Literal["dark", "light"] | None = None
+    theme: Literal["system", "dark", "light"] | None = None
+    color: Literal["cover", "ocean", "honey", "coral", "fir", "lilac", "graphite"] | None = None
     normalize_volume: bool | None = None
 
     @model_validator(mode="after")
     def _no_null_for_required_fields(self) -> MePatch:
-        for name in ("theme", "normalize_volume"):
+        for name in ("theme", "color", "normalize_volume"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} must not be null")
         return self
@@ -62,7 +63,9 @@ def patch_me(
     if "locale" in fields:
         user.locale = body.locale
     if "theme" in fields and body.theme is not None:
-        user.theme = body.theme
+        user.brightness = body.theme
+    if "color" in fields and body.color is not None:
+        user.color = body.color
     if "normalize_volume" in fields and body.normalize_volume is not None:
         user.normalize_volume = body.normalize_volume
     db.commit()

@@ -23,6 +23,7 @@ function track(overrides: Partial<Track> = {}): Track {
     error_code: null,
     error: null,
     has_cover: true,
+    cover_color: null,
     gain_db: null,
     added_by: null,
     added_at: "2026-01-01T00:00:00Z",
@@ -40,6 +41,7 @@ function me(overrides: Partial<Me> = {}): Me {
     created_at: "2026-01-01T00:00:00Z",
     locale: null,
     theme: "dark",
+    color: "cover",
     normalize_volume: true,
     ...overrides,
   };
@@ -109,7 +111,7 @@ describe("TrackMenu", () => {
     openMenu();
     expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Go to album" })).toBeNull();
-    expect(screen.queryByRole("separator")).toBeNull();
+    expect(screen.getAllByRole("separator")).toHaveLength(2);
     expect(screen.getByRole("menuitem", { name: "Go to artist" })).toBeTruthy();
   });
 
@@ -180,18 +182,20 @@ describe("TrackMenu", () => {
     );
     openMenu();
     expect(screen.getByRole("menuitem", { name: "Remove from this playlist" })).toBeTruthy();
-    expect(screen.getByRole("separator")).toBeTruthy();
+    expect(screen.getAllByRole("separator")).toHaveLength(3);
+    const last = Array.from(screen.getByRole("menu").querySelectorAll('[role="menuitem"], [role="separator"]')).slice(-3);
+    expect(last.map((element) => element.textContent)).toEqual(["Remove from this playlist", "", "Delete"]);
   });
 
   it("translates the menu to German", () => {
     useLocale.setState({ locale: "de" });
     renderWithProviders(<TrackMenu track={track({ can_delete: true })} />);
     fireEvent.click(screen.getByRole("button", { name: "Titel-Optionen" }));
-    expect(screen.getByRole("menuitem", { name: "Nächster Titel" })).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Zur Warteschlange hinzufügen" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Als Nächstes spielen" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "An Warteschlange anhängen" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Zu Playlist hinzufügen" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Gefällt mir" })).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Details bearbeiten" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Angaben bearbeiten" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Zum Künstler" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Zum Album" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Auf YouTube öffnen" })).toBeTruthy();

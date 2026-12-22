@@ -1,293 +1,148 @@
+/** Downloads (`/import`, SPEC §6.2): add links, then what needs the user, what is loading and what is done. */
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useSearchParams } from "react-router";
+import { Plus } from "lucide-react";
+import { useSearchParams } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
-import { api } from "../lib/api";
-import { looksLikeSpotifyUrl } from "../lib/spotify";
-import type { JobDetail, Playlist, Preview, SpotifyImport } from "../lib/types";
-import { splitLinks, youtubeMusicPath } from "../lib/youtube";
 import { Button } from "../ui/Button";
-import { JobList } from "./JobList";
-import { PreviewCard, type PreviewCardState } from "./PreviewCard";
-import { SpotifyImportList } from "./SpotifyImportList";
+import { Spinner } from "../ui/Spinner";
+import { useToast } from "../ui/Toast";
+import { AddDialog } from "./AddDialog";
+import { JobRow, newestFirst } from "./JobList";
+import { LinkCards } from "./LinkCards";
+import { SpotifyImportRow } from "./SpotifyImportRow";
+import { isActive, needsAttention, useMyJobs, useSpotifyImports } from "./useImportActivity";
+import { useLinkImport } from "./useLinkImport";
 
 const messages = defineMessages({
   en: {
-    title: "Import",
+    title: "Downloads",
+    add: "Add",
     linksLabel: "Links",
     linksPlaceholder: "One YouTube or Spotify playlist link per line",
     preview: "Preview",
-    import: "Import",
-    uploadCsv: "Upload Spotify CSV",
-    csvHelp:
-      "Private playlists and Liked Songs: export them as CSV (e.g. with Exportify) and upload the file.",
+    attention: "Needs you",
+    active: "Loading",
+    done: "Done",
+    empty: "No downloads yet. Search for music or add a link.",
+    started: "Added to the downloads",
   },
   de: {
-    title: "Importieren",
+    title: "Downloads",
+    add: "Hinzufügen",
     linksLabel: "Links",
     linksPlaceholder: "Ein YouTube- oder Spotify-Playlist-Link pro Zeile",
     preview: "Vorschau",
-    import: "Importieren",
-    uploadCsv: "Spotify-CSV hochladen",
-    csvHelp:
-      "Private Playlists und Lieblingssongs: Exportiere sie als CSV (z. B. mit Exportify) und lade die Datei hoch.",
+    attention: "Braucht dich",
+    active: "Lädt gerade",
+    done: "Fertig",
+    empty: "Noch keine Downloads. Such nach Musik oder füge einen Link hinzu.",
+    started: "Zu den Downloads hinzugefügt",
   },
 });
 
-function cardFromPreview(id: string, url: string, preview: Preview): PreviewCardState {
-  if (preview.kind === "needs_choice") {
-    return {
-      id,
-      url,
-      kind: "needs_choice",
-      videoId: preview.video_id,
-      playlistId: preview.playlist_id,
-    };
-  }
-  if (preview.kind === "video") {
-    return {
-      id,
-      url,
-      kind: "video",
-      preview: preview.video,
-      checked: true,
-      title: preview.video.title,
-      artist: preview.video.artist,
-      playlistId: null,
-    };
-  }
-  return { id, url, kind: "playlist", preview: preview.playlist, checked: true };
+function LinkForm({ initial, onDone }: { initial: string; onDone: () => void }) {
+  const t = useT(messages);
+  const show = useToast((state) => state.show);
+  const [input, setInput] = useState(initial);
+  const links = useLinkImport(() => {
+    show(t("started"));
+    setInput("");
+    onDone();
+  });
+  const autoStarted = useRef(false);
+
+  useEffect(() => {
+    if (initial === "" || autoStarted.current) return;
+    autoStarted.current = true;
+    void links.previewText(initial);
+    // Only the link the page was opened with is read without a click.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <section className="max-w-3xl space-y-3">
+      <label className="block text-sm font-medium">
+        <span>{t("linksLabel")}</span>
+        <textarea
+          className="field mt-1.5 min-h-24"
+          placeholder={t("linksPlaceholder")}
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+        />
+      </label>
+      <Button disabled={links.previewing} onClick={() => void links.previewText(input)}>
+        {t("preview")}
+      </Button>
+      <LinkCards links={links} />
+    </section>
+  );
 }
 
 export function ImportPage() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const playlistsQuery = useQuery({
-    queryKey: ["playlists", "library"],
-    queryFn: () => api.get<Playlist[]>("/api/playlists?scope=library"),
-  });
-  const [searchParams] = useSearchParams();
-  const [input, setInput] = useState("");
-  const [cards, setCards] = useState<PreviewCardState[]>([]);
-  const [previewing, setPreviewing] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [importError, setImportError] = useState<unknown>(null);
-  const [uploadingCsv, setUploadingCsv] = useState(false);
-  const csvInputRef = useRef<HTMLInputElement>(null);
-  const autoStarted = useRef(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const url = searchParams.get("url") ?? "";
+  const formOpen = url !== "" || searchParams.has("add");
+  const [addOpen, setAddOpen] = useState(false);
+  const jobsQuery = useMyJobs();
+  const spotifyQuery = useSpotifyImports();
 
-  async function previewText(text: string) {
-    const links = splitLinks(text);
-    if (links.length === 0) {
-      setCards([]);
-      return;
-    }
-    const musicPath = links.length === 1 ? youtubeMusicPath(links[0]!) : null;
-    if (musicPath !== null) {
-      navigate(musicPath);
-      return;
-    }
-    setPreviewing(true);
-    setImportError(null);
-    try {
-      const next: PreviewCardState[] = [];
-      for (const [index, url] of links.entries()) {
-        const id = `${index}-${url}`;
-        if (looksLikeSpotifyUrl(url)) {
-          next.push({ id, url, kind: "spotify", checked: true });
-          continue;
-        }
-        try {
-          const preview = await api.post<Preview>("/api/import/preview", { url });
-          next.push(cardFromPreview(id, url, preview));
-        } catch (error) {
-          next.push({ id, url, kind: "error", error });
-        }
-      }
-      setCards(next);
-    } finally {
-      setPreviewing(false);
-    }
-  }
-
-  useEffect(() => {
-    const url = searchParams.get("url");
-    if (!url || autoStarted.current) return;
-    autoStarted.current = true;
-    setInput(url);
-    void previewText(url);
-    // Only the initial ?url= parameter triggers a preview.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  function updateCard(updated: PreviewCardState) {
-    setCards((current) => current.map((card) => (card.id === updated.id ? updated : card)));
-  }
-
-  function removeCard(id: string) {
-    setCards((current) => current.filter((card) => card.id !== id));
-  }
-
-  async function chooseMode(card: PreviewCardState, mode: "video" | "playlist") {
-    if (card.kind !== "needs_choice") return;
-    setPreviewing(true);
-    try {
-      const preview = await api.post<Preview>("/api/import/preview", { url: card.url, mode });
-      setCards((current) =>
-        current.map((existing) =>
-          existing.id === card.id ? cardFromPreview(card.id, card.url, preview) : existing,
-        ),
-      );
-    } catch (error) {
-      setCards((current) =>
-        current.map((existing) =>
-          existing.id === card.id ? { id: card.id, url: card.url, kind: "error", error } : existing,
-        ),
-      );
-    } finally {
-      setPreviewing(false);
-    }
-  }
-
-  async function handleImport() {
-    const toImport = cards.filter(
-      (
-        card,
-      ): card is Extract<PreviewCardState, { kind: "video" | "playlist" | "spotify" }> =>
-        (card.kind === "video" || card.kind === "playlist" || card.kind === "spotify") &&
-        card.checked,
-    );
-    if (toImport.length === 0) return;
-    setImporting(true);
-    setImportError(null);
-    let firstError: unknown = null;
-    let spotifyImportId: number | null = null;
-    let spotifyCreated = 0;
-    for (const card of toImport) {
-      if (card.kind === "spotify") {
-        try {
-          const created = await api.post<SpotifyImport>("/api/spotify-imports", { url: card.url });
-          spotifyCreated += 1;
-          if (spotifyCreated === 1) spotifyImportId = created.id;
-        } catch (error) {
-          firstError = firstError ?? error;
-        }
-        continue;
-      }
-      let body: Record<string, unknown>;
-      if (card.kind === "video") {
-        body = { url: card.url, mode: "video" };
-        if (card.title !== card.preview.title) body.title = card.title;
-        if (card.artist !== card.preview.artist) body.artist = card.artist;
-        if (card.playlistId !== null) body.playlist_id = card.playlistId;
-      } else {
-        body = { url: card.url, mode: "playlist" };
-      }
-      try {
-        await api.post<JobDetail>("/api/import", body);
-      } catch (error) {
-        firstError = firstError ?? error;
-      }
-    }
-    if (firstError !== null) {
-      setImportError(firstError);
-    } else {
-      setInput("");
-      setCards([]);
-    }
-    setImporting(false);
-    if (firstError === null && spotifyCreated === 1 && spotifyImportId !== null) {
-      navigate(`/import/spotify/${spotifyImportId}`);
-    } else {
-      void queryClient.invalidateQueries({ queryKey: ["spotify-imports"] });
-    }
-    await queryClient.invalidateQueries({ queryKey: ["jobs", "mine"] });
-  }
-
-  async function handleCsvFile(file: File) {
-    setUploadingCsv(true);
-    setImportError(null);
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      const created = await api.post<SpotifyImport>("/api/spotify-imports/csv", form);
-      void queryClient.invalidateQueries({ queryKey: ["spotify-imports"] });
-      navigate(`/import/spotify/${created.id}`);
-    } catch (error) {
-      setImportError(error);
-    } finally {
-      setUploadingCsv(false);
-    }
-  }
+  const jobs = newestFirst(jobsQuery.data ?? []);
+  const spotify = spotifyQuery.data ?? [];
+  const review = spotify.filter((item) => item.status === "review");
+  const searching = spotify.filter((item) => item.status === "searching");
+  const imported = spotify.filter((item) => item.status === "imported");
+  const failed = jobs.filter((job) => needsAttention(job));
+  const active = jobs.filter(isActive);
+  const done = jobs.filter((job) => !isActive(job) && !needsAttention(job));
+  const groups = [
+    { key: "attention", spotify: review, jobs: failed },
+    { key: "active", spotify: searching, jobs: active },
+    { key: "done", spotify: imported, jobs: done },
+  ] as const;
+  const pending = jobsQuery.isPending || spotifyQuery.isPending;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-6">
-      <h1 className="text-2xl font-bold">{t("title")}</h1>
-      <section className="space-y-3">
-        <label className="block text-sm font-medium">
-          <span>{t("linksLabel")}</span>
-          <textarea
-            className="mt-1 min-h-28 w-full rounded border border-surface-hover bg-surface-raised px-3 py-2"
-            placeholder={t("linksPlaceholder")}
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-          />
-        </label>
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => void previewText(input)} disabled={previewing}>
-            {t("preview")}
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => void handleImport()}
-            disabled={importing || cards.length === 0}
-          >
-            {t("import")}
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => csvInputRef.current?.click()}
-            disabled={uploadingCsv}
-          >
-            {t("uploadCsv")}
-          </Button>
-          <input
-            ref={csvInputRef}
-            type="file"
-            accept=".csv,text/csv"
-            className="hidden"
-            aria-label={t("uploadCsv")}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void handleCsvFile(file);
-            }}
-          />
-        </div>
-        {importError !== null && (
-          <p className="text-sm text-red-400" role="alert">
-            {errorMessage(importError, locale)}
-          </p>
-        )}
-        <p className="text-xs text-text-muted">{t("csvHelp")}</p>
-        <div className="space-y-3">
-          {cards.map((card) => (
-            <PreviewCard
-              key={card.id}
-              card={card}
-              onChange={updateCard}
-              onRemove={removeCard}
-              onChoose={(target, mode) => void chooseMode(target, mode)}
-              playlists={playlistsQuery.data}
-            />
-          ))}
-        </div>
-      </section>
-      <SpotifyImportList />
-      <JobList scope="mine" />
+    <div className="page">
+      <div className="flex items-center justify-between gap-3">
+        <h1>{t("title")}</h1>
+        <Button onClick={() => setAddOpen(true)}>
+          <Plus size={18} aria-hidden="true" />
+          {t("add")}
+        </Button>
+      </div>
+
+      {formOpen && <LinkForm key={url} initial={url} onDone={() => setSearchParams({}, { replace: true })} />}
+
+      {pending && <Spinner />}
+      {[jobsQuery, spotifyQuery].map(
+        (query, index) =>
+          query.isError && (
+            <p key={index} className="text-sm text-danger">
+              {errorMessage(query.error, locale)}
+            </p>
+          ),
+      )}
+      {!pending && !formOpen && jobs.length + spotify.length === 0 && (
+        <p className="text-text-muted">{t("empty")}</p>
+      )}
+      {groups.map(
+        (group) =>
+          group.spotify.length + group.jobs.length > 0 && (
+            <section key={group.key} className="space-y-3">
+              <h2>{t(group.key)}</h2>
+              {group.spotify.map((item) => (
+                <SpotifyImportRow key={item.id} item={item} />
+              ))}
+              {group.jobs.map((job) => (
+                <JobRow key={job.id} job={job} scope="mine" />
+              ))}
+            </section>
+          ),
+      )}
+      <AddDialog open={addOpen} onClose={() => setAddOpen(false)} />
     </div>
   );
 }

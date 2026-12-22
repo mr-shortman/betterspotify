@@ -5,6 +5,7 @@ import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import type { YtMusicSearchResult } from "../lib/types";
+import { CoverLink } from "../ui/CoverCard";
 import { Spinner } from "../ui/Spinner";
 import { messages } from "./messages";
 import { SongList } from "./SongList";
@@ -12,7 +13,12 @@ import { Thumbnail } from "./Thumbnail";
 
 export const YTMUSIC_STALE_MS = 5 * 60_000;
 
-export function YtMusicResults({ query }: { query: string }) {
+/** Shown next to the library results, so only the best ones; a filter asks for more of one kind. */
+const SONGS_SHORT = 8;
+
+export type YtMusicFilter = "all" | "tracks" | "albums" | "artists";
+
+export function YtMusicResults({ query, filter = "all" }: { query: string; filter?: YtMusicFilter }) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const search = useQuery({
@@ -23,8 +29,11 @@ export function YtMusicResults({ query }: { query: string }) {
   });
 
   if (search.isPending) return <Spinner />;
-  if (search.isError) return <p className="text-sm text-red-400">{errorMessage(search.error, locale)}</p>;
-  const { songs, albums, artists } = search.data;
+  if (search.isError) return <p className="text-sm text-danger">{errorMessage(search.error, locale)}</p>;
+  const shows = (kind: YtMusicFilter) => filter === "all" || filter === kind;
+  const songs = shows("tracks") ? search.data.songs.slice(0, filter === "all" ? SONGS_SHORT : undefined) : [];
+  const albums = shows("albums") ? search.data.albums : [];
+  const artists = shows("artists") ? search.data.artists : [];
   if (songs.length + albums.length + artists.length === 0) {
     return <p className="text-text-muted">{t("noResults", { q: query })}</p>;
   }
@@ -32,49 +41,28 @@ export function YtMusicResults({ query }: { query: string }) {
   return (
     <>
       {artists.length > 0 && (
-        <section>
-          <h2 className="mb-2 text-lg font-semibold">{t("artists")}</h2>
-          <div className="flex flex-wrap gap-2">
-            {artists.map((artist) => (
-              <Link
-                key={artist.channel_id}
-                to={`/ytmusic/artists/${artist.channel_id}`}
-                className="flex max-w-full items-center gap-2 rounded-full bg-surface-raised py-1 pl-1 pr-4 text-sm transition-colors hover:bg-surface-hover"
-              >
-                <Thumbnail url={artist.thumbnail_url} className="h-9 w-9 rounded-full" />
-                <span className="truncate">{artist.name}</span>
-              </Link>
-            ))}
-          </div>
-        </section>
+        <div className="flex flex-wrap gap-2">
+          {artists.map((artist) => (
+            <Link key={artist.channel_id} to={`/ytmusic/artists/${artist.channel_id}`} className="chip max-w-full pl-1.5!">
+              <Thumbnail url={artist.thumbnail_url} className="size-8 rounded-full" />
+              <span className="truncate">{artist.name}</span>
+            </Link>
+          ))}
+        </div>
       )}
-
+      {songs.length > 0 && <SongList songs={songs} />}
       {albums.length > 0 && (
-        <section>
-          <h2 className="mb-2 text-lg font-semibold">{t("albums")}</h2>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-            {albums.map((album) => (
-              <Link
-                key={album.browse_id}
-                to={`/ytmusic/albums/${album.browse_id}`}
-                className="block rounded-lg bg-surface-raised p-3 transition-colors hover:bg-surface-hover"
-              >
-                <Thumbnail url={album.thumbnail_url} className="aspect-square w-full rounded" />
-                <div className="mt-2 truncate font-medium">{album.title}</div>
-                <div className="truncate text-xs text-text-muted">
-                  {[t(`kind_${album.kind}`), album.artists.join(", "), album.year].filter(Boolean).join(" · ")}
-                </div>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {songs.length > 0 && (
-        <section>
-          <h2 className="mb-2 text-lg font-semibold">{t("songs")}</h2>
-          <SongList songs={songs} />
-        </section>
+        <div className="cover-grid">
+          {albums.map((album) => (
+            <CoverLink
+              key={album.browse_id}
+              to={`/ytmusic/albums/${album.browse_id}`}
+              cover={<Thumbnail url={album.thumbnail_url} className="h-full w-full" />}
+              title={album.title}
+              subtitle={[t(`kind_${album.kind}`), album.artists.join(", "), album.year].filter(Boolean).join(" · ")}
+            />
+          ))}
+        </div>
       )}
     </>
   );

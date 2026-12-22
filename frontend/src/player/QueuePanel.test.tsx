@@ -1,11 +1,13 @@
-/** Task 035: queue panel and the shuffle, repeat and queue buttons in the player bar. */
+/** The "Next up" panel and the shuffle, repeat and queue buttons in the player bar. */
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useLocale } from "../i18n";
 import type { PlayerContext, Track } from "../lib/types";
-import { renderWithProviders } from "../test/render";
+import { mockFetch, renderWithProviders } from "../test/render";
+import { usePanels } from "./panelStore";
 import { PlayerBar } from "./PlayerBar";
-import { resetPlayer, usePlayer } from "./store";
+import { SidePanel } from "./SidePanel";
+import { currentTrack, resetPlayer, usePlayer } from "./store";
 
 function track(id: number, overrides: Partial<Track> = {}): Track {
   return {
@@ -21,6 +23,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     error_code: null,
     error: null,
     has_cover: false,
+    cover_color: null,
     gain_db: null,
     added_by: null,
     added_at: "2026-01-01T00:00:00Z",
@@ -32,8 +35,19 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
 
 const ctx: PlayerContext = { type: "tracks", id: null };
 
+function renderPlayer() {
+  return renderWithProviders(
+    <>
+      <PlayerBar />
+      <SidePanel />
+    </>,
+    { route: "/" },
+  );
+}
+
 beforeEach(() => {
   resetPlayer();
+  usePanels.setState({ panel: null, fullOpen: false });
   useLocale.setState({ locale: "en" });
 });
 
@@ -76,11 +90,12 @@ describe("PlayerBar shuffle and repeat", () => {
 describe("QueuePanel", () => {
   it("lists the current and upcoming tracks in order", () => {
     usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
-    renderWithProviders(<PlayerBar />, { route: "/" });
+    renderPlayer();
     const panel = openQueue();
 
     expect(screen.getByText("Now playing")).toBeTruthy();
-    expect(screen.getByText("Next up")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Next up" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("Next from Library")).toBeTruthy();
     const rows = within(panel).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringContaining("Song 2"),
@@ -91,7 +106,7 @@ describe("QueuePanel", () => {
 
   it("removes an upcoming track with its remove button", () => {
     usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
-    renderWithProviders(<PlayerBar />, { route: "/" });
+    renderPlayer();
     const panel = openQueue();
 
     const [row] = within(panel).getAllByRole("listitem");
@@ -104,16 +119,49 @@ describe("QueuePanel", () => {
     expect(rows[0]?.textContent ?? "").toContain("Song 3");
   });
 
+  it("jumps to an upcoming track without losing the queue", () => {
+    usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
+    usePlayer.setState({ isPlaying: false, positionMs: 5000 });
+    renderPlayer();
+    openQueue();
+    fireEvent.click(screen.getByRole("button", { name: "Play Song 3" }));
+    const state = usePlayer.getState();
+    expect([state.index, state.isPlaying, state.positionMs]).toEqual([2, true, 0]);
+    expect(state.queue.map((item) => item.id)).toEqual([1, 2, 3]);
+  });
+
+  it("clears what follows and keeps the current track, also when shuffled", () => {
+    usePlayer.getState().playContext([track(1), track(2), track(3)], 1, ctx);
+    usePlayer.getState().toggleShuffle();
+    renderPlayer();
+    openQueue();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(currentTrack(usePlayer.getState())?.id).toBe(2);
+    expect(usePlayer.getState().queue.at(-1)?.id).toBe(2);
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    usePlayer.getState().toggleShuffle();
+    expect(currentTrack(usePlayer.getState())?.id).toBe(2);
+  });
+
+  it("switches to the devices in the same panel", () => {
+    mockFetch({ "GET /api/devices": () => [] });
+    renderPlayer();
+    openQueue();
+    fireEvent.click(screen.getByRole("button", { name: "Devices" }));
+    expect(screen.getByRole("complementary", { name: "Devices" })).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "Queue" })).toBeNull();
+  });
+
   it("shows the empty state when nothing is queued next", () => {
     usePlayer.getState().playContext([track(1)], 0, ctx);
-    renderWithProviders(<PlayerBar />, { route: "/" });
+    renderPlayer();
     const panel = openQueue();
     expect(within(panel).getByText("Nothing is queued next.")).toBeTruthy();
   });
 
   it("closes on Escape", () => {
     usePlayer.getState().playContext([track(1)], 0, ctx);
-    renderWithProviders(<PlayerBar />, { route: "/" });
+    renderPlayer();
     openQueue();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("complementary", { name: "Queue" })).toBeNull();
@@ -122,12 +170,13 @@ describe("QueuePanel", () => {
   it("uses German labels", () => {
     useLocale.setState({ locale: "de" });
     usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
-    renderWithProviders(<PlayerBar />, { route: "/" });
+    renderPlayer();
     expect(screen.getByRole("button", { name: "Zufallswiedergabe" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Wiederholung" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Warteschlange" }));
     expect(screen.getByRole("complementary", { name: "Warteschlange" })).toBeTruthy();
     expect(screen.getByText("Läuft gerade")).toBeTruthy();
-    expect(screen.getByText("Als Nächstes")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Als Nächstes" })).toBeTruthy();
+    expect(screen.getByText("Weiter mit Bibliothek")).toBeTruthy();
   });
 });

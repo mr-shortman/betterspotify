@@ -2,6 +2,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { Playlist, Track } from "../lib/types";
+import { usePlayer } from "../player/store";
 
 export type TrackEditChanges = {
   title?: string;
@@ -39,7 +40,10 @@ export function useLikeTrack() {
       if (track.liked) await api.delete(`/api/likes/${track.id}`);
       else await api.put(`/api/likes/${track.id}`);
     },
-    onSuccess: (_data, track) => invalidateTrackCaches(queryClient, track.id),
+    onSuccess: (_data, track) => {
+      usePlayer.getState().updateLiked(track.id, !track.liked);
+      invalidateTrackCaches(queryClient, track.id);
+    },
   });
 }
 

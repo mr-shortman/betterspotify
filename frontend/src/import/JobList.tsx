@@ -8,6 +8,7 @@ import { formatDateTime } from "../lib/format";
 import type { Job, JobDetail } from "../lib/types";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
+import { ProgressBar } from "./ProgressBar";
 import { jobItemStatusLabel, jobStatusLabel } from "./statusLabels";
 
 const messages = defineMessages({
@@ -15,7 +16,7 @@ const messages = defineMessages({
     heading: "Imports",
     empty: "No imports yet.",
     report: "{done} of {total} imported, {skipped} unavailable, {failed} failed",
-    retry: "Retry failed",
+    retry: "Try again",
     attempts: "Attempts: {count}",
     expand: "Show details",
     collapse: "Hide details",
@@ -24,23 +25,21 @@ const messages = defineMessages({
     heading: "Importe",
     empty: "Noch keine Importe.",
     report: "{done} von {total} importiert, {skipped} nicht verfügbar, {failed} fehlgeschlagen",
-    retry: "Fehlgeschlagene wiederholen",
+    retry: "Erneut versuchen",
     attempts: "Versuche: {count}",
     expand: "Details zeigen",
     collapse: "Details ausblenden",
   },
 });
 
-function ProgressBar({ value }: { value: number }) {
-  const percent = Math.max(0, Math.min(100, Math.round(value * 100)));
-  return (
-    <div className="h-1.5 w-full overflow-hidden rounded bg-surface-hover">
-      <div className="h-full bg-accent transition-all" style={{ width: `${percent}%` }} />
-    </div>
-  );
+export function newestFirst(jobs: Job[]): Job[] {
+  return [...jobs].sort((a, b) => {
+    const time = new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    return time !== 0 ? time : b.id - a.id;
+  });
 }
 
-function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
+export function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const queryClient = useQueryClient();
@@ -63,11 +62,11 @@ function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
   const TypeIcon = job.type === "playlist" ? ListMusic : Video;
 
   return (
-    <div className="rounded-lg border border-surface-hover bg-surface-raised p-4">
-      <div className="flex items-start gap-3">
+    <div className="card">
+      <div className="flex flex-wrap items-start gap-3">
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-start gap-3 text-left"
+          className="flex min-w-56 flex-1 items-start gap-3 rounded-xl text-left"
           onClick={() => setExpanded((value) => !value)}
           aria-expanded={expanded}
           aria-label={`${expanded ? t("collapse") : t("expand")}: ${job.title}`}
@@ -80,12 +79,12 @@ function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
           <TypeIcon size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{job.title}</span>
-              <span className="rounded bg-surface-hover px-2 py-0.5 text-xs text-text-muted">
+              <span className="font-semibold wrap-anywhere">{job.title}</span>
+              <span className="rounded-full bg-surface-hover px-2.5 py-0.5 text-xs text-text-muted">
                 {jobStatusLabel(job.status, locale)}
               </span>
             </div>
-            <div className="mt-0.5 text-xs text-text-muted">
+            <div className="mt-0.5 text-sm text-text-muted">
               {formatDateTime(job.created_at, locale)}
               {scope === "all" && <span> · {job.user.username}</span>}
             </div>
@@ -105,7 +104,7 @@ function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
       </div>
 
       <div className="mt-3 space-y-1.5">
-        <ProgressBar value={totalProgress} />
+        {!finished && <ProgressBar value={totalProgress} />}
         {finished && (
           <div className="text-sm text-text-muted">
             {t("report", {
@@ -119,10 +118,10 @@ function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
       </div>
 
       {expanded && (
-        <div className="mt-3 border-t border-surface-hover pt-3">
+        <div className="mt-3 pt-1">
           {detail.isPending && <Spinner />}
           {detail.isError && (
-            <p className="text-sm text-red-400">{errorMessage(detail.error, locale)}</p>
+            <p className="text-sm text-danger">{errorMessage(detail.error, locale)}</p>
           )}
           {detail.data && (
             <ul className="space-y-2">
@@ -130,7 +129,7 @@ function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
                 <li key={item.id} className="text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0 truncate">{item.title}</span>
-                    <span className="rounded bg-surface-hover px-2 py-0.5 text-xs text-text-muted">
+                    <span className="rounded-full bg-surface-hover px-2.5 py-0.5 text-xs text-text-muted">
                       {jobItemStatusLabel(item.status, locale)}
                     </span>
                   </div>
@@ -140,7 +139,7 @@ function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
                     </div>
                   )}
                   {item.error_code && (
-                    <p className="mt-1 text-xs text-red-400">
+                    <p className="mt-1 text-xs text-danger">
                       {errorMessage(item.error_code, locale)}
                     </p>
                   )}
@@ -165,18 +164,13 @@ export function JobList({ scope }: { scope: "mine" | "all" }) {
     queryFn: () => api.get<Job[]>(`/api/import/jobs?scope=${scope}`),
   });
 
-  const sorted = jobs.data
-    ? [...jobs.data].sort((a, b) => {
-        const time = new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-        return time !== 0 ? time : b.id - a.id;
-      })
-    : [];
+  const sorted = newestFirst(jobs.data ?? []);
 
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold">{t("heading")}</h2>
+      <h2>{t("heading")}</h2>
       {jobs.isPending && <Spinner />}
-      {jobs.isError && <p className="text-sm text-red-400">{errorMessage(jobs.error, locale)}</p>}
+      {jobs.isError && <p className="text-sm text-danger">{errorMessage(jobs.error, locale)}</p>}
       {jobs.data && sorted.length === 0 && <p className="text-sm text-text-muted">{t("empty")}</p>}
       {sorted.map((job) => (
         <JobRow key={job.id} job={job} scope={scope} />

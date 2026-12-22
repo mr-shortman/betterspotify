@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
-import { LikedTab } from "../library/LikedTab";
+import { LikedPage } from "../library/LikedPage";
 import { useConnection } from "../lib/connection";
 import type { Me, PlaylistDetail, PlaylistEntry, Track } from "../lib/types";
 import { PlaylistPage } from "../playlists/PlaylistPage";
@@ -30,6 +30,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     error_code: null,
     error: null,
     has_cover: false,
+    cover_color: null,
     gain_db: null,
     added_by: null,
     added_at: "2026-01-01T00:00:00Z",
@@ -86,6 +87,7 @@ function me(overrides: Partial<Me> = {}): Me {
     created_at: "2026-01-01T00:00:00Z",
     locale: null,
     theme: "dark",
+    color: "cover",
     normalize_volume: true,
     ...overrides,
   };
@@ -103,7 +105,7 @@ function renderSettings() {
     "GET /api/auth/me": () => me(),
     "GET /api/me/sessions": () => [],
   });
-  return renderWithProviders(<SettingsPage />, { route: "/settings" });
+  return renderWithProviders(<SettingsPage />, { route: "/settings/offline", path: "/settings/:section?" });
 }
 
 let originalStorage: PropertyDescriptor | undefined;
@@ -271,7 +273,7 @@ describe("DownloadButton", () => {
   });
 });
 
-describe("LikedTab download", () => {
+describe("LikedPage download", () => {
   it("downloads all liked tracks even when a text filter is active", async () => {
     installFakeCaches();
     const all = [track(1), track(2)];
@@ -282,7 +284,7 @@ describe("LikedTab download", () => {
       "GET /api/tracks/2/stream": () => audioResponse(1024),
     });
 
-    renderWithProviders(<LikedTab />);
+    renderWithProviders(<LikedPage />);
     await screen.findByText("Song 1");
     expect(screen.getByText("Song 2")).toBeDefined();
     fireEvent.change(screen.getByRole("searchbox", { name: "Filter" }), {
@@ -427,7 +429,7 @@ describe("German texts", () => {
     renderSettings();
     await screen.findByRole("heading", { name: "Einstellungen" });
     expect(screen.getByRole("heading", { name: "Downloads auf diesem Gerät" })).toBeDefined();
-    expect(screen.getByText("Favoriten")).toBeDefined();
+    expect(screen.getByText("Lieblingssongs")).toBeDefined();
     expect(screen.getByText("1/1")).toBeDefined();
     expect(screen.getByText("Pausiert, keine Verbindung")).toBeDefined();
     expect(screen.getByText("Downloads laufen nur, solange die App offen ist.")).toBeDefined();

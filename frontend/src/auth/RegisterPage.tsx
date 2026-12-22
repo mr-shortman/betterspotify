@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
+import { AuthLayout } from "./AuthLayout";
 import { api } from "../lib/api";
 import { clearApiCache } from "../lib/apiCache";
 import type { Me } from "../lib/types";
@@ -11,7 +12,6 @@ import { Spinner } from "../ui/Spinner";
 
 const messages = defineMessages({
   en: {
-    appName: "betterspotify",
     title: "Create account",
     subtitle: "You were invited — pick a username and password.",
     username: "Username",
@@ -24,7 +24,6 @@ const messages = defineMessages({
     toLogin: "Go to login",
   },
   de: {
-    appName: "betterspotify",
     title: "Konto erstellen",
     subtitle: "Du wurdest eingeladen — wähle Benutzername und Passwort.",
     username: "Benutzername",
@@ -89,17 +88,10 @@ export function RegisterPage() {
   const inviteInvalid = token === "" || invite.isError;
 
   return (
-    <main className="flex min-h-dvh items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-lg bg-surface-raised p-8">
-        <div className="mb-6 flex items-center justify-center gap-2">
-          <img src="/icon.svg" alt="" className="h-8 w-8" />
-          <span className="text-lg font-bold">{t("appName")}</span>
-        </div>
-        <h1 className="text-xl font-bold">{t("title")}</h1>
-
+    <AuthLayout title={t("title")}>
         {inviteInvalid ? (
           <div className="mt-4 space-y-3">
-            <p className="text-sm text-red-400" role="alert">
+            <p className="text-sm text-danger" role="alert">
               {invite.isError ? errorMessage(invite.error, locale) : t("invalidInvite")}
             </p>
             <Link to="/login" className="text-sm text-accent hover:underline">
@@ -120,7 +112,7 @@ export function RegisterPage() {
                 </label>
                 <input
                   id="register-username"
-                  className="mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2"
+                  className="field mt-1.5"
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
                   autoComplete="username"
@@ -134,7 +126,7 @@ export function RegisterPage() {
                 <input
                   id="register-password"
                   type="password"
-                  className="mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2"
+                  className="field mt-1.5"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   autoComplete="new-password"
@@ -148,7 +140,7 @@ export function RegisterPage() {
                 <input
                   id="register-repeat-password"
                   type="password"
-                  className="mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2"
+                  className="field mt-1.5"
                   value={repeatPassword}
                   onChange={(event) => setRepeatPassword(event.target.value)}
                   autoComplete="new-password"
@@ -157,25 +149,24 @@ export function RegisterPage() {
               </div>
               <button
                 type="submit"
-                className="w-full rounded bg-accent px-3 py-2 font-medium text-white disabled:opacity-50"
+                className="inline-flex h-12 w-full items-center justify-center rounded-full bg-accent font-semibold text-on-accent disabled:opacity-50"
                 disabled={register.isPending}
               >
                 {t("submit")}
               </button>
             </form>
             {formError !== null && (
-              <p className="mt-4 text-sm text-red-400" role="alert">
+              <p className="mt-4 text-sm text-danger" role="alert">
                 {formError}
               </p>
             )}
             {register.isError && (
-              <p className="mt-4 text-sm text-red-400" role="alert">
+              <p className="mt-4 text-sm text-danger" role="alert">
                 {errorMessage(register.error, locale)}
               </p>
             )}
           </>
         )}
-      </div>
-    </main>
+    </AuthLayout>
   );
 }

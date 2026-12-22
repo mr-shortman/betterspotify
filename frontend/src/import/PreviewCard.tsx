@@ -80,7 +80,7 @@ export function PreviewCard({ card, onChange, onRemove, onChoose, playlists }: P
   const locale = useLocale((state) => state.locale);
 
   return (
-    <div className="rounded-lg border border-surface-hover bg-surface-raised p-4">
+    <div className="card">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           {card.kind === "video" && (
@@ -94,7 +94,7 @@ export function PreviewCard({ card, onChange, onRemove, onChoose, playlists }: P
           )}
           {card.kind === "needs_choice" && <span className="text-sm">{t("needsChoice")}</span>}
           {card.kind === "error" && (
-            <span className="text-sm text-red-400">{errorMessage(card.error, locale)}</span>
+            <span className="text-sm text-danger">{errorMessage(card.error, locale)}</span>
           )}
         </div>
         <IconButton label={t("remove")} size="sm" onClick={() => onRemove(card.id)}>
@@ -108,7 +108,7 @@ export function PreviewCard({ card, onChange, onRemove, onChoose, playlists }: P
             <img
               src={card.preview.thumbnail_url}
               alt=""
-              className="aspect-video w-40 shrink-0 rounded object-cover"
+              className="aspect-video w-40 shrink-0 rounded-xl object-cover"
             />
           ) : (
             <div className="aspect-video w-40 shrink-0 rounded bg-surface-hover" />
@@ -118,7 +118,7 @@ export function PreviewCard({ card, onChange, onRemove, onChoose, playlists }: P
               <label className="block text-sm">
                 <span className="text-text-muted">{t("title")}</span>
                 <input
-                  className="mt-1 w-full rounded border border-surface-hover bg-surface px-2 py-1.5"
+                  className="field mt-1.5"
                   value={card.title}
                   onChange={(event) => onChange({ ...card, title: event.target.value })}
                 />
@@ -126,7 +126,7 @@ export function PreviewCard({ card, onChange, onRemove, onChoose, playlists }: P
               <label className="block text-sm">
                 <span className="text-text-muted">{t("artist")}</span>
                 <input
-                  className="mt-1 w-full rounded border border-surface-hover bg-surface px-2 py-1.5"
+                  className="field mt-1.5"
                   value={card.artist}
                   onChange={(event) => onChange({ ...card, artist: event.target.value })}
                 />
@@ -136,7 +136,7 @@ export function PreviewCard({ card, onChange, onRemove, onChoose, playlists }: P
               <label className="block text-sm">
                 <span className="text-text-muted">{t("addToPlaylist")}</span>
                 <select
-                  className="mt-1 w-full rounded border border-surface-hover bg-surface px-2 py-1.5"
+                  className="field mt-1.5"
                   value={card.playlistId === null ? "" : String(card.playlistId)}
                   onChange={(event) =>
                     onChange({ ...card, playlistId: event.target.value === "" ? null : Number(event.target.value) })
@@ -157,7 +157,7 @@ export function PreviewCard({ card, onChange, onRemove, onChoose, playlists }: P
               <span>{formatDuration(card.preview.duration_s)}</span>
               <span>{card.preview.source_channel}</span>
               {card.preview.existing_track_id !== null && (
-                <span className="rounded bg-accent/20 px-2 py-0.5 text-accent">
+                <span className="rounded-full bg-accent/20 px-2.5 py-0.5 text-accent">
                   {t("alreadyInLibrary")}
                 </span>
               )}

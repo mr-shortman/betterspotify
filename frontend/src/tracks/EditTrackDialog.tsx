@@ -101,7 +101,7 @@ export function EditTrackDialog({ open, onClose, track }: EditTrackDialogProps) 
           </label>
           <input
             id="edit-track-title"
-            className="mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2 text-sm"
+            className="field mt-1.5"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
           />
@@ -112,7 +112,7 @@ export function EditTrackDialog({ open, onClose, track }: EditTrackDialogProps) 
           </label>
           <input
             id="edit-track-artist"
-            className="mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2 text-sm"
+            className="field mt-1.5"
             value={artist}
             onChange={(event) => setArtist(event.target.value)}
           />
@@ -123,7 +123,7 @@ export function EditTrackDialog({ open, onClose, track }: EditTrackDialogProps) 
           </label>
           <input
             id="edit-track-album"
-            className="mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2 text-sm"
+            className="field mt-1.5"
             value={album}
             onChange={(event) => setAlbum(event.target.value)}
           />
@@ -136,13 +136,13 @@ export function EditTrackDialog({ open, onClose, track }: EditTrackDialogProps) 
           <input
             id="edit-track-year"
             type="number"
-            className="mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2 text-sm"
+            className="field mt-1.5"
             value={year}
             onChange={(event) => setYear(event.target.value)}
           />
           <p className="mt-1 text-xs text-text-muted">{t("yearHint")}</p>
         </div>
-        {edit.isError && <p className="text-sm text-red-400">{errorMessage(edit.error, locale)}</p>}
+        {edit.isError && <p className="text-sm text-danger">{errorMessage(edit.error, locale)}</p>}
       </div>
     </Dialog>
   );

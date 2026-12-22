@@ -1,27 +1,20 @@
-/** Full-screen player (task 038, SPEC §5 and §6.1): large cover, seek bar and all controls; opens from the mini
- * player, closes by swipe down, the close button or Escape. Mobile only. */
+/** Full-screen player (SPEC §5 and §6.1): large cover next to the controls, on phones above them. Closes by swipe down,
+ * the close button, Escape or when a link leads to another page. */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import {
-  ChevronDown,
-  ListMusic,
-  Pause,
-  Play,
-  Repeat,
-  Repeat1,
-  Shuffle,
-  SkipBack,
-  SkipForward,
-} from "lucide-react";
-import { Link } from "react-router";
+import { ChevronDown, Heart, ListMusic } from "lucide-react";
+import { Link, useLocation } from "react-router";
 import { defineMessages, useT } from "../i18n";
-import { formatDuration } from "../lib/format";
+import type { Track } from "../lib/types";
 import { Cover } from "../tracks/Cover";
-import { IconButton } from "../ui/Button";
+import { useLikeTrack } from "../tracks/mutations";
+import { TrackMenu } from "../tracks/TrackMenu";
+import { Button, IconButton } from "../ui/Button";
+import { overlayOpen } from "../ui/overlay";
 import { StatusBarInset } from "../ui/StatusBarInset";
-import { ActiveDeviceLine } from "./ActiveDeviceLine";
+import { useContextLabel } from "./contextLabel";
+import { SeekLine, TransportControls } from "./Controls";
 import { DeviceButton } from "./DeviceButton";
-import { QueuePanel } from "./QueuePanel";
-import { SeekSlider } from "./sliders";
+import { usePanels } from "./panelStore";
 import { currentTrack, usePlayer } from "./store";
 import { swipeDirection } from "./swipe";
 import { WaitingHint } from "./WaitingHint";
@@ -32,30 +25,20 @@ const messages = defineMessages({
   en: {
     player: "Player",
     close: "Close player",
-    previous: "Previous track",
-    next: "Next track",
-    play: "Play",
-    pause: "Pause",
-    seek: "Seek",
-    shuffle: "Shuffle",
-    repeat: "Repeat",
-    repeatAll: "Repeat all",
-    repeatOne: "Repeat one",
+    from: "From",
     queue: "Queue",
+    nextUp: "Next up",
+    like: "Like",
+    unlike: "Remove from liked songs",
   },
   de: {
     player: "Player",
     close: "Player schließen",
-    previous: "Vorheriger Titel",
-    next: "Nächster Titel",
-    play: "Abspielen",
-    pause: "Pause",
-    seek: "Spulen",
-    shuffle: "Zufallswiedergabe",
-    repeat: "Wiederholung",
-    repeatAll: "Alle wiederholen",
-    repeatOne: "Aktuellen Titel wiederholen",
+    from: "Aus",
     queue: "Warteschlange",
+    nextUp: "Als Nächstes",
+    like: "Gefällt mir",
+    unlike: "Aus den Lieblingssongs entfernen",
   },
 });
 
@@ -65,21 +48,32 @@ interface FullscreenPlayerProps {
 }
 
 export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
-  const t = useT(messages);
   const track = usePlayer(currentTrack);
-  const isPlaying = usePlayer((state) => state.isPlaying);
-  const positionMs = usePlayer((state) => state.positionMs);
-  const durationMs = usePlayer((state) => state.durationMs);
-  const shuffle = usePlayer((state) => state.shuffle);
-  const repeat = usePlayer((state) => state.repeat);
-  const play = usePlayer((state) => state.play);
-  const pause = usePlayer((state) => state.pause);
-  const next = usePlayer((state) => state.next);
-  const previous = usePlayer((state) => state.previous);
-  const toggleShuffle = usePlayer((state) => state.toggleShuffle);
-  const cycleRepeat = usePlayer((state) => state.cycleRepeat);
-  const [queueOpen, setQueueOpen] = useState(false);
-  const [previewMs, setPreviewMs] = useState<number | null>(null);
+  return open && track ? <OpenPlayer track={track} onClose={onClose} /> : null;
+}
+
+function LikeButton({ track }: { track: Track }) {
+  const t = useT(messages);
+  const like = useLikeTrack();
+  return (
+    <IconButton
+      label={track.liked ? t("unlike") : t("like")}
+      aria-pressed={track.liked}
+      className={track.liked ? "text-accent" : ""}
+      disabled={like.isPending}
+      onClick={() => like.mutate(track)}
+    >
+      <Heart size={24} fill={track.liked ? "currentColor" : "none"} aria-hidden="true" />
+    </IconButton>
+  );
+}
+
+function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
+  const t = useT(messages);
+  const contextLabel = useContextLabel();
+  const { pathname } = useLocation();
+  const openedOn = useRef(pathname);
+  const togglePanel = usePanels((state) => state.togglePanel);
   const [entered, setEntered] = useState(false);
   const [swiping, setSwiping] = useState(false);
   const swipeStartY = useRef<number | null>(null);
@@ -109,23 +103,20 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
   }, [swiping, onClose]);
 
   useEffect(() => {
-    if (!open) {
-      setEntered(false);
-      setQueueOpen(false);
-      return;
-    }
     const frame = requestAnimationFrame(() => setEntered(true));
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !queueOpen) onClose();
+      if (event.key === "Escape" && !overlayOpen()) onClose();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, onClose, queueOpen]);
+  }, [onClose]);
 
-  if (!open || !track) return null;
+  useEffect(() => {
+    if (pathname !== openedOn.current) onClose();
+  }, [pathname, onClose]);
 
   function handlePointerDown(event: ReactPointerEvent<HTMLElement>) {
     swipeStartY.current = event.clientY;
@@ -134,109 +125,75 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
 
   return (
     <div
-      className={`fixed inset-0 z-40 flex flex-col bg-surface transition-transform duration-300 md:hidden ${
+      className={`fixed inset-0 z-40 flex flex-col bg-canvas transition-transform duration-300 ${
         entered ? "translate-y-0" : "translate-y-full"
       }`}
       role="dialog"
       aria-label={t("player")}
     >
       <StatusBarInset />
-      <div className="flex justify-center pt-2">
-        <IconButton
-          label={t("close")}
-          size="md"
-          className="touch-none"
-          onClick={onClose}
-          onPointerDown={handlePointerDown}
-        >
-          <ChevronDown size={24} aria-hidden="true" />
-        </IconButton>
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 px-6 pb-6">
-        <div
-          className="w-full max-w-[min(80vw,420px)] touch-none"
-          onPointerDown={handlePointerDown}
-        >
-          <Cover
-            youtubeId={track.youtube_id}
-            hasCover={track.has_cover}
-            size={600}
-            className="aspect-square w-full"
-          />
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-linear-to-b from-hero to-canvas to-85% pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
+        <div className="flex shrink-0 items-center gap-2 px-4 pt-3 md:px-6 md:pt-5">
+          <IconButton label={t("close")} className="touch-none" onClick={onClose} onPointerDown={handlePointerDown}>
+            <ChevronDown size={26} aria-hidden="true" />
+          </IconButton>
+          <p className="min-w-0 flex-1 truncate text-center text-sm">
+            {contextLabel !== null && (
+              <>
+                {t("from")} <span className="font-semibold">{contextLabel}</span>
+              </>
+            )}
+          </p>
+          <TrackMenu track={track} />
         </div>
-        <div className="w-full max-w-[min(80vw,420px)] text-center">
-          <h2 className="truncate text-lg font-semibold">{track.title}</h2>
-          <Link
-            to={`/artists/${track.artist.id}`}
-            onClick={onClose}
-            className="truncate text-sm text-text-muted hover:underline"
+
+        <div className="mx-auto flex w-full flex-1 flex-col justify-around gap-6 px-6 py-5 md:w-[min(100%,68rem)] md:flex-row md:items-center md:justify-center md:gap-[clamp(1.5rem,6vw,5.5rem)] md:px-10">
+          <div
+            className="mx-auto aspect-square w-full max-w-[min(100%,46dvh)] shrink-0 touch-none md:mx-0 md:max-w-[min(44%,66dvh)]"
+            onPointerDown={handlePointerDown}
           >
-            {track.artist.name}
-          </Link>
-          <WaitingHint />
-          <div className="flex justify-center">
-            <ActiveDeviceLine />
+            <Cover
+              youtubeId={track.youtube_id}
+              hasCover={track.has_cover}
+              size={600}
+              className="h-full w-full rounded-3xl shadow-float"
+            />
+          </div>
+          <div className="min-w-0 md:flex-1">
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <h2 className="line-clamp-2 text-2xl leading-tight wrap-anywhere md:text-4xl">{track.title}</h2>
+                <Link
+                  to={`/artists/${track.artist.id}`}
+                  onClick={() => {
+                    // Closes by itself on a new page, but the artist page may already be the one below.
+                    openedOn.current = `/artists/${track.artist.id}`;
+                    onClose();
+                  }}
+                  className="mt-1 block truncate text-lg text-text/75 hover:underline"
+                >
+                  {track.artist.name}
+                </Link>
+                <WaitingHint />
+              </div>
+              <LikeButton track={track} />
+            </div>
+            <div className="mt-5">
+              <SeekLine />
+            </div>
+            <div className="mt-3 flex items-center justify-between">
+              <TransportControls large />
+            </div>
+            <div className="mt-6 flex items-center justify-between gap-3">
+              <DeviceButton />
+              <Button variant="tonal" aria-label={t("queue")} onClick={() => togglePanel("queue")}>
+                <ListMusic size={18} aria-hidden="true" />
+                {t("nextUp")}
+              </Button>
+            </div>
           </div>
         </div>
       </div>
-
-      <div className="shrink-0 px-6 pb-[calc(2rem+env(safe-area-inset-bottom))]">
-        <div className="mx-auto flex w-full max-w-md flex-col gap-3">
-          <div className="flex items-center gap-2 text-xs text-text-muted">
-            <span>{formatDuration(Math.floor((previewMs ?? positionMs) / 1000))}</span>
-            <SeekSlider label={t("seek")} onPreview={setPreviewMs} />
-            <span>{formatDuration(durationMs > 0 ? Math.round(durationMs / 1000) : null)}</span>
-          </div>
-          <div className="flex items-center justify-center gap-2 min-[380px]:gap-3">
-            <IconButton label={t("shuffle")} size="md" aria-pressed={shuffle} className={shuffle ? "text-accent" : ""} onClick={toggleShuffle}>
-              <Shuffle size={20} aria-hidden="true" />
-            </IconButton>
-            <IconButton label={t("previous")} size="md" onClick={previous}>
-              <SkipBack size={22} aria-hidden="true" />
-            </IconButton>
-            <IconButton
-              label={isPlaying ? t("pause") : t("play")}
-              size="md"
-              variant="primary"
-              className="h-14 w-14"
-              onClick={() => (isPlaying ? pause() : play())}
-            >
-              {isPlaying ? <Pause size={24} aria-hidden="true" /> : <Play size={24} aria-hidden="true" />}
-            </IconButton>
-            <IconButton label={t("next")} size="md" onClick={next}>
-              <SkipForward size={22} aria-hidden="true" />
-            </IconButton>
-            <IconButton
-              label={repeat === "one" ? t("repeatOne") : repeat === "all" ? t("repeatAll") : t("repeat")}
-              size="md"
-              aria-pressed={repeat !== "off"}
-              className={repeat !== "off" ? "text-accent" : ""}
-              onClick={cycleRepeat}
-            >
-              {repeat === "one" ? (
-                <Repeat1 size={20} aria-hidden="true" />
-              ) : (
-                <Repeat size={20} aria-hidden="true" />
-              )}
-            </IconButton>
-          </div>
-          <div className="flex items-center justify-between">
-            <DeviceButton size="md" />
-            <IconButton
-              label={t("queue")}
-              size="md"
-              aria-pressed={queueOpen}
-              className={queueOpen ? "text-accent" : ""}
-              onClick={() => setQueueOpen(true)}
-            >
-              <ListMusic size={20} aria-hidden="true" />
-            </IconButton>
-          </div>
-        </div>
-      </div>
-
-      <QueuePanel open={queueOpen} onClose={() => setQueueOpen(false)} />
     </div>
   );
 }

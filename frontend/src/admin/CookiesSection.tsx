@@ -61,7 +61,7 @@ export function CookiesSection({ cookies }: CookiesSectionProps) {
 
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold">{t("heading")}</h2>
+      <h2>{t("heading")}</h2>
       <p className="text-sm text-text-muted">{t("hint")}</p>
       <p className="text-sm">
         {cookies.present ? t("present") : t("absent")}
@@ -95,7 +95,7 @@ export function CookiesSection({ cookies }: CookiesSectionProps) {
         )}
       </div>
       {(upload.isError || remove.isError) && (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {errorMessage(upload.error ?? remove.error, locale)}
         </p>
       )}

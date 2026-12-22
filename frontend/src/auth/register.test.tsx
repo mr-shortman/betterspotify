@@ -14,6 +14,7 @@ function registeredUser(overrides: Partial<Me> = {}): Me {
     created_at: "2026-01-05T00:00:00Z",
     locale: null,
     theme: "dark",
+    color: "cover",
     normalize_volume: true,
     ...overrides,
   };

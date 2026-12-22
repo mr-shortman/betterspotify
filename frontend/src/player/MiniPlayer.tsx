@@ -1,10 +1,15 @@
-/** Mini player (task 038): 56 px bar above the mobile tab bar, only with a current track. Tap or swipe up opens the full-screen player. */
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Pause, Play } from "lucide-react";
+/** Mini player of phones: floats above the tab bar, only with a current track. Tap or swipe up opens the full-screen player. */
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { defineMessages, useT } from "../i18n";
 import { Cover } from "../tracks/Cover";
-import { IconButton } from "../ui/Button";
-import { ActiveDeviceLine } from "./ActiveDeviceLine";
+import { PlayPauseButton } from "./Controls";
+import { usePanels } from "./panelStore";
 import { currentTrack, usePlayer } from "./store";
 import { swipeDirection } from "./swipe";
 import { WaitingHint } from "./WaitingHint";
@@ -12,14 +17,8 @@ import { WaitingHint } from "./WaitingHint";
 const SWIPE_THRESHOLD = 40;
 
 const messages = defineMessages({
-  en: {
-    play: "Play",
-    pause: "Pause",
-  },
-  de: {
-    play: "Abspielen",
-    pause: "Pause",
-  },
+  en: { open: "Open player", playingOn: "Playing on {name}" },
+  de: { open: "Player öffnen", playingOn: "Wiedergabe auf {name}" },
 });
 
 interface MiniPlayerProps {
@@ -29,12 +28,10 @@ interface MiniPlayerProps {
 export function MiniPlayer({ onOpen }: MiniPlayerProps) {
   const t = useT(messages);
   const track = usePlayer(currentTrack);
-  const remote = usePlayer((state) => state.role === "remote");
-  const isPlaying = usePlayer((state) => state.isPlaying);
+  const deviceName = usePlayer((state) => (state.role === "remote" ? (state.target?.name ?? null) : null));
+  const waiting = usePlayer((state) => state.waitingForNetwork);
   const positionMs = usePlayer((state) => state.positionMs);
   const durationMs = usePlayer((state) => state.durationMs);
-  const play = usePlayer((state) => state.play);
-  const pause = usePlayer((state) => state.pause);
   const [swiping, setSwiping] = useState(false);
   const swipeStartY = useRef<number | null>(null);
 
@@ -72,39 +69,56 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
     setSwiping(true);
   }
 
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget || event.key !== "Enter") return;
+    onOpen();
+  }
+
   return (
     <div
-      className="relative h-14 shrink-0 cursor-pointer touch-none border-t border-surface-hover bg-surface-raised md:hidden"
+      role="group"
+      aria-label={t("open")}
+      tabIndex={0}
+      className="relative flex h-16.5 cursor-pointer touch-none items-center gap-3 overflow-hidden rounded-3xl bg-[color-mix(in_oklab,var(--color-accent)_24%,var(--color-surface))] pr-1.5 pl-2 shadow-float"
       onClick={onOpen}
       onPointerDown={handlePointerDown}
+      onKeyDown={handleKeyDown}
     >
-      <div className="absolute inset-x-0 top-0 h-0.5 bg-surface-hover" aria-hidden="true">
-        <div className="h-full bg-accent" style={{ width: `${progress}%` }} />
-      </div>
-      <div className="flex h-full items-center gap-3 px-4">
-        <Cover
-          youtubeId={track.youtube_id}
-          hasCover={track.has_cover}
-          size={120}
-          className="h-10 w-10 shrink-0"
-        />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{track.title}</div>
-          {!remote && <div className="truncate text-xs text-text-muted">{track.artist.name}</div>}
+      <Cover
+        youtubeId={track.youtube_id}
+        hasCover={track.has_cover}
+        size={120}
+        className="size-12.5 shrink-0 rounded-2xl"
+      />
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-semibold">{track.title}</div>
+        {waiting ? (
           <WaitingHint />
-          <ActiveDeviceLine />
-        </div>
-        <IconButton
-          label={isPlaying ? t("pause") : t("play")}
-          size="md"
-          onClick={(event) => {
-            event.stopPropagation();
-            if (isPlaying) pause();
-            else play();
-          }}
-        >
-          {isPlaying ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
-        </IconButton>
+        ) : (
+          <div className="flex min-w-0 gap-1 text-sm text-text/80">
+            <span className="truncate">{track.artist.name}</span>
+            {deviceName !== null && (
+              <>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  aria-label={t("playingOn", { name: deviceName })}
+                  className="max-w-[60%] shrink-0 truncate text-accent"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    usePanels.getState().setPanel("devices");
+                  }}
+                >
+                  {deviceName}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      <PlayPauseButton plain />
+      <div className="absolute inset-x-5.5 bottom-0 h-0.75" aria-hidden="true">
+        <div className="h-full rounded-full bg-accent" style={{ width: `${progress}%` }} />
       </div>
     </div>
   );

@@ -47,8 +47,8 @@ export function SpotifyTrackRow({ track, children }: SpotifyTrackRowProps) {
   );
 
   return (
-    <div className="rounded-lg border border-surface-hover bg-surface-raised">
-      <div className="flex items-start gap-3 p-3">
+    <div className="rounded-2xl bg-surface-raised">
+      <div className="flex flex-wrap items-start gap-3 p-3 md:flex-nowrap">
         <span className="w-6 shrink-0 pt-0.5 text-right text-sm text-text-muted">
           {track.position + 1}
         </span>
@@ -56,7 +56,7 @@ export function SpotifyTrackRow({ track, children }: SpotifyTrackRowProps) {
           <p className="truncate font-medium">{track.title}</p>
           <p className="truncate text-sm text-text-muted">{meta.join(" · ")}</p>
         </div>
-        <div className="flex min-w-0 max-w-md flex-1 items-start justify-end gap-3">
+        <div className="flex min-w-0 items-start gap-3 max-md:order-last max-md:w-full max-md:pl-9 md:max-w-md md:flex-1 md:justify-end">
           {track.search_status === "pending" && (
             <span className="flex items-center gap-2 text-sm text-text-muted">
               <Spinner className="h-4 w-4" />
@@ -64,7 +64,7 @@ export function SpotifyTrackRow({ track, children }: SpotifyTrackRowProps) {
             </span>
           )}
           {track.search_status === "failed" && (
-            <span className="text-sm text-red-400">{errorMessage(track.error_code, locale)}</span>
+            <span className="text-sm text-danger">{errorMessage(track.error_code, locale)}</span>
           )}
           {track.search_status !== "pending" &&
             track.search_status !== "failed" &&
@@ -74,7 +74,7 @@ export function SpotifyTrackRow({ track, children }: SpotifyTrackRowProps) {
                   src={youtubeThumbnail(candidate)}
                   alt=""
                   loading="lazy"
-                  className="h-14 w-24 shrink-0 rounded object-cover"
+                  className="h-14 w-24 shrink-0 rounded-xl object-cover"
                 />
                 <div className="min-w-0 space-y-1">
                   <p className="truncate text-sm font-medium">{candidate.title}</p>
@@ -86,7 +86,7 @@ export function SpotifyTrackRow({ track, children }: SpotifyTrackRowProps) {
                   <div className="flex flex-wrap items-center gap-2">
                     <ScoreBadge score={candidate.score} source={candidate.source} />
                     {candidate.existing_track_id !== null && (
-                      <span className="rounded bg-surface-hover px-2 py-0.5 text-xs text-text-muted">
+                      <span className="rounded-full bg-surface-hover px-2.5 py-0.5 text-xs text-text-muted">
                         {t("inLibrary")}
                       </span>
                     )}
@@ -99,7 +99,7 @@ export function SpotifyTrackRow({ track, children }: SpotifyTrackRowProps) {
         </div>
         <button
           type="button"
-          className="rounded p-1 text-text-muted hover:bg-surface-hover hover:text-text"
+          className="flex size-9 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-surface-hover hover:text-text"
           onClick={() => setExpanded((value) => !value)}
           aria-expanded={expanded}
           aria-label={`${expanded ? t("collapse") : t("expand")}: ${track.title}`}
@@ -112,7 +112,7 @@ export function SpotifyTrackRow({ track, children }: SpotifyTrackRowProps) {
         </button>
       </div>
       {expanded && (
-        <div className="border-t border-surface-hover p-3">{children}</div>
+        <div className="p-3 pt-1">{children}</div>
       )}
     </div>
   );

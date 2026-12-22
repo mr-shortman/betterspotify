@@ -7,11 +7,10 @@ import { api } from "../lib/api";
 import { matchesFilter } from "../lib/text";
 import type { Artist } from "../lib/types";
 import { Spinner } from "../ui/Spinner";
+import { ListTools } from "./ListTools";
 
 const messages = defineMessages({
   en: {
-    filter: "Filter",
-    sortBy: "Sort by",
     name: "Name",
     trackCount: "Track count",
     tracks: "{count} tracks",
@@ -19,8 +18,6 @@ const messages = defineMessages({
     noMatches: "No matches.",
   },
   de: {
-    filter: "Filtern",
-    sortBy: "Sortieren nach",
     name: "Name",
     trackCount: "Titelanzahl",
     tracks: "{count} Titel",
@@ -56,43 +53,40 @@ export function ArtistsTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-4 text-sm">
-        <input
-          type="search"
-          aria-label={t("filter")}
-          placeholder={t("filter")}
-          className="w-64 rounded border border-surface-hover bg-surface px-2 py-1.5 text-sm"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        />
-        <label className="flex items-center gap-2">
-          <span className="text-text-muted">{t("sortBy")}</span>
-          <select
-            className="rounded border border-surface-hover bg-surface-raised px-2 py-1.5"
-            value={sort}
-            onChange={(event) => setSort(event.target.value as ArtistSort)}
-          >
-            <option value="name">{t("name")}</option>
-            <option value="track_count">{t("trackCount")}</option>
-          </select>
-        </label>
-      </div>
+      <ListTools
+        filter={filter}
+        onFilter={setFilter}
+        sort={sort}
+        sorts={[
+          { value: "name", label: t("name") },
+          { value: "track_count", label: t("trackCount") },
+        ]}
+        onSort={setSort}
+      />
 
       {query.isPending && <Spinner />}
-      {query.isError && <p className="text-sm text-red-400">{errorMessage(query.error, locale)}</p>}
+      {query.isError && <p className="text-sm text-danger">{errorMessage(query.error, locale)}</p>}
       {query.data && artists.length === 0 && (
         <p className="text-text-muted">{filter === "" ? t("empty") : t("noMatches")}</p>
       )}
       {artists.length > 0 && (
-        <ul className="divide-y divide-surface-hover/60">
+        <ul className="grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
           {artists.map((artist) => (
             <li key={artist.id}>
               <Link
                 to={`/artists/${artist.id}`}
-                className="flex items-center justify-between gap-3 px-1 py-2.5 text-sm hover:bg-surface-hover"
+                className="flex min-h-15 items-center gap-3 rounded-2xl px-2 hover:bg-surface-raised"
               >
-                <span className="min-w-0 truncate font-medium">{artist.name}</span>
-                <span className="shrink-0 text-text-muted">{t("tracks", { count: artist.track_count })}</span>
+                <span
+                  aria-hidden="true"
+                  className="hero flex size-11 shrink-0 items-center justify-center rounded-full font-semibold uppercase"
+                >
+                  {artist.name.slice(0, 1)}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold">{artist.name}</span>
+                  <span className="block text-sm text-text-muted">{t("tracks", { count: artist.track_count })}</span>
+                </span>
               </Link>
             </li>
           ))}

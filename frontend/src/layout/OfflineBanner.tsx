@@ -10,9 +10,9 @@ export function OfflineBanner() {
   return (
     <div
       role="status"
-      className="flex h-8 shrink-0 items-center justify-center gap-2 bg-surface-hover px-4 text-xs text-text-muted"
+      className="mx-4 mb-2 flex min-h-11 shrink-0 items-center gap-3 rounded-2xl bg-surface-hover px-4 py-2 text-sm md:mx-6"
     >
-      <WifiOff size={14} aria-hidden="true" />
+      <WifiOff size={18} className="shrink-0" aria-hidden="true" />
       <span>{t("offline")}</span>
     </div>
   );
