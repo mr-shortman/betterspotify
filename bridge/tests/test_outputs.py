@@ -1,6 +1,5 @@
 """The drivers against stand-ins for the objects of their libraries."""
 
-import asyncio
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -421,8 +420,8 @@ connection = server.accept()[0]
 stream = connection.makefile("rw")
 values = {{"volume": 100.0, "pause": False, "start": "none"}}
 
-def say(**message):
-    stream.write(json.dumps(message) + "\\n")
+def say(*messages):
+    stream.write("".join(json.dumps(message) + "\\n" for message in messages))
     stream.flush()
 
 for line in stream:
@@ -440,18 +439,20 @@ for line in stream:
         values["time-pos"] = args[0]
     if name == "crash":
         os._exit(1)
-    say(**reply)
+    # The event goes out together with the reply, so that the bridge reads both at once.
     if name == "loadfile":
         values["url"] = args[0]
         if args[0].endswith("/404.m4a"):
-            say(event="end-file", reason="error", file_error="loading failed")
+            say(reply, {{"event": "end-file", "reason": "error", "file_error": "loading failed"}})
         else:
             values.update({{"time-pos": float(values["start"]), "duration": 200.0}})
-            say(event="playback-restart")
+            say(reply, {{"event": "playback-restart"}})
     elif name == "stop":
-        say(event="end-file", reason="stop")
+        say(reply, {{"event": "end-file", "reason": "stop"}})
     elif name == "finish":
-        say(event="end-file", reason="eof")
+        say(reply, {{"event": "end-file", "reason": "eof"}})
+    else:
+        say(reply)
 """
 
 
@@ -471,7 +472,7 @@ def test_local_output(audio: AudioServer, mpv: None) -> None:
             await output.load(media(audio, gain_db=-4.5), 30_000)
             assert await output._property("af") == "lavfi=[volume=-4.50dB]"
             assert str(await output._property("url")).startswith("http://127.0.0.1:")
-            await asyncio.sleep(0.05)
+            await until(lambda: output._started)
             snapshot = await output.poll()
             assert (snapshot.status, snapshot.position_ms, snapshot.duration_ms) == (
                 "playing",
@@ -484,7 +485,7 @@ def test_local_output(audio: AudioServer, mpv: None) -> None:
             snapshot = await output.poll()
             assert (snapshot.status, snapshot.position_ms, snapshot.volume) == ("paused", 60_000, 0.4)
             await output._command("finish")
-            await asyncio.sleep(0.05)
+            await until(lambda: output._result is not None)
             assert (await output.poll()).status is Status.ENDED
             await output.load(media(audio, gain_db=3.0), 0)
             assert await output._property("af") == ""
@@ -500,7 +501,7 @@ def test_local_output_reports_broken_tracks_and_restarts(audio: AudioServer, mpv
         output = LocalOutput("Stereo", "default")
         try:
             await output.load(media(audio, track_id=404), 0)
-            await asyncio.sleep(0.05)
+            await until(lambda: output._result is not None)
             assert (await output.poll()).status is Status.ERROR
             await output.set_volume(0.3)
             with pytest.raises(OutputError):
