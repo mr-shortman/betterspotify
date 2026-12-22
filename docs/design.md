@@ -1,7 +1,7 @@
 # Design system
 
 The look and the interaction rules of all betterspotify apps: the web app (implemented 2026-12-22), the desktop app (a shell
-around it) and the native Android app. SPEC.md §6 says what is on which page; this document says how it looks and behaves.
+around it) and the Android app (the web app in a WebView). SPEC.md §6 says what is on which page; this document says how it looks and behaves.
 Where a platform has its own way (system back gesture, share sheet), the platform wins.
 
 ## 1. Idea

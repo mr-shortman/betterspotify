@@ -1,6 +1,7 @@
 /** Brightness and color of the app (SPEC §6.5). Every color in index.css follows from `--hue` and `--tint`. */
 import { useEffect } from "react";
 import type { AppColor, CoverColor, Me, Theme } from "../lib/types";
+import { nativeApp } from "../native/app";
 import { currentTrack, usePlayer } from "../player/store";
 import { oklchToHex } from "./oklch";
 
@@ -68,6 +69,7 @@ export function applyTheme(theme: Theme): void {
   const light = isLight(theme);
   document.documentElement.classList.toggle("light", light);
   document.documentElement.classList.toggle("dark", !light);
+  nativeApp?.send({ type: "theme", light });
   remember(THEME_KEY, theme);
 }
 

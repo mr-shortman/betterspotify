@@ -1,6 +1,7 @@
 /** Play history (SPEC §4): count listened time while playing and post a play once per play. */
 import { useEffect } from "react";
 import { api } from "../lib/api";
+import { nativeApp } from "../native/app";
 import { currentTrack, usePlayer } from "./store";
 
 /** A play to post once it reached the threshold: `POST /api/history` (SPEC appendix B). */
@@ -66,6 +67,8 @@ export class PlayTracker {
 
 export function usePlayHistory(): void {
   useEffect(() => {
+    // The Android app counts by itself, because it also plays while this page sleeps (SPEC §5.6).
+    if (nativeApp !== null) return;
     const tracker = new PlayTracker();
     return usePlayer.subscribe((state, prev) => {
       const track = currentTrack(state);

@@ -33,6 +33,8 @@ export interface PlayerStoreState {
   notice: PlayerNotice | null;
 }
 
+export type FollowChange = Partial<Pick<PlayerStoreState, "index" | "isPlaying" | "positionMs">>;
+
 export interface PlayerStore extends PlayerStoreState {
   playContext: (tracks: Track[], startIndex: number, context: PlayerContext) => void;
   playNext: (tracks: Track[]) => void;
@@ -56,6 +58,8 @@ export interface PlayerStore extends PlayerStoreState {
   previous: () => void;
   ended: () => void;
   seek: (ms: number) => void;
+  /** The Android app did this by itself: a track ended, or a button of the notification was pressed. */
+  follow: (change: FollowChange) => void;
   setVolume: (volume: number) => void;
   setPosition: (ms: number) => void;
   setDuration: (ms: number) => void;
@@ -393,6 +397,10 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
   seek: shared((ms: number) => {
     const value = Math.max(0, ms);
     set({ seekRequest: value, positionMs: value });
+  }),
+
+  follow: shared((change: FollowChange) => {
+    set({ ...change, ...(change.index !== undefined ? { durationMs: 0, waitingForNetwork: false } : {}) });
   }),
 
   setVolume: (volume) => set({ volume: Math.min(1, Math.max(0, volume)) }),

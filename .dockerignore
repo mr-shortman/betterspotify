@@ -13,3 +13,4 @@ tasks
 .pytest_cache
 .ruff_cache
 desktop
+android

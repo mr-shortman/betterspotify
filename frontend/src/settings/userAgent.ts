@@ -5,10 +5,10 @@ export interface UserAgentInfo {
   os: string;
 }
 
-// Order matters: the desktop app and Edge UAs also contain "Chrome", Android UAs also contain "Linux", iPadOS UAs also contain
-// "Mac OS X". The first match wins.
+// Order matters: the desktop app, the Android app (in the agent of its WebView) and Edge UAs also contain "Chrome", Android UAs
+// also contain "Linux", iPadOS UAs also contain "Mac OS X". The first match wins.
 const BROWSERS: ReadonlyArray<[RegExp, string]> = [
-  [/ Electron\//, "betterspotify"],
+  [/ Electron\/|betterspotify-android\//, "betterspotify"],
   [/Edg\/|Edge\//i, "Edge"],
   [/Firefox|FxiOS/i, "Firefox"],
   [/Chrome|CriOS/i, "Chrome"],

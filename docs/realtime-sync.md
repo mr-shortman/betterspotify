@@ -210,6 +210,9 @@ session, so there is no `player_conflict`.
 
 ### 7.3 Requirements for the Android app (for its own spec)
 
+The app was built on 2026-12-22 around the web app, see SPEC §5.6. It logs in with the cookie of the page and uses `PATCH` and
+`claim` instead of commands; the app login and the commands stay for other native clients.
+
 - `client_id` per process, `device_id` per installation, `type` `phone` or `tablet`, real `volume`.
 - In the foreground: stream open. In the background: stream open while a media service runs, which is while playing and up to
   10 minutes after a pause. Otherwise `leave` and close it.

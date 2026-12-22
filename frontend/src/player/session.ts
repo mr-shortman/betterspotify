@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { api, ApiError } from "../lib/api";
 import { checkConnection, useConnection } from "../lib/connection";
 import { clientId, readDeviceVolume, supportsVolume } from "../lib/device";
+import { nativeApp, type Handover } from "../native/app";
 import type {
   AliveAnswer,
   PlayerChanges,
@@ -148,6 +149,8 @@ export class PlayerSync {
   private needsLoad = false;
   private pumping = false;
   private transferring = false;
+  /** The Android app holds the session while this page sleeps (SPEC §5.6). */
+  private suspended = false;
   private reporting = false;
   private reportAgain = false;
   private lastActionAt = performance.now();
@@ -170,6 +173,7 @@ export class PlayerSync {
   /** With `streamed` the event stream delivers the first session. */
   start(userId: number, streamed = false): void {
     this.stop();
+    this.suspended = nativeApp?.suspended ?? false;
     this.userId = userId;
     this.phase = "starting";
     if (streamed) this.syncTimer = setTimeout(() => this.load(), SYNC_WAIT_MS);
@@ -234,11 +238,46 @@ export class PlayerSync {
   }
 
   /** Get the session again, for example after the page came back from the back/forward cache. */
-  load(): void {
-    if (this.userId === null) return;
+  load(): Promise<void> {
+    if (this.userId === null) return Promise.resolve();
     this.stopWaiting();
     this.needsLoad = true;
-    void this.pump();
+    return this.pump();
+  }
+
+  /** Whether the store shows what the server knows, apart from actions on their way. */
+  get synced(): boolean {
+    return this.phase === "synced";
+  }
+
+  /**
+   * The page goes to sleep and the app holds the session with the same client id. What has not been sent yet is up to
+   * the app as well: it plays the result.
+   */
+  suspend(): Handover {
+    this.suspended = true;
+    const { originalQueue, context, shuffle } = usePlayer.getState();
+    const clean = this.phase === "synced" && this.pending.length === 0 && !this.pumping && !this.transferring;
+    return {
+      revision: this.base?.revision ?? -1,
+      positionRevision: this.base?.positionRevision ?? -1,
+      queueRevision: this.base?.queueRevision ?? null,
+      originalQueue: originalQueue ? ids(originalQueue) : null,
+      context,
+      shuffle,
+      clean,
+      actionAgeMs: Math.max(0, Math.round(performance.now() - this.lastActionAt)),
+    };
+  }
+
+  /** The page is in charge again; `load` has to follow. With `unsent` the server does not know what the app did. */
+  wake(unsent: boolean): void {
+    this.suspended = false;
+    this.pending = [];
+    this.positionSet = false;
+    this.incoming = null;
+    if (unsent) this.goOffline();
+    else if (this.dirty) this.setDirty(false);
   }
 
   private stopWaiting(): void {
@@ -268,7 +307,7 @@ export class PlayerSync {
 
   /** A `PlayerSession` from an event or an answer. */
   receive(session: PlayerSession): void {
-    if (this.userId === null) return;
+    if (this.userId === null || this.suspended) return;
     if (!this.note(session)) return;
     if (session.revision <= this.blockedRevision) return;
     this.stopWaiting();
@@ -362,7 +401,7 @@ export class PlayerSync {
 
   /** Another device wants the music to play here. */
   async acceptTransfer(transferId: string): Promise<void> {
-    if (this.userId === null) return;
+    if (this.userId === null || this.suspended) return;
     try {
       this.receive(
         await api.post<PlayerSession>(`/api/player/transfer/${encodeURIComponent(transferId)}/accept`),
@@ -430,7 +469,7 @@ export class PlayerSync {
 
   /** Tell the server where the sound is. The answer repairs events that were missed. */
   async report(): Promise<void> {
-    if (!this.activeIsMe || this.phase !== "synced" || this.base === null) return;
+    if (!this.activeIsMe || this.phase !== "synced" || this.base === null || this.suspended) return;
     if (this.reporting) {
       this.reportAgain = true;
       return;
@@ -476,10 +515,10 @@ export class PlayerSync {
   // --- synchronization ------------------------------------------------------------------------------
 
   private async pump(): Promise<void> {
-    if (this.pumping || this.transferring) return;
+    if (this.pumping || this.transferring || this.suspended) return;
     this.pumping = true;
     try {
-      while (this.userId !== null && !this.transferring) {
+      while (this.userId !== null && !this.transferring && !this.suspended) {
         if (this.needsLoad) {
           this.needsLoad = false;
           const session = await api.get<PlayerSession>("/api/player");
@@ -866,7 +905,8 @@ export function usePlayerSync(userId: number | null): void {
     if (userId === null) return;
     playerSync.start(userId, typeof EventSource !== "undefined");
     function onPageHide() {
-      playerSync.leave();
+      // In the app the music goes on without this page.
+      if (nativeApp === null) playerSync.leave();
     }
     function onPageShow(event: PageTransitionEvent) {
       if (event.persisted) playerSync.load();

@@ -1,8 +1,11 @@
 import { useEffect, useRef } from "react";
 import { isIos } from "../lib/platform";
+import { nativeApp } from "../native/app";
 import { currentTrack, usePlayer } from "./store";
 
 function getMediaSession(): MediaSession | null {
+  // The Android app has a media session of its own.
+  if (nativeApp !== null) return null;
   if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return null;
   return navigator.mediaSession ?? null;
 }
