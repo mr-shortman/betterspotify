@@ -1,4 +1,4 @@
-"""Spotify imports (SPEC §3.6, appendix A/B): output models, creation from a playlist, artist or CSV,
+"""Spotify imports: output models, creation from a playlist, artist or CSV,
 status bookkeeping and ownership. Matching, review and confirm live in later tasks."""
 
 from collections.abc import Sequence
@@ -169,7 +169,7 @@ def create_spotify_import(
 
 
 def refresh_spotify_import(imp: SpotifyImport) -> None:
-    """Recount appendix A rules: `searched` = tracks not pending, `total` = all tracks; a
+    """Recount: `searched` = tracks not pending, `total` = all tracks; a
     `searching` import becomes `review` once no track is pending; `imported` never changes."""
     statuses = [track.search_status for track in imp.tracks]
     imp.total = len(statuses)
@@ -299,8 +299,8 @@ def search_candidates(
     row: SpotifyImportTrack,
     query: str | None,
 ) -> None:
-    """Search YouTube Music for one Spotify import track and update `row` without committing
-    (SPEC §3.6): known matches skip the search, otherwise the candidates are scored and sorted."""
+    """Search YouTube Music for one Spotify import track and update `row` without
+    committing: known matches skip the search, otherwise the candidates are scored and sorted."""
     if query is None:
         known = _known_candidate(db, row)
         if known is not None:
@@ -453,7 +453,7 @@ def _upsert_match(db: Session, spotify_track_id: str, youtube_id: str) -> None:
 
 
 def confirm_spotify_import(db: Session, user: User, imp: SpotifyImport) -> tuple[ImportJob, list[Track]]:
-    """Turn a reviewed Spotify import into a new private playlist and one import job (SPEC §3.6, appendix B):
+    """Turn a reviewed Spotify import into a new private playlist and one import job:
     one item per selected track in Spotify order; known library tracks are reused, failed ones reset and new
     ones created as pending tracks with Spotify metadata. Confirmed picks with a Spotify id are remembered.
     Commits; returns the job and the tracks that were created or reset (for track events)."""

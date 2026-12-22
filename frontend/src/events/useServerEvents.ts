@@ -108,7 +108,7 @@ export function useServerEvents(query = "", enabled = true) {
     const unsubscribe = useConnection.subscribe((state, previous) => {
       if (state.online && !previous.online) stream.wake();
     });
-    // The app opens the stream in the name of this device while the page sleeps (SPEC §5.6).
+    // The app opens the stream in the name of this device while the page sleeps.
     nativeApp?.send({ type: "registration", query });
     if (!nativeApp?.suspended) stream.start();
     const offSuspend = nativeApp?.on("suspend", () => stream.stop());

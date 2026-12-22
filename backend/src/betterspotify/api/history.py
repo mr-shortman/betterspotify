@@ -1,4 +1,4 @@
-"""Play history endpoints (SPEC §4, appendix B "Likes, history, player state")."""
+"""Play history endpoints."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from betterspotify.security import current_user
 
 router = APIRouter(prefix="/api/history", tags=["history"])
 MAX_ID = 2**63 - 1
-# A play counts when at least 30 s or 50 % of the track were heard, whichever comes first (SPEC §4).
+# A play counts when at least 30 s or 50 % of the track were heard, whichever comes first.
 MIN_PLAY_MS = 30000
 
 
@@ -80,7 +80,7 @@ def create_history(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> None:
-    """Record a play; the threshold is checked again on the server (SPEC §4)."""
+    """Record a play; the threshold is checked again on the server."""
     track = db.get(Track, body.track_id)
     if track is None:
         raise AppError(404, "track_not_found", "Track not found")

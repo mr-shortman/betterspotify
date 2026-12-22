@@ -1,4 +1,4 @@
-"""Spotify import endpoints (SPEC §3.6, appendix B "Spotify imports"): create from link or CSV,
+"""Spotify import endpoints: create from link or CSV,
 list, detail and delete."""
 
 from pathlib import Path
@@ -51,7 +51,7 @@ from betterspotify.youtube_url import UrlError
 
 router = APIRouter(prefix="/api/spotify-imports", tags=["spotify-imports"])
 
-# 2 MB CSV; one byte more means the upload is too large (SPEC appendix B).
+# 2 MB CSV; one byte more means the upload is too large.
 MAX_CSV_BYTES = 2 * 1024 * 1024
 LIST_LIMIT = 50
 

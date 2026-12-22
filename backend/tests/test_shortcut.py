@@ -1,4 +1,4 @@
-"""iOS shortcut import endpoint tests (task 073, SPEC §3.8, §8, appendix B "API tokens and shortcut")."""
+"""iOS shortcut import endpoint tests."""
 
 from collections.abc import Callable
 from typing import cast

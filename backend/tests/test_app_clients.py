@@ -1,4 +1,4 @@
-"""Login and queue commands of native apps (SPEC §5.4, appendix B "Auth" and "Player")."""
+"""Login and queue commands of native apps."""
 
 import json
 from collections.abc import Callable

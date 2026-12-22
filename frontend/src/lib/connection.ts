@@ -1,4 +1,4 @@
-/** Server reachability state and probe (SPEC §5 "Connection loss", §6.1). Uses fetch directly, not `api`. */
+/** Server reachability state and probe. Uses fetch directly, not `api`. */
 import { useEffect } from "react";
 import { create } from "zustand";
 

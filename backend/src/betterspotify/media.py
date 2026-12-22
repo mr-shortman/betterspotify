@@ -1,4 +1,4 @@
-"""ffmpeg/ffprobe wrappers (SPEC §3.3): remux or transcode to a fast-start AAC m4a, probe audio
+"""ffmpeg/ffprobe wrappers: remux or transcode to a fast-start AAC m4a, probe audio
 info, measure loudness and make square JPEG covers. ffmpeg only, no audio libraries."""
 
 import json
@@ -209,7 +209,7 @@ def measure_loudness(path: Path) -> float:
 
 
 def gain_for(lufs: float, target: float = -14.0) -> float:
-    """Playback gain (dB) that brings a track at `lufs` to `target` (SPEC §3.3: -14 - loudness)."""
+    """Playback gain (dB) that brings a track at `lufs` to `target` (-14 - loudness)."""
     return round(target - lufs, 2)
 
 

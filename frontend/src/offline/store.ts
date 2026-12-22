@@ -1,4 +1,4 @@
-/** Offline downloads state and pure selectors (SPEC §5.1). */
+/** Offline downloads state and pure selectors. */
 import { create } from "zustand";
 import type { Track } from "../lib/types";
 import type { OfflineSource } from "./files";

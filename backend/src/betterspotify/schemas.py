@@ -1,4 +1,4 @@
-"""Shared Pydantic output models (SPEC appendix B)."""
+"""Shared Pydantic output models."""
 
 from collections.abc import Sequence
 from datetime import datetime

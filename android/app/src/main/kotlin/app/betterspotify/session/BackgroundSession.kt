@@ -38,7 +38,7 @@ data class Handover(
 )
 
 /**
- * The session with the server (SPEC §5.2, §5.4) while the page sleeps: Android slows its JavaScript down or stops it.
+ * The session with the server while the page sleeps: Android slows its JavaScript down or stops it.
  * It is the background half of `player/session.ts` with the same client id, and only one of the two works at a time:
  * it reports where the music is, tells the server about track changes and buttons, and does what other devices ask for.
  *

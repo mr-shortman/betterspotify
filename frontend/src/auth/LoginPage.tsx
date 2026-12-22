@@ -1,4 +1,4 @@
-/** Login page (SPEC appendix B "Auth"): logs in and returns to the `?next=` path. */
+/** Login page: logs in and returns to the `?next=` path. */
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router";

@@ -1,4 +1,4 @@
-"""Home page endpoint (SPEC §6.2, appendix B "Home")."""
+"""Home page endpoint."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session

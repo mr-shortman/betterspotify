@@ -1,4 +1,4 @@
-/** Playlist page (task 033): cover, info and track list; owners edit, delete and reorder, others can follow. */
+/** Playlist page: cover, info and track list; owners edit, delete and reorder, others can follow. */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";

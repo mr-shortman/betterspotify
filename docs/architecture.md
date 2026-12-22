@@ -1,0 +1,149 @@
+# Architecture and decisions
+
+What the code does not say by itself: decisions that look like bugs but are not, how parts in different places work together, and
+why. Names, fields and limits are in the code; when this document and the code disagree about them, the code is right.
+
+## 1. Product decisions
+
+- **Private use only.** Downloading from YouTube violates its terms of service, so the app must never be reachable publicly. Access is
+  Tailscale; no reverse proxy setup is shipped.
+- **One shared library.** Everybody sees every track and may edit its metadata or replace its source. Deleting is for the importer
+  and admins. Playlists, likes, history, queue and settings are per user.
+- **Deleting a user keeps their tracks** (`added_by` becomes null, from then on only admins delete them). There is always at least one
+  admin, and nobody registers without an invite.
+- **Following a playlist is not copying:** it stays in sync with the owner. In collaborative playlists others add, reorder and remove
+  what they added themselves. A track is in a playlist at most once; adding it again is skipped and counted.
+- **The app searches only YouTube Music.** Regular YouTube videos and SoundCloud tracks come in only as a pasted link. Mix lists
+  (`list=RD…`) count as the single video, because they are endless and personal.
+- **Album and artist downloads create no playlist.** The tracks appear under artists and albums.
+- **Spotify imports are reviewed before anything is downloaded.** They are playlists and artists without a later re-sync.
+- **Archiving, stopping and deleting an import never deletes a loaded song.** Only songs that never loaded go with it.
+- **Not wanted:** recommendations, video, splitting mixes by chapters, subscriptions, Subsonic API.
+- **Ideas for later:** gapless playback, crossfade on iOS and speakers, counting plays made offline, downloading single tracks or albums
+  to a device, desktop app for Windows and macOS, lyrics (LRCLIB), MusicBrainz, statistics per user.
+
+## 2. Server
+
+- **One process, on purpose.** Active device, presence, reports, topic versions, preview caches and rate limits are in memory, and the
+  event bus is in-process. Several workers would break all of them. Blocking work (yt-dlp, ffmpeg) runs in threads.
+- **Jobs are in the database.** After a restart `downloading` and `processing` items are queued again.
+- **AAC in m4a everywhere**, because Safari on iOS does not play Opus/WebM reliably. `+faststart` makes seeking fast there.
+- **Audio files are not backed up**, only the database. Own files are stored only as AAC; the original is gone after the conversion.
+- **Artists are merged by normalized name, albums by artist and normalized title.** That is why a single named like an album becomes
+  `Title (Single)`.
+- **`youtube_id` is the id of the audio, not always of a video:** own files get one made from their SHA-256 in the same form, because
+  covers, bridges and apps expect it. Replacing a source changes it, so stream URLs carry `?v={youtube_id}` and may be cached forever.
+- **The full-text index is written only by `catalog.reindex_tracks` and `catalog.remove_from_index`.** Every path that creates, edits,
+  merges or deletes tracks, artists or albums has to call them.
+
+### Logins and tokens
+
+| Prefix | Opens | Origin check |
+|---|---|---|
+| Cookie `bs_session` | everything of the user | yes, also requests without an `Origin` are refused |
+| `ba_` (native apps) | everything of the user, as `Authorization: Bearer` | no: a foreign page cannot send the header; cookies are ignored then |
+| `bs_` (iOS shortcut) | only `POST /api/shortcut/import` | no |
+| `bb_` (bridge) | only `/api/bridge/` | no |
+
+The database stores only HMACs of them. Event streams end together with their login.
+
+## 3. Sources that can break
+
+All of these are unofficial and change without notice.
+
+- **yt-dlp** updates itself at container start and daily. A new version needs a new process: the app finishes running items and exits, and
+  Docker's restart policy starts it again. The solver scripts for Deno must match its version, so always install
+  `yt-dlp[default]`.
+- **Download pace:** YouTube allows guests about 300 videos per hour, therefore the pause between download starts. Single songs go
+  before playlists, albums and artists. Only network and unknown errors are retried.
+- **YouTube Music** is read like by its anonymous web client. All users share the IP of the server, so all requests share one limit.
+  After a block nothing is requested for minutes instead of retrying: retries make the block longer.
+- **Album pages link the music video** of a song when there is one. The tracks are therefore read from the album's playlist
+  (`OLAK5uy_…`), which has the album recordings.
+- **Spotify** is read with the anonymous token of its embed page and persisted queries of the web player. When imports answer
+  `spotify_unavailable`, a new query hash in the environment repairs it without a release. The official API is no option: since February
+  2026 it returns playlist items only to their owner, with Premium. Private playlists come in as CSV.
+
+## 4. Playback on several devices
+
+One session per user, one device that makes the sound, all others control it, like Spotify Connect.
+
+- **The server holds the only valid session** (`player.py`). A client applies an action at once and sends the change; the server accepts
+  it only for the current `revision`. After a conflict the client loads the session and repeats the user's action once. "Track ended" is
+  dropped when the position was moved meanwhile, otherwise repeated, because nobody else would start the next track.
+- **Four counters, four questions:** `revision`: is this *change* based on the current state? `seq` within an `epoch` (one server run): which
+  *state* is newer? `queue_revision`: must I load the queue again? `position_revision`: was the position set on purpose? The active
+  device jumps only when the last one changes, and a late report cannot undo a seek.
+- **Playback never starts by itself** after opening or reloading an app.
+- **Lost** (closed, or silent for 45 s): pause at the last position, no active device. **Released** (10 minutes of pause): the same
+  without a notice, so play on the phone does not start the PC at home.
+- **A transfer to another app needs its confirmation;** until then the music stays where it is.
+- **Volume belongs to the device** and does not move with the music. iOS reports `null`, because a page cannot set it.
+- **After an offline phase** the most recent user action wins. A paused device takes the state of the server, unless it changed something
+  and nobody else did.
+- **The queue logic exists three times** (web app, server, Android), because the web app has to work offline and the Android app without its
+  page. The shared cases keep them equal.
+- **A play is counted once**, by the side that makes the sound; for speakers by the server.
+
+### Live data
+
+- One event stream per app, normal requests for everything else. `sync` is the complete state, everything after it a change. No event is
+  lost silently: a full queue ends the stream, and the next `sync` repairs the rest.
+- **The ping is an event, not an SSE comment,** because `EventSource` hides comments and dead connections. The answer to it
+  (`/api/events/alive`) proves that the app runs. An open connection proves nothing. Answering events also works in background tabs, whose
+  timers browsers slow down.
+- Requests have time limits: on a connection that died silently they would never end and would block all others.
+- `likes`, `history`, `me` and the player never reach other users, not even admins.
+
+### iOS
+
+- Only one `<audio>` element and no preload: iOS allows `play()` without a tap only on an element that was started by a tap. So there is no
+  crossfade either.
+- `audio.volume` is read-only, so no normalization. Web Audio is not used, because it can break playback in the background.
+- ±10 s handlers of the media session are left out: they would replace previous/next on the lock screen.
+- A web app has no share target there, hence the shortcut with its own token.
+- The area behind the status bar is always dark, because iOS draws white text there.
+
+### Offline
+
+- A download is a live copy of a playlist or the liked songs and belongs to the device, not to the account. Logging out keeps it, another
+  user logging in deletes it. The sync runs only while the app is open; only the Android app goes on when it is closed.
+- Plays without a connection are not counted.
+
+## 5. Bridge (`bridge/`)
+
+The server cannot reach the speakers, and the speakers know neither the login nor Tailscale. The bridge runs at home, connects
+**outwards** and passes the audio on under secret, expiring addresses.
+
+- Every `load` has a new `play_id`; reports with an old one are ignored, so a late "ended" cannot skip a track. For some seconds after a
+  command contradicting reports are ignored as well.
+- The active speaker and its `play_id` are in the database: music on a speaker survives a restart of the server.
+- Speakers may be in several accounts; whoever starts last takes over. Only groups made in the speaker's own app are used.
+- Volume normalization only for `local` and `snapcast`: elsewhere it would move the real volume of the speaker with every track.
+- Audio addresses end in `.m4a` with `audio/mp4`, because some speakers judge by the ending. DLNA devices that do not list it get MP3.
+- **Snapcast:** every playing speaker gets its own stream, so different people hear different music. ffmpeg decodes and the bridge sets the
+  pace, because snapserver reads far ahead when it can.
+
+## 6. Desktop app (`desktop/`)
+
+An Electron window around the web app of the server, which knows nothing about it except `window.betterspotifyDesktop`. That interface exists
+only on pages of the server, and the main process checks the sender of every message. Closing the window only hides it, so the computer stays
+a device; quitting gives the device up at once.
+
+## 7. Android app (`android/`)
+
+A WebView with the web app, and Media3 for everything that has to work while the page sleeps: Android slows hidden pages down or stops
+them.
+
+- **Exactly one side talks to the server,** always with the same `client_id`: `player/session.ts` while the page is visible,
+  `BackgroundSession.kt` while it is hidden. `suspend` and `resume` hand over the state.
+- The page sends the **whole queue**, so the app can go on alone. What reorders the queue stays in `player/store.ts`.
+- Every `player` message has a number that comes back as `ack`; the page drops events that do not know its last message yet.
+- The page and the app agree on a protocol version. Without a common one the page plays like in a browser.
+- The app uses the session cookie of the page and sends it only to that server; no redirects are followed.
+
+## 8. Not yet tried on real devices
+
+- iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.
+- Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app.
+- Android phone: everything beyond the emulator, especially crossfade and switching between Wi-Fi and mobile data.

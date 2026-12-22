@@ -1,4 +1,4 @@
-/** Settings → Devices (SPEC §6.2): name of this device, speakers of all bridges and the own bridges. */
+/** Settings → Devices: name of this device, speakers of all bridges and the own bridges. */
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Pencil, Plus, Trash2 } from "lucide-react";

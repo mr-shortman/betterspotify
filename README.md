@@ -4,10 +4,10 @@
 
 Self-hosted Spotify-style music streaming for a household or circle of friends. Search YouTube Music and download songs,
 albums or whole artists, paste a YouTube link, or upload your own music files: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone can stream it in the browser, the installable PWA, the desktop app or the Android app.
-What and why: [SPEC.md](SPEC.md). Rules for coding agents: [AGENTS.md](AGENTS.md). Task workflow:
-[tasks/README.md](tasks/README.md).
+How it works and why: [docs/architecture.md](docs/architecture.md). Look: [docs/design.md](docs/design.md). For coding agents:
+[AGENTS.md](AGENTS.md).
 
-> Private use in a closed circle only. Downloading from YouTube violates YouTube's terms of service (SPEC §8).
+> Private use in a closed circle only. Downloading from YouTube violates YouTube's terms of service.
 
 ## Development
 
@@ -29,7 +29,7 @@ cd frontend && pnpm dev                                                         
 `PUBLIC_URL` must be the URL the browser uses (here the Vite dev server, which proxies `/api` to :8000), otherwise the
 Origin check refuses requests.
 
-Checks (must be green before a task is done):
+Checks (must be green before a change is done):
 
 ```sh
 scripts/check.sh            # backend and bridge: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build · desktop: tsc, vitest · android: unit tests, lint, build (only with an Android SDK)
@@ -45,20 +45,10 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, deskt
 | `desktop/` | Desktop app for Linux: Electron around the web app |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
 | `android/` | Android app: the web app with a native player and downloads ([android/README.md](android/README.md)) |
-| `tasks/` | Task files and the Qwen/DeepSeek workflow scripts |
+| `docs/` | Architecture with its decisions, design system |
+| `tasks/` | Workflow for small local models: task files and scripts ([tasks/README.md](tasks/README.md)) |
 | `scripts/check.sh` | All checks |
-| `.pi/prompts/` | pi commands `/implement`, `/rework` (Qwen) and `/task`, `/review` (DeepSeek) |
-
-## Agent workflow in short
-
-1. One-time: `git remote add origin <url>`, push `main` and `develop`, log pi into DeepSeek
-   (`export DEEPSEEK_API_KEY=…` or `pi auth login`), start the local Qwen server.
-2. `tasks/status.sh` shows what is ready. `tasks/run.sh 5` lets Qwen implement and DeepSeek review the next five tasks,
-   or run the steps by hand (`/implement` in pi with Qwen, `tasks/review.sh NNN`).
-3. New work: start `pi --model deepseek/deepseek-v4-pro --thinking high` and use `/task <wish>`.
-
-pi loads the project commands from `.pi/prompts/` only after you trust the project once (pi asks on the first start; the
-scripts pass `--approve`).
+| `.pi/` | pi commands of that workflow, and extra rules that only small models get |
 
 ## Deployment
 
@@ -98,6 +88,25 @@ Update to a newer version:
 ```sh
 git pull && docker compose up -d --build
 ```
+
+### Configuration
+
+Environment variables of the server, in `.env`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PUBLIC_URL` | `http://localhost:8000` | URL users open; used for the Origin check, `https://` turns on Secure cookies |
+| `SESSION_SECRET` | dev value | Key for the hashes of logins and tokens. With an https `PUBLIC_URL` the app refuses to start with the dev value |
+| `DATA_DIR` | `./data` (image: `/data`) | Database, audio, covers, backups |
+| `MAX_PARALLEL_DOWNLOADS` | `2` | Downloads at the same time |
+| `MAX_PARALLEL_UPLOADS` | `2` | Own music files converted at the same time, besides the downloads |
+| `DOWNLOAD_PAUSE_S` | `10` | Minimum seconds between two download starts, `0` = no pause. Guards against YouTube's limit |
+| `SEARCH_PAUSE_S` | `3` | Minimum seconds between two searches of a Spotify import, `0` = no pause |
+| `SPOTIFY_PLAYLIST_QUERY_HASH`, `SPOTIFY_ARTIST_QUERY_HASH` | in `config.py` | Query hashes of Spotify's web player. Update them when Spotify imports fail with `spotify_unavailable` |
+| `FRONTEND_DIST` | unset (image: `/app/frontend`) | Built web app to serve |
+| `LOG_LEVEL` | `INFO` | |
+
+Storage: about 1 MB per minute of music, 1,000 tracks are about 4 GB.
 
 ### Desktop app (Linux)
 

@@ -1,4 +1,4 @@
-/** "New": the ways to more music besides the search (SPEC §6.2). */
+/** "New": the ways to more music besides the search. */
 import { useRef, useState, type ReactNode } from "react";
 import { FileMusic, FileText, Link2, Plus, type LucideIcon } from "lucide-react";
 import { useNavigate } from "react-router";

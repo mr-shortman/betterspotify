@@ -1,4 +1,4 @@
-"""Playback devices, speakers and bridges (SPEC §5.2, §5.3, appendix B "Devices and bridges")."""
+"""Playback devices, speakers and bridges."""
 
 from __future__ import annotations
 

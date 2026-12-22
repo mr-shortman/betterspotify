@@ -1,5 +1,5 @@
 /**
- * Share target (SPEC §6.4): Android sends `title`, `text` and `url` query params. Take the first YouTube URL
+ * Share target: Android sends `title`, `text` and `url` query params. Take the first YouTube URL
  * from `url`, then `text`, then `title`; trailing punctuation from the surrounding sentence is removed.
  */
 const YOUTUBE_URL = /https?:\/\/\S*(?:youtube\.com|youtu\.be)\S*/;

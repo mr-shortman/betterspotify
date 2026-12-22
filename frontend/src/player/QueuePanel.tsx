@@ -1,4 +1,4 @@
-/** Content of the "Next up" panel: the current track and what follows, to play, reorder and remove (SPEC §6.1). */
+/** Content of the "Next up" panel: the current track and what follows, to play, reorder and remove. */
 import { GripVertical, X } from "lucide-react";
 import {
   DndContext,

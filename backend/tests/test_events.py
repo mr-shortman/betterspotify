@@ -1,4 +1,4 @@
-"""Event bus and SSE endpoint (SPEC appendix B "Events")."""
+"""Event bus and SSE endpoint."""
 
 import asyncio
 import threading

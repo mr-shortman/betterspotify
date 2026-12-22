@@ -1,4 +1,4 @@
-/** Home page (SPEC §6.2): the current track to go on with, shortcuts on phones, then the rows; empty rows stay hidden. */
+/** Home page: the current track to go on with, shortcuts on phones, then the rows; empty rows stay hidden. */
 import { useQuery } from "@tanstack/react-query";
 import { Heart, Pause, Play, Search } from "lucide-react";
 import { Link, useNavigate } from "react-router";

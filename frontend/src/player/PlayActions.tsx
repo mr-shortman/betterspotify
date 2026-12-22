@@ -1,4 +1,4 @@
-/** "Play" and "Shuffle" of a playlist, album, artist or the liked songs (SPEC §6.1). */
+/** "Play" and "Shuffle" of a playlist, album, artist or the liked songs. */
 import { Play, Shuffle } from "lucide-react";
 import { defineMessages, useT } from "../i18n";
 import { useConnection } from "../lib/connection";

@@ -37,7 +37,7 @@ import okhttp3.Request
 enum class DownloadStatus { IDLE, SYNCING, PAUSED, FULL }
 
 /**
- * Downloads that go on when the app is closed (SPEC §5.1). The page says which tracks should be here; WorkManager loads
+ * Downloads that go on when the app is closed. The page says which tracks should be here; WorkManager loads
  * them one by one, waits for the network and starts again after a restart of the phone.
  */
 class Downloads(private val context: Context, private val files: OfflineFiles, private val scope: CoroutineScope) {

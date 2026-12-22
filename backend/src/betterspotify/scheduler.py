@@ -1,4 +1,4 @@
-"""Hourly background jobs (SPEC §3.5, §8 "Background loops").
+"""Hourly background jobs.
 
 One tick: the daily SQLite backup when the last one is missing or older than 24 h, the daily yt-dlp upgrade
 check (failures are logged, never raised, and still set the check time so the tick does not retry every hour;
@@ -26,7 +26,7 @@ from betterspotify.ytdlp_admin import RestartController, UpgradeResult, upgrade_
 
 logger = logging.getLogger(__name__)
 
-# SPEC §8: the tick runs every hour.
+# The tick runs every hour.
 TICK_INTERVAL_S = 3600
 # Backup and yt-dlp check run at most once a day.
 DAILY_INTERVAL = timedelta(hours=24)
@@ -36,9 +36,9 @@ INVITE_RETENTION = timedelta(days=7)
 DEVICE_RETENTION = timedelta(days=30)
 # Outputs nobody added are deleted when no bridge has seen them for this long.
 OUTPUT_RETENTION = timedelta(days=30)
-# Uploaded files wait this long for their import (SPEC §3.10).
+# Uploaded files wait this long for their import.
 UPLOAD_RETENTION = timedelta(days=7)
-# Finished imports stay on the Downloads page this long (SPEC §3.11).
+# Finished imports stay on the Downloads page this long.
 ARCHIVE_AFTER = timedelta(hours=24)
 
 

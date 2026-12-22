@@ -1,4 +1,4 @@
-"""Scheduler and backup tests (task 042, SPEC §3.5, §8). No network: the upgrader is always replaced."""
+"""Scheduler and backup tests. No network: the upgrader is always replaced."""
 
 import asyncio
 import logging

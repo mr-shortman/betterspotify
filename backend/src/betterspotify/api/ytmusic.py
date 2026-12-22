@@ -1,4 +1,4 @@
-"""YouTube Music catalog endpoints (SPEC §3.9, appendix B "YouTube Music"): search, album and artist
+"""YouTube Music catalog endpoints: search, album and artist
 details, and the import of whole albums and artists."""
 
 from collections.abc import Sequence

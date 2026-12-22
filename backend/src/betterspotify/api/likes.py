@@ -1,4 +1,4 @@
-"""Like endpoints (SPEC appendix B "Likes, history, player state")."""
+"""Like endpoints."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def list_likes(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> list[TrackOut]:
-    """Liked tracks, newest like first (appendix B)."""
+    """Liked tracks, newest like first."""
     statement = (
         select(Track)
         .join(Like, Like.track_id == Track.id)

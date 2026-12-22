@@ -1,4 +1,4 @@
-/** Edits a track's metadata (SPEC appendix B: PATCH /api/tracks/{id}). */
+/** Edits a track's metadata (PATCH /api/tracks/{id}). */
 import type { Track } from "../lib/types";
 import { EditDetailsDialog } from "./EditDetailsDialog";
 import { useEditTrack } from "./mutations";

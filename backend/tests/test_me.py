@@ -1,4 +1,4 @@
-"""Settings, password change and session tests (task 040, SPEC appendix B "Me")."""
+"""Settings, password change and session tests."""
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient

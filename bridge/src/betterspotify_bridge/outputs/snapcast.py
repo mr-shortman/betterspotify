@@ -1,4 +1,4 @@
-"""Snapcast (snapserver). A speaker in a group plays in the whole group (SPEC §5.3).
+"""Snapcast (snapserver). A speaker in a group plays in the whole group.
 
 Every speaker that plays gets a stream of its own on snapserver, so any number of them can play different
 music at the same time. Streams exist only while needed; afterwards the group gets its former one back.

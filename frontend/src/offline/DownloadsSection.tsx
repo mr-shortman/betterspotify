@@ -1,4 +1,4 @@
-/** Downloads section in the settings (SPEC §5.1, §6.2). */
+/** Downloads section in the settings. */
 import { useEffect, useState } from "react";
 import { defineMessages, useT } from "../i18n";
 import { formatBytes } from "../lib/format";

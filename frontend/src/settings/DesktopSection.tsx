@@ -1,4 +1,4 @@
-/** Settings → Devices, only inside the desktop app (SPEC §5.5): autostart and the server. */
+/** Settings → Devices, only inside the desktop app: autostart and the server. */
 import { useEffect, useState } from "react";
 import { desktopShell } from "../desktop/shell";
 import { defineMessages, useT } from "../i18n";

@@ -1,4 +1,4 @@
-"""Spotify import confirm tests (task 056, SPEC §3.6, appendix B "Spotify imports")."""
+"""Spotify import confirm tests."""
 
 import asyncio
 from collections.abc import Callable

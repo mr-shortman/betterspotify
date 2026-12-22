@@ -1,4 +1,4 @@
-"""Catalog tests: normalization, get-or-create, the FTS index and orphan cleanup (SPEC §4, appendix A)."""
+"""Catalog tests: normalization, get-or-create, the FTS index and orphan cleanup."""
 
 from collections.abc import Iterator
 from datetime import timedelta

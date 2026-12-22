@@ -1,4 +1,4 @@
-"""Spotify matcher tests (task 054, SPEC §3.6, appendix B "Events")."""
+"""Spotify matcher tests."""
 
 import asyncio
 import contextlib

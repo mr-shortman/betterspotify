@@ -1,4 +1,4 @@
-/** Offline download sync and lifecycle (SPEC §5.1). */
+/** Offline download sync and lifecycle. */
 import { useEffect, useRef } from "react";
 import { ApiError, api } from "../lib/api";
 import { checkConnection, useConnection } from "../lib/connection";

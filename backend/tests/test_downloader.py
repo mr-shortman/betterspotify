@@ -1,4 +1,4 @@
-"""Tests for `betterspotify.downloader` and its fake (task 008, SPEC §3.3)."""
+"""Tests for `betterspotify.downloader` and its fake."""
 
 import importlib.util
 import logging
@@ -33,7 +33,7 @@ def _downloader(data_dir: Path) -> YtDlpDownloader:
     return YtDlpDownloader(Settings(data_dir=data_dir))
 
 
-def test_download_error_codes_match_appendix_c() -> None:
+def test_download_error_codes() -> None:
     assert DOWNLOAD_ERROR_CODES == (
         "video_private",
         "age_restricted",

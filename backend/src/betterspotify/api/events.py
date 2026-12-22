@@ -1,4 +1,4 @@
-"""Server-Sent Events endpoint and the answer to its pings (SPEC §5.4, appendix B "Events")."""
+"""Server-Sent Events endpoint and the answer to its pings."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -44,7 +44,7 @@ async def events(
     volume: Annotated[float | None, Query(ge=0, le=1)] = None,
 ) -> AsyncIterator[ServerSentEvent]:
     """The first event is `sync`. With a `client_id` the connection also registers this page as a playback
-    device (SPEC §5.2)."""
+    device."""
     bus: EventBus = request.app.state.events
     player: PlayerHub = request.app.state.player
     user_id, is_admin, session_id = user.id, user.role == "admin", session.id

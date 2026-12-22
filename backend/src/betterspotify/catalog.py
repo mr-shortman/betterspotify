@@ -1,4 +1,4 @@
-"""Artist/album identity and the FTS5 search index (SPEC §4, appendix A).
+"""Artist/album identity and the FTS5 search index.
 
 Every write path that creates, edits, merges or deletes tracks, artists or albums uses these functions.
 None of them commits; the caller owns the transaction.

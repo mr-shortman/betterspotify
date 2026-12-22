@@ -201,7 +201,7 @@ function MenuPopup({ items, header, containerRef, point, onClose }: MenuPopupPro
   );
 }
 
-/** Popover next to its trigger, on phones a sheet at the bottom edge (SPEC §6.1). */
+/** Popover next to its trigger, on phones a sheet at the bottom edge. */
 export function Menu({ trigger, items, header }: MenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);

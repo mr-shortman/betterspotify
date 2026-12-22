@@ -23,7 +23,7 @@ import kotlinx.coroutines.MainScope
 class App : Application() {
     val scope: CoroutineScope = MainScope()
 
-    /** One per process (SPEC §5.2). The page uses the same one, so the server sees a single device. */
+    /** One per process. The page uses the same one, so the server sees a single device. */
     val clientId: String = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
 
     private val settings: SharedPreferences by lazy { getSharedPreferences("settings", MODE_PRIVATE) }

@@ -1,4 +1,4 @@
-"""Playlist CRUD, visibility, follow and output tests (task 025, SPEC §2, appendix B "Playlists")."""
+"""Playlist CRUD, visibility, follow and output tests."""
 
 from datetime import timedelta
 from typing import Any, cast

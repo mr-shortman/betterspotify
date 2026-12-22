@@ -1,5 +1,5 @@
 /**
- * Connection between the player store and the session on the server (SPEC §5.2). The store runs every action
+ * Connection between the player store and the session on the server. The store runs every action
  * at once on its own copy; this module sends what changed, one request at a time, and applies what other
  * devices did. `role` in the store says whether this page makes the sound.
  */
@@ -149,7 +149,7 @@ export class PlayerSync {
   private needsLoad = false;
   private pumping = false;
   private transferring = false;
-  /** The Android app holds the session while this page sleeps (SPEC §5.6). */
+  /** The Android app holds the session while this page sleeps. */
   private suspended = false;
   private reporting = false;
   private reportAgain = false;

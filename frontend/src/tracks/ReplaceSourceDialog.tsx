@@ -1,4 +1,4 @@
-/** Dialog to replace a track's YouTube source (SPEC §3.7, POST /api/tracks/{id}/source). */
+/** Dialog to replace a track's YouTube source (POST /api/tracks/{id}/source). */
 import { useEffect, useRef, useState } from "react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";

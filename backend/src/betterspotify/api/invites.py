@@ -1,4 +1,4 @@
-"""Invite links: create, list and revoke (SPEC section 2, appendix B "Invites and users")."""
+"""Invite links: create, list and revoke."""
 
 import secrets
 from datetime import timedelta
@@ -68,7 +68,7 @@ def list_invites(
     db: Session = Depends(get_db),
     _admin: User = Depends(require_admin),
 ) -> list[AdminInviteOut]:
-    """Open invites only: unused and unexpired (appendix B)."""
+    """Open invites only: unused and unexpired."""
     settings = _settings(request)
     now = utcnow()
     rows = db.execute(

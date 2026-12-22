@@ -13,7 +13,7 @@ import app.betterspotify.net.AppJson
 data class Download(val id: Long, val youtubeId: String, val hasCover: Boolean)
 
 /**
- * Downloads on the device (SPEC §5.1): `audio/{youtube_id}.m4a`, `covers/{youtube_id}_{size}.jpg`, the lists of the page
+ * Downloads on the device: `audio/{youtube_id}.m4a`, `covers/{youtube_id}_{size}.jpg`, the lists of the page
  * (`state.json`) and the tracks that should be here (`wanted.json`). A file is written next to its place and renamed, so
  * whatever has its final name is complete.
  */

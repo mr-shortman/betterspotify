@@ -99,7 +99,7 @@ export interface TrackActionsContext {
   onContextClose: () => void;
 }
 
-/** Drag & drop props a row wrapper attaches to a row via cloneElement (task 033, SortableTrackTable). */
+/** Drag & drop props a row wrapper attaches to a row via cloneElement (SortableTrackTable). */
 export interface TrackRowDragProps {
   rowRef?: Ref<HTMLTableRowElement>;
   rowStyle?: CSSProperties;
@@ -130,9 +130,9 @@ interface TrackTableProps {
   showAlbum?: boolean;
   showAdded?: boolean;
   startIndex?: number;
-  /** Wraps every rendered row; SortableTrackTable (task 033) uses it to attach dnd-kit props. */
+  /** Wraps every rendered row; SortableTrackTable uses it to attach dnd-kit props. */
   rowWrapper?: (track: Track, index: number, row: ReactElement<TrackRowProps>) => ReactElement;
-  /** Shows a leading column for the drag handles of the wrapped rows (task 033). */
+  /** Shows a leading column for the drag handles of the wrapped rows. */
   dragColumn?: boolean;
 }
 

@@ -1,4 +1,4 @@
-"""Passwords, sessions and auth dependencies (SPEC section 8)."""
+"""Passwords, sessions and auth dependencies."""
 
 from __future__ import annotations
 

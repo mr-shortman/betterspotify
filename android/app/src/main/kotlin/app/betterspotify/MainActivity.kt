@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity(), WebBridge.Window, PageClient.Window {
         view.loadUrl(server + (sharedPath(intent) ?: "/"))
     }
 
-    /** "Share → betterspotify", the same address the web app registers as its share target (SPEC §6.4). */
+    /** "Share → betterspotify", the same address the web app registers as its share target. */
     private fun sharedPath(intent: Intent?): String? {
         if (intent?.action != Intent.ACTION_SEND) return null
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
@@ -188,7 +188,7 @@ class MainActivity : ComponentActivity(), WebBridge.Window, PageClient.Window {
     }
 
     override fun useLightTheme(light: Boolean) {
-        // The status bar lies on a dark strip in both themes (SPEC §6.1).
+        // The status bar lies on a dark strip in both themes.
         WindowCompat.getInsetsController(window, root).isAppearanceLightNavigationBars = light
     }
 

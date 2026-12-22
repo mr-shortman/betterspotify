@@ -1,4 +1,4 @@
-"""Own music files (SPEC §3.10, appendix B "Uploads"): upload, list of waiting files, import."""
+"""Own music files: upload, list of waiting files, import."""
 
 import errno
 import secrets

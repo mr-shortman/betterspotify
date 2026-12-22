@@ -1,4 +1,4 @@
-/** Own music (`/import/files`, SPEC §3.10): choose files, check what was read from them, import. */
+/** Own music (`/import/files`): choose files, check what was read from them, import. */
 import { useRef, useState } from "react";
 import { FileMusic, FolderOpen, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router";

@@ -1,5 +1,4 @@
-"""Background loop that searches YouTube Music for the pending tracks of Spotify imports
-(SPEC §3.6, §8, appendix A status rules, appendix B "Events")."""
+"""Background loop that searches YouTube Music for the pending tracks of Spotify imports."""
 
 import asyncio
 import contextlib
@@ -20,12 +19,12 @@ from betterspotify.spotify_import import (
 
 logger = logging.getLogger(__name__)
 
-# How often a search is tried again while YouTube Music is paused (SPEC §3.9).
+# How often a search is tried again while YouTube Music is paused.
 RATE_LIMITED_RETRY_S = 60.0
 
 
 class SpotifyMatcher:
-    """Searches pending tracks one at a time, oldest import first (SPEC §3.6).
+    """Searches pending tracks one at a time, oldest import first.
 
     `get_downloader` is called per track so tests can swap `app.state.downloader` after startup.
     Searches run sequentially; pacing lives in the downloader."""

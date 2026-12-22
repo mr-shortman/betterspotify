@@ -1,4 +1,4 @@
-"""Import job creation tests (task 011, SPEC §3.2, appendix A job rules, appendix B "Import")."""
+"""Import job creation tests."""
 
 import asyncio
 from collections.abc import Callable

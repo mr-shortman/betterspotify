@@ -1,4 +1,4 @@
-"""User management for admins: list, change role and delete (SPEC section 2, appendix B)."""
+"""User management for admins: list, change role and delete."""
 
 from typing import Literal
 

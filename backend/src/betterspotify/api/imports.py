@@ -1,4 +1,4 @@
-"""Import endpoints (SPEC §3.2, §3.3, §3.11, appendix B "Import"): preview, job creation, retry, cancelling,
+"""Import endpoints: preview, job creation, retry, cancelling,
 deleting and the archive."""
 
 from typing import Annotated, Literal
@@ -190,7 +190,7 @@ def _get_job(db: Session, job_id: int, user: User) -> ImportJob:
 def delete_import_job(
     job_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
 ) -> None:
-    """The songs of the job that were never loaded go with it, everything else stays (SPEC §3.11)."""
+    """The songs of the job that were never loaded go with it, everything else stays."""
     _publish_changes(request, delete_jobs(db, _settings(request), [_get_job(db, job_id, user)], user))
 
 
@@ -236,7 +236,7 @@ def retry_import_job(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> JobDetailOut:
-    """Re-queue the failed items of a job (SPEC §3.3, appendix B): a track that is failed again goes back
+    """Re-queue the failed items of a job: a track that is failed again goes back
     to `pending` with its errors cleared, one that is no longer failed makes its item `reused`, and a
     deleted track keeps its item `failed`."""
     job = _get_job(db, job_id, user)

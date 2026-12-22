@@ -1,4 +1,4 @@
-/** YouTube Music part of the search page (SPEC §3.9, §6.2): artists, songs and albums. */
+/** YouTube Music part of the search page: artists, songs and albums. */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { useLocale, useT } from "../i18n";

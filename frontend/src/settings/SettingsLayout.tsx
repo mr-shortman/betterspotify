@@ -1,4 +1,4 @@
-/** Head of the settings: title and one tab per section (SPEC §6.2). The admin area is a tab as well. */
+/** Head of the settings: title and one tab per section. The admin area is a tab as well. */
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useMe } from "../auth/useMe";

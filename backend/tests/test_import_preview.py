@@ -1,4 +1,4 @@
-"""Import preview endpoint tests (task 010, SPEC §3.1, §3.2, appendix B "Import")."""
+"""Import preview endpoint tests."""
 
 from typing import cast
 

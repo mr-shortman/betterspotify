@@ -1,4 +1,4 @@
-/** Downloads (`/import`, SPEC §6.2): add links, then what needs the user, what is loading and what is done. */
+/** Downloads (`/import`): add links, then what needs the user, what is loading and what is done. */
 import { useEffect, useRef, useState } from "react";
 import { Archive, FileMusic, Plus } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
@@ -91,7 +91,7 @@ function LinkForm({ initial, onDone }: { initial: string; onDone: () => void }) 
   );
 }
 
-/** Uploaded files that wait on their own page (SPEC §3.10). */
+/** Uploaded files that wait on their own page. */
 function UploadsRow({ count }: { count: number }) {
   const t = useT(messages);
   return (

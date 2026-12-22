@@ -1,4 +1,4 @@
-"""Home page rows (SPEC §6.2): recently played, recently added, library playlists, rediscover."""
+"""Home page rows: recently played, recently added, library playlists, rediscover."""
 
 from __future__ import annotations
 

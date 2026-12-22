@@ -3,7 +3,7 @@ import { createBrowserRouter, RouterProvider } from "react-router";
 import { ApiError } from "./lib/api";
 import { routes } from "./routes";
 
-/** One retry, except for YouTube Music: the server already tried again, or must not (SPEC §3.9). */
+/** One retry, except for YouTube Music: the server already tried again, or must not. */
 function retry(failures: number, error: Error): boolean {
   return failures < 1 && !(error instanceof ApiError && error.code.startsWith("ytmusic_"));
 }

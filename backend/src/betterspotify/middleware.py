@@ -1,4 +1,4 @@
-"""Pure ASGI middleware refusing state-changing API requests from foreign origins (SPEC section 8)."""
+"""Pure ASGI middleware refusing state-changing API requests from foreign origins."""
 
 from urllib.parse import urlsplit
 

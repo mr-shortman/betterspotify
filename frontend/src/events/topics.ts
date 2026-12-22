@@ -1,4 +1,4 @@
-/** What the page knows of the data on the server, and which queries belong to a topic (SPEC §5.4). */
+/** What the page knows of the data on the server, and which queries belong to a topic. */
 import type { QueryKey } from "@tanstack/react-query";
 import type { AliveAnswer, SyncEvent, Topic, Versions } from "../lib/types";
 

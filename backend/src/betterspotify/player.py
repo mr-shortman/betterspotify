@@ -1,4 +1,4 @@
-"""The player session of every user: one queue, one position, at most one active target (SPEC §5.2).
+"""The player session of every user: one queue, one position, at most one active target.
 
 `PlayerHub` holds presence, active target and positions in memory and queue and modes in `player_state`.
 Endpoints call it from worker threads, the event stream and the tick from the loop, so every public method

@@ -1,4 +1,4 @@
-"""Tests for the ffmpeg wrappers in `betterspotify.media` (task 007, SPEC §3.3)."""
+"""Tests for the ffmpeg wrappers in `betterspotify.media`."""
 
 import subprocess
 from pathlib import Path

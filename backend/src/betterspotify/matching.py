@@ -1,4 +1,4 @@
-"""Match Spotify tracks to YouTube search results (SPEC §3.6): pure text scoring helpers."""
+"""Match Spotify tracks to YouTube search results: pure text scoring helpers."""
 
 import difflib
 import re

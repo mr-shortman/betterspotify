@@ -24,7 +24,7 @@ export interface PlayerStoreState {
   repeat: RepeatMode;
   seekRequest: number | null;
   waitingForNetwork: boolean;
-  /** `remote`: another device makes the sound and this one only controls it (SPEC §5.2). */
+  /** `remote`: another device makes the sound and this one only controls it. */
   role: "local" | "remote";
   /** The active device of the session, also when it is this one. */
   target: Target | null;

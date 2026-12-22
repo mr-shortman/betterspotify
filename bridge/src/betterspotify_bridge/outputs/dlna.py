@@ -1,4 +1,4 @@
-"""DLNA renderers (async-upnp-client). Best effort: their quality differs a lot (SPEC §5.3)."""
+"""DLNA renderers (async-upnp-client). Best effort: their quality differs a lot."""
 
 from __future__ import annotations
 

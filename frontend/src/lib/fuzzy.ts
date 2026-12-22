@@ -1,5 +1,5 @@
 /**
- * Typo-tolerant matching for the filters of the library (SPEC §6.6). Same rules as `fuzzy.py` of the server; both run
+ * Typo-tolerant matching for the filters of the library. Same rules as `fuzzy.py` of the server; both run
  * the cases of `shared/search-cases.json`, change them together. Costs count half typos.
  */
 

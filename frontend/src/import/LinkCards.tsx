@@ -1,4 +1,4 @@
-/** Preview cards of links with the import button below (SPEC §6.2). */
+/** Preview cards of links with the import button below. */
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownToLine } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";

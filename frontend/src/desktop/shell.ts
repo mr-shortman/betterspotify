@@ -1,4 +1,4 @@
-/** Connection to the desktop app (SPEC §5.5), which loads this web app and adds the tray and autostart. */
+/** Connection to the desktop app, which loads this web app and adds the tray and autostart. */
 import { useEffect } from "react";
 import { useLocale } from "../i18n";
 import { currentTrack, usePlayer } from "../player/store";

@@ -1,10 +1,10 @@
-"""Download worker and processing pipeline (SPEC §3.3, §3.4, appendix A job rules, appendix B "Events").
+"""Download worker and processing pipeline.
 
 A background loop claims queued job items, downloads the audio, converts it to fast-start m4a, measures
 loudness, makes covers and marks the track `ready`. Blocking work (yt-dlp, ffmpeg, pipeline DB writes) runs
 in threads via `asyncio.to_thread`; each thread uses its own session from the sessionmaker. Transient
 download errors re-queue the item with a backoff (`next_attempt_at`), and `recover()` resets items
-interrupted by a restart (SPEC §3.3)."""
+interrupted by a restart."""
 
 import asyncio
 import contextlib
@@ -42,24 +42,24 @@ logger = logging.getLogger(__name__)
 
 # Appendix B "Events": progress updates of an item are sent at most once per second per item.
 PROGRESS_PUBLISH_INTERVAL_S = 1.0
-# Own music files that are not AAC (SPEC §3.10).
+# Own music files that are not AAC.
 UPLOAD_BITRATE_KBPS = 256
-# SPEC §3.3: transient errors are retried up to 3 attempts in total.
+# Transient errors are retried up to 3 attempts in total.
 MAX_ATTEMPTS = 3
 
 
 class _CancelledError(Exception):
-    """The user cancelled the item, or even deleted it, while it was loading (SPEC §3.11)."""
+    """The user cancelled the item, or even deleted it, while it was loading."""
 
 
 def _is_replacement(item: ImportJobItem, track: Track) -> bool:
-    """An own file that takes over a track (SPEC §3.10). The track keeps its old audio until that worked."""
+    """An own file that takes over a track. The track keeps its old audio until that worked."""
     return item.youtube_id != track.youtube_id and track.file_path is not None
 
 
 class Worker:
     """Claims queued items and processes them with at most `max_parallel_downloads` downloads and
-    `max_parallel_uploads` own files (SPEC §3.10) in flight.
+    `max_parallel_uploads` own files in flight.
 
     `get_downloader` is called per item so tests can swap `app.state.downloader` after startup.
     `retry_delays` is public so tests can shorten the backoff between transient-error retries."""
@@ -136,7 +136,7 @@ class Worker:
                 loop.call_soon_threadsafe(self._wakeup.set)
 
     def recover(self) -> int:
-        """Restart recovery (SPEC §3.3 "Restart"): items left `downloading`/`processing` go back to
+        """Restart recovery: items left `downloading`/`processing` go back to
         `queued` with attempts unchanged, no scheduled attempt and progress 0, their tracks to `pending`,
         and the affected jobs refreshed. Returns the number of items reset; called at startup before the
         worker runs."""
@@ -161,10 +161,10 @@ class Worker:
         return len(items)
 
     def claim_next(self, own_files: bool | None = None) -> int | None:
-        """Claim the next queued item in one transaction (appendix A): item `downloading`, attempts + 1,
+        """Claim the next queued item in one transaction: item `downloading`, attempts + 1,
         progress 0, its track `downloading`, job `running`. Items of single-track jobs come before those of
         albums, artists and playlists, so a large import never blocks a single song. `own_files` limits the
-        claim to own files (SPEC §3.10) or to downloads. The guarded UPDATE keeps two claims from getting
+        claim to own files or to downloads. The guarded UPDATE keeps two claims from getting
         the same item; returns the item id, or None when nothing is claimable."""
         with self._sessionmaker() as db:
             now = utcnow()
@@ -206,8 +206,8 @@ class Worker:
             return item_id
 
     def process_item(self, item_id: int) -> None:
-        """Download and process one claimed item (SPEC §3.3): m4a, loudness, covers, track `ready`. Items
-        of own files (SPEC §3.10) take the uploaded file instead of a download. Always deletes
+        """Download and process one claimed item: m4a, loudness, covers, track `ready`. Items
+        of own files take the uploaded file instead of a download. Always deletes
         the work directory; transient errors re-queue the item with a backoff."""
         work_dir = paths.tmp_dir(self._settings) / str(item_id)
         with self._sessionmaker() as db:
@@ -349,7 +349,7 @@ class Worker:
         return has_cover
 
     def _maybe_exit(self, active_items: int) -> None:
-        """Exit gracefully once a requested restart is pending and nothing is running (SPEC §3.5)."""
+        """Exit gracefully once a requested restart is pending and nothing is running."""
         if self._restart is not None:
             self._restart.maybe_exit(active_items)
 
@@ -369,7 +369,7 @@ class Worker:
 
     def _progress_callback(self, item_id: int) -> ProgressCallback:
         """Writes `item.progress` and publishes a `job_item` event at most once per second per item,
-        always at 1.0 (appendix B "Events"). Each call uses its own short-lived session. Raises
+        always at 1.0. Each call uses its own short-lived session. Raises
         `_CancelledError` through the downloader when the item was cancelled."""
         last_publish = 0.0
 
@@ -413,7 +413,7 @@ class Worker:
 
     def _apply_full_metadata(self, db: Session, track: Track, result: DownloadResult) -> None:
         """Re-derive title, artist, album and year from the full info after the download and clear the
-        flag (SPEC §3.3, decision 22); tracks without the flag keep their metadata, so user edits are
+        flag; tracks without the flag keep their metadata, so user edits are
         never overwritten."""
         metadata = extract_metadata(result.info.raw)
         track.title = metadata.title
@@ -465,7 +465,7 @@ class Worker:
         code: str,
         message: str,
     ) -> None:
-        """A transient error with attempts left (SPEC §3.3): item back to `queued` with the backoff delay,
+        """A transient error with attempts left: item back to `queued` with the backoff delay,
         its error kept for display, track back to `pending`. The job stays active, so no `job` event."""
         if not self._advance(db, item, "queued"):
             return

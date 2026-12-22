@@ -1,4 +1,4 @@
-"""Configuration from environment variables (SPEC §5.3)."""
+"""Configuration from environment variables."""
 
 import os
 import socket

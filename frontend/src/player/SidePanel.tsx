@@ -1,4 +1,4 @@
-/** "Next up" and "Devices" (SPEC §6.1): a column next to the content, on phones a sheet from the bottom edge. */
+/** "Next up" and "Devices": a column next to the content, on phones a sheet from the bottom edge. */
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { defineMessages, useT } from "../i18n";

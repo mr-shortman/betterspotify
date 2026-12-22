@@ -1,7 +1,7 @@
 # Design system
 
 The look and the interaction rules of all betterspotify apps: the web app (implemented 2026-12-22), the desktop app (a shell
-around it) and the Android app (the web app in a WebView). SPEC.md §6 says what is on which page; this document says how it looks and behaves.
+around it) and the Android app (the web app in a WebView). This document says how it looks and behaves.
 Where a platform has its own way (system back gesture, share sheet), the platform wins.
 
 ## 1. Idea
@@ -52,7 +52,7 @@ Checked for every hue in both themes: at least 4.5 : 1 for text and buttons (`th
 line there.
 
 Brightness (`theme`) is `system` by default, `dark` or `light` by choice. Both settings belong to the account and apply live on
-all devices (SPEC §5.4).
+all devices.
 
 ## 3. Type
 
@@ -101,7 +101,7 @@ With "reduce motion" in the system nothing moves; colors change at once.
 6. **Deleting asks first** and says what else is affected.
 7. **Artist names are links** (`ArtistLink`, `ArtistNames` for YouTube Music), also in rows and cards that do something else on
    click: there the main button is `.stretched` over the row, never around the link.
-7. **Changes show at once** and are taken back when the server refuses them.
+8. **Changes show at once** and are taken back when the server refuses them.
 9. **Shuffle and repeat fill a circle with the accent color while they are on.** A colored icon alone is not enough: with gray
    covers the accent color is almost the text color. "Repeat one" also has a small 1 at the edge
    of the circle.

@@ -18,7 +18,7 @@
     U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* The two inputs of the color system (SPEC §6.5): a hue and how much color it has. Everything else follows. Registered
+/* The two inputs of the color system: a hue and how much color it has. Everything else follows. Registered
    as numbers, so that a new track fades the whole app to its color. */
 @property --hue {
   syntax: "<number>";

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Merges origin/task/NNN into develop: only if the task is "done" there, the merge has no conflict and scripts/check.sh is
-# green on the result. Pushes develop and then deletes the task branch on origin.
+# green on the result. The merge commit removes the task file (it stays in the history). Pushes develop and then deletes the
+# task branch on origin.
 # Usage: tasks/merge.sh NNN
 # Exit codes: 1 precondition missing, 2 conflict with develop, 3 checks red after the merge
 main() {
@@ -27,6 +28,8 @@ main() {
     echo "Conflict between task/$nr and develop. Implementer: git merge origin/develop in the branch, resolve, push." >&2
     exit 2
   fi
+  git rm -q "$file"
+  git commit -q --amend --no-edit
   if ! scripts/check.sh >&2; then
     git reset -q --hard "origin/develop"
     echo "After merging with develop, scripts/check.sh is red. Nothing pushed." >&2

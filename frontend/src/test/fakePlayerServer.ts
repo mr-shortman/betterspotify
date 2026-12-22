@@ -1,4 +1,4 @@
-/** In-memory player session behind `mockFetch`, with the rules of SPEC appendix B that clients rely on. */
+/** In-memory player session behind `mockFetch`, with the rules of `player.py` that clients rely on. */
 import type { PlayerChanges, PlayerQueue, PlayerSession, Target, Track } from "../lib/types";
 import { mockFetch } from "./render";
 

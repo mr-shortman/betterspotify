@@ -1,4 +1,4 @@
-/** PWA install section in the settings (SPEC §6.4). */
+/** PWA install section in the settings. */
 import { defineMessages, useT } from "../i18n";
 import { useInstallPrompt } from "../lib/installPrompt";
 import { Button } from "../ui/Button";

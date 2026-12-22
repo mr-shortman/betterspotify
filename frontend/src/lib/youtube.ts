@@ -5,7 +5,7 @@ export function looksLikeYoutubeUrl(text: string): boolean {
   return YOUTUBE_HOSTS.some((host) => lower.includes(host));
 }
 
-/** In-app page for a YouTube Music artist or album link (SPEC §3.9), null for every other text. */
+/** In-app page for a YouTube Music artist or album link, null for every other text. */
 export function youtubeMusicPath(text: string): string | null {
   const match =
     /^(?:https?:\/\/)?music\.youtube\.com\/(?:channel\/(UC[\w-]{22})|browse\/(?:(UC[\w-]{22})|(MPREb_[\w-]+)))\/?(?:[?#].*)?$/.exec(

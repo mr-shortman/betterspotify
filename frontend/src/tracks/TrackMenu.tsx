@@ -1,4 +1,4 @@
-/** Context menu for a track row (SPEC §6.2): button and right-click, with like, edit, delete, playlists. */
+/** Context menu for a track row: button and right-click, with like, edit, delete, playlists. */
 import { useRef, useState } from "react";
 import {
   Disc3,
@@ -67,7 +67,7 @@ const messages = defineMessages({
 
 export interface TrackMenuProps {
   track: Track;
-  /** Extra items shown before the separator (task 033 adds "Remove from this playlist"). */
+  /** Extra items shown before the separator (e.g. "Remove from this playlist"). */
   extraItems?: MenuItem[];
   /** Viewport position for the context menu; when set, a second menu opens automatically here. */
   contextPoint?: { x: number; y: number; seq: number } | null;

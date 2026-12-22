@@ -1,4 +1,4 @@
-/** Switch for downloading a playlist or the liked songs (SPEC §5.1). */
+/** Switch for downloading a playlist or the liked songs. */
 import { useEffect, useRef, useState } from "react";
 import { Check, CircleArrowDown } from "lucide-react";
 import { defineMessages, useT } from "../i18n";

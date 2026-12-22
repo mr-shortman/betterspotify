@@ -1,4 +1,4 @@
-/** Own music files that wait on the server for their import (SPEC §3.10). */
+/** Own music files that wait on the server for their import. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { Upload, UploadImportResult } from "../lib/types";

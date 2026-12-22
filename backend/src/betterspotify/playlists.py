@@ -1,4 +1,4 @@
-"""Playlist permissions and output helpers (SPEC §2, appendix A, appendix B "Playlists")."""
+"""Playlist permissions and output helpers."""
 
 from __future__ import annotations
 

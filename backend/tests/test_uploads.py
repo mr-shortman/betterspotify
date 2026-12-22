@@ -1,4 +1,4 @@
-"""Own music files (SPEC §3.10): upload, tags, songs that are already there, import and the worker."""
+"""Own music files: upload, tags, songs that are already there, import and the worker."""
 
 import asyncio
 import contextlib

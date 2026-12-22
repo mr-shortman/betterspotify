@@ -1,4 +1,4 @@
-/** Register page (SPEC §2, appendix B "Auth"): checks the invite token, then creates the account. */
+/** Register page: checks the invite token, then creates the account. */
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router";

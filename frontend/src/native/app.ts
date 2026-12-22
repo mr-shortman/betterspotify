@@ -1,5 +1,5 @@
 /**
- * The Android app around this page (SPEC §5.6). Before any script runs the app sets `betterspotifyApp`, and Chromium
+ * The Android app around this page. Before any script runs the app sets `betterspotifyApp`, and Chromium
  * offers `betterspotifyBridge` for messages; both exist only in the main frame of the server's own origin. In a browser,
  * and in an app that speaks no common version of the protocol, `nativeApp` is null and the page plays by itself.
  * The other half is `android/app/src/main/kotlin/app/betterspotify/web/Protocol.kt`.

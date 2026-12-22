@@ -1,4 +1,4 @@
-/** Previews and imports pasted links (SPEC §3.1, §3.2): used by the search field and by the Downloads page. */
+/** Previews and imports pasted links: used by the search field and by the Downloads page. */
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";

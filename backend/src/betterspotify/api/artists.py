@@ -1,4 +1,4 @@
-"""Artist list, detail, rename and merge endpoints (SPEC §4, appendix B "Artists, albums, search")."""
+"""Artist list, detail, rename and merge endpoints."""
 
 from typing import Literal
 

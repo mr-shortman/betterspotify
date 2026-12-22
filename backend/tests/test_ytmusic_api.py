@@ -1,4 +1,4 @@
-"""YouTube Music endpoints and imports (SPEC §3.9, appendix B "YouTube Music")."""
+"""YouTube Music endpoints and imports."""
 
 import asyncio
 from typing import Any, cast

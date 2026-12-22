@@ -27,7 +27,7 @@ sealed interface PageMessage {
     @SerialName("hello")
     data class Hello(val protocol: Int) : PageMessage
 
-    /** The query string that registers this device with the event stream (SPEC §5.2). */
+    /** The query string that registers this device with the event stream. */
     @Serializable
     @SerialName("registration")
     data class Registration(val query: String) : PageMessage

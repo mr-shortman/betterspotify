@@ -1,4 +1,4 @@
-"""Playlist import tests (task 029, SPEC §3.2, §3.3, appendix B "Import", decision 22)."""
+"""Playlist import tests."""
 
 import asyncio
 from typing import cast

@@ -1,4 +1,4 @@
-/** Admin area (SPEC §6.2 "Admin", appendix B): users, invites, storage, yt-dlp, cookies, all jobs, server config. */
+/** Admin area: users, invites, storage, yt-dlp, cookies, all jobs, server config. */
 import { useQuery } from "@tanstack/react-query";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";

@@ -1,4 +1,4 @@
-"""Custom playlist cover tests (task 028, SPEC §4, appendix B "Playlists")."""
+"""Custom playlist cover tests."""
 
 from pathlib import Path
 from typing import Any, cast

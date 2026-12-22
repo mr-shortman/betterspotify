@@ -1,5 +1,4 @@
-"""Retry, restart recovery and job retry tests (task 013, SPEC §3.3 "Errors and retries" and "Restart",
-appendix B "Import")."""
+"""Retry, restart recovery and job retry tests."""
 
 import asyncio
 from collections.abc import Callable

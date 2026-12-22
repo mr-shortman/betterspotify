@@ -1,4 +1,4 @@
-/** Dark strip behind the iOS status bar, so white status text stays readable in both themes (SPEC §6.1). */
+/** Dark strip behind the iOS status bar, so white status text stays readable in both themes. */
 export function StatusBarInset() {
   return <div aria-hidden="true" className="h-[env(safe-area-inset-top)] shrink-0 bg-status-bar" />;
 }

@@ -1,4 +1,4 @@
-"""File locations below DATA_DIR (SPEC section 4). The database stores paths relative to DATA_DIR."""
+"""File locations below DATA_DIR. The database stores paths relative to DATA_DIR."""
 
 from pathlib import Path
 
@@ -22,7 +22,7 @@ def playlist_cover_rel_path(playlist_id: int) -> str:
 
 
 def upload_rel_path(source_id: str) -> str:
-    """The original of an own music file until it is processed (SPEC §3.10)."""
+    """The original of an own music file until it is processed."""
     return f"uploads/{source_id}"
 
 

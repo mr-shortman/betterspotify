@@ -1,4 +1,4 @@
-/** Sortable playlist track table (task 033): dnd-kit rows with a drag handle and an optimistic reorder mutation. */
+/** Sortable playlist track table: dnd-kit rows with a drag handle and an optimistic reorder mutation. */
 import { useCallback, useMemo, type ReactElement } from "react";
 import { cloneElement } from "react";
 import { GripVertical } from "lucide-react";

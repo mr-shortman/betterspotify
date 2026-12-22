@@ -1,4 +1,4 @@
-/** Gate for all protected routes: setup redirect, login redirect and user preferences (SPEC §6.1, §6.3). */
+/** Gate for all protected routes: setup redirect, login redirect and user preferences. */
 import { useEffect } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";

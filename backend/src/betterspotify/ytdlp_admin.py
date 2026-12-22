@@ -1,4 +1,4 @@
-"""yt-dlp update with graceful self-restart (SPEC §3.5, decision 16).
+"""yt-dlp update with graceful self-restart.
 
 yt-dlp is imported as a library, so an upgrade only takes effect after the process restarts. The update
 endpoint upgrades in place with `uv pip install`, requests a restart when the version changed, and the worker
@@ -80,7 +80,7 @@ def upgrade_ytdlp(
     version_fn: Callable[[], str] = installed_version,
 ) -> UpgradeResult:
     """Upgrade yt-dlp in place. A non-zero exit, a timeout or a missing `uv` becomes
-    `AppError(502, "update_failed", <last stderr line>)` (SPEC §3.5)."""
+    `AppError(502, "update_failed", <last stderr line>)`."""
     old_version = version_fn()
     try:
         result = run(list(_UPGRADE_COMMAND))

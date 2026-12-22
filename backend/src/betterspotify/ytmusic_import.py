@@ -1,4 +1,4 @@
-"""Album and artist imports from YouTube Music (SPEC §3.9): one import job with all tracks, metadata
+"""Album and artist imports from YouTube Music: one import job with all tracks, metadata
 from the YouTube Music catalog, no playlist. Nothing is downloaded here; the worker does that."""
 
 from collections.abc import Iterable, Sequence
@@ -90,7 +90,7 @@ class _Songs:
 
 
 def plan_tracks(albums: Iterable[YtmAlbum]) -> list[PlannedTrack]:
-    """Decide which tracks an import takes and under which album (SPEC §3.9): albums first, then EPs,
+    """Decide which tracks an import takes and under which album: albums first, then EPs,
     then singles. A song of a single is left out when an album or EP already has it, and so is a song of a
     second release with the same title (the library has one album per artist and title). A single or EP
     named like an album gets ` (Single)` / ` (EP)`, so its tracks do not mix into that album."""

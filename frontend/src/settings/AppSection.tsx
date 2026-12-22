@@ -1,4 +1,4 @@
-/** The Android app around this page (SPEC §5.6): its version and the address of the server. */
+/** The Android app around this page: its version and the address of the server. */
 import { useState } from "react";
 import { defineMessages, useT } from "../i18n";
 import { appMismatch, nativeApp } from "../native/app";

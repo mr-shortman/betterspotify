@@ -32,7 +32,7 @@ export function shuffleRest<T>(list: T[], index: number, random: () => number = 
   return [...list.slice(0, split + 1), ...rest];
 }
 
-/** The server keeps at most this many tracks per queue (SPEC appendix B). */
+/** The server keeps at most this many tracks per queue. */
 export const MAX_QUEUE = 1000;
 const KEEP_BEFORE = 100;
 

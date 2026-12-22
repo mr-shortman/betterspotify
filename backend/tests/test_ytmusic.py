@@ -1,4 +1,4 @@
-"""YouTube Music client tests (SPEC §3.9): response parsing, paging, cache and errors. The payloads are
+"""YouTube Music client tests: response parsing, paging, cache and errors. The payloads are
 shortened copies of real responses; nothing touches the network."""
 
 import json

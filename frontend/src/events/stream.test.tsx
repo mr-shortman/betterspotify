@@ -1,4 +1,4 @@
-/** The event stream over time: silent death, waking up, missed events (SPEC §5.4). */
+/** The event stream over time: silent death, waking up, missed events. */
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";

@@ -1,4 +1,4 @@
-/** Admin yt-dlp section: version, check/update/download times, update button and restart badge (SPEC §3.5). */
+/** Admin yt-dlp section: version, check/update/download times, update button and restart badge. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";

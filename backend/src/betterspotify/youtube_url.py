@@ -1,4 +1,4 @@
-"""Parse and normalize YouTube links (SPEC §3.1)."""
+"""Parse and normalize YouTube links."""
 
 import re
 from dataclasses import dataclass

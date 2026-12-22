@@ -1,4 +1,4 @@
-/** Cover with two lines below: the one card for tracks, albums, playlists and artists (SPEC §6.1). */
+/** Cover with two lines below: the one card for tracks, albums, playlists and artists. */
 import type { ReactNode } from "react";
 import { Play } from "lucide-react";
 import { Link } from "react-router";

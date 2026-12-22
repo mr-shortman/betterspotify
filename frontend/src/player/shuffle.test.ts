@@ -1,4 +1,4 @@
-/** Task 035: shuffle and repeat semantics, queue reordering and removal (SPEC §5). */
+/** Task 035: shuffle and repeat semantics, queue reordering and removal. */
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PlayerContext, Track } from "../lib/types";
 import { moveItem, shuffleRest } from "./queue";

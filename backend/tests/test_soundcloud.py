@@ -1,4 +1,4 @@
-"""SoundCloud link parser tests (task 083)."""
+"""SoundCloud link parser tests."""
 
 import pytest
 
