@@ -56,6 +56,7 @@ class PlaybackService : MediaSessionService() {
                     }
             })
             .build()
+        app.core.onSwap = { session.player = app.sessionPlayer }
         val notifications = DefaultMediaNotificationProvider(this)
         notifications.setSmallIcon(R.drawable.ic_notification)
         setMediaNotificationProvider(notifications)
@@ -69,6 +70,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        app.core.onSwap = null
         session.release()
         super.onDestroy()
     }

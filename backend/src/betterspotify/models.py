@@ -71,6 +71,7 @@ class User(Base):
     brightness: Mapped[str] = mapped_column(String, default="system", server_default=text("'system'"))
     color: Mapped[str] = mapped_column(String, default="cover", server_default=text("'cover'"))
     normalize_volume: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    crossfade_s: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 

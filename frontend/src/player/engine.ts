@@ -3,6 +3,7 @@ import { checkConnection, useConnection } from "../lib/connection";
 import { isIos } from "../lib/platform";
 import { isPlayable, nextPlayable, sourceUrl } from "../offline/playable";
 import { useOffline } from "../offline/store";
+import { crossfadeMs, fadeGains, useCrossfade } from "./crossfade";
 import { effectiveVolume, useNormalization } from "./normalization";
 import { createNativeEngine } from "./nativeEngine";
 import type { PlayerStoreState } from "./store";
@@ -11,6 +12,20 @@ import { automatically, currentTrack, usePlayer } from "./store";
 
 type AudioFactory = () => HTMLAudioElement;
 type Unsubscribe = () => void;
+
+/** The next track is loaded at least this long before a crossfade begins. */
+const PRELOAD_AHEAD_MS = 15_000;
+/** With less than this left, for example after a seek, the track simply ends. */
+const MIN_FADE_MS = 300;
+const FADE_STEP_MS = 50;
+
+/** A crossfade; the spare element plays the outgoing track until it is over. */
+interface Fade {
+  ms: number;
+  startedAt: number;
+  outgoingGainDb: number | null;
+  timer: ReturnType<typeof setInterval>;
+}
 
 export class AudioEngine {
   private current: HTMLAudioElement;
@@ -30,6 +45,9 @@ export class AudioEngine {
   private errorCount = 0;
   private trackChangePending = false;
   private silenced = false;
+  /** Set while `ended()` changes the track for a crossfade. */
+  private upcomingFade: Pick<Fade, "ms" | "outgoingGainDb"> | null = null;
+  private fade: Fade | null = null;
 
   constructor(
     createAudio: AudioFactory = () => new Audio(),
@@ -72,6 +90,7 @@ export class AudioEngine {
   stop(): void {
     if (!this.started) return;
     this.started = false;
+    this.endFade();
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.unsubscribeNormalization?.();
@@ -104,6 +123,7 @@ export class AudioEngine {
       const url = track ? sourceUrl(track) : null;
       const trackId = track ? track.id : null;
       const trackChanged = trackId !== this.lastTrackId;
+      if (trackChanged || !state.isPlaying) this.endFade();
 
       if (trackChanged) {
         this.lastTrackId = trackId;
@@ -119,8 +139,11 @@ export class AudioEngine {
           const oldCurrent = this.current;
           this.current = this.preload;
           this.preload = oldCurrent;
-          oldCurrent.pause();
-          this.current.currentTime = 0;
+          if (this.upcomingFade !== null) this.beginFade(this.upcomingFade);
+          else oldCurrent.pause();
+          if (this.current.currentTime > 0) this.current.currentTime = 0;
+          // Its metadata arrived while it was the spare element.
+          this.takeDuration();
         } else {
           this.current.src = url;
           this.current.currentTime = 0;
@@ -155,6 +178,7 @@ export class AudioEngine {
   private beSilent(state: PlayerStoreState): void {
     if (!this.silenced) {
       this.silenced = true;
+      this.endFade();
       this.current.pause();
       this.trackChangePending = false;
       this.lastPlaying = false;
@@ -171,7 +195,57 @@ export class AudioEngine {
   private applyVolume(enabled: boolean): void {
     const state = usePlayer.getState();
     const track = currentTrack(state);
-    this.current.volume = effectiveVolume(state.volume, track ? track.gain_db : null, enabled);
+    const volume = effectiveVolume(state.volume, track ? track.gain_db : null, enabled);
+    if (this.fade === null || this.preload === null) {
+      this.current.volume = volume;
+      return;
+    }
+    const gains = fadeGains((performance.now() - this.fade.startedAt) / this.fade.ms);
+    this.current.volume = volume * gains.incoming;
+    this.preload.volume = effectiveVolume(state.volume, this.fade.outgoingGainDb, enabled) * gains.outgoing;
+  }
+
+  /** How long the current track and the next one overlap; 0 when the track just plays to its end. */
+  private crossfadeLength(durationMs: number): number {
+    const state = usePlayer.getState();
+    if (this.preload === null || this.fade !== null || this.resumeAtMs !== null) return 0;
+    if (!state.isPlaying || state.repeat === "one") return 0;
+    const next = nextPlayable(state);
+    const nextTrack = next === null ? undefined : state.queue[next];
+    if (!nextTrack || nextTrack.id === this.lastTrackId) return 0;
+    return crossfadeMs(useCrossfade.getState().seconds, durationMs, (nextTrack.duration_s ?? 0) * 1000);
+  }
+
+  /** The next track becomes the current one now, while this one plays its last `ms` in the spare element. */
+  private crossfade(ms: number): void {
+    const state = usePlayer.getState();
+    const next = nextPlayable(state);
+    const nextTrack = next === null ? undefined : state.queue[next];
+    if (!nextTrack || !this.preload || ms < MIN_FADE_MS) return;
+    // Not loaded yet: the next `timeupdate` tries again with what is left.
+    if (!this.preload.src.endsWith(sourceUrl(nextTrack)) || this.preload.readyState < 3) return;
+    this.upcomingFade = { ms, outgoingGainDb: currentTrack(state)?.gain_db ?? null };
+    try {
+      state.ended();
+    } finally {
+      this.upcomingFade = null;
+    }
+  }
+
+  private beginFade(fade: Pick<Fade, "ms" | "outgoingGainDb">): void {
+    const timer = setInterval(() => {
+      if (this.fade !== null && performance.now() - this.fade.startedAt >= this.fade.ms) this.endFade();
+      this.applyVolume(useNormalization.getState().enabled);
+    }, FADE_STEP_MS);
+    this.fade = { ...fade, startedAt: performance.now(), timer };
+  }
+
+  /** The outgoing track falls silent; the caller sets the volume of the other one. */
+  private endFade(): void {
+    if (this.fade === null) return;
+    clearInterval(this.fade.timer);
+    this.fade = null;
+    this.preload?.pause();
   }
 
   private startPlay(): void {
@@ -213,7 +287,8 @@ export class AudioEngine {
   }
 
   private maybePreload(): void {
-    if (!this.preload) return;
+    // During a crossfade the spare element still plays.
+    if (!this.preload || this.fade !== null) return;
     const state = usePlayer.getState();
     const next = nextPlayable(state);
     if (next === null) return;
@@ -223,6 +298,7 @@ export class AudioEngine {
     if (this.preloadRequestedFor === url) return;
     this.preloadRequestedFor = url;
     if (!this.preload.src.endsWith(url)) this.preload.src = url;
+    else if (this.preload.currentTime > 0) this.preload.currentTime = 0;
   }
 
   private handleTimeUpdate = (event: Event): void => {
@@ -242,12 +318,13 @@ export class AudioEngine {
     if (this.resumeAtMs === null) {
       usePlayer.getState().setPosition(Math.round(audio.currentTime * 1000));
     }
-    if (
-      Number.isFinite(audio.duration) &&
-      audio.duration > 0 &&
-      audio.currentTime / audio.duration >= 0.8
-    ) {
-      this.maybePreload();
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      const leftMs = (audio.duration - audio.currentTime) * 1000;
+      const fadeMs = this.crossfadeLength(audio.duration * 1000);
+      if (audio.currentTime / audio.duration >= 0.8 || (fadeMs > 0 && leftMs <= fadeMs + PRELOAD_AHEAD_MS)) {
+        this.maybePreload();
+      }
+      if (fadeMs > 0 && leftMs <= fadeMs) this.crossfade(leftMs);
     }
   };
 
@@ -257,10 +334,7 @@ export class AudioEngine {
     // track's duration; only loadedmetadata belongs to the new track.
     if (this.trackChangePending && event.type !== "loadedmetadata") return;
     this.trackChangePending = false;
-    const duration = this.current.duration;
-    if (Number.isFinite(duration) && duration > 0) {
-      usePlayer.getState().setDuration(Math.round(duration * 1000));
-    }
+    this.takeDuration();
     if (event.type === "loadedmetadata" && this.resumeAtMs !== null) {
       this.current.currentTime = this.resumeAtMs / 1000;
       this.resumeAtMs = null;
@@ -268,6 +342,13 @@ export class AudioEngine {
     }
     if (this.resumeAtMs === null) this.seekToRestoredPosition();
   };
+
+  private takeDuration(): void {
+    const duration = this.current.duration;
+    if (Number.isFinite(duration) && duration > 0) {
+      usePlayer.getState().setDuration(Math.round(duration * 1000));
+    }
+  }
 
   /** Seek once to the restored position after the metadata loaded (restored playback stays paused). */
   private seekToRestoredPosition(): void {

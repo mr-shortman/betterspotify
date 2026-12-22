@@ -19,6 +19,7 @@ function me(overrides: Partial<Me> = {}): Me {
     theme: "dark",
     color: "cover",
     normalize_volume: true,
+    crossfade_s: 0,
     ...overrides,
   };
 }
@@ -214,5 +215,36 @@ describe("SettingsPage", () => {
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]!);
     await waitFor(() => expect(remove).toHaveBeenCalled());
+  });
+
+  it("crossfade is switched on with 5 seconds, set with the slider and switched off", async () => {
+    const patches: unknown[] = [];
+    let seconds = 0;
+    mockFetch({
+      "GET /api/auth/me": () => me(),
+      "PATCH /api/me": (init) => {
+        const patch = JSON.parse(String(init?.body)) as { crossfade_s: number };
+        patches.push(patch);
+        seconds = patch.crossfade_s;
+        return me({ crossfade_s: seconds });
+      },
+    });
+    renderSection("playback");
+    const toggle = await screen.findByRole("checkbox", { name: /Crossfade songs/ });
+    expect(screen.queryByRole("slider")).toBeNull();
+    fireEvent.click(toggle);
+    const slider = await screen.findByRole("slider", { name: "Length of the crossfade" });
+    expect(slider.getAttribute("aria-valuetext")).toBe("5 s");
+
+    fireEvent.input(slider, { target: { value: "9" } });
+    expect(slider.getAttribute("aria-valuetext")).toBe("9 s");
+    expect(patches).toHaveLength(1);
+    fireEvent(slider, new Event("change", { bubbles: true }));
+    await waitFor(() => expect(patches).toHaveLength(2));
+    await waitFor(() => expect(slider.getAttribute("aria-valuetext")).toBe("9 s"));
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.queryByRole("slider")).toBeNull());
+    expect(patches).toEqual([{ crossfade_s: 5 }, { crossfade_s: 9 }, { crossfade_s: 0 }]);
   });
 });

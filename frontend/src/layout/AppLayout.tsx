@@ -10,6 +10,7 @@ import { useConnection, useConnectionMonitor } from "../lib/connection";
 import { registrationQuery, useDeviceName } from "../lib/device";
 import { OfflineToasts } from "../offline/OfflineToasts";
 import { useOfflineSync } from "../offline/sync";
+import { useCrossfade } from "../player/crossfade";
 import { useAudioEngine } from "../player/engine";
 import { FullscreenPlayer } from "../player/FullscreenPlayer";
 import { usePlayHistory } from "../player/history";
@@ -59,7 +60,9 @@ export function AppLayout() {
   useOfflineSync(me.data?.id ?? null);
 
   useEffect(() => {
-    if (me.data) useNormalization.getState().setEnabled(me.data.normalize_volume);
+    if (!me.data) return;
+    useNormalization.getState().setEnabled(me.data.normalize_volume);
+    useCrossfade.getState().setSeconds(me.data.crossfade_s);
   }, [me.data]);
 
   useEffect(() => {

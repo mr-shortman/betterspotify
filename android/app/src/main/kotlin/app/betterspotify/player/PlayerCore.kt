@@ -3,7 +3,9 @@ package app.betterspotify.player
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
+import android.os.HandlerThread
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
@@ -44,6 +46,7 @@ data class Wanted(
     val repeat: Repeat,
     val volume: Float,
     val normalize: Boolean,
+    val crossfadeMs: Long,
     /** The track began on another device. */
     val takeover: Boolean,
 )
@@ -51,15 +54,28 @@ data class Wanted(
 /**
  * The player of the app. It has the whole queue and needs neither the page nor the server's session to go on: it changes
  * tracks, waits for the network, skips broken tracks (SPEC §5) and counts plays. Main thread only.
+ *
+ * For a crossfade there are two ExoPlayers. [exo] is the one everybody sees; shortly before the end of a track [spare] gets
+ * the same queue at the next track, and when the fade begins the two change places. The old one plays its track to the end.
  */
 @OptIn(UnstableApi::class)
 class PlayerCore(
-    context: Context,
+    private val context: Context,
     private val api: Api,
     private val files: OfflineFiles,
     private val scope: CoroutineScope,
 ) : MusicPlayer {
-    val exo: ExoPlayer = ExoPlayer.Builder(context)
+    /** One thread for both: they hand the audio focus over there, and that only works in a fixed order. */
+    private val playback = HandlerThread("playback", Process.THREAD_PRIORITY_AUDIO).apply { start() }
+
+    var exo: ExoPlayer = createPlayer()
+        private set
+    private var spare: ExoPlayer = createPlayer()
+
+    /** Both, in a fixed order. */
+    val players: List<ExoPlayer> = listOf(exo, spare)
+
+    private fun createPlayer(): ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
                 ResolvingDataSource.Factory(
@@ -68,11 +84,7 @@ class PlayerCore(
                 ),
             ),
         )
-        .setAudioAttributes(
-            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-            true,
-        )
-        .setHandleAudioBecomingNoisy(true)
+        .setPlaybackLooper(playback.looper)
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
 
@@ -88,6 +100,11 @@ class PlayerCore(
     override var volume = 1f
         private set
     private var normalize = false
+    private var crossfadeMs = 0L
+
+    /** The track [spare] is ready for, with the queue it has. */
+    private var prepared: Prepared? = null
+    private var fade: Fade? = null
     private var waiting = false
     private var errors = 0
 
@@ -98,6 +115,10 @@ class PlayerCore(
     private var published = PlayerState()
     private var recovery: Job? = null
     private var ticker: Job? = null
+    private var watcher: Job? = null
+
+    /** [exo] is another player now. */
+    var onSwap: (() -> Unit)? = null
 
     /** The position every [TICK_MS] while there is sound. */
     var onTick: ((PlayerState) -> Unit)? = null
@@ -121,7 +142,15 @@ class PlayerCore(
         }
 
     init {
-        exo.addListener(Events())
+        for (player in players) player.addListener(Events(player))
+        listenToSystem(exo, true)
+        listenToSystem(spare, false)
+    }
+
+    /** Audio focus and unplugged headphones concern only [exo]; two players would take the focus from each other. */
+    private fun listenToSystem(player: ExoPlayer, on: Boolean) {
+        player.setAudioAttributes(MUSIC, on)
+        player.setHandleAudioBecomingNoisy(on)
     }
 
     override fun addListener(listener: (Change) -> Unit) {
@@ -137,6 +166,7 @@ class PlayerCore(
     fun show(wanted: Wanted) = command(Cause.PAGE) {
         volume = wanted.volume
         normalize = wanted.normalize
+        crossfadeMs = wanted.crossfadeMs
         applyRepeat(wanted.repeat)
         val queue = wanted.queue
         if (queue != null) {
@@ -184,6 +214,7 @@ class PlayerCore(
     /** Another device plays, or nobody is logged in: no queue, no notification. */
     fun clear() = command(Cause.PAGE) {
         stop()
+        unprepare()
         entries = emptyList()
         exo.stop()
         exo.clearMediaItems()
@@ -220,6 +251,7 @@ class PlayerCore(
     private fun replaceQueue(next: List<Entry>, index: Int, positionMs: Long?) {
         val target = next.getOrNull(index)
         if (target == null) {
+            endFade()
             entries = emptyList()
             exo.clearMediaItems()
             counter.start(null, 0)
@@ -257,6 +289,7 @@ class PlayerCore(
     /** Another entry is the current one. */
     private fun begin() {
         entered = true
+        endFade()
         endWaiting()
         applyVolume()
         entry.let { counter.start(it?.id, it?.durationMs ?: 0) }
@@ -279,6 +312,7 @@ class PlayerCore(
     private fun stop() {
         endWaiting()
         exo.pause()
+        endFade()
     }
 
     private fun step(playable: (Int) -> Boolean) {
@@ -290,20 +324,110 @@ class PlayerCore(
 
     private fun applyRepeat(repeat: Repeat) {
         this.repeat = repeat
-        exo.repeatMode = when (repeat) {
+        val mode = when (repeat) {
             Repeat.OFF -> Player.REPEAT_MODE_OFF
             Repeat.ALL -> Player.REPEAT_MODE_ALL
             Repeat.ONE -> Player.REPEAT_MODE_ONE
         }
+        for (player in players) player.repeatMode = mode
     }
 
     /** Louder tracks are turned down, quieter ones are not boosted (SPEC §5). */
     private fun applyVolume() {
+        val fade = fade
+        val gains = fade?.let { Crossfade.gains((SystemClock.elapsedRealtime() - it.startedAt).toDouble() / it.ms) }
+        exo.volume = volumeOf(entry, gains?.incoming ?: 1.0)
+        if (fade != null && gains != null) spare.volume = volumeOf(fade.outgoing, gains.outgoing)
+    }
+
+    private fun volumeOf(entry: Entry?, factor: Double): Float {
         val gain = if (normalize) min(entry?.gainDb ?: 0.0, 0.0) else 0.0
-        exo.volume = (volume * 10.0.pow(gain / 20)).toFloat().coerceIn(0f, 1f)
+        return (volume * 10.0.pow(gain / 20) * factor).toFloat().coerceIn(0f, 1f)
     }
 
     private fun isPlayable(index: Int): Boolean = entries[index].ready
+
+    // --- crossfade -------------------------------------------------------------------------------------
+
+    private class Prepared(val entries: List<Entry>, val index: Int)
+
+    private class Fade(val ms: Long, val startedAt: Long, val outgoing: Entry, val steps: Job)
+
+    /** Runs while there is sound: gets [spare] ready before the end of the track and begins the fade in time. */
+    private suspend fun watchForEnd() {
+        while (true) {
+            val next = exo.nextMediaItemIndex
+            val length = if (fade == null) fadeLength(next) else 0
+            val untilFade = exo.duration - exo.currentPosition - length
+            if (length > 0 && untilFade <= PREPARE_AHEAD_MS) prepare(next)
+            if (length > 0 && untilFade <= 0) crossfade(next, length + untilFade)
+            delay(if (length > 0) untilFade.coerceIn(FADE_STEP_MS, TICK_MS) else TICK_MS)
+        }
+    }
+
+    /** 0: the track just plays to its end. */
+    private fun fadeLength(next: Int): Long {
+        val entry = entry ?: return 0
+        val following = entries.getOrNull(next) ?: return 0
+        if (repeat == Repeat.ONE || !following.ready || following.id == entry.id || exo.duration == C.TIME_UNSET) return 0
+        return Crossfade.length(crossfadeMs, exo.duration, following.durationMs)
+    }
+
+    private fun prepare(index: Int) {
+        val done = prepared
+        if (done != null && done.entries === entries && done.index == index) return
+        prepared = Prepared(entries, index)
+        spare.setMediaItems(entries.map(::mediaItem), index, 0)
+        spare.prepare()
+    }
+
+    private fun unprepare() {
+        if (prepared == null) return
+        prepared = null
+        spare.stop()
+        spare.clearMediaItems()
+    }
+
+    /** Not loaded yet: the next round tries again with what is left. */
+    private fun crossfade(next: Int, ms: Long) {
+        val outgoing = entry ?: return
+        if (ms < MIN_FADE_MS || spare.playbackState != Player.STATE_READY) return
+        command(Cause.AUTO) {
+            val before = exo
+            exo = spare
+            spare = before
+            prepared = null
+            begin()
+            // In this order, otherwise the old player loses the focus to the new one and pauses.
+            listenToSystem(spare, false)
+            listenToSystem(exo, true)
+            val steps = scope.launch {
+                delay(FADE_STEP_MS)
+                while (SystemClock.elapsedRealtime() - (fade ?: return@launch).startedAt < ms) {
+                    applyVolume()
+                    delay(FADE_STEP_MS)
+                }
+                endFade()
+            }
+            fade = Fade(ms, SystemClock.elapsedRealtime(), outgoing, steps)
+            applyVolume()
+            exo.play()
+            // Another app has the sound and does not give it away, for example a call.
+            if (!state.playing) endFade()
+            onSwap?.invoke()
+        }
+    }
+
+    /** The outgoing track falls silent. */
+    private fun endFade() {
+        val ending = fade ?: return
+        fade = null
+        ending.steps.cancel()
+        spare.pause()
+        spare.stop()
+        spare.clearMediaItems()
+        applyVolume()
+    }
 
     // --- sources ---------------------------------------------------------------------------------------
 
@@ -332,9 +456,10 @@ class PlayerCore(
 
     // --- what happens by itself ------------------------------------------------------------------------
 
-    private inner class Events : Player.Listener {
+    /** Only what happens to [exo] counts, the other player finishes its track unheard of. */
+    private inner class Events(private val player: ExoPlayer) : Player.Listener {
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-            if (busy) return
+            if (busy || player !== exo) return
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
             command(Cause.AUTO) {
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) jumped = true
@@ -343,7 +468,7 @@ class PlayerCore(
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (busy || playbackState != Player.STATE_ENDED || entries.isEmpty()) return
+            if (busy || player !== exo || playbackState != Player.STATE_ENDED || entries.isEmpty()) return
             command(Cause.AUTO) {
                 exo.pause()
                 // The next "play" starts over.
@@ -358,13 +483,17 @@ class PlayerCore(
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) = outside()
 
         private fun outside() {
-            if (!busy) publish(Cause.USER)
+            if (busy || player !== exo) return
+            if (!state.playing) endFade()
+            publish(Cause.USER)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (player !== exo) return
             counter.sound(isPlaying)
             count()
             ticker?.cancel()
+            watcher?.cancel()
             if (!isPlaying) return
             errors = 0
             ticker = scope.launch {
@@ -374,9 +503,12 @@ class PlayerCore(
                     onTick?.invoke(state)
                 }
             }
+            watcher = scope.launch { watchForEnd() }
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            // The next track could not be loaded ahead: it gets its chance when the current one is over.
+            if (player !== exo) return
             recovery?.cancel()
             recovery = scope.launch { recover(error) }
         }
@@ -453,10 +585,18 @@ class PlayerCore(
     companion object {
         const val SCHEME = "betterspotify"
         private const val TICK_MS = 500L
+        private const val FADE_STEP_MS = 50L
+
+        /** With less than this left, for example after a seek, the track simply ends. */
+        private const val MIN_FADE_MS = 300L
+        private const val PREPARE_AHEAD_MS = 15_000L
         private const val RESTART_MS = 2000L
         private const val RETRY_MS = 5000L
         private const val MAX_WAIT_MS = 600_000L
         private const val MAX_ERRORS = 3
+
+        private val MUSIC: AudioAttributes =
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
 
         private val FILE_ERRORS = setOf(
             PlaybackException.ERROR_CODE_IO_UNSPECIFIED,

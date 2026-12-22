@@ -71,6 +71,8 @@ export type PageMessage =
       repeat: RepeatMode;
       volume: number;
       normalize: boolean;
+      /** 0 is off. An app that does not know this field changes tracks without a crossfade. */
+      crossfadeMs: number;
       takeover: boolean;
     }
   | { type: "release"; seq: number }

@@ -38,6 +38,7 @@ class MeOut(UserOut):
     theme: str = Field(validation_alias=AliasChoices("brightness", "theme"))
     color: str
     normalize_volume: bool
+    crossfade_s: int
 
 
 class InviteOut(ApiModel):

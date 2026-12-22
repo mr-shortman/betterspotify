@@ -6,6 +6,7 @@ import { handleBack } from "../native/back";
 import { clientId } from "../lib/clientId";
 import { clientTarget, FakePlayerServer, fakeTrack } from "../test/fakePlayerServer";
 import { NativeEngine } from "./nativeEngine";
+import { useCrossfade } from "./crossfade";
 import { useNormalization } from "./normalization";
 import { usePanels } from "./panelStore";
 import { playerSync } from "./session";
@@ -58,6 +59,7 @@ function state(index: number, playing: boolean, positionMs = 0, fields: object =
 beforeEach(() => {
   resetPlayer();
   useNormalization.setState({ enabled: false });
+  useCrossfade.setState({ seconds: 0 });
   port = new FakePort();
   app = connectApp({ betterspotifyApp: config, betterspotifyBridge: port }) as NativeApp;
   engine = new NativeEngine(app);
@@ -108,7 +110,7 @@ describe("NativeEngine to the app", () => {
     expect(port.take().filter(({ type }) => type === "player")).toEqual([]);
   });
 
-  it("sends seeks, volume, repeat and normalization", () => {
+  it("sends seeks, volume, repeat, normalization and crossfade", () => {
     welcome();
     usePlayer.getState().playContext(tracks, 0, context);
     port.take();
@@ -116,11 +118,13 @@ describe("NativeEngine to the app", () => {
     usePlayer.getState().setVolume(0.5);
     usePlayer.getState().cycleRepeat();
     useNormalization.setState({ enabled: true });
+    useCrossfade.setState({ seconds: 5 });
     const sent = port.take();
     expect(sent[0]).toMatchObject({ positionMs: 60_000 });
     expect(sent[1]).toMatchObject({ volume: 0.5 });
     expect(sent[2]).toMatchObject({ repeat: "all" });
-    expect(sent[3]).toMatchObject({ normalize: true });
+    expect(sent[3]).toMatchObject({ normalize: true, crossfadeMs: 0 });
+    expect(sent[4]).toMatchObject({ crossfadeMs: 5000 });
     expect(sent.slice(1).some((message) => "positionMs" in message)).toBe(false);
     expect(usePlayer.getState().seekRequest).toBeNull();
   });

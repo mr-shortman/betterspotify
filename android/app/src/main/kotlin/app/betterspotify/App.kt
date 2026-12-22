@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.SystemClock
 import android.webkit.CookieManager
 import androidx.core.content.edit
+import androidx.media3.exoplayer.ExoPlayer
 import app.betterspotify.net.Api
 import app.betterspotify.offline.Downloads
 import app.betterspotify.offline.OfflineFiles
@@ -38,7 +39,12 @@ class App : Application() {
     val files: OfflineFiles by lazy { OfflineFiles(File(filesDir, "offline")) }
     val downloads: Downloads by lazy { Downloads(this, files, scope) }
     val service: ServiceLink by lazy { ServiceLink(this) }
-    val sessionPlayer: SessionPlayer by lazy { SessionPlayer(core) }
+    private val sessionPlayers: Map<ExoPlayer, SessionPlayer> by lazy {
+        core.players.associateWith { SessionPlayer(core, it) }
+    }
+
+    /** What the notification shows; another one after every crossfade (`PlayerCore.onSwap`). */
+    val sessionPlayer: SessionPlayer get() = sessionPlayers.getValue(core.exo)
     val core: PlayerCore by lazy {
         PlayerCore(this, api, files, scope).apply {
             addListener { if (it.state.playing) service.hold() }

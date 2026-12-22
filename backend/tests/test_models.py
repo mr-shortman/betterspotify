@@ -295,6 +295,7 @@ def test_me_out_fields() -> None:
         theme="dark",
         color="cover",
         normalize_volume=True,
+        crossfade_s=5,
     )
     assert me.model_dump(mode="json") == {
         "id": 1,
@@ -305,6 +306,7 @@ def test_me_out_fields() -> None:
         "theme": "dark",
         "color": "cover",
         "normalize_volume": True,
+        "crossfade_s": 5,
     }
 
 
@@ -318,9 +320,10 @@ def test_database_defaults(client: TestClient) -> None:
         )
         user_id = session.execute(text("SELECT id FROM users WHERE username = 'x'")).scalar_one()
         defaults = session.execute(
-            text("SELECT brightness, color, normalize_volume FROM users WHERE id = :id"), {"id": user_id}
+            text("SELECT brightness, color, normalize_volume, crossfade_s FROM users WHERE id = :id"),
+            {"id": user_id},
         ).one()
-        assert tuple(defaults) == ("system", "cover", 1)
+        assert tuple(defaults) == ("system", "cover", 1, 0)
 
         session.execute(text("INSERT INTO artists (name, name_normalized) VALUES ('A', 'a')"))
         artist_id = session.execute(text("SELECT id FROM artists WHERE name_normalized = 'a'")).scalar_one()
@@ -410,7 +413,7 @@ def test_startup_creates_spotify_schema(client: TestClient) -> None:
     with app_for(client).state.engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         columns = {row[1] for row in connection.execute(text("PRAGMA table_info(playlists)"))}
-    assert version == "0013"
+    assert version == "0014"
     assert "source_spotify_playlist_id" in columns
 
 
@@ -487,7 +490,7 @@ def test_upgrade_from_0001_preserves_data(tmp_path: Any) -> None:
             is None
         )
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0013"
+    assert version == "0014"
     engine.dispose()
 
 

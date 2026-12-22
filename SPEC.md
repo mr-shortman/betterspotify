@@ -397,6 +397,13 @@ Paths in the database are relative to `DATA_DIR` (`audio/ab/abc…m4a`). `better
   current track.
 - **Preload the next track** when the current one is ~80 % through (second `<audio>` element with `preload="auto"`), so the
   gap between tracks is short. True gapless is out of scope (§10).
+- **Crossfade** (user setting, off by default, 1 to 12 s): the next track fades in while the current one fades out, with equal
+  power (`cos`/`sin`) on top of volume and normalization. When the fade begins, the next track becomes the current one
+  everywhere (session, history, lock screen); the old one only finishes in the second `<audio>` element. At most a third of
+  the shorter track. Only between two different tracks that follow by themselves: not on next/previous, with repeat one or after
+  the last track. When the next track is not loaded in time the fade is shorter or missing. Pause, a skip or a transfer ends the
+  fade at once. No effect on iOS (one element, fixed volume) and on the speakers of a bridge. Same numbers in
+  `player/crossfade.ts` and `Crossfade.kt`.
   **On iOS** there is only one `<audio>` element and no preload: iOS allows `play()` without a tap only on an element that
   was started by a tap before, so a second element would stop the music at the first track change.
 - **Pause from outside:** when the system pauses the element (phone call, unplugged headphones, another app), the player
@@ -573,8 +580,10 @@ sleeps. Android slows the JavaScript of a hidden page down or stops it, so the p
 
 - **Player:** the app has one ExoPlayer in a `MediaSessionService` (notification, lock screen, headphones, audio focus). The page gets
   `NativeEngine` instead of `AudioEngine`: it sends the **whole queue** and keeps store and player the same. The app changes
-  tracks, repeats, applies volume and normalization and handles connection loss (§5) by itself; the page follows. Whatever
+  tracks, repeats, applies volume, normalization and crossfade and handles connection loss (§5) by itself; the page follows. Whatever
   reorders the queue (shuffle, "play next") stays in `player/store.ts`.
+- **Crossfade:** the app has a second ExoPlayer. It loads the next track ahead, and when the fade begins the two change places,
+  also in the `MediaSession`; only the current one has the audio focus.
 - **Bridge between page and app:** `betterspotifyBridge` (`WebViewCompat.addWebMessageListener`) and the start script
   `betterspotifyApp` are bound to the origin of the server; only its main frame sees them. The page picks the highest
   common protocol version (`hello`); without one it plays like in a browser, and the settings say that the app does not fit.
@@ -646,7 +655,7 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
 | **Own music** (`/import/files`) | Choose files or a folder, progress of the upload with cancel and "Try again"; "Already in the library" with "Overwrite" / "Skip" per song and for all; "New songs"; every file can be corrected or removed; "Import songs" |
 | **Spotify review** (`/import/spotify/:id`) | Header with cover, name, search progress, truncation hint; filter "All" / "Needs attention" (no selection or score < 80); per Spotify track: title, artists, album, duration, the selected candidate with score label; expand to see all candidates with score breakdown, open on YouTube, pick one or "Don't import", search again with an editable query, paste a YouTube link; "Import N tracks" button (disabled while searching, gone once imported), delete |
 | **Track context menu** | Play next, add to queue, add to playlist, like/unlike, edit metadata, replace source (§3.7), go to artist/album, open on YouTube, delete (if allowed) |
-| **Settings** (`/settings/:section`) | Appearance (brightness, color, language), playback (volume normalization), devices (in the desktop app autostart and server, §5.5; name of this device, own devices with remove, speakers, bridges; §5.3), offline (downloads on this device §5.1, installing the app), account (log out, password, active sessions, API tokens and the iOS shortcut §3.8); admins also have the tab Admin |
+| **Settings** (`/settings/:section`) | Appearance (brightness, color, language), playback (volume normalization, crossfade), devices (in the desktop app autostart and server, §5.5; name of this device, own devices with remove, speakers, bridges; §5.3), offline (downloads on this device §5.1, installing the app), account (log out, password, active sessions, API tokens and the iOS shortcut §3.8); admins also have the tab Admin |
 | **Admin** (`/admin`) | Users (role, delete) and invites (create, copy link, revoke), storage usage, jobs of all users, yt-dlp version and update, cookies.txt, server config (read only), last backup |
 
 **"Haven't heard in a while"** (per user): tracks the user played at least 3 times or liked, whose last play by that user
@@ -865,7 +874,7 @@ likes, history and settings; login and queue commands for native apps.
 
 ## 10. Later (out of scope)
 
-True gapless and crossfade · volume normalization on iOS (needs a second, quieter file per loud track) · counting plays
+True gapless · crossfade on iOS and speakers · volume normalization on iOS (needs a second, quieter file per loud track) · counting plays
 made offline · downloading single tracks and albums · desktop app for Windows and macOS ·
 lyrics (LRCLIB) · splitting long mixes by chapters · subscribing to YouTube playlists ·
 MusicBrainz enrichment · per-user statistics · Subsonic API.
@@ -949,6 +958,7 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 69 | Archive of the downloads (2026-12-22) | Finished imports move there after 24 h; ones with missing songs stay until the user or the library settles them |
 | 70 | Deleting a half failed import | Goes together with its songs that never loaded; playlist and loaded songs stay |
 | 71 | Stopping downloads | Possible for every import; loaded songs stay |
+| 72 | Crossfade (2026-12-22) | Like Spotify: off by default, up to 12 s, only when tracks change by themselves; belongs to the account |
 
 ---
 
@@ -959,7 +969,7 @@ UTC values (`models.utcnow()`). "FK → x (cascade)" means `ON DELETE CASCADE`; 
 
 **users**: `id` int PK · `username` text not null, unique, `COLLATE NOCASE` · `password_hash` text not null · `role` text
 not null (`admin`|`user`) · `locale` text null (`en`|`de`; null = browser) · `theme` text not null default `dark` (unused since migration 0011, which says why) · `brightness` text not null default `system` (`system`|`dark`|`light`) · `color` text not null default `cover` (`cover`|`ocean`|`honey`|`coral`|`fir`|`lilac`|`graphite`)
-(`dark`|`light`) · `normalize_volume` bool not null default true · `created_at` datetime not null
+(`dark`|`light`) · `normalize_volume` bool not null default true · `crossfade_s` int not null default 0 (0–12, 0 = off; migration 0014) · `created_at` datetime not null
 
 **invites**: `token` text PK · `created_by` int FK → users (cascade) not null · `created_at` · `expires_at` (created + 7
 days) · `used_by` int FK → users (set null) null · `used_at` datetime null
@@ -1083,7 +1093,7 @@ Conventions: JSON bodies, snake_case, `/api` prefix, timestamps ISO 8601 UTC wit
 ```
 UserRef      {id, username}
 User         {id, username, role, created_at}
-Me           User + {locale: "en"|"de"|null, theme: "system"|"dark"|"light", color, normalize_volume: bool}   # theme is the column brightness
+Me           User + {locale: "en"|"de"|null, theme: "system"|"dark"|"light", color, normalize_volume: bool, crossfade_s: 0..12}   # theme is the column brightness
 ArtistRef    {id, name}
 AlbumRef     {id, title}
 Track        {id, youtube_id, title, artist: ArtistRef, album: AlbumRef|null, year, duration_s, status, error_code,
@@ -1149,7 +1159,7 @@ Validation failures of username/password: 422 `invalid_username` / `password_too
 
 | Method & path | Access | Body | Response |
 |---|---|---|---|
-| PATCH `/api/me` | auth | `{locale?, theme?, color?, normalize_volume?}` | `Me` |
+| PATCH `/api/me` | auth | `{locale?, theme?, color?, normalize_volume?, crossfade_s?}` | `Me` |
 | POST `/api/me/password` | auth | `{current_password, new_password}` | 204; 403 `wrong_password`; other sessions deleted |
 | GET `/api/me/sessions` | auth | | `[{id, user_agent, created_at, last_seen_at, current: bool}]` newest first |
 | DELETE `/api/me/sessions/{id}` | auth | | 204; 404 `session_not_found` (also for other users' sessions) |

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -31,10 +31,11 @@ class MePatch(BaseModel):
     theme: Literal["system", "dark", "light"] | None = None
     color: Literal["cover", "ocean", "honey", "coral", "fir", "lilac", "graphite"] | None = None
     normalize_volume: bool | None = None
+    crossfade_s: int | None = Field(default=None, ge=0, le=12)
 
     @model_validator(mode="after")
     def _no_null_for_required_fields(self) -> MePatch:
-        for name in ("theme", "color", "normalize_volume"):
+        for name in ("theme", "color", "normalize_volume", "crossfade_s"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} must not be null")
         return self
@@ -70,6 +71,8 @@ def patch_me(
         user.color = body.color
     if "normalize_volume" in fields and body.normalize_volume is not None:
         user.normalize_volume = body.normalize_volume
+    if "crossfade_s" in fields and body.crossfade_s is not None:
+        user.crossfade_s = body.crossfade_s
     db.commit()
     publish_changed(request, "me", user.id)
     return MeOut.model_validate(user)
