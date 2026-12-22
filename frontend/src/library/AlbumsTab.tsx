@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import { matchesFilter } from "../lib/text";
+import { filterByText } from "../lib/text";
 import type { Album } from "../lib/types";
 import { AlbumCard } from "../albums/AlbumCard";
 import { Spinner } from "../ui/Spinner";
@@ -41,9 +41,7 @@ export function AlbumsTab() {
   });
 
   const albums = useMemo(() => {
-    const filtered = (query.data ?? []).filter((album) =>
-      matchesFilter(filter, album.title, album.artist.name),
-    );
+    const filtered = filterByText(query.data ?? [], filter, (album) => [album.title, album.artist.name]);
     const sorted = [...filtered];
     if (sort === "title") {
       sorted.sort((a, b) => a.title.localeCompare(b.title));

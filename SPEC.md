@@ -644,7 +644,7 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
 | Area | Content |
 |---|---|
 | **Home** | The loaded track to go on with (wide windows) or shortcuts to Liked songs and 5 playlists (phones); "Haven't heard in a while" (see below), recently added (ready tracks of all users, 20), recently played (distinct tracks, last 6 of 20) |
-| **Search** | One field for everything (`/search?q=`; on other pages typing opens the search). Library first (debounced 200 ms): tracks (FTS5: title, artist, album), artists, albums and playlists the user can see; below it YouTube Music (300 ms later, §3.9): songs with a download button, artists, albums. Filter: all, tracks, albums, artists, playlists. **Links** (YouTube, Spotify playlist) show their preview and can be imported right there; a YouTube Music artist or album link opens its page. Empty field: the last 8 searches of this browser |
+| **Search** | One field for everything (`/search?q=`; on other pages typing opens the search). Library first (debounced 200 ms): tracks (FTS5: title, artist, album), artists, albums and playlists the user can see, also with typos (§6.6); below it YouTube Music (300 ms later, §3.9): songs with a download button, artists, albums. Filter: all, tracks, albums, artists, playlists. **Links** (YouTube, Spotify playlist) show their preview and can be imported right there; a YouTube Music artist or album link opens its page. Empty field: the last 8 searches of this browser |
 | **YouTube Music album** (`/ytmusic/albums/:id`) | Cover, artists, year, track list with a download button per song, "Download album"; tracks in the library are marked |
 | **YouTube Music artist** (`/ytmusic/artists/:id`) | All albums, EPs and singles with checkboxes (preselected), "Download selection" |
 | **Library** | Tabs: Playlists (with Liked songs first and a filter "On this device") · Tracks · Albums · Artists; "New" (playlist, links, own files, Spotify CSV); Liked songs (`/library/liked`) looks like a playlist; sortable and filterable (text filter on the loaded list; Tracks: server-side sort, "Added by me" filter, status filter) |
@@ -697,6 +697,23 @@ The design system for all apps is [docs/design.md](docs/design.md): colors, type
 - **Brightness:** `system` (default), `dark` or `light`.
 - Both belong to the account and change live on all devices. The browser remembers the last look for the first paint.
 
+### 6.6 Typos in the search
+
+The library search and the text filters of the library find entries despite typos. The rules are in `fuzzy.py` and
+`frontend/src/lib/fuzzy.ts`; both run the cases of `shared/search-cases.json`.
+
+- **Exact hits first** (FTS, parts of names). The search fills up with similar hits; `GET /api/tracks` and the filters
+  use them only when nothing matches exactly. Next to exact hits only words from 6 letters may have a typo, and only one.
+- **Word by word:** every searched word has to be in title, artist or album, in any order. From three words on one may
+  be missing. Filler words (`the`, `and`, `feat`, `official`, …) may always be missing.
+- **Typos per word:** none up to 2 letters and in numbers, one up to 6, one and a half up to 9, two from 10. A wrong,
+  missing, additional or swapped letter is one typo; a doubled letter and letters that sound alike (c/k, i/y, d/t, …)
+  are half a typo. From 5 letters on this also works while the word is not complete.
+- **Spaces and signs:** `daftpunk`, `straßen bande`, `dont` and `acdc` find their spelling with or without spaces and
+  signs. Parts of words count from 4 letters (`bande` finds "Strassenbande").
+- The closest hits come first; hits much further away than the best one are left out.
+- Albums are also found with the name of their artist, but the name alone does not list all albums.
+
 ---
 
 ## 7. Technology
@@ -727,7 +744,8 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `ratelimit.py`, `middleware.py` | Login rate limit, Origin check |
 | `youtube_url.py` | Parse/normalize YouTube links |
 | `metadata.py` | Metadata heuristic |
-| `catalog.py` | Name normalization, artist/album get-or-create, FTS index, cleanup of empty artists/albums |
+| `fuzzy.py` | Name normalization and typo-tolerant matching for the search (§6.6), pure functions |
+| `catalog.py` | Artist/album get-or-create, FTS index, cleanup of empty artists/albums |
 | `media.py` | ffmpeg/ffprobe wrappers (remux/transcode, probe, loudness, cover) |
 | `downloader.py` | `Downloader` protocol, `YtDlpDownloader`, `DownloadError` with error code |
 | `importer.py` | Preview, job creation, preview cache |
@@ -1297,7 +1315,7 @@ Progress updates of an item are sent at most once per second per item.
 
 | Method & path | Access | Body / query | Response |
 |---|---|---|---|
-| GET `/api/tracks` | auth | `query`, `sort=added_at\|title\|artist\|album\|duration` (default `added_at`), `order=asc\|desc` (default `desc` for added_at, else `asc`), `artist_id`, `album_id`, `added_by=me`, `status=all\|ready` (default all), `limit` (1–200, default 50), `cursor`, `ids` (comma-separated, max 1000) | `{items: [Track], next_cursor: str\|null}`; `query` uses FTS (prefix match per word); with `ids` all other parameters are ignored and the existing tracks are returned in the given order without paging |
+| GET `/api/tracks` | auth | `query`, `sort=added_at\|title\|artist\|album\|duration` (default `added_at`), `order=asc\|desc` (default `desc` for added_at, else `asc`), `artist_id`, `album_id`, `added_by=me`, `status=all\|ready` (default all), `limit` (1–200, default 50), `cursor`, `ids` (comma-separated, max 1000) | `{items: [Track], next_cursor: str\|null}`; `query` uses FTS (prefix match per word), without a hit typos are allowed (§6.6); with `ids` all other parameters are ignored and the existing tracks are returned in the given order without paging |
 | GET `/api/tracks/{id}` | auth | | `Track`; 404 `track_not_found` |
 | PATCH `/api/tracks/{id}` | auth | `{title?, artist?, album?: str\|null, year?: int\|null}` | `Track`; empty title/artist → 422 |
 | DELETE `/api/tracks/{id}` | importer or admin | | 204; 403 `forbidden`; 409 `track_busy` while `downloading`/`processing` |

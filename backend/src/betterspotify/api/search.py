@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from betterspotify import catalog
 from betterspotify.db import get_db
+from betterspotify.fuzzy import FuzzyQuery, closest
 from betterspotify.models import Album, Artist, Playlist, Track, User
 from betterspotify.playlists import PlaylistOut, playlist_outs
 from betterspotify.schemas import (
@@ -48,10 +49,6 @@ def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _fuzzy_enabled(normalized: str) -> bool:
-    return len(normalized.replace(" ", "")) >= 3
-
-
 def _track_options() -> tuple[Any, ...]:
     return (
         selectinload(Track.artist),
@@ -60,10 +57,10 @@ def _track_options() -> tuple[Any, ...]:
     )
 
 
-def _search_tracks(db: Session, query: str, normalized: str, limit: int, user: User) -> list[TrackOut]:
+def _search_tracks(db: Session, query: str, limit: int, user: User) -> list[TrackOut]:
     ids = catalog.search_track_ids(db, query, limit)
-    if len(ids) < limit and _fuzzy_enabled(normalized):
-        ids += catalog.search_track_ids_fuzzy(db, query, limit - len(ids), exclude=ids)
+    if len(ids) < limit:
+        ids += catalog.search_track_ids_fuzzy(db, query, limit - len(ids), exclude=ids, careful=bool(ids))
     if not ids:
         return []
     tracks = list(db.scalars(select(Track).where(Track.id.in_(ids)).options(*_track_options())))
@@ -72,7 +69,7 @@ def _search_tracks(db: Session, query: str, normalized: str, limit: int, user: U
     return track_outs(db, tracks, user)
 
 
-def _search_artists(db: Session, normalized: str, limit: int) -> list[ArtistOut]:
+def _search_artists(db: Session, query: str, normalized: str, limit: int) -> list[ArtistOut]:
     counts = (
         select(Track.artist_id, func.count(Track.id).label("track_count"))
         .group_by(Track.artist_id)
@@ -90,22 +87,20 @@ def _search_artists(db: Session, normalized: str, limit: int) -> list[ArtistOut]
         .limit(limit)
     )
     artists = list(db.scalars(statement))
-    if len(artists) < limit and _fuzzy_enabled(normalized):
-        threshold = catalog.fuzzy_threshold(normalized)
+    if len(artists) < limit:
+        fuzzy = FuzzyQuery(query, careful=bool(artists))
         found = {artist.id for artist in artists}
         scored: list[tuple[int, Artist]] = []
         for artist in db.scalars(select(Artist).join(counts, Artist.id == counts.c.artist_id)):
-            if artist.id in found:
-                continue
-            distance = catalog.levenshtein(normalized, artist.name_normalized)
-            if distance <= threshold:
-                scored.append((distance, artist))
-        scored.sort(key=lambda pair: (pair[0], pair[1].name.casefold(), pair[1].id))
-        artists.extend(artist for _, artist in scored[: limit - len(artists)])
+            score = fuzzy.score(artist.name) if artist.id not in found else None
+            if score is not None:
+                scored.append((score, artist))
+        scored.sort(key=lambda pair: (pair[1].name.casefold(), pair[1].id))
+        artists += closest(scored, limit - len(artists))
     return artist_outs(db, artists)
 
 
-def _search_albums(db: Session, normalized: str, limit: int) -> list[AlbumOut]:
+def _search_albums(db: Session, query: str, normalized: str, limit: int) -> list[AlbumOut]:
     counts = (
         select(Track.album_id, func.count(Track.id).label("track_count")).group_by(Track.album_id).subquery()
     )
@@ -121,22 +116,26 @@ def _search_albums(db: Session, normalized: str, limit: int) -> list[AlbumOut]:
         .limit(limit)
     )
     albums = list(db.scalars(statement))
-    if len(albums) < limit and _fuzzy_enabled(normalized):
-        threshold = catalog.fuzzy_threshold(normalized)
+    if len(albums) < limit:
+        fuzzy = FuzzyQuery(query, careful=bool(albums))
         found = {album.id for album in albums}
         scored: list[tuple[int, Album]] = []
-        for album in db.scalars(select(Album).join(counts, Album.id == counts.c.album_id)):
-            if album.id in found:
+        candidates = (
+            select(Album).join(counts, Album.id == counts.c.album_id).options(selectinload(Album.artist))
+        )
+        for album in db.scalars(candidates):
+            # The artist's name helps to find an album, but alone it does not list all albums.
+            if album.id in found or not fuzzy.touches(album.title):
                 continue
-            distance = catalog.levenshtein(normalized, album.title_normalized)
-            if distance <= threshold:
-                scored.append((distance, album))
-        scored.sort(key=lambda pair: (pair[0], pair[1].title.casefold(), pair[1].id))
-        albums.extend(album for _, album in scored[: limit - len(albums)])
+            score = fuzzy.score(album.title, album.artist.name)
+            if score is not None:
+                scored.append((score, album))
+        scored.sort(key=lambda pair: (pair[1].title.casefold(), pair[1].id))
+        albums += closest(scored, limit - len(albums))
     return album_outs(db, albums)
 
 
-def _search_playlists(db: Session, query: str, normalized: str, limit: int, user: User) -> list[PlaylistOut]:
+def _search_playlists(db: Session, query: str, limit: int, user: User) -> list[PlaylistOut]:
     pattern = f"%{_escape_like(query.lower())}%"
     visible = or_(Playlist.owner_id == user.id, Playlist.visibility.in_(("shared", "collaborative")))
     statement = (
@@ -146,19 +145,16 @@ def _search_playlists(db: Session, query: str, normalized: str, limit: int, user
         .limit(limit)
     )
     playlists = list(db.scalars(statement))
-    if len(playlists) < limit and _fuzzy_enabled(normalized):
-        threshold = catalog.fuzzy_threshold(normalized)
+    if len(playlists) < limit:
+        fuzzy = FuzzyQuery(query, careful=bool(playlists))
         found = {playlist.id for playlist in playlists}
         scored: list[tuple[int, Playlist]] = []
         for playlist in db.scalars(select(Playlist).where(visible)):
-            if playlist.id in found:
-                continue
-            distance = catalog.levenshtein(normalized, catalog.normalize_name(playlist.name))
-            if distance <= threshold:
-                scored.append((distance, playlist))
+            score = fuzzy.score(playlist.name) if playlist.id not in found else None
+            if score is not None:
+                scored.append((score, playlist))
         scored.sort(key=lambda pair: (pair[1].updated_at, pair[1].id), reverse=True)
-        scored.sort(key=lambda pair: pair[0])
-        playlists.extend(playlist for _, playlist in scored[: limit - len(playlists)])
+        playlists += closest(scored, limit - len(playlists))
     return playlist_outs(db, playlists, user)
 
 
@@ -187,8 +183,8 @@ def search(
     normalized = catalog.normalize_name(query)
     return SearchOut(
         youtube=None,
-        tracks=_search_tracks(db, query, normalized, limit, user),
-        artists=_search_artists(db, normalized, limit) if normalized else [],
-        albums=_search_albums(db, normalized, limit) if normalized else [],
-        playlists=_search_playlists(db, query, normalized, limit, user),
+        tracks=_search_tracks(db, query, limit, user),
+        artists=_search_artists(db, query, normalized, limit) if normalized else [],
+        albums=_search_albums(db, query, normalized, limit) if normalized else [],
+        playlists=_search_playlists(db, query, limit, user),
     )

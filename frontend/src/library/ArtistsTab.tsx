@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import { matchesFilter } from "../lib/text";
+import { filterByText } from "../lib/text";
 import type { Artist } from "../lib/types";
 import { Spinner } from "../ui/Spinner";
 import { ListTools } from "./ListTools";
@@ -41,7 +41,7 @@ export function ArtistsTab() {
   });
 
   const artists = useMemo(() => {
-    const filtered = (query.data ?? []).filter((artist) => matchesFilter(filter, artist.name));
+    const filtered = filterByText(query.data ?? [], filter, (artist) => [artist.name]);
     const sorted = [...filtered];
     if (sort === "name") {
       sorted.sort((a, b) => a.name.localeCompare(b.name));
