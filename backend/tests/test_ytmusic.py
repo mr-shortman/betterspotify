@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from betterspotify.ytmusic import WebYtMusicClient, YtMusicError
+from betterspotify.ytmusic import BULK_RESERVE, REQUEST_BURST, WebYtMusicClient, YtmRelease, YtMusicError
 
 ARTIST_ID = "UCRr1xG_2WIDs18a6cIiCxeA"
 ALBUM_ID = "MPREb_K8qWMWVqXGi"
@@ -283,7 +283,7 @@ def test_temporary_errors_are_retried() -> None:
     assert len(api.requests) == 3
 
 
-@pytest.mark.parametrize(("reply", "attempts"), [(500, 3), (429, 3), (403, 1), ({"unexpected": True}, 1)])
+@pytest.mark.parametrize(("reply", "attempts"), [(500, 3), (403, 1), ({"unexpected": True}, 1)])
 def test_lasting_errors_make_it_unavailable(reply: Reply, attempts: int) -> None:
     api = FakeApi(lambda endpoint, body: reply)
     with pytest.raises(YtMusicError) as exc_info:
@@ -302,3 +302,111 @@ def test_results_are_cached_for_ten_minutes() -> None:
     now = 601.0
     client.search_songs("Daft Punk")
     assert len(api.requests) == 2
+
+
+class FakeTime:
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.slept = 0.0
+
+    def clock(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        self.slept += seconds
+
+
+def error_code(call: Callable[[], object]) -> str:
+    with pytest.raises(YtMusicError) as exc_info:
+        call()
+    return exc_info.value.code
+
+
+def test_a_block_pauses_all_requests_without_a_retry() -> None:
+    fake_time = FakeTime()
+    reply: Reply = search_page()
+    api = FakeApi(lambda endpoint, body: reply)
+    client = WebYtMusicClient(fetch=api, clock=fake_time.clock, sleep=fake_time.sleep)
+    client.search_songs("cached")
+    reply = 429
+    assert error_code(lambda: client.search_songs("a")) == "ytmusic_rate_limited"
+    assert len(api.requests) == 2
+    assert error_code(lambda: client.album(ALBUM_ID)) == "ytmusic_rate_limited"
+    assert client.search_songs("cached") == ()
+    assert len(api.requests) == 2
+
+    # Still blocked after the pause: the next one is twice as long.
+    fake_time.now += 301
+    assert error_code(lambda: client.search_songs("a")) == "ytmusic_rate_limited"
+    assert len(api.requests) == 3
+    fake_time.now += 301
+    assert error_code(lambda: client.search_songs("a")) == "ytmusic_rate_limited"
+    assert len(api.requests) == 3
+
+    # A success starts over with the short pause.
+    fake_time.now += 300
+    reply = search_page()
+    assert client.search_songs("a") == ()
+    reply = 429
+    assert error_code(lambda: client.search_songs("b")) == "ytmusic_rate_limited"
+    fake_time.now += 301
+    reply = search_page()
+    assert client.search_songs("b") == ()
+
+
+def test_parallel_blocked_requests_count_once() -> None:
+    fake_time = FakeTime()
+    reply: Reply = 429
+    client = WebYtMusicClient(
+        fetch=FakeApi(lambda endpoint, body: reply), clock=fake_time.clock, sleep=fake_time.sleep
+    )
+    assert error_code(lambda: client.search("a")) == "ytmusic_rate_limited"
+    fake_time.now += 301
+    reply = search_page()
+    assert client.search("a").songs == ()
+
+
+@pytest.mark.parametrize("status", [200, 403, 503])
+def test_the_unusual_traffic_page_is_a_block(status: int) -> None:
+    calls: list[str] = []
+
+    def fetch(method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, bytes]:
+        calls.append(url)
+        return status, b"<html>Our systems have detected unusual traffic from your network</html>"
+
+    client = WebYtMusicClient(fetch=fetch, clock=lambda: 0.0, sleep=lambda seconds: None)
+    assert error_code(lambda: client.search_songs("x")) == "ytmusic_rate_limited"
+    assert len(calls) == 1
+
+
+def test_requests_above_the_burst_wait() -> None:
+    fake_time = FakeTime()
+    api = FakeApi(lambda endpoint, body: search_page())
+    client = WebYtMusicClient(fetch=api, clock=fake_time.clock, sleep=fake_time.sleep)
+    for n in range(REQUEST_BURST):
+        client.search_songs(f"song {n}")
+    assert fake_time.slept == 0
+    for n in range(8):
+        client.search_songs(f"more {n}")
+    assert fake_time.slept == pytest.approx(2.0)
+
+
+def test_bulk_requests_leave_room_for_searches() -> None:
+    fake_time = FakeTime()
+    api = FakeApi(lambda endpoint, body: search_page() if endpoint == "search" else playlist_page([]))
+    client = WebYtMusicClient(fetch=api, clock=fake_time.clock, sleep=fake_time.sleep)
+
+    def load(n: int) -> None:
+        release = YtmRelease(ALBUM_ID, f"OLAK5uy_{n}", "Album", ("Artist",), "album", None, None)
+        client.release_tracks(release)
+
+    for n in range(REQUEST_BURST - BULK_RESERVE):
+        load(n)
+    assert fake_time.slept == 0
+    load(999)
+    slept = fake_time.slept
+    assert slept > 0
+    for n in range(BULK_RESERVE):
+        client.search_songs(f"song {n}")
+    assert fake_time.slept == slept

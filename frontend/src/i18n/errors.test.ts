@@ -59,6 +59,9 @@ describe("errorMessage", () => {
 
   it("translates the YouTube Music error codes", () => {
     expect(errorMessage("ytmusic_unavailable", "en")).toBe("YouTube Music could not be reached. Try again later.");
+    expect(errorMessage("ytmusic_rate_limited", "en")).toBe(
+      "YouTube Music is limiting requests right now. Try again in a few minutes.",
+    );
     expect(errorMessage("ytmusic_not_found", "de")).toBe(
       "YouTube Music kennt dieses Album oder diesen Künstler nicht.",
     );

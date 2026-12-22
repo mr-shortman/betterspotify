@@ -360,6 +360,10 @@ def test_search_maps_errors_to_a_download_code(tmp_path: Path) -> None:
         _music_downloader(tmp_path, music).search("Song")
     assert exc_info.value.code == "network_error"
     assert exc_info.value.detail == "HTTP 503"
+    music.error = YtMusicError("ytmusic_rate_limited", "HTTP 429")
+    with pytest.raises(DownloadError) as blocked:
+        _music_downloader(tmp_path, music).search("Song")
+    assert blocked.value.code == "ytmusic_rate_limited"
 
 
 def test_search_uses_the_search_pacer(tmp_path: Path) -> None:

@@ -171,6 +171,9 @@ def test_errors_have_their_codes(admin_client: TestClient) -> None:
     for path in ("search?q=x", f"albums/{album_id(1)}", f"artists/{ARTIST_ID}"):
         response = admin_client.get(f"/api/ytmusic/{path}")
         assert (response.status_code, response.json()["error"]["code"]) == (502, "ytmusic_unavailable")
+    fake.error = YtMusicError("ytmusic_rate_limited", "HTTP 429")
+    response = admin_client.get("/api/ytmusic/search?q=x")
+    assert (response.status_code, response.json()["error"]["code"]) == (503, "ytmusic_rate_limited")
 
 
 def test_album_import_creates_tracks_without_a_playlist(admin_client: TestClient) -> None:

@@ -20,6 +20,9 @@ from betterspotify.spotify_import import (
 
 logger = logging.getLogger(__name__)
 
+# How often a search is tried again while YouTube Music is paused (SPEC §3.9).
+RATE_LIMITED_RETRY_S = 60.0
+
 
 class SpotifyMatcher:
     """Searches pending tracks one at a time, oldest import first (SPEC §3.6).
@@ -50,19 +53,21 @@ class SpotifyMatcher:
             self._wakeup.clear()
             track_id = await asyncio.to_thread(self.next_pending)
             if track_id is not None:
-                await asyncio.to_thread(self.search_one, track_id)
+                if not await asyncio.to_thread(self.search_one, track_id):
+                    await asyncio.sleep(RATE_LIMITED_RETRY_S)
                 continue
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wakeup.wait(), self._poll_interval)
 
     async def run_until_idle(self) -> None:
-        """Search until no track is pending (tests)."""
+        """Search until no track is pending or YouTube Music is paused (tests)."""
         self._loop = asyncio.get_running_loop()
         while True:
             track_id = await asyncio.to_thread(self.next_pending)
             if track_id is None:
                 return
-            await asyncio.to_thread(self.search_one, track_id)
+            if not await asyncio.to_thread(self.search_one, track_id):
+                return
 
     def wake(self) -> None:
         """Thread-safe and never raises: hand the wakeup to the loop; a no-op before `run` bound one
@@ -86,18 +91,22 @@ class SpotifyMatcher:
                 .limit(1)
             )
 
-    def search_one(self, track_id: int) -> None:
+    def search_one(self, track_id: int) -> bool:
         """Search one pending track, refresh the import and publish both server events. Unexpected
-        errors mark the track `failed` with `unknown_error` so the loop never retries it forever."""
+        errors mark the track `failed` with `unknown_error` so the loop never retries it forever.
+        False: YouTube Music is paused and the track stays pending."""
         with self._sessionmaker() as db:
             row = db.get(SpotifyImportTrack, track_id)
             if row is None or row.search_status != "pending":
-                return
+                return True
             imp = db.get(SpotifyImport, row.import_id)
             if imp is None:
-                return
+                return True
             try:
                 search_candidates(db, self._get_downloader(), row, query=None)
+                if row.error_code == "ytmusic_rate_limited":
+                    db.rollback()
+                    return False
                 refresh_spotify_import(imp)
                 db.commit()
             except Exception:
@@ -105,12 +114,13 @@ class SpotifyMatcher:
                 db.rollback()
                 row = db.get(SpotifyImportTrack, track_id)
                 if row is None:
-                    return
+                    return True
                 imp = db.get(SpotifyImport, row.import_id)
                 if imp is None:
-                    return
+                    return True
                 row.search_status = "failed"
                 row.error_code = "unknown_error"
                 refresh_spotify_import(imp)
                 db.commit()
             publish_spotify_events(self._events, db, imp, row)
+            return True

@@ -78,6 +78,7 @@ export const errorMessages = defineMessages({
     stream_gone: "The live connection was interrupted.",
     invalid_bridge_token: "The token of the bridge is not valid.",
     ytmusic_unavailable: "YouTube Music could not be reached. Try again later.",
+    ytmusic_rate_limited: "YouTube Music is limiting requests right now. Try again in a few minutes.",
     ytmusic_not_found: "YouTube Music does not know this album or artist.",
   },
   de: {
@@ -155,6 +156,7 @@ export const errorMessages = defineMessages({
     stream_gone: "Die Live-Verbindung wurde unterbrochen.",
     invalid_bridge_token: "Das Token der Bridge ist ungültig.",
     ytmusic_unavailable: "YouTube Music ist nicht erreichbar. Versuch es später noch einmal.",
+    ytmusic_rate_limited: "YouTube Music begrenzt gerade die Anfragen. Versuch es in ein paar Minuten noch einmal.",
     ytmusic_not_found: "YouTube Music kennt dieses Album oder diesen Künstler nicht.",
   },
 });
