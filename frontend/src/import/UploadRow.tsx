@@ -10,7 +10,7 @@ import { IconButton } from "../ui/Button";
 import { Chips } from "../ui/Chips";
 import { useDeleteUpload, useEditUpload } from "./useUploads";
 
-export type Decision = "replace" | "skip";
+export type Decision = "replace" | "keep" | "skip";
 
 const messages = defineMessages({
   en: {
@@ -20,6 +20,7 @@ const messages = defineMessages({
     ownFile: "own file",
     decision: "What to do with {title}",
     replace: "Overwrite",
+    keep: "Keep as my private version",
     skip: "Skip",
   },
   de: {
@@ -29,6 +30,7 @@ const messages = defineMessages({
     ownFile: "eigene Datei",
     decision: "Was soll mit {title} passieren",
     replace: "Überschreiben",
+    keep: "Als private Version behalten",
     skip: "Überspringen",
   },
 });
@@ -39,11 +41,13 @@ function describe(song: { title: string; artist: string; album: string | null; d
 
 interface UploadRowProps {
   upload: Upload;
+  /** What else than skipping is possible with a song that is already there. */
+  take?: "replace" | "keep";
   decision: Decision | null;
   onDecide: (decision: Decision) => void;
 }
 
-export function UploadRow({ upload, decision, onDecide }: UploadRowProps) {
+export function UploadRow({ upload, take = "replace", decision, onDecide }: UploadRowProps) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const [editOpen, setEditOpen] = useState(false);
@@ -85,7 +89,7 @@ export function UploadRow({ upload, decision, onDecide }: UploadRowProps) {
             value={decision ?? ""}
             onChange={(value) => value !== "" && onDecide(value)}
             options={[
-              { value: "replace", label: t("replace") },
+              { value: take, label: t(take) },
               { value: "skip", label: t("skip") },
             ]}
           />

@@ -9,11 +9,13 @@ The code is the specification. What it cannot tell you is in:
   matching section before you change playback, sync, imports or an app.
 - [docs/design.md](docs/design.md): look and interaction rules. Read it before you change UI.
 - [README.md](README.md): setup, configuration, deployment. [android/README.md](android/README.md): Android builds.
+  [docs/ios-app.md](docs/ios-app.md): the iOS app.
 
 ## Checks
 
 `scripts/check.sh [backend|frontend|bridge|desktop|android]` runs format check, lint, types, tests and build; without an
 argument all parts. The parts you touched must be green before you are done. Never run `pytest -m network`: it hits YouTube.
+After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.py`; the app itself is built only on GitHub.
 
 ## Conventions
 
@@ -22,6 +24,7 @@ argument all parts. The parts you touched must be green before you are done. Nev
 - Never edit a merged Alembic migration, add a new one. `data/` and `.env` are real user data.
 - Colors only through the roles of `index.css` (`bg-surface`, `text-accent`, …): the whole app changes its hue with the cover.
 - Dialogs, menus and buttons come from `frontend/src/ui/`; no `alert`, `confirm` or `prompt`.
+- Tracks can be private: every query for a user goes through `visibility.py`, every track event through `events.track_event`.
 - Every endpoint that changes something others can see calls `publish_changed` (or publishes `track`, `job`, …) after the commit.
 - TanStack Query keys start with the resource name, because server events invalidate by prefix (`events/topics.ts`).
 - Only `player/session.ts` talks to `/api/player`, only `events/stream.ts` opens an `EventSource`. Whatever makes sound or counts
@@ -33,10 +36,10 @@ argument all parts. The parts you touched must be green before you are done. Nev
 |---|---|
 | Output models of the API | `frontend/src/lib/types.ts` |
 | Error codes | `frontend/src/i18n/errors.ts` |
-| Queue rules: `player/store.ts`, `queue_rules.py`, `QueueRules.kt` | `shared/queue-cases.json` |
+| Queue rules: `player/store.ts`, `queue_rules.py`, `QueueRules.kt`, `QueueRules.swift` | `shared/queue-cases.json` |
 | Typo rules: `fuzzy.py`, `frontend/src/lib/fuzzy.ts` | `shared/search-cases.json` |
 | Messages page ↔ Android app: `native/app.ts`, `web/Protocol.kt` | `shared/app-messages.json` |
-| `player/session.ts` | `BackgroundSession.kt` (same job while the Android page sleeps), and the other way round |
+| `player/session.ts` | `BackgroundSession.kt` (same job while the Android page sleeps) and `PlayerSync.swift`, and the other way round |
 | Crossfade: `player/crossfade.ts` | `Crossfade.kt` |
 | `desktop/src/preload.cts` | `frontend/src/desktop/shell.ts` (only extend: shell and server are updated separately) |
 | Topics: `events.TOPICS` | `frontend/src/events/topics.ts` |

@@ -12,6 +12,7 @@ from betterspotify.events import publish_changed
 from betterspotify.models import Album, AlbumFavorite, Artist, Track, User, utcnow
 from betterspotify.schemas import AlbumDetailOut, AlbumOut, album_outs, track_outs
 from betterspotify.security import current_user
+from betterspotify.visibility import visible_to
 
 router = APIRouter(prefix="/api/albums", tags=["albums"])
 
@@ -26,7 +27,7 @@ def list_albums(
 ) -> list[AlbumOut]:
     counts = (
         select(Track.album_id, func.count(Track.id).label("track_count"))
-        .where(Track.album_id.is_not(None))
+        .where(Track.album_id.is_not(None), visible_to(user.id))
         .group_by(Track.album_id)
         .subquery()
     )
@@ -58,7 +59,7 @@ def get_album(
     tracks = list(
         db.scalars(
             select(Track)
-            .where(Track.album_id == album.id)
+            .where(Track.album_id == album.id, visible_to(user.id))
             .order_by(nulls_last(Track.track_number.asc()), Track.added_at.asc(), Track.id.asc())
             .options(
                 selectinload(Track.artist),
@@ -67,16 +68,13 @@ def get_album(
             )
         )
     )
-    duration = db.scalar(
-        select(func.coalesce(func.sum(Track.duration_s), 0)).where(
-            Track.album_id == album.id, Track.status == "ready"
-        )
-    )
+    if not tracks:
+        raise AppError(404, "album_not_found", "Album not found")
     album_out: AlbumOut = album_outs(db, [album], user)[0]
     return AlbumDetailOut(
         **album_out.model_dump(),
         tracks=track_outs(db, tracks, user),
-        duration_s=int(duration or 0),
+        duration_s=sum(track.duration_s or 0 for track in tracks if track.status == "ready"),
     )
 
 
@@ -88,7 +86,8 @@ def add_favorite(
     user: User = Depends(current_user),
 ) -> None:
     """Idempotent."""
-    if db.get(Album, album_id) is None:
+    seen = select(Track.id).where(Track.album_id == album_id, visible_to(user.id))
+    if db.scalar(seen.limit(1)) is None:
         raise AppError(404, "album_not_found", "Album not found")
     if db.get(AlbumFavorite, (user.id, album_id)) is None:
         db.add(AlbumFavorite(user_id=user.id, album_id=album_id, created_at=utcnow()))

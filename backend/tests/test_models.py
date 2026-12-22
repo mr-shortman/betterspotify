@@ -297,6 +297,7 @@ def test_me_out_fields() -> None:
         color="cover",
         normalize_volume=True,
         crossfade_s=5,
+        import_private=False,
     )
     assert me.model_dump(mode="json") == {
         "id": 1,
@@ -308,6 +309,7 @@ def test_me_out_fields() -> None:
         "color": "cover",
         "normalize_volume": True,
         "crossfade_s": 5,
+        "import_private": False,
     }
 
 

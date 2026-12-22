@@ -15,6 +15,7 @@ function track(overrides: Partial<Track> = {}): Track {
     youtube_id: "vid00000001",
     soundcloud_url: null,
     uploaded: false,
+    private: false,
     title: "Song A",
     artist: { id: 3, name: "Artist A" },
     album: { id: 4, title: "Album A" },
@@ -30,6 +31,7 @@ function track(overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -45,6 +47,7 @@ function me(overrides: Partial<Me> = {}): Me {
     color: "cover",
     normalize_volume: true,
     crossfade_s: 0,
+    import_private: false,
     ...overrides,
   };
 }
@@ -106,6 +109,51 @@ describe("TrackMenu", () => {
     ]) {
       expect(screen.getByRole("menuitem", { name })).toBeTruthy();
     }
+  });
+
+  it("makes an own track private and says so when others need it", async () => {
+    const answers = [
+      () => new Response(JSON.stringify({ error: { code: "track_used_by_others", message: "x" } }), { status: 409 }),
+      () => track({ private: true }),
+    ];
+    const bodies: unknown[] = [];
+    mockFetch({
+      "PUT /api/tracks/1/visibility": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return answers.shift()!();
+      },
+    });
+    renderWithProviders(<TrackMenu track={track({ can_make_private: true })} />);
+    const lastToast = () => useToast.getState().messages.at(-1)?.message;
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Make private" }));
+    await waitFor(() => expect(lastToast()).toMatch(/^Others already have this track/));
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Make private" }));
+    await waitFor(() => expect(lastToast()).toBe("Only you see and hear “Song A” now."));
+    expect(bodies).toEqual([{ private: true }, { private: true }]);
+  });
+
+  it("asks before it shares a private track", async () => {
+    const bodies: unknown[] = [];
+    mockFetch({
+      "PUT /api/tracks/1/visibility": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return track();
+      },
+    });
+    renderWithProviders(<TrackMenu track={track({ private: true })} />);
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Share with everyone" }));
+    expect(bodies).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await waitFor(() => expect(bodies).toEqual([{ private: false }]));
+  });
+
+  it("does not offer to hide the tracks of others", () => {
+    renderWithProviders(<TrackMenu track={track()} />);
+    openMenu();
+    expect(screen.queryByRole("menuitem", { name: /private|Share/ })).toBeNull();
   });
 
   it("offers no link for an uploaded file", () => {

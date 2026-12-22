@@ -7,6 +7,7 @@ import { AlbumCard } from "../albums/AlbumCard";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { LinkCards } from "../import/LinkCards";
+import { PrivateSwitch } from "../import/PrivateSwitch";
 import { useLinkImport } from "../import/useLinkImport";
 import { api } from "../lib/api";
 import { looksLikeSpotifyUrl } from "../lib/spotify";
@@ -255,7 +256,10 @@ function Results({ query }: { query: string }) {
 
       {filter !== "playlists" && (
         <section className="space-y-5" aria-label={onlineTitle}>
-          <h2>{onlineTitle}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2>{onlineTitle}</h2>
+            <PrivateSwitch />
+          </div>
           {hasVideos && (
             <Chips
               label={t("source")}

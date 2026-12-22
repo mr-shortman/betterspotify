@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from betterspotify import catalog
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
 from betterspotify.events import EventBus, publish_changed
@@ -83,7 +84,8 @@ def delete_user(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ) -> None:
-    """Delete a user; foreign keys remove their data, imported tracks stay with `added_by` null."""
+    """Delete a user; foreign keys remove their data. Imported tracks stay with `added_by` null, private ones
+    are deleted: nobody else may see them."""
     user = db.get(User, user_id)
     if user is None:
         raise AppError(404, "user_not_found", "User not found")
@@ -91,6 +93,8 @@ def delete_user(
         raise AppError(409, "cannot_delete_self", "Admins cannot delete their own account")
     if user.role == "admin" and _admin_count(db) <= 1:
         raise AppError(409, "last_admin", "The last admin cannot be deleted")
+    private = db.scalars(select(Track).where(Track.private_to == user.id)).all()
+    catalog.delete_tracks(db, request.app.state.settings, private)
     db.delete(user)
     db.commit()
     player: PlayerHub = request.app.state.player

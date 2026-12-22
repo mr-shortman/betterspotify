@@ -7,9 +7,17 @@ why. Names, fields and limits are in the code; when this document and the code d
 
 - **Private use only.** Downloading from YouTube violates its terms of service, so the app must never be reachable publicly. Access is
   Tailscale; no reverse proxy setup is shipped.
-- **One shared library.** Everybody sees every track and may edit its metadata or replace its source. Deleting is for the importer
-  and admins. Playlists, likes, favorite albums, history, queue and settings are per user.
-- **Deleting a user keeps their tracks** (`added_by` becomes null, from then on only admins delete them). There is always at least one
+- **One shared library, plus private tracks.** Everybody sees every shared track and may edit its metadata or replace its source.
+  Deleting is for the importer and admins. Playlists, likes, favorite albums, history, queue and settings are per user.
+- **A private track exists only for its user,** also admins get "not found" (only totals like the used storage include it). Every
+  import has a switch for it; the default is a setting of the user and also counts for the iPhone shortcut.
+- **Private songs may be in shared playlists;** everybody else gets the playlist without them, also in counts and covers.
+- **A private import uses a shared song that is ready** instead of a second copy. It never loads or changes a shared one, because
+  others would notice; an own file is therefore kept next to it instead of overwriting it.
+- **Sharing a private track always works; making a shared one private** only for the own import and only while nobody else has it in
+  likes or playlists. When both sides have the same source, they become one track.
+- **Deleting a user keeps their shared tracks** (`added_by` becomes null, from then on only admins delete them) and deletes the
+  private ones. There is always at least one
   admin, and nobody registers without an invite.
 - **Following a playlist is not copying:** it stays in sync with the owner. In collaborative playlists others add, reorder and remove
   what they added themselves. A track is in a playlist at most once; adding it again is skipped and counted.
@@ -38,7 +46,13 @@ why. Names, fields and limits are in the code; when this document and the code d
   covers, bridges and apps expect it. Replacing a source changes it, so stream URLs carry `?v={youtube_id}` and may be cached forever.
 - **A cut track has an id of its own** (`cuts.py`), made from the id of the whole audio and the times, so every cache and every download on a
   device notices a new cut by itself. The whole audio stays under `source_id`: for other times, for taking the cut back, and for other
-  tracks from the same long video. It is deleted with the last track that needs it (`catalog.files_of`).
+  tracks from the same long video. It is deleted with the last track that needs it (`catalog.own_files`).
+- **The same source can exist once in the shared library and once per user.** A conflict would tell that somebody else has the song.
+  These tracks use the same files, so files are deleted only through `catalog.own_files`. The second import downloads all the
+  same, because being done at once would tell it too.
+- **Remembered Spotify matches come only from shared tracks,** and renaming an artist to one that only others have in private joins
+  both without a word.
+- **A bridge gets private audio only of users who play on it.**
 - **The full-text index is written only by `catalog.reindex_tracks` and `catalog.remove_from_index`.** Every path that creates, edits,
   merges or deletes tracks, artists or albums has to call them.
 
@@ -88,8 +102,8 @@ One session per user, one device that makes the sound, all others control it, li
 - **Volume belongs to the device** and does not move with the music. iOS reports `null`, because a page cannot set it.
 - **After an offline phase** the most recent user action wins. A paused device takes the state of the server, unless it changed something
   and nobody else did.
-- **The queue logic exists three times** (web app, server, Android), because the web app has to work offline and the Android app without its
-  page. The shared cases keep them equal.
+- **The queue logic exists four times** (web app, server, Android, iOS), because the web app and the iOS app have to work offline and the
+  Android app without its page. The shared cases keep them equal.
 - **What the user queues and the context (playlist, album, …) are two parts of one list.** `queued` marks the tracks of the user. They
   play right after the current track, before the context goes on, and stay when another context starts. Shuffle leaves them alone, and
   repeat does not play them again. It is one list in playing order so that apps that only know "next" (Android, speakers) play it

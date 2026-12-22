@@ -7,17 +7,12 @@ from dataclasses import dataclass, replace
 
 from sqlalchemy.orm import Session
 
-from betterspotify.catalog import (
-    get_or_create_album,
-    get_or_create_artist,
-    normalize_name,
-    reindex_tracks,
-    tracks_by_source,
-)
+from betterspotify.catalog import get_or_create_album, get_or_create_artist, normalize_name, reindex_tracks
 from betterspotify.errors import AppError
 from betterspotify.importer import refresh_job
 from betterspotify.matching import comparable_title
 from betterspotify.models import ImportJob, ImportJobItem, Track, User, utcnow
+from betterspotify.visibility import usable_tracks
 from betterspotify.ytmusic import (
     YtmAlbum,
     YtmArtist,
@@ -126,30 +121,31 @@ def plan_tracks(albums: Iterable[YtmAlbum]) -> list[PlannedTrack]:
     return planned
 
 
-def import_album(db: Session, user: User, album: YtmAlbum) -> tuple[ImportJob, list[Track]]:
+def import_album(db: Session, user: User, album: YtmAlbum, private: bool) -> tuple[ImportJob, list[Track]]:
     release = album.release
     title = f"{release.artists[0]} - {release.title}" if release.artists else release.title
-    return _create_job(db, user, url=album_url(release.browse_id), title=title, planned=plan_tracks([album]))
+    url = album_url(release.browse_id)
+    return _create_job(db, user, url=url, title=title, planned=plan_tracks([album]), private=private)
 
 
 def import_artist(
-    db: Session, client: YtMusicClient, user: User, artist: YtmArtist, album_ids: Sequence[str]
+    db: Session,
+    client: YtMusicClient,
+    user: User,
+    artist: YtmArtist,
+    album_ids: Sequence[str],
+    private: bool,
 ) -> tuple[ImportJob, list[Track]]:
     wanted = set(album_ids)
     releases = [release for release in artist.releases if release.browse_id in wanted]
     if not releases:
         raise AppError(404, "ytmusic_not_found", "The artist has none of these releases")
     planned = plan_tracks(fetch_releases(client, releases))
-    return _create_job(db, user, url=artist_url(artist.channel_id), title=artist.name, planned=planned)
+    url = artist_url(artist.channel_id)
+    return _create_job(db, user, url=url, title=artist.name, planned=planned, private=private)
 
 
-def _tracks_by_youtube_id(db: Session, planned: Sequence[PlannedTrack]) -> dict[str, Track]:
-    return tracks_by_source(
-        db, [entry.track.youtube_id for entry in planned if entry.track.youtube_id is not None]
-    )
-
-
-def _new_track(db: Session, user: User, entry: PlannedTrack, youtube_id: str) -> Track:
+def _new_track(db: Session, user: User, entry: PlannedTrack, youtube_id: str, private: bool) -> Track:
     """The album belongs to the album's artist, the track to its own first artist (compilations, guests)."""
     release, source = entry.release, entry.track
     names = source.artists or release.artists or (UNKNOWN_ARTIST,)
@@ -168,6 +164,7 @@ def _new_track(db: Session, user: User, entry: PlannedTrack, youtube_id: str) ->
         source_channel=f"{names[0]} - Topic",
         added_by=user.id,
         added_at=utcnow(),
+        private_to=user.id if private else None,
     )
     db.add(track)
     db.flush()
@@ -188,18 +185,25 @@ def _complete_album(db: Session, track: Track, entry: PlannedTrack) -> bool:
 
 
 def _create_job(
-    db: Session, user: User, *, url: str, title: str, planned: Sequence[PlannedTrack]
+    db: Session, user: User, *, url: str, title: str, planned: Sequence[PlannedTrack], private: bool
 ) -> tuple[ImportJob, list[Track]]:
     """One job with an item per track: library tracks are reused, failed ones reset, new ones created as
     `pending`, unavailable ones skipped. Commits; returns the job and the created or reset tracks."""
     if not any(entry.track.youtube_id is not None for entry in planned):
         raise AppError(422, "empty_playlist", "There are no tracks that can be imported")
     job = ImportJob(
-        user_id=user.id, url=url, type="playlist", title=title, status="queued", created_at=utcnow()
+        user_id=user.id,
+        url=url,
+        type="playlist",
+        title=title,
+        status="queued",
+        private=private,
+        created_at=utcnow(),
     )
     db.add(job)
     db.flush()
-    existing = _tracks_by_youtube_id(db, planned)
+    ids = [entry.track.youtube_id for entry in planned if entry.track.youtube_id is not None]
+    existing = usable_tracks(db, user.id, ids, private)
     created_or_reset: list[Track] = []
     changed_ids: list[int] = []
     for position, entry in enumerate(planned):
@@ -208,12 +212,13 @@ def _create_job(
         if youtube_id is None:
             item_status = "skipped"
         elif track is None:
-            track = _new_track(db, user, entry, youtube_id)
+            track = _new_track(db, user, entry, youtube_id, private)
             created_or_reset.append(track)
             changed_ids.append(track.id)
             item_status = "queued"
         else:
-            if _complete_album(db, track, entry):
+            # A private import changes nothing that others see.
+            if (track.private_to is not None or not private) and _complete_album(db, track, entry):
                 changed_ids.append(track.id)
             item_status = "reused"
             if track.status == "failed":

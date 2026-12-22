@@ -17,6 +17,7 @@ const messages = defineMessages({
   en: {
     heading: "Cut song",
     hint: "Only the part between the two times is played, for everyone. The rest stays on the server, so you can change or undo this at any time.",
+    hintPrivate: "Only the part between the two times is played. The rest stays on the server, so you can change or undo this at any time.",
     listen: "Listen",
     pause: "Pause",
     position: "Position",
@@ -31,6 +32,7 @@ const messages = defineMessages({
   de: {
     heading: "Song schneiden",
     hint: "Gespielt wird nur der Teil zwischen den beiden Zeiten, und zwar bei allen. Der Rest bleibt auf dem Server, du kannst das also jederzeit ändern oder rückgängig machen.",
+    hintPrivate: "Gespielt wird nur der Teil zwischen den beiden Zeiten. Der Rest bleibt auf dem Server, du kannst das also jederzeit ändern oder rückgängig machen.",
     listen: "Anhören",
     pause: "Pause",
     position: "Position",
@@ -131,7 +133,7 @@ function OpenCutDialog({ onClose, track }: Omit<CutDialogProps, "open">) {
       }
     >
       <div className="space-y-4">
-        <p className="text-sm text-text-muted">{t("hint")}</p>
+        <p className="text-sm text-text-muted">{t(track.private ? "hintPrivate" : "hint")}</p>
         <audio
           ref={audio}
           src={`${streamUrl(track.id)}?v=${encodeURIComponent(sourceId)}`}

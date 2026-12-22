@@ -5,6 +5,7 @@ import { currentTrack, usePlayer } from "../player/store";
 import { usePlayable } from "../offline/playable";
 import { formatDuration } from "../lib/format";
 import { Cover } from "../tracks/Cover";
+import { PrivateMark } from "../tracks/PrivateMark";
 import { TrackMenu } from "../tracks/TrackMenu";
 
 export function TrackLine({ track, onPlay }: { track: Track; onPlay: () => void }) {
@@ -23,8 +24,11 @@ export function TrackLine({ track, onPlay }: { track: Track; onPlay: () => void 
           >
             {track.title}
           </button>
-          <div className="truncate text-sm text-text-muted">
-            <ArtistLink artist={track.artist} />
+          <div className="flex items-center gap-1.5 text-sm text-text-muted">
+            {track.private && <PrivateMark />}
+            <span className="min-w-0 truncate">
+              <ArtistLink artist={track.artist} />
+            </span>
           </div>
         </div>
         <span className="pr-1 text-sm text-text-muted tabular-nums">{formatDuration(track.duration_s)}</span>

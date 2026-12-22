@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from betterspotify.api.playlists import publish_playlist
@@ -13,7 +13,14 @@ from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.downloader import Downloader
 from betterspotify.errors import AppError
-from betterspotify.events import CLIENT_ID_HEADER, Event, EventBus, publish_changed
+from betterspotify.events import (
+    CLIENT_ID_HEADER,
+    Event,
+    EventBus,
+    publish_changed,
+    track_deleted_event,
+    track_event,
+)
 from betterspotify.importer import (
     ImportRequest,
     JobDetailOut,
@@ -22,6 +29,7 @@ from betterspotify.importer import (
     PreviewOut,
     create_import,
     job_detail_out,
+    job_event,
     job_out,
     preview,
     refresh_job,
@@ -57,21 +65,19 @@ def import_preview(
     db: Session = Depends(get_db),
     downloader: Downloader = Depends(get_downloader),
     cache: PreviewCache = Depends(get_preview_cache),
-    _user: User = Depends(current_user),
+    user: User = Depends(current_user),
 ) -> PreviewOut:
-    return preview(db, downloader, cache, body.url, body.mode)
+    return preview(db, downloader, cache, user, body.url, body.mode)
 
 
 def publish_import(
-    request: Request, job: ImportJob, tracks: list[Track], user: User, playlist: Playlist | None = None
+    request: Request, job: ImportJob, tracks: list[Track], playlist: Playlist | None = None
 ) -> None:
     """`playlist` is the one that was created or got the track."""
     bus: EventBus = request.app.state.events
-    bus.publish(Event(type="job", data=job_out(job).model_dump(mode="json"), user_id=user.id))
+    bus.publish(job_event(job))
     for track in tracks:
-        bus.publish(
-            Event(type="track", data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status})
-        )
+        bus.publish(track_event(track))
     if playlist is not None:
         publish_playlist(request, playlist)
     worker: Worker = request.app.state.worker
@@ -90,7 +96,7 @@ def create_import_job(
     job, tracks = create_import(db, downloader, cache, user, body)
     playlist_id = job.playlist_id or body.playlist_id
     playlist = db.get(Playlist, playlist_id) if playlist_id is not None else None
-    publish_import(request, job, tracks, user, playlist)
+    publish_import(request, job, tracks, playlist)
     return job_detail_out(job)
 
 
@@ -100,10 +106,12 @@ def list_import_jobs(
     user: User = Depends(current_user),
     scope: Literal["mine", "all"] = "mine",
 ) -> list[JobOut]:
-    """`mine` without the archive; `all` is the overview of an admin and has everything."""
+    """`mine` without the archive; `all` is the overview of an admin and has everything but the private jobs
+    of others."""
     if scope == "all" and user.role != "admin":
         raise AppError(403, "forbidden", "Admin access required")
-    statement = select(ImportJob).order_by(ImportJob.id.desc()).limit(100)
+    seen = or_(ImportJob.private.is_(False), ImportJob.user_id == user.id)
+    statement = select(ImportJob).where(seen).order_by(ImportJob.id.desc()).limit(100)
     if scope == "mine":
         statement = (
             select(ImportJob)
@@ -116,13 +124,11 @@ def list_import_jobs(
 def _publish_changes(request: Request, changes: JobChanges) -> None:
     bus: EventBus = request.app.state.events
     player: PlayerHub = request.app.state.player
-    for track_id, youtube_id in changes.deleted_tracks:
-        bus.publish(Event(type="track", data={"id": track_id, "youtube_id": youtube_id, "status": "deleted"}))
+    for track_id, youtube_id, private_to in changes.deleted_tracks:
+        bus.publish(track_deleted_event(track_id, youtube_id, private_to))
         player.track_deleted(track_id)
     for track in changes.tracks:
-        bus.publish(
-            Event(type="track", data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status})
-        )
+        bus.publish(track_event(track))
     for playlist in changes.deleted_playlists:
         publish_playlist(request, playlist)
     for user_id in changes.owners:
@@ -181,7 +187,7 @@ def _get_job(db: Session, job_id: int, user: User) -> ImportJob:
         .where(ImportJob.id == job_id)
         .options(selectinload(ImportJob.items).selectinload(ImportJobItem.track))
     )
-    if job is None or (job.user_id != user.id and user.role != "admin"):
+    if job is None or (job.user_id != user.id and (job.private or user.role != "admin")):
         raise AppError(404, "job_not_found", "Import not found")
     return job
 
@@ -266,11 +272,9 @@ def retry_import_job(
     refresh_job(job)
     db.commit()
     bus: EventBus = request.app.state.events
-    bus.publish(Event(type="job", data=job_out(job).model_dump(mode="json"), user_id=job.user_id))
+    bus.publish(job_event(job))
     for track in reset_tracks:
-        bus.publish(
-            Event(type="track", data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status})
-        )
+        bus.publish(track_event(track))
     worker: Worker = request.app.state.worker
     worker.wake()
     return job_detail_out(job)

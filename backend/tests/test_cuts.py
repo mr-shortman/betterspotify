@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -14,7 +15,8 @@ from betterspotify import media
 from betterspotify.config import Settings
 from betterspotify.cuts import Cut, checked_cut, cut_id
 from betterspotify.errors import AppError
-from betterspotify.models import SpotifyTrackMatch, Track, utcnow
+from betterspotify.models import SpotifyTrackMatch, Track, User, utcnow
+from betterspotify.visibility import existing_track_ids, usable_tracks
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_track, db_session
 
@@ -213,3 +215,54 @@ def test_a_cut_song_counts_as_imported(admin_client: TestClient, settings: Setti
     assert preview["video"]["existing_track_id"] is None
     with db_session(admin_client) as db:
         assert len(db.scalars(select(Track)).all()) == 1
+
+
+def test_private_cuts_share_files_but_not_each_other(
+    admin_client: TestClient, client_factory: Callable[[str], TestClient], settings: Settings
+) -> None:
+    use_video(admin_client)
+    alice = client_factory("alice")
+    shared = import_cut(admin_client, 0, None)
+    cut = {"start_ms": 500, "end_ms": 2000}
+
+    def private_cut(times: dict[str, int]) -> dict[str, Any]:
+        body = {"url": VIDEO_URL, "mode": "video", "private": True, "cut": times}
+        job = alice.post("/api/import", json=body).json()
+        asyncio.run(app_for(admin_client).state.worker.run_until_idle())
+        return cast(dict[str, Any], alice.get(f"/api/tracks/{job['items'][0]['track_id']}").json())
+
+    mine = private_cut(cut)
+    assert (mine["private"], mine["status"], mine["cut"]["start_ms"]) == (True, "ready", 500)
+    for path in ("", "/playlists", f"/stream?v={VIDEO_ID}"):
+        assert admin_client.get(f"/api/tracks/{mine['id']}{path}").status_code == 404
+    assert admin_client.put(f"/api/tracks/{mine['id']}/cut", json=cut).status_code == 404
+
+    # The same cut of the shared track is no conflict: nobody hears that somebody else has it.
+    same = admin_client.put(f"/api/tracks/{shared['id']}/cut", json=cut)
+    assert same.status_code == 200
+    assert same.json()["youtube_id"] == mine["youtube_id"]
+    assert same.json()["has_cover"] is True
+    assert admin_client.get(f"/api/covers/{mine['youtube_id']}?size=120").status_code == 200
+
+    # Files stay as long as one of the two needs them.
+    assert admin_client.delete(f"/api/tracks/{shared['id']}").status_code == 204
+    assert alice.get(f"/api/tracks/{mine['id']}/stream").status_code == 200
+    back = alice.put(f"/api/tracks/{mine['id']}/cut", json={"start_ms": 0, "end_ms": None})
+    assert (back.status_code, back.json()["youtube_id"]) == (200, VIDEO_ID)
+    assert alice.delete(f"/api/tracks/{mine['id']}").status_code == 204
+    assert list(settings.audio_dir.rglob("*.m4a")) == []
+
+
+def test_only_a_ready_cut_counts_for_a_playlist_import(admin_client: TestClient, settings: Settings) -> None:
+    """A failed one would be taken for a track that gets the whole video as its new source."""
+    use_video(admin_client)
+    track = import_cut(admin_client, 500, 2000)
+    with db_session(admin_client) as db:
+        user_id = db.scalar(select(User.id))
+        assert user_id is not None
+        assert usable_tracks(db, user_id, [VIDEO_ID], False)[VIDEO_ID].id == track["id"]
+        assert usable_tracks(db, user_id, [VIDEO_ID], False, cuts=False) == {}
+        db.get_one(Track, track["id"]).status = "failed"
+        db.commit()
+        assert usable_tracks(db, user_id, [VIDEO_ID], False) == {}
+        assert existing_track_ids(db, user_id, [VIDEO_ID]) == {VIDEO_ID: track["id"]}

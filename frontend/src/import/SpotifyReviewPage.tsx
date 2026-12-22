@@ -13,6 +13,7 @@ import { DetailHeader } from "../ui/DetailHeader";
 import { ConfirmDialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
 import { useGrowingCount } from "../ui/useGrowingCount";
+import { PrivateSwitch, usePrivateImport } from "./PrivateSwitch";
 import { ProgressBar } from "./ProgressBar";
 import { SpotifyCandidatePanel } from "./SpotifyCandidatePanel";
 import { SpotifyTrackRow, selectedCandidate } from "./SpotifyTrackRow";
@@ -71,9 +72,9 @@ export function SpotifyReviewPage() {
 
   // CSV files can have thousands of tracks.
   const [shown, listEnd] = useGrowingCount(detailQuery.data?.tracks.length ?? 0);
-
+  const isPrivate = usePrivateImport();
   const confirm = useMutation({
-    mutationFn: () => api.post<JobDetail>(`/api/spotify-imports/${id}/confirm`),
+    mutationFn: () => api.post<JobDetail>(`/api/spotify-imports/${id}/confirm`, { private: isPrivate }),
     onSuccess: (job) => {
       void queryClient.invalidateQueries({ queryKey: ["jobs"] });
       void queryClient.invalidateQueries({ queryKey: ["playlists"] });
@@ -228,6 +229,7 @@ export function SpotifyReviewPage() {
               {errorMessage(confirm.error, locale)}
             </p>
           )}
+          <PrivateSwitch className="shadow-float" />
           <Button
             variant="primary"
             size="lg"

@@ -1,0 +1,62 @@
+# Xcode project, made by XcodeGen: `cd ios && xcodegen generate`. The .xcodeproj itself is not in the repository.
+name: Betterspotify
+options:
+  bundleIdPrefix: app.betterspotify
+  deploymentTarget: {iOS: "26.0"}
+  developmentLanguage: en
+packages:
+  BetterspotifyCore: {path: Core}
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Betterspotify:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: BetterspotifyCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.betterspotify.ios
+        PRODUCT_MODULE_NAME: Betterspotify
+        PRODUCT_NAME: betterspotify
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: betterspotify
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, de]
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UIAppFonts: [InstrumentSans.ttf]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # The server is the user's own and may run in the home network without HTTPS.
+        NSAppTransportSecurity: {NSAllowsArbitraryLoads: true}
+        NSLocalNetworkUsageDescription: Needed when your betterspotify server is in the home network.
+        ITSAppUsesNonExemptEncryption: false
+  BetterspotifyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Betterspotify
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Betterspotify:
+    build:
+      targets: {Betterspotify: all, BetterspotifyUITests: [test]}
+    test:
+      targets: [BetterspotifyUITests]

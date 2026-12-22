@@ -73,6 +73,7 @@ function job(...statuses: JobItemStatus[]): JobDetail {
     cancelled: 0,
     unresolved: 0,
     archived_at: null,
+    private: false,
     playlist_id: null,
     created_at: "2026-01-01T10:00:00Z",
     finished_at: null,

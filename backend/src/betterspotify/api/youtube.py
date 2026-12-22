@@ -4,13 +4,13 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from betterspotify.api.imports import get_downloader
-from betterspotify.catalog import track_ids_by_source
 from betterspotify.db import get_db
 from betterspotify.downloader import Downloader, DownloadError
 from betterspotify.errors import AppError
 from betterspotify.models import User
 from betterspotify.schemas import ApiModel
 from betterspotify.security import current_user
+from betterspotify.visibility import existing_track_ids
 
 router = APIRouter(prefix="/api/youtube", tags=["youtube"])
 
@@ -32,7 +32,7 @@ def search_youtube(
     q: str = Query("", max_length=MAX_QUERY_LENGTH),
     db: Session = Depends(get_db),
     downloader: Downloader = Depends(get_downloader),
-    _user: User = Depends(current_user),
+    user: User = Depends(current_user),
 ) -> list[YoutubeVideoOut]:
     query = " ".join(q.split())
     if not query:
@@ -41,7 +41,7 @@ def search_youtube(
         videos = downloader.search_videos(query, RESULTS)
     except DownloadError as exc:
         raise AppError(502, exc.code, exc.detail) from exc
-    existing = track_ids_by_source(db, [video.youtube_id for video in videos])
+    existing = existing_track_ids(db, user.id, [video.youtube_id for video in videos])
     return [
         YoutubeVideoOut(
             youtube_id=video.youtube_id,

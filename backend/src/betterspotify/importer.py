@@ -12,13 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify.catalog import (
-    get_or_create_album,
-    get_or_create_artist,
-    reindex_tracks,
-    track_ids_by_source,
-    tracks_by_source,
-)
+from betterspotify.catalog import get_or_create_album, get_or_create_artist, reindex_tracks
 from betterspotify.cuts import Cut, checked_cut, cut_id, set_cut
 from betterspotify.downloader import (
     Downloader,
@@ -28,6 +22,7 @@ from betterspotify.downloader import (
     VideoInfo,
 )
 from betterspotify.errors import AppError
+from betterspotify.events import Event
 from betterspotify.metadata import extract_metadata
 from betterspotify.models import (
     ImportJob,
@@ -41,6 +36,7 @@ from betterspotify.models import (
 from betterspotify.playlists import add_tracks, can_add, get_visible_playlist
 from betterspotify.schemas import ApiModel, UserRefOut, UtcDateTime
 from betterspotify.soundcloud import SoundcloudRef, parse_soundcloud_url
+from betterspotify.visibility import existing_track_ids, usable_tracks, visible_to, wants_private
 from betterspotify.youtube_url import UrlError, YoutubeRef, parse_youtube_url, resolve_mode
 
 PLAYLIST_LIMIT = 500
@@ -166,10 +162,15 @@ class PlaylistPreviewResponse(ApiModel):
 PreviewOut = NeedsChoiceOut | VideoPreviewResponse | PlaylistPreviewResponse
 
 
-def _video_preview(db: Session, info: VideoInfo) -> VideoPreviewOut:
+def _video_preview(db: Session, user: User, info: VideoInfo) -> VideoPreviewOut:
     metadata = extract_metadata(info.raw)
     # A cut of the video does not count: whoever opens the link may want another part of it.
-    existing = db.scalar(select(Track.id).where(Track.youtube_id == info.youtube_id))
+    existing = db.scalar(
+        select(Track.id)
+        .where(Track.youtube_id == info.youtube_id, visible_to(user.id))
+        .order_by(Track.private_to.is_(None))
+        .limit(1)
+    )
     return VideoPreviewOut(
         youtube_id=info.youtube_id,
         title=metadata.title,
@@ -184,10 +185,10 @@ def _video_preview(db: Session, info: VideoInfo) -> VideoPreviewOut:
     )
 
 
-def _playlist_preview(db: Session, info: PlaylistInfo) -> PlaylistPreviewOut:
+def _playlist_preview(db: Session, user: User, info: PlaylistInfo) -> PlaylistPreviewOut:
     truncated = len(info.entries) > PLAYLIST_LIMIT
     kept = info.entries[:PLAYLIST_LIMIT]
-    existing = track_ids_by_source(db, [entry.youtube_id for entry in kept])
+    existing = existing_track_ids(db, user.id, [entry.youtube_id for entry in kept])
     entries = [
         PlaylistPreviewEntryOut(
             youtube_id=entry.youtube_id,
@@ -212,6 +213,7 @@ def preview(
     db: Session,
     downloader: Downloader,
     cache: PreviewCache,
+    user: User,
     url: str,
     mode: Literal["video", "playlist"] | None,
 ) -> PreviewOut:
@@ -223,7 +225,7 @@ def preview(
     try:
         if isinstance(ref, SoundcloudRef):
             info = get_soundcloud_info(downloader, cache, ref.url)
-            return VideoPreviewResponse(kind="video", video=_video_preview(db, info))
+            return VideoPreviewResponse(kind="video", video=_video_preview(db, user, info))
         if ref.kind == "needs_choice":
             return NeedsChoiceOut(
                 kind="needs_choice",
@@ -232,9 +234,9 @@ def preview(
             )
         if ref.kind == "video":
             info = get_video_info(downloader, cache, cast(str, ref.video_id))
-            return VideoPreviewResponse(kind="video", video=_video_preview(db, info))
+            return VideoPreviewResponse(kind="video", video=_video_preview(db, user, info))
         playlist = get_playlist_info(downloader, cache, cast(str, ref.playlist_id))
-        return PlaylistPreviewResponse(kind="playlist", playlist=_playlist_preview(db, playlist))
+        return PlaylistPreviewResponse(kind="playlist", playlist=_playlist_preview(db, user, playlist))
     except DownloadError as exc:
         raise AppError(422, exc.code, exc.detail) from exc
 
@@ -269,6 +271,7 @@ class JobOut(ApiModel):
     created_at: UtcDateTime
     finished_at: UtcDateTime | None
     archived_at: UtcDateTime | None
+    private: bool
     user: UserRefOut
 
 
@@ -278,6 +281,11 @@ class JobDetailOut(JobOut):
 
 def job_out(job: ImportJob) -> JobOut:
     return JobOut.model_validate(job)
+
+
+def job_event(job: ImportJob) -> Event:
+    """Admins hear of the jobs of all users, except the private ones."""
+    return Event("job", job_out(job).model_dump(mode="json"), user_id=job.user_id, private=job.private)
 
 
 def job_detail_out(job: ImportJob) -> JobDetailOut:
@@ -290,6 +298,7 @@ class ImportRequest(BaseModel):
     playlist_id: int | None = None
     title: str | None = None
     artist: str | None = None
+    private: bool | None = None  # None: the default of the user
     # Only for a single video: the part of it that becomes the track.
     cut: Cut | None = None
 
@@ -351,7 +360,9 @@ def _override(value: str | None) -> str | None:
     return value.strip() or None
 
 
-def _track_from_playlist_entry(db: Session, user: User, entry: PlaylistEntry, info: PlaylistInfo) -> Track:
+def _track_from_playlist_entry(
+    db: Session, user: User, entry: PlaylistEntry, info: PlaylistInfo, private: bool
+) -> Track:
     """A pending track from a flat playlist entry: flat entries carry no
     YouTube Music fields, so the track gets `needs_metadata = True` and the worker re-derives it
     after the download."""
@@ -373,6 +384,7 @@ def _track_from_playlist_entry(db: Session, user: User, entry: PlaylistEntry, in
         source_channel=entry.raw.get("channel") or entry.raw.get("uploader") or info.channel,
         added_by=user.id,
         added_at=utcnow(),
+        private_to=user.id if private else None,
     )
     db.add(track)
     db.flush()
@@ -406,7 +418,7 @@ def create_import(
     if isinstance(ref, SoundcloudRef):
         return _create_soundcloud_import(db, downloader, cache, user, ref, req, target_playlist)
     if ref.kind == "playlist":
-        return _create_playlist_import(db, downloader, cache, user, ref)
+        return _create_playlist_import(db, downloader, cache, user, ref, wants_private(user, req.private))
     return _create_video_import(db, downloader, cache, user, ref, req, target_playlist)
 
 
@@ -466,7 +478,8 @@ def _create_single_track_import(
     cut = checked_cut(req.cut, info.duration_s * 1000 if info.duration_s is not None else None)
     audio_id = cut_id(info.youtube_id, cut)
     metadata = extract_metadata(info.raw)
-    track = db.scalar(select(Track).where(Track.youtube_id == audio_id))
+    private = wants_private(user, req.private)
+    track = usable_tracks(db, user.id, [audio_id], private, cuts=False).get(audio_id)
     created_or_reset: list[Track] = []
     if track is None:
         title = _override(req.title) or metadata.title
@@ -485,6 +498,7 @@ def _create_single_track_import(
             source_channel=info.channel,
             added_by=user.id,
             added_at=utcnow(),
+            private_to=user.id if private else None,
         )
         set_cut(track, info.youtube_id, cut)
         db.add(track)
@@ -508,6 +522,7 @@ def _create_single_track_import(
         title=track.title,
         status="queued",
         playlist_id=target_playlist.id if target_playlist is not None else None,
+        private=private or track.private_to is not None,
         created_at=utcnow(),
     )
     db.add(job)
@@ -536,6 +551,7 @@ def _create_playlist_import(
     cache: PreviewCache,
     user: User,
     ref: YoutubeRef,
+    private: bool,
 ) -> tuple[ImportJob, list[Track]]:
     """Playlist import: one job for the first `PLAYLIST_LIMIT` entries,
     a new private playlist named like the YouTube playlist, one item per entry in YouTube order; every
@@ -563,12 +579,13 @@ def _create_playlist_import(
         title=info.title,
         status="queued",
         playlist_id=playlist.id,
+        private=private,
         created_at=utcnow(),
     )
     db.add(job)
     db.flush()
 
-    existing = tracks_by_source(db, [entry.youtube_id for entry in entries])
+    existing = usable_tracks(db, user.id, [entry.youtube_id for entry in entries], private)
     created_or_reset: list[Track] = []
     playlist_track_ids: list[int] = []
     for position, entry in enumerate(entries):
@@ -578,7 +595,7 @@ def _create_playlist_import(
             item_status = "skipped"
             track_id = None
         elif track is None:
-            track = _track_from_playlist_entry(db, user, entry, info)
+            track = _track_from_playlist_entry(db, user, entry, info, private)
             created_or_reset.append(track)
             item_status = "queued"
             track_id = track.id

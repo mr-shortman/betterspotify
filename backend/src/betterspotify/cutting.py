@@ -30,7 +30,10 @@ def cut_track(db: Session, settings: Settings, track: Track, cut: Cut) -> None:
     new_id = cut_id(source_id, wanted)
     if new_id == old_id:
         return
-    other = db.scalar(select(Track.id).where(Track.youtube_id == new_id))
+    # Each user and the shared library have every audio once.
+    other = db.scalar(
+        select(Track.id).where(Track.youtube_id == new_id, Track.private_to == track.private_to)
+    )
     if other is not None:
         raise AppError(
             409, "source_in_use", "Another track already uses this audio", extra={"other_id": other}
@@ -38,26 +41,32 @@ def cut_track(db: Session, settings: Settings, track: Track, cut: Cut) -> None:
 
     audio_rel = paths.audio_rel_path(new_id)
     audio = paths.absolute(settings, audio_rel)
+    # The same cut of somebody else has the same files; they may be playing right now.
+    is_shared = catalog.is_source_shared(db, new_id, {track.id})
+    is_new = wanted is not None and not (is_shared and audio.is_file())
     try:
-        if wanted is not None:
+        if wanted is not None and is_new:
             media.cut_audio(source, audio, wanted.start_ms, wanted.end_ms)
         info = media.probe_audio(audio)
         loudness = media.measure_loudness(audio)
     except media.MediaError as exc:
-        if wanted is not None:
+        if is_new:
             audio.unlink(missing_ok=True)
         raise AppError(422, "processing_failed", str(exc)) from exc
 
     # That took a while: somebody else may have changed the track.
     db.refresh(track)
     if track.youtube_id != old_id or track.status != "ready":
-        if wanted is not None:
+        if is_new:
             audio.unlink(missing_ok=True)
         raise AppError(409, "track_busy", "Track was changed meanwhile")
-    track.has_cover = track.has_cover and copy_covers(settings, old_id, new_id)
+    covers = [paths.absolute(settings, paths.cover_rel_path(new_id, size)) for size in paths.COVER_SIZES]
+    has_covers = is_shared and all(cover.is_file() for cover in covers)
+    track.has_cover = has_covers or (track.has_cover and copy_covers(settings, old_id, new_id))
     detach_items(db, track)
-    move_spotify_matches(db, old_id, new_id)
-    old_files = catalog.files_of(db, track)
+    if track.private_to is None:
+        move_spotify_matches(db, old_id, new_id)
+    old_files = catalog.own_files(db, settings, [track])
     set_cut(track, source_id, wanted)
     track.file_path = audio_rel
     track.file_size = info.size_bytes
@@ -68,6 +77,5 @@ def cut_track(db: Session, settings: Settings, track: Track, cut: Cut) -> None:
     track.gain_db = media.gain_for(loudness)
     set_cover_color(settings, track)
     db.commit()
-    kept = catalog.files_of(db, track)
-    for file in set(old_files) - set(kept):
-        paths.absolute(settings, file).unlink(missing_ok=True)
+    for file in set(old_files) - set(catalog.own_files(db, settings, [track])):
+        file.unlink(missing_ok=True)

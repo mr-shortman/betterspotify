@@ -7,6 +7,7 @@ None of them commits; the caller owns the transaction.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Sequence
+from pathlib import Path
 
 import sqlalchemy
 from sqlalchemy import insert, literal, or_, select
@@ -16,9 +17,7 @@ from betterspotify import paths
 from betterspotify.config import Settings
 from betterspotify.fuzzy import FuzzyQuery, closest, levenshtein, normalize_name
 from betterspotify.models import Album, AlbumFavorite, Artist, Track
-
-# SQLite allows 32,766 values in one statement; CSV imports can have more tracks.
-ID_CHUNK = 10_000
+from betterspotify.visibility import ID_CHUNK, visible_to
 
 
 def _identity(name: str) -> str:
@@ -114,55 +113,36 @@ def delete_orphans(db: Session) -> None:
     )
 
 
-def _chunks(ids: Sequence[str]) -> Iterable[Sequence[str]]:
-    return (ids[start : start + ID_CHUNK] for start in range(0, len(ids), ID_CHUNK))
+def is_source_shared(db: Session, youtube_id: str, except_ids: Collection[int]) -> bool:
+    """Whether another track has the same source. Files belong to the source, not to the track, so private and
+    shared tracks with one source use the same files."""
+    statement = select(Track.id).where(Track.youtube_id == youtube_id, Track.id.not_in(except_ids))
+    return db.scalar(statement.limit(1)) is not None
 
 
-def track_ids_by_source(db: Session, youtube_ids: Iterable[str]) -> dict[str, int]:
-    """The track of each YouTube id, any status: the one with the whole audio, else a cut of it."""
-    wanted = list(dict.fromkeys(youtube_ids))
-    found: dict[str, int] = {}
-    for chunk in _chunks(wanted):
-        cuts = select(Track.source_id, Track.id).where(Track.source_id.in_(chunk)).order_by(Track.id.desc())
-        found.update(
-            {source_id: track_id for source_id, track_id in db.execute(cuts) if source_id is not None}
+def own_files(db: Session, settings: Settings, tracks: Sequence[Track]) -> list[Path]:
+    """The audio and cover files that nobody needs without these tracks. The whole audio of a cut track can
+    also belong to the uncut track and to other cuts."""
+    ids = {track.id for track in tracks}
+    files: list[str] = []
+    for track in tracks:
+        if not is_source_shared(db, track.youtube_id, ids):
+            files += [paths.cover_rel_path(track.youtube_id, size) for size in paths.COVER_SIZES]
+            if track.source_id is not None and track.file_path is not None:
+                files.append(track.file_path)
+        whole = track.source_id or track.youtube_id
+        others = select(Track.id).where(
+            or_(Track.youtube_id == whole, Track.source_id == whole), Track.id.not_in(ids)
         )
-        whole = select(Track.youtube_id, Track.id).where(Track.youtube_id.in_(chunk))
-        found.update({youtube_id: track_id for youtube_id, track_id in db.execute(whole)})
-    return found
-
-
-def tracks_by_source(db: Session, youtube_ids: Iterable[str]) -> dict[str, Track]:
-    ids = track_ids_by_source(db, youtube_ids)
-    tracks: dict[int, Track] = {}
-    wanted = list(set(ids.values()))
-    for start in range(0, len(wanted), ID_CHUNK):
-        chunk = wanted[start : start + ID_CHUNK]
-        tracks.update({track.id: track for track in db.scalars(select(Track).where(Track.id.in_(chunk)))})
-    return {youtube_id: tracks[track_id] for youtube_id, track_id in ids.items()}
-
-
-def files_of(db: Session, track: Track, gone: Collection[int] = ()) -> list[str]:
-    """The files that belong only to this track. The whole audio of a cut can also be the source of others;
-    tracks in `gone` are deleted together with it and need nothing any more."""
-    files = [paths.cover_rel_path(track.youtube_id, size) for size in paths.COVER_SIZES]
-    if track.source_id is not None and track.file_path is not None:
-        files.append(track.file_path)
-    source_id = track.source_id or track.youtube_id
-    others = select(Track.id).where(
-        or_(Track.youtube_id == source_id, Track.source_id == source_id), Track.id != track.id
-    )
-    if all(other in gone for other in db.scalars(others)):
-        files.append(paths.audio_rel_path(source_id))
-    return files
+        if db.scalar(others.limit(1)) is None:
+            files.append(paths.audio_rel_path(whole))
+    return [paths.absolute(settings, file) for file in files]
 
 
 def delete_tracks(db: Session, settings: Settings, tracks: Sequence[Track]) -> None:
     """Delete tracks with their files, and the albums and artists that only they had."""
-    gone = {track.id for track in tracks}
-    for track in tracks:
-        for file in files_of(db, track, gone):
-            paths.absolute(settings, file).unlink(missing_ok=True)
+    for file in own_files(db, settings, tracks):
+        file.unlink(missing_ok=True)
     remove_from_index(db, [track.id for track in tracks])
     for track in tracks:
         db.delete(track)
@@ -226,26 +206,32 @@ def fts_query(text: str) -> str | None:
     return " ".join(f'"{word}"*' for word in words)
 
 
-def search_track_ids(db: Session, text: str, limit: int) -> list[int]:
-    """Track ids matching the text, best bm25 rank first."""
+def search_track_ids(db: Session, user_id: int, text: str, limit: int) -> list[int]:
+    """Ids of the tracks matching the text that the user sees, best bm25 rank first."""
     query = fts_query(text)
     if query is None:
         return []
     rows = db.execute(
         sqlalchemy.text(
-            "SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH :query "
+            "SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH :query AND rowid NOT IN "
+            "(SELECT id FROM tracks WHERE private_to IS NOT NULL AND private_to != :user_id) "
             "ORDER BY bm25(tracks_fts) LIMIT :limit"
         ),
-        {"query": query, "limit": limit},
+        {"query": query, "user_id": user_id, "limit": limit},
     ).scalars()
     return list(rows)
 
 
 def search_track_ids_fuzzy(
-    db: Session, text: str, limit: int, exclude: Collection[int] = (), careful: bool = False
+    db: Session,
+    user_id: int,
+    text: str,
+    limit: int,
+    exclude: Collection[int] = (),
+    careful: bool = False,
 ) -> list[int]:
-    """Track ids whose title, artist and album match the text despite typos (`fuzzy.FuzzyQuery`),
-    closest first, then newest first; ids in `exclude` are skipped."""
+    """Ids of the tracks the user sees whose title, artist and album match the text despite typos
+    (`fuzzy.FuzzyQuery`), closest first, then newest first; ids in `exclude` are skipped."""
     query = FuzzyQuery(text, careful)
     if not query.enabled or limit <= 0:
         return []
@@ -254,6 +240,7 @@ def search_track_ids_fuzzy(
         select(Track.id, Track.title, Artist.name, Album.title)
         .join(Artist, Artist.id == Track.artist_id)
         .outerjoin(Album, Album.id == Track.album_id)
+        .where(visible_to(user_id))
         .order_by(Track.added_at.desc(), Track.id.desc())
     )
     scored: list[tuple[int, int]] = []

@@ -34,7 +34,9 @@ class JobChanges:
     """What the clients have to hear after a job was cancelled or deleted."""
 
     owners: set[int] = field(default_factory=set)
-    deleted_tracks: list[tuple[int, str]] = field(default_factory=list)  # id, YouTube id
+    deleted_tracks: list[tuple[int, str, int | None]] = field(
+        default_factory=list
+    )  # id, YouTube id, private_to
     tracks: list[Track] = field(default_factory=list)  # with a new status
     deleted_playlists: list[Playlist] = field(default_factory=list)
     spotify_imports: bool = False
@@ -73,7 +75,7 @@ def _delete_tracks(
         for playlist in db.scalars(select(Playlist).where(Playlist.id.in_(playlist_ids)))
         if (entries := _track_ids(db, playlist)) and entries <= ids
     ]
-    changes.deleted_tracks += [(track.id, track.youtube_id) for track in tracks]
+    changes.deleted_tracks += [(track.id, track.youtube_id, track.private_to) for track in tracks]
     catalog.delete_tracks(db, settings, tracks)
     for playlist in emptied:
         if playlist.cover_path is not None:
@@ -203,7 +205,7 @@ def _is_settled(db: Session, job: ImportJob, finished_before: datetime) -> bool:
     ]
     if len(songs) < job.unresolved:
         return False
-    library = LibrarySongs(db, songs)
+    library = LibrarySongs(db, job.user_id, songs)
     found = [library.find(song) for song in songs]
     return all(track is not None and track.status == "ready" for track in found)
 

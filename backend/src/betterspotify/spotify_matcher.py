@@ -102,7 +102,7 @@ class SpotifyMatcher:
             if imp is None:
                 return True
             try:
-                search_candidates(db, self._get_downloader(), row, query=None)
+                search_candidates(db, self._get_downloader(), imp.user_id, row, query=None)
                 if row.error_code == "ytmusic_rate_limited":
                     db.rollback()
                     return False

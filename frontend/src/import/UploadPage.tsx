@@ -5,16 +5,23 @@ import { useNavigate } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { isTouchDevice } from "../lib/platform";
+import type { Upload } from "../lib/types";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
 import { useToast } from "../ui/Toast";
 import { AUDIO_ACCEPT } from "./audioFiles";
+import { PrivateSwitch, usePrivateImport } from "./PrivateSwitch";
 import { UploadProgress } from "./UploadProgress";
 import { UploadRow, type Decision } from "./UploadRow";
 import { useUploader } from "./uploader";
 import { useAddFiles } from "./useDropImport";
 import { useDeleteUpload, useImportUploads, useUploads } from "./useUploads";
+
+/** A private import leaves shared songs alone: its file can only become a second, private version. */
+function takeOf(upload: Upload, isPrivate: boolean): "replace" | "keep" {
+  return isPrivate && upload.existing_track?.private === false ? "keep" : "replace";
+}
 
 /** More rows only on request: a whole collection can be thousands of files. */
 const SHOWN_SONGS = 200;
@@ -22,14 +29,17 @@ const SHOWN_SONGS = 200;
 const messages = defineMessages({
   en: {
     title: "Own music",
-    hint: "MP3, FLAC, M4A, OGG, WAV and more, up to 1 GB per file. Everyone on this server can hear imported songs.",
+    hint: "MP3, FLAC, M4A, OGG, WAV and more, up to 1 GB per file. Everyone on this server can hear imported songs, except private ones.",
     dropHint: "You can also drop files and folders anywhere in the app.",
     chooseFiles: "Choose files",
     chooseFolder: "Choose folder",
     existing: "Already in the library",
     existingHint:
       "Overwrite puts your file in place of the audio; likes, playlists, details and cover stay. Songs without a decision wait here.",
+    existingPrivateHint:
+      "A private file never replaces a song that others hear. Keep it as your own private version next to it, or skip it. Songs without a decision wait here.",
     replaceAll: "Overwrite all",
+    keepAll: "Keep all",
     skipAll: "Skip all",
     songs: "New songs",
     showAll: "Show all {count}",
@@ -37,7 +47,7 @@ const messages = defineMessages({
     skip: "Skip songs ({count})",
     started: "Import started",
     undecided: "Import started. Songs that wait for your decision: {count}",
-    needDecision: "Choose “Overwrite” or “Skip” for these songs first.",
+    needDecision: "Decide first what happens with these songs.",
     stillBusy: "Songs that are being loaded right now cannot be overwritten yet. Try again in a moment.",
     discard: "Discard all",
     discardTitle: "Discard all uploaded files?",
@@ -45,14 +55,17 @@ const messages = defineMessages({
   },
   de: {
     title: "Eigene Musik",
-    hint: "MP3, FLAC, M4A, OGG, WAV und mehr, bis 1 GB pro Datei. Importierte Songs können alle auf diesem Server hören.",
+    hint: "MP3, FLAC, M4A, OGG, WAV und mehr, bis 1 GB pro Datei. Importierte Songs können alle auf diesem Server hören, private nur du.",
     dropHint: "Du kannst Dateien und Ordner auch irgendwo in der App ablegen.",
     chooseFiles: "Dateien wählen",
     chooseFolder: "Ordner wählen",
     existing: "Schon in der Bibliothek",
     existingHint:
       "Überschreiben setzt deine Datei an die Stelle der Tonspur; Likes, Playlists, Angaben und Cover bleiben. Songs ohne Entscheidung warten hier.",
+    existingPrivateHint:
+      "Eine private Datei ersetzt nie einen Song, den andere hören. Behalte sie als eigene private Version daneben oder überspringe sie. Songs ohne Entscheidung warten hier.",
     replaceAll: "Alle überschreiben",
+    keepAll: "Alle behalten",
     skipAll: "Alle überspringen",
     songs: "Neue Songs",
     showAll: "Alle {count} anzeigen",
@@ -60,7 +73,7 @@ const messages = defineMessages({
     skip: "Songs überspringen ({count})",
     started: "Import gestartet",
     undecided: "Import gestartet. Songs, die auf deine Entscheidung warten: {count}",
-    needDecision: "Wähle für diese Songs zuerst „Überschreiben“ oder „Überspringen“.",
+    needDecision: "Entscheide zuerst, was mit diesen Songs passiert.",
     stillBusy: "Songs, die gerade geladen werden, lassen sich noch nicht überschreiben. Versuch es gleich noch einmal.",
     discard: "Alle verwerfen",
     discardTitle: "Alle hochgeladenen Dateien verwerfen?",
@@ -87,20 +100,28 @@ export function UploadPage() {
   const all = uploads.data ?? [];
   const existing = all.filter((upload) => upload.existing_track !== null);
   const songs = all.filter((upload) => upload.existing_track === null);
+  const isPrivate = usePrivateImport();
+  const takes = existing.map((upload) => takeOf(upload, isPrivate ?? false));
+  /** A decision counts only as long as the switch "Private" allows it. */
+  const decisionOf = (upload: Upload): Decision | null => {
+    const decision = decisions.get(upload.id) ?? null;
+    return decision === "skip" || decision === takeOf(upload, isPrivate ?? false) ? decision : null;
+  };
   const decided = (decision: Decision) =>
-    existing.filter((upload) => decisions.get(upload.id) === decision).map((upload) => upload.id);
+    existing.filter((upload) => decisionOf(upload) === decision).map((upload) => upload.id);
   const replace = decided("replace");
+  const keep = decided("keep");
   const skip = decided("skip");
-  const count = songs.length + replace.length;
+  const count = songs.length + replace.length + keep.length;
   const error = start.error ?? discard.error ?? uploads.error;
 
-  function decideAll(decision: Decision) {
-    setDecisions(new Map(existing.map((upload) => [upload.id, decision])));
+  function decideAll(decide: (upload: Upload) => Decision) {
+    setDecisions(new Map(existing.map((upload) => [upload.id, decide(upload)])));
   }
 
   function handleImport() {
     start.mutate(
-      { replace, skip },
+      { private: isPrivate, replace, keep, skip },
       {
         onSuccess: ({ job, waiting }) => {
           if (job !== null) show(waiting > 0 ? t("undecided", { count: waiting }) : t("started"));
@@ -169,16 +190,16 @@ export function UploadPage() {
       {existing.length > 0 && (
         <section className="space-y-3">
           <h2>{t("existing")}</h2>
-          <p className="text-sm text-text-muted">{t("existingHint")}</p>
-          {replace.length + skip.length < existing.length && (
+          <p className="text-sm text-text-muted">{t(takes.includes("keep") ? "existingPrivateHint" : "existingHint")}</p>
+          {replace.length + keep.length + skip.length < existing.length && (
             <p className="text-sm font-medium text-accent">{t("needDecision")}</p>
           )}
           {existing.length > 1 && (
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => decideAll("replace")}>
-                {t("replaceAll")}
+              <Button size="sm" onClick={() => decideAll((upload) => takeOf(upload, isPrivate ?? false))}>
+                {t(takes.includes("keep") ? "keepAll" : "replaceAll")}
               </Button>
-              <Button size="sm" onClick={() => decideAll("skip")}>
+              <Button size="sm" onClick={() => decideAll(() => "skip")}>
                 {t("skipAll")}
               </Button>
             </div>
@@ -188,7 +209,8 @@ export function UploadPage() {
               <UploadRow
                 key={upload.id}
                 upload={upload}
-                decision={decisions.get(upload.id) ?? null}
+                take={takeOf(upload, isPrivate ?? false)}
+                decision={decisionOf(upload)}
                 onDecide={(decision) => setDecisions((current) => new Map(current).set(upload.id, decision))}
               />
             ))}
@@ -217,7 +239,8 @@ export function UploadPage() {
       )}
       {/* Above the player: sticky elements stop at the padding of the scrolling area. */}
       {all.length > 0 && (
-        <div className="sticky bottom-0 z-20 flex justify-end">
+        <div className="sticky bottom-0 z-20 flex flex-wrap justify-end gap-2">
+          <PrivateSwitch className="shadow-float" />
           <Button
             variant="primary"
             size="lg"

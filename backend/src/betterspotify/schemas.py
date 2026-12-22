@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from betterspotify.models import Album, AlbumFavorite, Artist, Like, Track, User
+from betterspotify.visibility import visible_to
 
 
 def utc_zulu(value: datetime) -> str:
@@ -39,6 +40,7 @@ class MeOut(UserOut):
     color: str
     normalize_volume: bool
     crossfade_s: int
+    import_private: bool
 
 
 class InviteOut(ApiModel):
@@ -84,6 +86,7 @@ class TrackOut(ApiModel):
     youtube_id: str
     soundcloud_url: str | None
     uploaded: bool
+    private: bool
     cut: TrackCutOut | None
     title: str
     artist: ArtistRefOut
@@ -100,6 +103,7 @@ class TrackOut(ApiModel):
     added_at: UtcDateTime
     liked: bool
     can_delete: bool
+    can_make_private: bool
 
 
 def track_outs(db: Session, tracks: Sequence[Track], user: User) -> list[TrackOut]:
@@ -143,6 +147,7 @@ def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
         youtube_id=track.youtube_id,
         soundcloud_url=track.soundcloud_url,
         uploaded=track.uploaded,
+        private=track.private_to is not None,
         cut=_cut_out(track),
         title=track.title,
         artist=ArtistRefOut.model_validate(track.artist),
@@ -159,6 +164,7 @@ def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
         added_at=track.added_at,
         liked=track.id in liked_ids,
         can_delete=user.role == "admin" or track.added_by == user.id,
+        can_make_private=track.private_to is None and track.added_by == user.id,
     )
 
 
@@ -190,15 +196,15 @@ class AlbumDetailOut(AlbumOut):
     duration_s: int
 
 
-def artist_outs(db: Session, artists: Sequence[Artist]) -> list[ArtistOut]:
-    """Artist outputs with track counts; one grouped query for all artists (no N+1)."""
+def artist_outs(db: Session, artists: Sequence[Artist], user: User) -> list[ArtistOut]:
+    """Artist outputs with the counts of the tracks `user` sees; one grouped query for all (no N+1)."""
     ids = [artist.id for artist in artists]
     if not ids:
         return []
     counts = dict(
         db.execute(
             select(Track.artist_id, func.count(Track.id))
-            .where(Track.artist_id.in_(ids))
+            .where(Track.artist_id.in_(ids), visible_to(user.id))
             .group_by(Track.artist_id)
         ).all()
     )
@@ -208,21 +214,27 @@ def artist_outs(db: Session, artists: Sequence[Artist]) -> list[ArtistOut]:
 
 
 def album_outs(db: Session, albums: Sequence[Album], user: User) -> list[AlbumOut]:
-    """Album outputs with `user`'s favorites, track counts and first ready covers; grouped queries, no N+1."""
+    """Album outputs as `user` sees them, with their favorites, track counts and the first ready cover track;
+    grouped queries, no N+1."""
     ids = [album.id for album in albums]
     if not ids:
         return []
     counts = dict(
         db.execute(
             select(Track.album_id, func.count(Track.id))
-            .where(Track.album_id.in_(ids))
+            .where(Track.album_id.in_(ids), visible_to(user.id))
             .group_by(Track.album_id)
         ).all()
     )
     covers: dict[int, str] = {}
     cover_rows = db.execute(
         select(Track.album_id, Track.youtube_id)
-        .where(Track.album_id.in_(ids), Track.status == "ready", Track.has_cover.is_(True))
+        .where(
+            Track.album_id.in_(ids),
+            Track.status == "ready",
+            Track.has_cover.is_(True),
+            visible_to(user.id),
+        )
         .order_by(Track.added_at.asc(), Track.id.asc())
     ).all()
     for album_id, youtube_id in cover_rows:

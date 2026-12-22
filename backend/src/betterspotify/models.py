@@ -72,6 +72,8 @@ class User(Base):
     color: Mapped[str] = mapped_column(String, default="cover", server_default=text("'cover'"))
     normalize_volume: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
     crossfade_s: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    # What imports do when nobody says whether they are private.
+    import_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -151,11 +153,14 @@ class Track(Base):
         Index("ix_tracks_album_id", "album_id"),
         Index("ix_tracks_soundcloud_url", "soundcloud_url"),
         Index("ix_tracks_source_id", "source_id"),
+        # Once in the shared library and once per user: nobody notices what others have in private.
+        Index("uq_tracks_shared_source", "youtube_id", unique=True, sqlite_where=text("private_to IS NULL")),
+        Index("uq_tracks_private_source", "youtube_id", "private_to", unique=True),
         _in_check("status", TRACK_STATUSES, "ck_tracks_status"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    youtube_id: Mapped[str] = mapped_column(String, unique=True)
+    youtube_id: Mapped[str] = mapped_column(String)
     soundcloud_url: Mapped[str | None] = mapped_column(String)
     # Only for cut tracks (`cuts.py`): the id of the whole audio and the part of it that is played.
     source_id: Mapped[str | None] = mapped_column(String)
@@ -186,10 +191,12 @@ class Track(Base):
     source_channel: Mapped[str] = mapped_column(String)
     added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     added_at: Mapped[datetime] = mapped_column(DateTime)
+    # The only user who sees the track (visibility.py); null = everybody.
+    private_to: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
 
     artist: Mapped[Artist] = relationship()
     album: Mapped[Album | None] = relationship()
-    added_by_user: Mapped[User | None] = relationship()
+    added_by_user: Mapped[User | None] = relationship(foreign_keys=added_by)
 
 
 class Playlist(Base):
@@ -354,6 +361,8 @@ class ImportJob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Only for its user: not in the overview of the admins.
+    private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
 
     user: Mapped[User] = relationship()
     items: Mapped[list[ImportJobItem]] = relationship(

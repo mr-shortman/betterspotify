@@ -1,0 +1,108 @@
+import BetterspotifyCore
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Account.self) private var account
+    @Environment(Downloads.self) private var downloads
+    @Environment(\.palette) private var palette
+    @State private var asksLogout = false
+    @State private var asksClear = false
+
+    var body: some View {
+        @Bindable var account = account
+        Form {
+            Section("Appearance") {
+                Picker("Brightness", selection: Binding { account.me.theme } set: { account.change(theme: $0) }) {
+                    Text("Like the system").tag("system")
+                    Text("Dark").tag("dark")
+                    Text("Light").tag("light")
+                }
+                Picker("Color", selection: Binding { account.me.color } set: { account.change(color: $0) }) {
+                    Text("From the cover").tag("cover")
+                    Text("Ocean").tag("ocean")
+                    Text("Honey").tag("honey")
+                    Text("Coral").tag("coral")
+                    Text("Fir").tag("fir")
+                    Text("Lilac").tag("lilac")
+                    Text("Graphite").tag("graphite")
+                }
+            }
+            .listRowBackground(palette(.raised))
+            Section {
+                Toggle(
+                    "Same volume for all tracks",
+                    isOn: Binding { account.me.normalizeVolume } set: { account.change(normalizeVolume: $0) })
+            } header: {
+                Text("Playback")
+            } footer: {
+                Text("Loud tracks are turned down.").foregroundStyle(palette(.muted))
+            }
+            .listRowBackground(palette(.raised))
+            Section {
+                TextField("Name", text: $account.deviceName).onSubmit { account.deviceNameChanged() }
+            } header: {
+                Text("Name of this device")
+            } footer: {
+                Text("Your other devices show this name.").foregroundStyle(palette(.muted))
+            }
+            .listRowBackground(palette(.raised))
+            offline.listRowBackground(palette(.raised))
+            Section("Account") {
+                LabeledContent("Username", value: account.me.username)
+                LabeledContent("Server", value: account.server.host() ?? "")
+                Link("Open the web app", destination: account.server)
+                Button("Log out", role: .destructive) { asksLogout = true }.accessibilityIdentifier("logout")
+            }
+            .listRowBackground(palette(.raised))
+            Section {
+                Text(verbatim: "betterspotify \(version)").style(.second).foregroundStyle(palette(.muted))
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .page()
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Log out?", isPresented: $asksLogout, titleVisibility: .visible) {
+            Button("Log out", role: .destructive) { Task { await app.logout() } }
+        } message: {
+            Text("Downloads stay on this device.")
+        }
+        .confirmationDialog("Delete all downloads?", isPresented: $asksClear, titleVisibility: .visible) {
+            Button("Delete all downloads", role: .destructive) { downloads.clear() }
+        } message: {
+            Text("The tracks are deleted from this device. They stay on the server.")
+        }
+    }
+
+    private var offline: some View {
+        Section("Downloads on this device") {
+            if downloads.plan.sources.isEmpty {
+                Text("Nothing downloaded. Use the arrow on a playlist or your liked songs.")
+                    .style(.second).foregroundStyle(palette(.muted))
+            }
+            ForEach(downloads.plan.sources) { source in
+                let progress = downloads.progress(source.id)
+                LabeledContent {
+                    Text(verbatim: "\(progress?.done ?? 0) / \(progress?.total ?? 0)").monospacedDigit()
+                } label: {
+                    source.id == OfflineSource.liked ? Text("Liked songs") : Text(verbatim: source.name)
+                }
+            }
+            .onDelete { offsets in
+                for source in offsets.map({ downloads.plan.sources[$0] }) { downloads.set(source, on: false) }
+            }
+            if !downloads.stored.isEmpty {
+                LabeledContent("Used space", value: Int64(downloads.usedBytes).formatted(.byteCount(style: .file)))
+            }
+            if !downloads.plan.sources.isEmpty {
+                Button("Delete all downloads", role: .destructive) { asksClear = true }
+            }
+        }
+    }
+
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] ?? "") (\(info?["CFBundleVersion"] ?? ""))"
+    }
+}

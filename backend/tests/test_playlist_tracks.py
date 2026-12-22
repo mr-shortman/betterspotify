@@ -288,4 +288,4 @@ def test_playlists_of_a_track(admin_client: TestClient, client_factory: Callable
     ]
     alice.post(f"/api/playlists/{together}/tracks", json={"track_ids": [other]})
     assert {"playlist_id": together, "can_remove": True} in alice.get(f"/api/tracks/{other}/playlists").json()
-    assert alice.get("/api/tracks/999/playlists").json() == []
+    assert alice.get("/api/tracks/999/playlists").status_code == 404

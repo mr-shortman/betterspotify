@@ -9,13 +9,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from betterspotify.api.imports import publish_import
-from betterspotify.catalog import track_ids_by_source
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
 from betterspotify.importer import JobDetailOut, job_detail_out
 from betterspotify.models import User
 from betterspotify.schemas import ApiModel
 from betterspotify.security import current_user
+from betterspotify.visibility import existing_track_ids, wants_private
 from betterspotify.ytmusic import (
     ALBUM_ID_RE,
     CHANNEL_ID_RE,
@@ -87,7 +87,11 @@ class YtmSearchOut(ApiModel):
     artists: list[YtmArtistRefOut]
 
 
-class ArtistImportRequest(BaseModel):
+class AlbumImportRequest(BaseModel):
+    private: bool | None = None  # None: the default of the user
+
+
+class ArtistImportRequest(AlbumImportRequest):
     album_ids: list[str] = Field(min_length=1, max_length=MAX_IMPORT_RELEASES)
 
 
@@ -95,8 +99,9 @@ def _artist_ids(item: YtmTrack | YtmRelease) -> list[str | None]:
     return list(item.artist_ids) or [None] * len(item.artists)
 
 
-def _track_outs(db: Session, tracks: Sequence[YtmTrack]) -> list[YtmTrackOut]:
-    existing = track_ids_by_source(db, [track.youtube_id for track in tracks if track.youtube_id is not None])
+def _track_outs(db: Session, user: User, tracks: Sequence[YtmTrack]) -> list[YtmTrackOut]:
+    ids = [track.youtube_id for track in tracks if track.youtube_id is not None]
+    existing = existing_track_ids(db, user.id, ids)
     return [
         YtmTrackOut(
             youtube_id=track.youtube_id,
@@ -149,7 +154,7 @@ def search_ytmusic(
     q: str = Query("", max_length=MAX_QUERY_LENGTH),
     db: Session = Depends(get_db),
     client: YtMusicClient = Depends(get_ytmusic),
-    _user: User = Depends(current_user),
+    user: User = Depends(current_user),
 ) -> YtmSearchOut:
     query = q.strip()
     if not query:
@@ -159,7 +164,7 @@ def search_ytmusic(
     except YtMusicError as exc:
         raise ytmusic_app_error(exc) from exc
     return YtmSearchOut(
-        songs=_track_outs(db, result.songs),
+        songs=_track_outs(db, user, result.songs),
         albums=[_release_out(release) for release in result.albums],
         artists=[_artist_ref_out(artist) for artist in result.artists],
     )
@@ -170,19 +175,20 @@ def get_ytmusic_album(
     browse_id: AlbumId,
     db: Session = Depends(get_db),
     client: YtMusicClient = Depends(get_ytmusic),
-    _user: User = Depends(current_user),
+    user: User = Depends(current_user),
 ) -> YtmAlbumOut:
     try:
         album = client.album(browse_id)
     except YtMusicError as exc:
         raise ytmusic_app_error(exc) from exc
-    return YtmAlbumOut(**_release_out(album.release).model_dump(), tracks=_track_outs(db, album.tracks))
+    return YtmAlbumOut(**_release_out(album.release).model_dump(), tracks=_track_outs(db, user, album.tracks))
 
 
 @router.post("/albums/{browse_id}/import", response_model=JobDetailOut, status_code=201)
 def import_ytmusic_album(
     browse_id: AlbumId,
     request: Request,
+    body: AlbumImportRequest | None = None,
     db: Session = Depends(get_db),
     client: YtMusicClient = Depends(get_ytmusic),
     user: User = Depends(current_user),
@@ -191,8 +197,8 @@ def import_ytmusic_album(
         album = client.album(browse_id)
     except YtMusicError as exc:
         raise ytmusic_app_error(exc) from exc
-    job, tracks = import_album(db, user, album)
-    publish_import(request, job, tracks, user)
+    job, tracks = import_album(db, user, album, wants_private(user, body.private if body else None))
+    publish_import(request, job, tracks)
     return job_detail_out(job)
 
 
@@ -226,8 +232,9 @@ def import_ytmusic_artist(
 ) -> JobDetailOut:
     try:
         artist = client.artist(channel_id)
-        job, tracks = import_artist(db, client, user, artist, body.album_ids)
+        private = wants_private(user, body.private)
+        job, tracks = import_artist(db, client, user, artist, body.album_ids, private)
     except YtMusicError as exc:
         raise ytmusic_app_error(exc) from exc
-    publish_import(request, job, tracks, user)
+    publish_import(request, job, tracks)
     return job_detail_out(job)

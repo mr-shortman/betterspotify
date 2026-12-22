@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -20,6 +20,7 @@ from betterspotify.errors import AppError
 from betterspotify.importer import detach_items, refresh_job
 from betterspotify.matching import comparable_title, strip_featuring
 from betterspotify.models import Album, Artist, ImportJob, ImportJobItem, Track, Upload, User, utcnow
+from betterspotify.visibility import usable_tracks, visible_to
 
 # `import_jobs.url` of an import of own files.
 UPLOAD_JOB_URL = "upload:"
@@ -160,8 +161,16 @@ def add_upload(db: Session, settings: Settings, user_id: int, file: Path, file_n
     except media.MediaError as exc:
         raise AppError(400, "invalid_audio", "Not a readable audio file") from exc
     source_id = hash_file(file)
-    track = catalog.tracks_by_source(db, [source_id]).get(source_id)
-    if track is not None and track.status != "failed":
+    track = db.scalar(
+        select(Track)
+        .where(
+            or_(Track.youtube_id == source_id, Track.source_id == source_id),
+            Track.status != "failed",
+            visible_to(user_id),
+        )
+        .limit(1)
+    )
+    if track is not None:
         raise AppError(
             409, "already_in_library", "This file is already in the library", {"other_id": track.id}
         )
@@ -240,18 +249,18 @@ class Song:
 
 
 class LibrarySongs:
-    """Finds library tracks that may be the same song as an upload: same title and artist, nearly the same
-    length."""
+    """Finds library tracks the user sees that may be the same song as an upload: same title and artist,
+    nearly the same length."""
 
-    def __init__(self, db: Session, uploads: Sequence[Upload | Song]) -> None:
+    def __init__(self, db: Session, user_id: int, uploads: Sequence[Upload | Song]) -> None:
         self._tracks: dict[tuple[str, str], list[Track]] = {}
         if not uploads:
             return
         wanted = {key for upload in uploads for key in _artist_keys(upload.artist)}
         artists = db.execute(select(Artist.id, Artist.name)).all()
         ids = [artist_id for artist_id, name in artists if _artist_keys(name) & wanted]
-        query = select(Track).where(Track.artist_id.in_(ids)).options(selectinload(Track.artist))
-        for track in db.scalars(query):
+        query = select(Track).where(Track.artist_id.in_(ids), visible_to(user_id))
+        for track in db.scalars(query.options(selectinload(Track.artist))):
             self.add(track)
 
     def add(self, track: Track) -> None:
@@ -270,10 +279,15 @@ class LibrarySongs:
             for track in self._tracks.get((title, artist), ())
             if track.youtube_id != upload.source_id and difference(track) <= SAME_SONG_TOLERANCE_S
         }
-        # One without audio only counts when there is nothing better.
+        # One without audio only counts when there is nothing better, and the user's own copy comes first.
         return min(
             found.values(),
-            key=lambda track: (track.status == "failed", difference(track), track.id),
+            key=lambda track: (
+                track.status == "failed",
+                track.private_to is None,
+                difference(track),
+                track.id,
+            ),
             default=None,
         )
 
@@ -331,7 +345,7 @@ def _reset(track: Track) -> None:
     track.error = None
 
 
-def _new_track(db: Session, user: User, upload: Upload) -> Track:
+def _new_track(db: Session, user: User, upload: Upload, private: bool) -> Track:
     artist = catalog.get_or_create_artist(db, upload.artist)
     album = _album_of(db, upload)
     track = Track(
@@ -348,6 +362,7 @@ def _new_track(db: Session, user: User, upload: Upload) -> Track:
         source_channel=upload.artist,
         added_by=user.id,
         added_at=utcnow(),
+        private_to=user.id if private else None,
     )
     db.add(track)
     db.flush()
@@ -365,22 +380,27 @@ def _job_title(uploads: Sequence[Upload]) -> str:
 
 
 def import_uploads(
-    db: Session, settings: Settings, user: User, replace: Collection[int], skip: Collection[int]
+    db: Session,
+    settings: Settings,
+    user: User,
+    *,
+    private: bool = False,
+    replace: Collection[int] = (),
+    skip: Collection[int] = (),
+    keep: Collection[int] = (),
 ) -> UploadImport:
     """Import what waits for `user`. A file whose song is already in the library is only imported when its id
     is in `replace` (the track gets the file as its audio) and dropped when it is in `skip`; without a
     decision it keeps waiting, and so does one whose track is busy. A track whose download failed has no audio
-    to lose, so it gets the file without a decision. Commits."""
+    to lose, so it gets the file without a decision.
+
+    A private import never touches a shared track, because its file would be heard by everybody: instead of
+    `replace` there is `keep`, a private track next to the shared one. Commits."""
     uploads = waiting_uploads(db, user.id)
     dropped = [upload for upload in uploads if upload.id in skip]
     uploads = [upload for upload in uploads if upload.id not in skip]
-    known = {
-        track.youtube_id: track
-        for track in db.scalars(
-            select(Track).join(Upload, Upload.source_id == Track.youtube_id).where(Upload.user_id == user.id)
-        )
-    }
-    songs = LibrarySongs(db, uploads)
+    known = usable_tracks(db, user.id, [upload.source_id for upload in uploads], private)
+    songs = LibrarySongs(db, user.id, uploads)
     created: list[Track] = []
     reset: list[Track] = []
     completed: list[Track] = []
@@ -398,8 +418,12 @@ def import_uploads(
                 status = "reused"
         else:
             track = songs.find(upload)
+            if private and track is not None and track.private_to is None:
+                if track.status != "failed" and upload.id not in keep:
+                    continue
+                track = None
             if track is None:
-                track = _new_track(db, user, upload)
+                track = _new_track(db, user, upload, private)
                 created.append(track)
                 songs.add(track)
             elif (upload.id not in replace and track.status != "failed") or _is_busy(db, track):
@@ -422,6 +446,7 @@ def import_uploads(
             type="video" if len(taken) == 1 else "playlist",
             title=_job_title([upload for upload, _, _ in taken]),
             status="queued",
+            private=private,
             created_at=utcnow(),
         )
         db.add(job)

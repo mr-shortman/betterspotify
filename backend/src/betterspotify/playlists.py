@@ -1,4 +1,7 @@
-"""Playlist permissions and output helpers."""
+"""Playlist permissions and output helpers.
+
+A playlist may contain private tracks. Everybody but their owner gets it without them: they are not in counts,
+covers or positions, and changes by others leave them where they are."""
 
 from __future__ import annotations
 
@@ -8,7 +11,6 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from betterspotify.catalog import ID_CHUNK
 from betterspotify.errors import AppError
 from betterspotify.models import (
     Playlist,
@@ -19,6 +21,7 @@ from betterspotify.models import (
     utcnow,
 )
 from betterspotify.schemas import ApiModel, TrackOut, UserRefOut, UtcDateTime, track_outs
+from betterspotify.visibility import ID_CHUNK, is_visible, visible_to
 
 
 def can_see(playlist: Playlist, user: User) -> bool:
@@ -61,6 +64,7 @@ def _entries(db: Session, playlist: Playlist) -> list[PlaylistTrack]:
             select(PlaylistTrack)
             .where(PlaylistTrack.playlist_id == playlist.id)
             .order_by(PlaylistTrack.position.asc(), PlaylistTrack.track_id.asc())
+            .options(selectinload(PlaylistTrack.track))
         )
     )
 
@@ -85,7 +89,7 @@ def add_tracks(
         found: set[int] = set()
         for start in range(0, len(deduped), ID_CHUNK):
             chunk = deduped[start : start + ID_CHUNK]
-            found.update(db.scalars(select(Track.id).where(Track.id.in_(chunk))))
+            found.update(db.scalars(select(Track.id).where(Track.id.in_(chunk), visible_to(user.id))))
         missing = [track_id for track_id in deduped if track_id not in found]
         if missing:
             raise AppError(404, "track_not_found", "Track not found")
@@ -94,7 +98,10 @@ def add_tracks(
     new_ids = [track_id for track_id in deduped if track_id not in existing_ids]
     skipped = len(deduped) - len(new_ids)
     if new_ids:
-        insert_at = len(entries) if position is None else max(0, min(position, len(entries)))
+        # `position` counts the entries the user sees.
+        visible = [index for index, entry in enumerate(entries) if is_visible(entry.track, user.id)]
+        at_end = position is None or position >= len(visible)
+        insert_at = len(entries) if at_end else visible[max(0, position or 0)]
         now = utcnow()
         dates: dict[int, datetime] = {}
         if added_at is not None:
@@ -131,22 +138,27 @@ def remove_tracks(db: Session, playlist: Playlist, track_ids: list[int], user: U
         )
     )
     for entry in entries:
+        if not is_visible(entry.track, user.id):
+            continue
         if not can_remove_entry(playlist, entry, user):
             raise AppError(403, "forbidden", "You cannot remove this track from the playlist")
     for entry in entries:
-        db.delete(entry)
+        if is_visible(entry.track, user.id):
+            db.delete(entry)
     db.flush()
     renumber(db, playlist)
     touch(playlist)
     db.commit()
 
 
-def reorder_tracks(db: Session, playlist: Playlist, track_ids: list[int]) -> None:
-    entries = {entry.track_id: entry for entry in _entries(db, playlist)}
-    if len(track_ids) != len(entries) or set(track_ids) != set(entries):
+def reorder_tracks(db: Session, playlist: Playlist, track_ids: list[int], user: User) -> None:
+    entries = _entries(db, playlist)
+    visible = {entry.track_id: entry for entry in entries if is_visible(entry.track, user.id)}
+    if len(track_ids) != len(visible) or set(track_ids) != set(visible):
         raise AppError(400, "order_mismatch", "The new order must contain exactly the current tracks")
-    for position, track_id in enumerate(track_ids):
-        entries[track_id].position = position
+    new_order = iter(track_ids)
+    for position, entry in enumerate(entries):
+        (visible[next(new_order)] if entry.track_id in visible else entry).position = position
     touch(playlist)
     db.commit()
 
@@ -203,7 +215,7 @@ def playlist_outs(db: Session, playlists: Sequence[Playlist], user: User) -> lis
             Track.duration_s,
         )
         .join(Track, Track.id == PlaylistTrack.track_id)
-        .where(PlaylistTrack.playlist_id.in_(ids))
+        .where(PlaylistTrack.playlist_id.in_(ids), visible_to(user.id))
         .order_by(PlaylistTrack.playlist_id, PlaylistTrack.position)
     ).all()
     counts: dict[int, int] = {playlist_id: 0 for playlist_id in ids}
@@ -242,7 +254,8 @@ def playlist_detail_out(db: Session, playlist: Playlist, user: User) -> Playlist
     entries = list(
         db.scalars(
             select(PlaylistTrack)
-            .where(PlaylistTrack.playlist_id == playlist.id)
+            .join(Track, Track.id == PlaylistTrack.track_id)
+            .where(PlaylistTrack.playlist_id == playlist.id, visible_to(user.id))
             .order_by(PlaylistTrack.position.asc(), PlaylistTrack.track_id.asc())
             .options(
                 selectinload(PlaylistTrack.track).selectinload(Track.artist),
@@ -258,7 +271,7 @@ def playlist_detail_out(db: Session, playlist: Playlist, user: User) -> Playlist
     entries_out = [
         PlaylistEntryOut(
             track=track_map[entry.track_id],
-            position=entry.position,
+            position=position,
             added_by=(
                 UserRefOut(id=entry.added_by_user.id, username=entry.added_by_user.username)
                 if entry.added_by_user is not None
@@ -267,6 +280,6 @@ def playlist_detail_out(db: Session, playlist: Playlist, user: User) -> Playlist
             added_at=entry.added_at,
             can_remove=can_remove_entry(playlist, entry, user),
         )
-        for entry in entries
+        for position, entry in enumerate(entries)
     ]
     return PlaylistDetailOut(**base.model_dump(), entries=entries_out)

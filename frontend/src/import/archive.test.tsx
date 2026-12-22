@@ -23,6 +23,7 @@ function job(id: number, overrides: Partial<Job> = {}): Job {
     created_at: "2026-01-01T10:00:00Z",
     finished_at: "2026-01-01T10:01:00Z",
     archived_at: null,
+    private: false,
     user: { id: 1, username: "ada" },
     ...overrides,
   };

@@ -9,11 +9,11 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, selectinload
 
 from betterspotify.db import get_db
-from betterspotify.errors import AppError
 from betterspotify.events import publish_changed
 from betterspotify.models import Like, Track, User, utcnow
 from betterspotify.schemas import TrackOut, track_outs
 from betterspotify.security import current_user
+from betterspotify.visibility import get_visible_track, visible_to
 
 router = APIRouter(prefix="/api/likes", tags=["likes"])
 MAX_ID = 2**63 - 1
@@ -36,7 +36,7 @@ def list_likes(
     statement = (
         select(Track)
         .join(Like, Like.track_id == Track.id)
-        .where(Like.user_id == user.id)
+        .where(Like.user_id == user.id, visible_to(user.id))
         .options(*_track_options())
         .order_by(desc(Like.created_at), desc(Track.id))
     )
@@ -52,9 +52,7 @@ def put_like(
     user: User = Depends(current_user),
 ) -> None:
     """Like a track; idempotent, the first like time is kept."""
-    track = db.get(Track, track_id)
-    if track is None:
-        raise AppError(404, "track_not_found", "Track not found")
+    track = get_visible_track(db, track_id, user.id)
     like = db.get(Like, (user.id, track.id))
     if like is None:
         db.add(Like(user_id=user.id, track_id=track.id, created_at=utcnow()))
@@ -70,9 +68,7 @@ def delete_like(
     user: User = Depends(current_user),
 ) -> None:
     """Remove a like; idempotent."""
-    track = db.get(Track, track_id)
-    if track is None:
-        raise AppError(404, "track_not_found", "Track not found")
+    track = get_visible_track(db, track_id, user.id)
     like = db.get(Like, (user.id, track.id))
     if like is not None:
         db.delete(like)

@@ -1,0 +1,8 @@
+.build/
+*.xcodeproj/
+build/
+DerivedData/
+*.log
+__pycache__/
+watch
+watch.*

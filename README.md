@@ -3,7 +3,7 @@
 # betterspotify
 
 Self-hosted Spotify-style music streaming for a household or circle of friends. Search YouTube Music and download songs,
-albums or whole artists, paste a YouTube link, or upload your own music files: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone can stream it in the browser, the installable PWA, the desktop app or the Android app.
+albums or whole artists, paste a YouTube link, or upload your own music files: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone (or only you, for private songs) can stream it in the browser, the installable PWA, the desktop app or the Android app.
 How it works and why: [docs/architecture.md](docs/architecture.md). Look: [docs/design.md](docs/design.md). For coding agents:
 [AGENTS.md](AGENTS.md).
 
@@ -43,11 +43,13 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, deskt
 | `backend/` | FastAPI app (`src/betterspotify`), Alembic migrations, pytest tests |
 | `frontend/` | React + Vite SPA, PWA |
 | `desktop/` | Desktop app for Linux: Electron around the web app |
+| `ios/` | Native iOS app (SwiftUI), built on GitHub, installed with SideStore ([docs/ios-app.md](docs/ios-app.md)) |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
 | `android/` | Android app: the web app with a native player and downloads ([android/README.md](android/README.md)) |
 | `docs/` | Architecture with its decisions, design system |
 | `tasks/` | Workflow for small local models: task files and scripts ([tasks/README.md](tasks/README.md)) |
 | `scripts/check.sh` | All checks |
+| `scripts/icons.sh` | Renders the PNG icons from `assets/icon.svg` |
 | `.pi/` | pi commands of that workflow, and extra rules that only small models get |
 
 ## Deployment

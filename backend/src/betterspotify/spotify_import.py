@@ -8,13 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from betterspotify.catalog import (
-    get_or_create_album,
-    get_or_create_artist,
-    reindex_tracks,
-    track_ids_by_source,
-    tracks_by_source,
-)
+from betterspotify.catalog import get_or_create_album, get_or_create_artist, reindex_tracks
 from betterspotify.downloader import Downloader, DownloadError, VideoInfo
 from betterspotify.errors import AppError
 from betterspotify.events import Event, EventPublisher
@@ -40,6 +34,7 @@ from betterspotify.models import (
 from betterspotify.playlists import add_tracks
 from betterspotify.schemas import ApiModel, UtcDateTime
 from betterspotify.spotify import SpotifyError, SpotifyPlaylist
+from betterspotify.visibility import existing_track_ids, usable_tracks, visible_to
 from betterspotify.youtube_url import UrlError, parse_youtube_url
 
 CandidateSource = Literal["search", "known", "link"]
@@ -222,9 +217,9 @@ def _track_out(row: SpotifyImportTrack, existing: dict[str, int]) -> SpotifyImpo
     )
 
 
-def track_out(db: Session, row: SpotifyImportTrack) -> SpotifyImportTrackOut:
+def track_out(db: Session, user_id: int, row: SpotifyImportTrack) -> SpotifyImportTrackOut:
     youtube_ids = [candidate["youtube_id"] for candidate in row.candidates]
-    return _track_out(row, track_ids_by_source(db, youtube_ids))
+    return _track_out(row, existing_track_ids(db, user_id, youtube_ids))
 
 
 def _candidate_ids(imp: SpotifyImport) -> list[str]:
@@ -238,7 +233,7 @@ def _candidate_ids(imp: SpotifyImport) -> list[str]:
 
 
 def import_detail_out(db: Session, imp: SpotifyImport) -> SpotifyImportDetailOut:
-    existing = track_ids_by_source(db, _candidate_ids(imp))
+    existing = existing_track_ids(db, imp.user_id, _candidate_ids(imp))
     tracks = [_track_out(row, existing) for row in sorted(imp.tracks, key=lambda item: item.position)]
     return SpotifyImportDetailOut(**import_out(imp).model_dump(), tracks=tracks)
 
@@ -264,13 +259,13 @@ def candidate_dict(video: VideoInfo, row: SpotifyImportTrack, source: CandidateS
     }
 
 
-def _known_candidate(db: Session, row: SpotifyImportTrack) -> dict[str, Any] | None:
+def _known_candidate(db: Session, user_id: int, row: SpotifyImportTrack) -> dict[str, Any] | None:
     if row.spotify_track_id is None:
         return None
     match = db.get(SpotifyTrackMatch, row.spotify_track_id)
     if match is None:
         return None
-    track = db.scalar(select(Track).where(Track.youtube_id == match.youtube_id))
+    track = db.scalar(select(Track).where(Track.youtube_id == match.youtube_id, visible_to(user_id)).limit(1))
     if track is None:
         return None
     raw: dict[str, Any] = {
@@ -296,13 +291,14 @@ def _known_candidate(db: Session, row: SpotifyImportTrack) -> dict[str, Any] | N
 def search_candidates(
     db: Session,
     downloader: Downloader,
+    user_id: int,
     row: SpotifyImportTrack,
     query: str | None,
 ) -> None:
     """Search YouTube Music for one Spotify import track and update `row` without
     committing: known matches skip the search, otherwise the candidates are scored and sorted."""
     if query is None:
-        known = _known_candidate(db, row)
+        known = _known_candidate(db, user_id, row)
         if known is not None:
             row.candidates = [known]
             row.selected_youtube_id = known["youtube_id"]
@@ -388,6 +384,12 @@ def add_link_candidate(
     row.error_code = None
 
 
+def spotify_import_event(imp: SpotifyImport) -> Event:
+    """Only for the user: whether the songs become private is decided at the end of the review."""
+    data = import_out(imp).model_dump(mode="json")
+    return Event("spotify_import", data, user_id=imp.user_id, private=True)
+
+
 def publish_spotify_events(
     events: EventPublisher,
     db: Session,
@@ -399,22 +401,21 @@ def publish_spotify_events(
             type="spotify_import_track",
             data={
                 "import_id": imp.id,
-                "track": track_out(db, row).model_dump(mode="json"),
+                "track": track_out(db, imp.user_id, row).model_dump(mode="json"),
             },
             user_id=imp.user_id,
+            private=True,
         )
     )
-    events.publish(
-        Event(
-            type="spotify_import",
-            data=import_out(imp).model_dump(mode="json"),
-            user_id=imp.user_id,
-        )
-    )
+    events.publish(spotify_import_event(imp))
 
 
 class SpotifyImportLinkRequest(BaseModel):
     url: str
+
+
+class SpotifyConfirmRequest(BaseModel):
+    private: bool | None = None  # None: the default of the user
 
 
 class SpotifyTrackSelectRequest(BaseModel):
@@ -444,10 +445,13 @@ def _upsert_match(db: Session, spotify_track_id: str, youtube_id: str) -> None:
         match.updated_at = utcnow()
 
 
-def confirm_spotify_import(db: Session, user: User, imp: SpotifyImport) -> tuple[ImportJob, list[Track]]:
+def confirm_spotify_import(
+    db: Session, user: User, imp: SpotifyImport, private: bool
+) -> tuple[ImportJob, list[Track]]:
     """Turn a reviewed Spotify import into a new private playlist and one import job:
     one item per selected track in Spotify order; known library tracks are reused, failed ones reset and new
-    ones created as pending tracks with Spotify metadata. Confirmed picks with a Spotify id are remembered.
+    ones created as pending tracks with Spotify metadata. Confirmed picks with a Spotify id are remembered for
+    everybody, unless the track is private.
     Commits; returns the job and the tracks that were created or reset (for track events)."""
     if imp.status == "imported":
         raise AppError(409, "spotify_import_done", "Spotify import was already imported")
@@ -479,14 +483,14 @@ def confirm_spotify_import(db: Session, user: User, imp: SpotifyImport) -> tuple
         title=imp.name,
         status="queued",
         playlist_id=playlist.id,
+        private=private,
         created_at=utcnow(),
     )
     db.add(job)
     db.flush()
 
-    existing = tracks_by_source(
-        db, [row.selected_youtube_id for row in selected_rows if row.selected_youtube_id is not None]
-    )
+    selected_ids = [row.selected_youtube_id for row in selected_rows if row.selected_youtube_id is not None]
+    existing = usable_tracks(db, user.id, selected_ids, private)
     created_or_reset: list[Track] = []
     playlist_track_ids: list[int] = []
     for item_position, row in enumerate(selected_rows):
@@ -511,6 +515,7 @@ def confirm_spotify_import(db: Session, user: User, imp: SpotifyImport) -> tuple
                 source_channel=candidate["channel"],
                 added_by=user.id,
                 added_at=utcnow(),
+                private_to=user.id if private else None,
             )
             db.add(track)
             db.flush()
@@ -536,7 +541,7 @@ def confirm_spotify_import(db: Session, user: User, imp: SpotifyImport) -> tuple
                 status=item_status,
             )
         )
-        if row.spotify_track_id is not None:
+        if row.spotify_track_id is not None and track.private_to is None:
             _upsert_match(db, row.spotify_track_id, track.youtube_id)
     db.flush()
     added_dates = [row.source_added_at or now for row in selected_rows]
