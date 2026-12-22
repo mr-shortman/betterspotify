@@ -1,0 +1,97 @@
+# Builds the iOS app on a Mac of GitHub: nobody here has one. The result is an unsigned .ipa for SideStore, see
+# docs/ios-app.md.
+name: iOS app
+
+on:
+  push:
+    branches: [develop, feature/ios-app]
+    paths: ["ios/**", "shared/queue-cases.json", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build .ipa
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 ios/ci/check_strings.py
+      - run: brew install --quiet xcodegen
+      - name: Build
+        working-directory: ios
+        run: |
+          xcodegen generate --quiet
+          set -o pipefail
+          xcodebuild build -project Betterspotify.xcodeproj -scheme Betterspotify -configuration Release \
+            -destination generic/platform=iOS -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} > build.log 2>&1 \
+            || { python3 ci/report.py build.log; exit 1; }
+          python3 ci/report.py build.log
+      - name: Pack
+        working-directory: ios/build
+        run: |
+          mkdir Payload
+          cp -R device/Build/Products/Release-iphoneos/betterspotify.app Payload/
+          zip -qry betterspotify.ipa Payload
+          ls -lh betterspotify.ipa
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ios/build/betterspotify.ipa
+          archive: false
+          if-no-files-found: error
+
+  test:
+    name: Tests and screenshots
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      # Only to put the screenshots on the branch.
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: Tools
+        run: brew install --quiet xcodegen ffmpeg
+      - name: Demo server
+        working-directory: backend
+        run: |
+          uv sync --quiet
+          nohup uv run python ../ios/ci/demo_server.py "$RUNNER_TEMP/demo" > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 60); do curl -sf localhost:8000/api/health && exit 0; sleep 1; done
+          tail -20 "$RUNNER_TEMP/server.log"; exit 1
+      - name: Tests of the core
+        working-directory: ios/Core
+        run: |
+          set -o pipefail
+          SERVER=http://localhost:8000 swift test > core.log 2>&1 || { python3 ../ci/report.py core.log; exit 1; }
+          tail -3 core.log
+      - name: UI tests
+        working-directory: ios
+        run: |
+          xcodegen generate --quiet
+          xcodebuild test -project Betterspotify.xcodeproj -scheme Betterspotify \
+            -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build/simulator \
+            -resultBundlePath build/result.xcresult > test.log 2>&1 && result=0 || result=$?
+          python3 ci/report.py test.log
+          exit $result
+      - name: Screenshots
+        if: always()
+        working-directory: ios
+        run: |
+          test -d build/result.xcresult || exit 0
+          python3 ci/screenshots.py build/result.xcresult screenshots
+      - name: Save screenshots on the branch
+        if: always() && github.ref_name != 'develop'
+        run: |
+          git add ios/screenshots
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "iOS app: screenshots of the UI tests"
+          git pull -q --rebase && git push -q
