@@ -8,15 +8,18 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Private use only.** Downloading from YouTube violates its terms of service, so the app must never be reachable publicly. Access is
   Tailscale; no reverse proxy setup is shipped.
 - **One shared library.** Everybody sees every track and may edit its metadata or replace its source. Deleting is for the importer
-  and admins. Playlists, likes, history, queue and settings are per user.
+  and admins. Playlists, likes, favorite albums, history, queue and settings are per user.
 - **Deleting a user keeps their tracks** (`added_by` becomes null, from then on only admins delete them). There is always at least one
   admin, and nobody registers without an invite.
 - **Following a playlist is not copying:** it stays in sync with the owner. In collaborative playlists others add, reorder and remove
   what they added themselves. A track is in a playlist at most once; adding it again is skipped and counted.
-- **The app searches only YouTube Music.** Regular YouTube videos and SoundCloud tracks come in only as a pasted link. Mix lists
-  (`list=RD…`) count as the single video, because they are endless and personal.
+- **The search asks YouTube Music, or regular YouTube when the user switches to it** for what YouTube Music does not have.
+  Matches of Spotify imports come only from YouTube Music, SoundCloud tracks only from a pasted link. Mix lists (`list=RD…`) count as the
+  single video, because they are endless and personal.
+- **Cutting a track changes it for everybody**, like its metadata, but never loses anything: the whole audio stays on the server.
 - **Album and artist downloads create no playlist.** The tracks appear under artists and albums.
-- **Spotify imports are reviewed before anything is downloaded.** They are playlists and artists without a later re-sync.
+- **Spotify imports are reviewed before anything is downloaded.** They are playlists and artists without a later re-sync. Links end at 500
+  tracks, CSV files have no limit.
 - **Archiving, stopping and deleting an import never deletes a loaded song.** Only songs that never loaded go with it.
 - **Not wanted:** recommendations, video, splitting mixes by chapters, subscriptions, Subsonic API.
 - **Ideas for later:** gapless playback, crossfade on iOS and speakers, counting plays made offline, downloading single tracks or albums
@@ -33,6 +36,9 @@ why. Names, fields and limits are in the code; when this document and the code d
   `Title (Single)`.
 - **`youtube_id` is the id of the audio, not always of a video:** own files get one made from their SHA-256 in the same form, because
   covers, bridges and apps expect it. Replacing a source changes it, so stream URLs carry `?v={youtube_id}` and may be cached forever.
+- **A cut track has an id of its own** (`cuts.py`), made from the id of the whole audio and the times, so every cache and every download on a
+  device notices a new cut by itself. The whole audio stays under `source_id`: for other times, for taking the cut back, and for other
+  tracks from the same long video. It is deleted with the last track that needs it (`catalog.files_of`).
 - **The full-text index is written only by `catalog.reindex_tracks` and `catalog.remove_from_index`.** Every path that creates, edits,
   merges or deletes tracks, artists or albums has to call them.
 
@@ -56,6 +62,7 @@ All of these are unofficial and change without notice.
   `yt-dlp[default]`.
 - **Download pace:** YouTube allows guests about 300 videos per hour, therefore the pause between download starts. Single songs go
   before playlists, albums and artists. Only network and unknown errors are retried.
+- **The YouTube search** goes through yt-dlp as well (`ytsearch`).
 - **YouTube Music** is read like by its anonymous web client. All users share the IP of the server, so all requests share one limit.
   After a block nothing is requested for minutes instead of retrying: retries make the block longer.
 - **Album pages link the music video** of a song when there is one. The tracks are therefore read from the album's playlist

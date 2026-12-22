@@ -109,11 +109,11 @@ def get_artist(
         )
     )
     artist_out: ArtistOut = artist_outs(db, [artist])[0]
-    album_outs_list: list[AlbumOut] = album_outs(db, albums)
+    album_outs_list: list[AlbumOut] = album_outs(db, albums, user)
     return ArtistDetailOut(
         **artist_out.model_dump(),
         albums=album_outs_list,
-        appears_on=album_outs(db, appears_on),
+        appears_on=album_outs(db, appears_on, user),
         tracks=track_outs(db, tracks, user),
         duration_s=int(duration or 0),
     )

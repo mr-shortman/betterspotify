@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
+import { youtubeWatchUrl } from "../lib/spotify";
 import type { Track } from "../lib/types";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
@@ -52,6 +53,7 @@ export function ReplaceSourceDialog({ open, onClose, track }: ReplaceSourceDialo
     inputRef.current?.focus();
   }, [open, track.id]);
 
+  const currentUrl = youtubeWatchUrl(track.cut?.source_id ?? track.youtube_id);
   const trimmed = url.trim();
   const canSubmit = trimmed !== "" && !replace.isPending;
 
@@ -92,12 +94,12 @@ export function ReplaceSourceDialog({ open, onClose, track }: ReplaceSourceDialo
           <p className="text-sm text-text-muted">
             {t("currentVideo")}{" "}
             <a
-              href={`https://www.youtube.com/watch?v=${track.youtube_id}`}
+              href={currentUrl}
               target="_blank"
               rel="noreferrer"
               className="text-accent underline"
             >
-              https://www.youtube.com/watch?v={track.youtube_id}
+              {currentUrl}
             </a>
           </p>
         )}

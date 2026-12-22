@@ -3,6 +3,7 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { formatDuration } from "../lib/format";
 import type { Playlist, PlaylistPreview, VideoPreview } from "../lib/types";
+import { CutFields, type CutText } from "../tracks/CutFields";
 import { Button, IconButton } from "../ui/Button";
 
 const messages = defineMessages({
@@ -54,6 +55,7 @@ export type PreviewCardState =
       title: string;
       artist: string;
       playlistId: number | null;
+      cut: CutText;
     }
   | { id: string; url: string; kind: "playlist"; preview: PlaylistPreview; checked: boolean }
   | { id: string; url: string; kind: "spotify"; checked: boolean }
@@ -65,6 +67,10 @@ export type PreviewCardState =
       playlistId: string;
     }
   | { id: string; url: string; kind: "error"; error: unknown };
+
+export function durationMs(preview: VideoPreview): number | null {
+  return preview.duration_s === null ? null : preview.duration_s * 1000;
+}
 
 interface PreviewCardProps {
   card: PreviewCardState;
@@ -114,7 +120,7 @@ export function PreviewCard({ card, onChange, onRemove, onChoose, playlists }: P
             <div className="aspect-video w-40 shrink-0 rounded bg-surface-hover" />
           )}
           <div className="min-w-0 flex-1 space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block text-sm">
                 <span className="text-text-muted">{t("title")}</span>
                 <input
@@ -132,6 +138,7 @@ export function PreviewCard({ card, onChange, onRemove, onChoose, playlists }: P
                 />
               </label>
             </div>
+            <CutFields value={card.cut} onChange={(cut) => onChange({ ...card, cut })} durationMs={durationMs(card.preview)} />
             {playlists !== undefined && (
               <label className="block text-sm">
                 <span className="text-text-muted">{t("addToPlaylist")}</span>

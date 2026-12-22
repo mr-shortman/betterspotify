@@ -1,5 +1,6 @@
 """Playlist entry tests: add, remove, reorder."""
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any, cast
 
@@ -265,3 +266,26 @@ def test_unknown_playlist_is_not_found(client_factory) -> None:
     ):
         assert response.status_code == 404
         assert response.json()["error"]["code"] == "playlist_not_found"
+
+
+def test_playlists_of_a_track(admin_client: TestClient, client_factory: Callable[[str], TestClient]) -> None:
+    alice = client_factory("alice")
+    [track, other] = make_tracks(admin_client, [1, 2])
+    own = create_playlist(alice)["id"]
+    without = create_playlist(alice, "Without")["id"]
+    together = create_playlist(admin_client, "Together", "collaborative")["id"]
+    not_followed = create_playlist(admin_client, "Not followed", "shared")["id"]
+    secret = create_playlist(admin_client, "Secret")["id"]
+    for client, playlist_id in ((alice, own), (admin_client, together), (admin_client, not_followed)):
+        client.post(f"/api/playlists/{playlist_id}/tracks", json={"track_ids": [track]})
+    admin_client.post(f"/api/playlists/{secret}/tracks", json={"track_ids": [track]})
+    alice.post(f"/api/playlists/{without}/tracks", json={"track_ids": [other]})
+    alice.put(f"/api/playlists/{together}/follow")
+
+    assert alice.get(f"/api/tracks/{track}/playlists").json() == [
+        {"playlist_id": own, "can_remove": True},
+        {"playlist_id": together, "can_remove": False},
+    ]
+    alice.post(f"/api/playlists/{together}/tracks", json={"track_ids": [other]})
+    assert {"playlist_id": together, "can_remove": True} in alice.get(f"/api/tracks/{other}/playlists").json()
+    assert alice.get("/api/tracks/999/playlists").json() == []

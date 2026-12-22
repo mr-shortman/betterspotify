@@ -48,6 +48,7 @@ class FakeDownloader:
         self.urls: dict[str, VideoInfo | DownloadError] = {}
         self.playlists: dict[str, PlaylistInfo | DownloadError] = {}
         self.searches: dict[str, list[VideoInfo] | DownloadError] = {}
+        self.video_searches: dict[str, list[VideoInfo] | DownloadError] = {}
         self.download_errors: dict[str, list[DownloadError]] = {}
         self.audio_codec: dict[str, str] = {}
         self.no_thumbnail: set[str] = set()
@@ -91,6 +92,13 @@ class FakeDownloader:
         if entry is None:
             return []
         return entry[:limit]
+
+    def search_videos(self, query: str, limit: int = 20) -> list[VideoInfo]:
+        self._record("search_videos", query)
+        entry = self.video_searches.get(query)
+        if isinstance(entry, DownloadError):
+            raise entry
+        return (entry or [])[:limit]
 
     def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
         self._record("download", video_id)

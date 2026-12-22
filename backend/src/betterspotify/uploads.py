@@ -160,7 +160,7 @@ def add_upload(db: Session, settings: Settings, user_id: int, file: Path, file_n
     except media.MediaError as exc:
         raise AppError(400, "invalid_audio", "Not a readable audio file") from exc
     source_id = hash_file(file)
-    track = db.scalar(select(Track).where(Track.youtube_id == source_id))
+    track = catalog.tracks_by_source(db, [source_id]).get(source_id)
     if track is not None and track.status != "failed":
         raise AppError(
             409, "already_in_library", "This file is already in the library", {"other_id": track.id}

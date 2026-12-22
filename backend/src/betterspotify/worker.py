@@ -21,9 +21,16 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
 from betterspotify import media, paths
-from betterspotify.catalog import delete_orphans, get_or_create_album, get_or_create_artist, reindex_tracks
+from betterspotify.catalog import (
+    delete_orphans,
+    files_of,
+    get_or_create_album,
+    get_or_create_artist,
+    reindex_tracks,
+)
 from betterspotify.config import Settings
 from betterspotify.cover_color import set_cover_color
+from betterspotify.cuts import copy_covers, set_cut
 from betterspotify.downloader import (
     TRANSIENT_CODES,
     Downloader,
@@ -237,6 +244,11 @@ class Worker:
                 audio_path = paths.absolute(self._settings, audio_rel)
                 if result is None:
                     media.to_m4a(source, audio_path, UPLOAD_BITRATE_KBPS)
+                elif track is not None and track.source_id is not None:
+                    whole = paths.absolute(self._settings, paths.audio_rel_path(track.source_id))
+                    if not whole.is_file():
+                        media.to_m4a(source, whole)
+                    media.cut_audio(whole, audio_path, track.cut_start_ms or 0, track.cut_end_ms)
                 else:
                     media.to_m4a(source, audio_path)
                 info = media.probe_audio(audio_path)
@@ -244,7 +256,7 @@ class Worker:
                 old_files: list[Path] = []
                 has_cover = False
                 if track is not None and track.youtube_id != item.youtube_id:
-                    old_files = self._files_of(track)
+                    old_files = [paths.absolute(self._settings, file) for file in files_of(db, track)]
                     has_cover = self._take_over(db, item, track)
                 has_cover = has_cover or self._make_covers(item.youtube_id, thumbnail)
                 if track is not None:
@@ -305,7 +317,8 @@ class Worker:
         progress = self._progress_callback(item.id)
         if track is not None and track.soundcloud_url is not None:
             return downloader.download_url(track.soundcloud_url, work_dir, progress)
-        return downloader.download(item.youtube_id, work_dir, progress)
+        video_id = track.source_id if track is not None and track.source_id is not None else item.youtube_id
+        return downloader.download(video_id, work_dir, progress)
 
     def _open_upload(self, item: ImportJobItem, work_dir: Path) -> tuple[Path, Path | None]:
         """The uploaded file and its embedded cover."""
@@ -323,25 +336,12 @@ class Worker:
             return source, None
         return source, cover
 
-    def _files_of(self, track: Track) -> list[Path]:
-        covers = [paths.cover_rel_path(track.youtube_id, size) for size in paths.COVER_SIZES]
-        files = [*covers, track.file_path] if track.file_path is not None else covers
-        return [paths.absolute(self._settings, file) for file in files]
-
     def _take_over(self, db: Session, item: ImportJobItem, track: Track) -> bool:
         """The own file of `item` becomes the source of an existing track. Metadata and cover stay; returns
         whether the track has a cover."""
-        has_cover = track.has_cover
-        for size in paths.COVER_SIZES:
-            old = paths.absolute(self._settings, paths.cover_rel_path(track.youtube_id, size))
-            if has_cover and old.is_file():
-                shutil.copyfile(
-                    old, paths.absolute(self._settings, paths.cover_rel_path(item.youtube_id, size))
-                )
-            else:
-                has_cover = False
+        has_cover = track.has_cover and copy_covers(self._settings, track.youtube_id, item.youtube_id)
         move_spotify_matches(db, track.youtube_id, item.youtube_id)
-        track.youtube_id = item.youtube_id
+        set_cut(track, item.youtube_id, None)
         track.soundcloud_url = None
         track.uploaded = True
         track.needs_metadata = False

@@ -1,7 +1,7 @@
 /** TanStack mutations for track actions. Invalidations follow the query keys of AGENTS.md. */
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import type { Playlist, Track } from "../lib/types";
+import type { CutTimes, Playlist, Track } from "../lib/types";
 import { usePlayer } from "../player/store";
 
 export type TrackEditChanges = {
@@ -10,11 +10,6 @@ export type TrackEditChanges = {
   album?: string | null;
   year?: number | null;
 };
-
-export interface AddToPlaylistVariables {
-  playlistId: number;
-  trackIds: number[];
-}
 
 /** Caches that embed track data: lists, detail, likes, playlist entries, album/artist tracks, search, home. */
 function invalidateTrackCaches(queryClient: QueryClient, trackId: number): void {
@@ -64,6 +59,15 @@ export function useEditTrack() {
   });
 }
 
+export function useCutTrack() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ trackId, cut }: { trackId: number; cut: CutTimes }) =>
+      api.put<Track>(`/api/tracks/${trackId}/cut`, { ...cut }),
+    onSuccess: (_data, { trackId }) => invalidateTrackCaches(queryClient, trackId),
+  });
+}
+
 export function useReplaceSource() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -76,13 +80,16 @@ export function useReplaceSource() {
   });
 }
 
-export function useAddToPlaylist() {
+/** Puts a track into a playlist or takes it out. */
+export function useSetInPlaylist() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ playlistId, trackIds }: AddToPlaylistVariables) =>
-      api.post<{ added: number; skipped: number }>(`/api/playlists/${playlistId}/tracks`, { track_ids: trackIds }),
+    mutationFn: async ({ playlistId, trackId, wanted }: { playlistId: number; trackId: number; wanted: boolean }) => {
+      const path = `/api/playlists/${playlistId}/tracks`;
+      if (wanted) await api.post(path, { track_ids: [trackId] });
+      else await api.delete(path, { track_ids: [trackId] });
+    },
     onSuccess: (_data, { playlistId }) => {
-      void queryClient.invalidateQueries({ queryKey: ["playlists"] });
       void queryClient.invalidateQueries({ queryKey: ["playlist", playlistId] });
     },
   });

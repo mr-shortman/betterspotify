@@ -5,14 +5,21 @@ appended to a target playlist) or one job for a playlist whose first entries bec
 playlist. Nothing is downloaded here (the worker does that)."""
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import Literal, cast
 
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify.catalog import get_or_create_album, get_or_create_artist, reindex_tracks
+from betterspotify.catalog import (
+    get_or_create_album,
+    get_or_create_artist,
+    reindex_tracks,
+    track_ids_by_source,
+    tracks_by_source,
+)
+from betterspotify.cuts import Cut, checked_cut, cut_id, set_cut
 from betterspotify.downloader import (
     Downloader,
     DownloadError,
@@ -159,18 +166,10 @@ class PlaylistPreviewResponse(ApiModel):
 PreviewOut = NeedsChoiceOut | VideoPreviewResponse | PlaylistPreviewResponse
 
 
-def _existing_track_ids(db: Session, youtube_ids: Sequence[str]) -> dict[str, int]:
-    """Id of the `tracks` row per YouTube id, any status; one query for all ids."""
-    unique = list(dict.fromkeys(youtube_ids))
-    if not unique:
-        return {}
-    rows = db.execute(select(Track.youtube_id, Track.id).where(Track.youtube_id.in_(unique))).all()
-    return {youtube_id: track_id for youtube_id, track_id in rows}
-
-
 def _video_preview(db: Session, info: VideoInfo) -> VideoPreviewOut:
     metadata = extract_metadata(info.raw)
-    existing = _existing_track_ids(db, [info.youtube_id]).get(info.youtube_id)
+    # A cut of the video does not count: whoever opens the link may want another part of it.
+    existing = db.scalar(select(Track.id).where(Track.youtube_id == info.youtube_id))
     return VideoPreviewOut(
         youtube_id=info.youtube_id,
         title=metadata.title,
@@ -188,7 +187,7 @@ def _video_preview(db: Session, info: VideoInfo) -> VideoPreviewOut:
 def _playlist_preview(db: Session, info: PlaylistInfo) -> PlaylistPreviewOut:
     truncated = len(info.entries) > PLAYLIST_LIMIT
     kept = info.entries[:PLAYLIST_LIMIT]
-    existing = _existing_track_ids(db, [entry.youtube_id for entry in kept])
+    existing = track_ids_by_source(db, [entry.youtube_id for entry in kept])
     entries = [
         PlaylistPreviewEntryOut(
             youtube_id=entry.youtube_id,
@@ -291,6 +290,8 @@ class ImportRequest(BaseModel):
     playlist_id: int | None = None
     title: str | None = None
     artist: str | None = None
+    # Only for a single video: the part of it that becomes the track.
+    cut: Cut | None = None
 
 
 def refresh_job(job: ImportJob) -> None:
@@ -348,15 +349,6 @@ def _override(value: str | None) -> str | None:
     if value is None:
         return None
     return value.strip() or None
-
-
-def _tracks_by_youtube_id(db: Session, youtube_ids: Sequence[str]) -> dict[str, Track]:
-    """The `tracks` row per YouTube id, any status; one query for all ids."""
-    unique = list(dict.fromkeys(youtube_ids))
-    if not unique:
-        return {}
-    tracks = db.scalars(select(Track).where(Track.youtube_id.in_(unique))).all()
-    return {track.youtube_id: track for track in tracks}
 
 
 def _track_from_playlist_entry(db: Session, user: User, entry: PlaylistEntry, info: PlaylistInfo) -> Track:
@@ -454,6 +446,13 @@ def _create_soundcloud_import(
     )
 
 
+def _cut_duration(duration_s: int | None, cut: Cut | None) -> int | None:
+    if cut is None:
+        return duration_s
+    end_ms = cut.end_ms if cut.end_ms is not None else duration_s * 1000 if duration_s is not None else None
+    return round((end_ms - cut.start_ms) / 1000) if end_ms is not None else None
+
+
 def _create_single_track_import(
     db: Session,
     user: User,
@@ -464,28 +463,30 @@ def _create_single_track_import(
     job_url: str,
     soundcloud_url: str | None,
 ) -> tuple[ImportJob, list[Track]]:
-    video_id = info.youtube_id
+    cut = checked_cut(req.cut, info.duration_s * 1000 if info.duration_s is not None else None)
+    audio_id = cut_id(info.youtube_id, cut)
     metadata = extract_metadata(info.raw)
-    track = db.scalar(select(Track).where(Track.youtube_id == video_id))
+    track = db.scalar(select(Track).where(Track.youtube_id == audio_id))
     created_or_reset: list[Track] = []
     if track is None:
         title = _override(req.title) or metadata.title
         artist = get_or_create_artist(db, _override(req.artist) or metadata.artist)
         album = get_or_create_album(db, artist, metadata.album, metadata.year) if metadata.album else None
         track = Track(
-            youtube_id=video_id,
+            youtube_id=audio_id,
             soundcloud_url=soundcloud_url,
             title=title,
             artist=artist,
             album=album,
             year=metadata.year,
-            duration_s=info.duration_s,
+            duration_s=_cut_duration(info.duration_s, cut),
             status="pending",
             source_title=info.title,
             source_channel=info.channel,
             added_by=user.id,
             added_at=utcnow(),
         )
+        set_cut(track, info.youtube_id, cut)
         db.add(track)
         db.flush()
         reindex_tracks(db, [track.id])
@@ -515,7 +516,7 @@ def _create_single_track_import(
         ImportJobItem(
             job_id=job.id,
             position=0,
-            youtube_id=video_id,
+            youtube_id=audio_id,
             title=track.title,
             track_id=track.id,
             status=item_status,
@@ -567,7 +568,7 @@ def _create_playlist_import(
     db.add(job)
     db.flush()
 
-    existing = _tracks_by_youtube_id(db, [entry.youtube_id for entry in entries])
+    existing = tracks_by_source(db, [entry.youtube_id for entry in entries])
     created_or_reset: list[Track] = []
     playlist_track_ids: list[int] = []
     for position, entry in enumerate(entries):

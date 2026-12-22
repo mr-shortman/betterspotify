@@ -78,7 +78,7 @@ describe("artist links", () => {
   it("has the album and the artist as separate links on an album card", () => {
     renderWithProviders(
       <AlbumCard
-        album={{ id: 5, title: "Discovery", artist: { id: 3, name: "Daft Punk" }, year: 2001, track_count: 1, cover_youtube_id: null }}
+        album={{ id: 5, title: "Discovery", artist: { id: 3, name: "Daft Punk" }, year: 2001, track_count: 1, cover_youtube_id: null, favorite: false }}
       />,
     );
     const artist = screen.getByRole("link", { name: "Daft Punk" });

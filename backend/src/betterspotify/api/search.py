@@ -100,7 +100,7 @@ def _search_artists(db: Session, query: str, normalized: str, limit: int) -> lis
     return artist_outs(db, artists)
 
 
-def _search_albums(db: Session, query: str, normalized: str, limit: int) -> list[AlbumOut]:
+def _search_albums(db: Session, query: str, normalized: str, limit: int, user: User) -> list[AlbumOut]:
     counts = (
         select(Track.album_id, func.count(Track.id).label("track_count")).group_by(Track.album_id).subquery()
     )
@@ -132,7 +132,7 @@ def _search_albums(db: Session, query: str, normalized: str, limit: int) -> list
                 scored.append((score, album))
         scored.sort(key=lambda pair: (pair[1].title.casefold(), pair[1].id))
         albums += closest(scored, limit - len(albums))
-    return album_outs(db, albums)
+    return album_outs(db, albums, user)
 
 
 def _search_playlists(db: Session, query: str, limit: int, user: User) -> list[PlaylistOut]:
@@ -185,6 +185,6 @@ def search(
         youtube=None,
         tracks=_search_tracks(db, query, limit, user),
         artists=_search_artists(db, query, normalized, limit) if normalized else [],
-        albums=_search_albums(db, query, normalized, limit) if normalized else [],
+        albums=_search_albums(db, query, normalized, limit, user) if normalized else [],
         playlists=_search_playlists(db, query, limit, user),
     )

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocation } from "react-router";
 import { useLocale } from "../i18n";
@@ -67,6 +67,7 @@ function album(id: number, overrides: Partial<Album> = {}): Album {
     artist: { id: 1, name: "Artist" },
     track_count: 5,
     cover_youtube_id: null,
+    favorite: false,
     ...overrides,
   };
 }
@@ -181,6 +182,24 @@ describe("LibraryPage", () => {
     fireEvent.change(screen.getByLabelText("Filter"), { target: { value: "beatles" } });
     expect(screen.getByRole("link", { name: /Abbey Road/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /The Wall/ })).toBeNull();
+  });
+
+  it("shows favorite albums first", async () => {
+    mockFetch({
+      "GET /api/albums": () => [
+        album(1, { title: "Abbey Road" }),
+        album(2, { title: "The Wall", favorite: true }),
+        album(3, { title: "Wish You Were Here", favorite: true }),
+      ],
+    });
+    renderLibrary("/library/albums");
+    const favorites = await screen.findByRole("region", { name: "Favorites" });
+    expect(within(favorites).getByRole("link", { name: /The Wall/ })).toBeTruthy();
+    expect(within(favorites).getByRole("link", { name: /Wish You/ })).toBeTruthy();
+    const others = screen.getByRole("region", { name: "All other albums" });
+    expect(within(others).getByRole("link", { name: /Abbey Road/ })).toBeTruthy();
+    expect(within(others).queryByRole("link", { name: /The Wall/ })).toBeNull();
+    expect(favorites.compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows the tabs and buttons in German", async () => {

@@ -18,6 +18,7 @@ from betterspotify.youtube_url import UrlError
 
 T = TypeVar("T")
 
+# Of links only; CSV files have no limit.
 SPOTIFY_TRACK_LIMIT = 500
 PLAYLIST_ID_RE = re.compile(r"^[A-Za-z0-9]{22}$")
 _ARTIST_ID_RE = re.compile(r"^[A-Za-z0-9]{21,22}$")
@@ -755,7 +756,7 @@ def _cell(row: dict[str, str | list[str] | None], header: str | None) -> str:
 
 
 def parse_spotify_csv(data: bytes, name: str) -> SpotifyPlaylist:
-    """Parse an uploaded CSV export; raise `SpotifyError` with `invalid_csv` or `empty_playlist`."""
+    """Parse a CSV export of any length; raise `SpotifyError` with `invalid_csv` or `empty_playlist`."""
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -769,8 +770,6 @@ def parse_spotify_csv(data: bytes, name: str) -> SpotifyPlaylist:
         raise SpotifyError("invalid_csv", "The CSV has no title and artist columns")
 
     tracks: list[SpotifyTrack] = []
-    usable_rows = 0
-    truncated = False
     for row in reader:
         title = _cell(row, columns["title"]).strip()
         if not title:
@@ -779,11 +778,6 @@ def parse_spotify_csv(data: bytes, name: str) -> SpotifyPlaylist:
             part.strip() for part in re.split(r"[,;]", _cell(row, columns["artists"])) if part.strip()
         )
         if not artists:
-            continue
-
-        usable_rows += 1
-        if len(tracks) >= SPOTIFY_TRACK_LIMIT:
-            truncated = True
             continue
 
         album = _cell(row, columns.get("album")).strip()
@@ -812,7 +806,7 @@ def parse_spotify_csv(data: bytes, name: str) -> SpotifyPlaylist:
             )
         )
 
-    if usable_rows == 0:
+    if not tracks:
         raise SpotifyError("empty_playlist", "The CSV has no usable tracks")
 
     playlist_name = name.strip()[:100] or "Spotify playlist"
@@ -821,5 +815,5 @@ def parse_spotify_csv(data: bytes, name: str) -> SpotifyPlaylist:
         name=playlist_name,
         cover_url=None,
         tracks=tuple(tracks),
-        truncated=truncated,
+        truncated=False,
     )

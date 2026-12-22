@@ -1,6 +1,6 @@
 """Artists and albums API tests."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import cast
 
@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 
 from betterspotify import catalog
 from betterspotify.events import Event
-from betterspotify.models import Album, Artist, Track, utcnow
-from tests.helpers import create_track
+from betterspotify.models import Album, AlbumFavorite, Artist, Track, utcnow
+from tests.helpers import create_track, create_user
 
 
 def app_for(client: TestClient) -> FastAPI:
@@ -360,3 +360,54 @@ def test_albums_list_sort_and_detail(admin_client: TestClient, db: Session) -> N
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "album_not_found"
     assert admin_client.get(f"/api/albums/{early_album_id}").status_code == 200
+
+
+def test_album_favorites_are_per_user(
+    admin_client: TestClient, client_factory: Callable[..., TestClient], db: Session
+) -> None:
+    settings = app_for(admin_client).state.settings
+    track = create_track(db, settings, yid(1), album="Rio", artist="Duran Duran", with_file=False)
+    album_id = track.album_id
+    alice = client_factory("alice")
+    recorder = EventRecorder()
+    app_for(admin_client).state.events = recorder
+
+    def seen(client: TestClient) -> list[bool]:
+        return [
+            client.get("/api/albums").json()[0]["favorite"],
+            client.get(f"/api/albums/{album_id}").json()["favorite"],
+            client.get(f"/api/artists/{track.artist_id}").json()["albums"][0]["favorite"],
+            client.get("/api/search?q=rio").json()["albums"][0]["favorite"],
+        ]
+
+    assert seen(alice) == [False] * 4
+    assert alice.put(f"/api/albums/{album_id}/favorite").status_code == 204
+    assert alice.put(f"/api/albums/{album_id}/favorite").status_code == 204
+    assert seen(alice) == [True] * 4
+    assert seen(admin_client) == [False] * 4
+    assert alice.delete(f"/api/albums/{album_id}/favorite").status_code == 204
+    assert alice.delete(f"/api/albums/{album_id}/favorite").status_code == 204
+    assert seen(alice) == [False] * 4
+    assert [(event.data["topic"], event.private) for event in recorder.events] == [("library", True)] * 2
+    missing = alice.put("/api/albums/999/favorite")
+    assert (missing.status_code, missing.json()["error"]["code"]) == (404, "album_not_found")
+
+
+def test_favorites_follow_an_album_into_the_merged_one(db: Session) -> None:
+    alice, bob = create_user(db, "alice"), create_user(db, "bob")
+    source, target = (
+        catalog.get_or_create_artist(db, "Beatles"),
+        catalog.get_or_create_artist(db, "The Beatles"),
+    )
+    old, kept = (
+        catalog.get_or_create_album(db, source, "Help"),
+        catalog.get_or_create_album(db, target, "Help"),
+    )
+    db.flush()
+    for user, album in ((alice, old), (alice, kept), (bob, old)):
+        db.add(AlbumFavorite(user_id=user.id, album_id=album.id, created_at=utcnow()))
+    db.flush()
+    catalog.merge_artists(db, source, target)
+    db.commit()
+    rows = db.execute(select(AlbumFavorite.user_id, AlbumFavorite.album_id).order_by(AlbumFavorite.user_id))
+    assert [tuple(row) for row in rows] == [(alice.id, kept.id), (bob.id, kept.id)]

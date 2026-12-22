@@ -9,13 +9,16 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Sequence
 
 import sqlalchemy
-from sqlalchemy import select
+from sqlalchemy import insert, literal, or_, select
 from sqlalchemy.orm import Session
 
 from betterspotify import paths
 from betterspotify.config import Settings
 from betterspotify.fuzzy import FuzzyQuery, closest, levenshtein, normalize_name
-from betterspotify.models import Album, Artist, Track
+from betterspotify.models import Album, AlbumFavorite, Artist, Track
+
+# SQLite allows 32,766 values in one statement; CSV imports can have more tracks.
+ID_CHUNK = 10_000
 
 
 def _identity(name: str) -> str:
@@ -69,11 +72,14 @@ def _remove_fts_rows(db: Session, ids: Sequence[int]) -> None:
 
 def reindex_tracks(db: Session, track_ids: Iterable[int]) -> None:
     """Replace the FTS rows of these tracks with current values; deleted track ids just disappear."""
-    ids = list(track_ids)
+    all_ids = list(track_ids)
     db.flush()
+    for start in range(0, len(all_ids), ID_CHUNK):
+        _reindex(db, all_ids[start : start + ID_CHUNK])
+
+
+def _reindex(db: Session, ids: Sequence[int]) -> None:
     _remove_fts_rows(db, ids)
-    if not ids:
-        return
     params = _id_params(ids)
     db.execute(
         sqlalchemy.text(
@@ -108,13 +114,55 @@ def delete_orphans(db: Session) -> None:
     )
 
 
+def _chunks(ids: Sequence[str]) -> Iterable[Sequence[str]]:
+    return (ids[start : start + ID_CHUNK] for start in range(0, len(ids), ID_CHUNK))
+
+
+def track_ids_by_source(db: Session, youtube_ids: Iterable[str]) -> dict[str, int]:
+    """The track of each YouTube id, any status: the one with the whole audio, else a cut of it."""
+    wanted = list(dict.fromkeys(youtube_ids))
+    found: dict[str, int] = {}
+    for chunk in _chunks(wanted):
+        cuts = select(Track.source_id, Track.id).where(Track.source_id.in_(chunk)).order_by(Track.id.desc())
+        found.update(
+            {source_id: track_id for source_id, track_id in db.execute(cuts) if source_id is not None}
+        )
+        whole = select(Track.youtube_id, Track.id).where(Track.youtube_id.in_(chunk))
+        found.update({youtube_id: track_id for youtube_id, track_id in db.execute(whole)})
+    return found
+
+
+def tracks_by_source(db: Session, youtube_ids: Iterable[str]) -> dict[str, Track]:
+    ids = track_ids_by_source(db, youtube_ids)
+    tracks: dict[int, Track] = {}
+    wanted = list(set(ids.values()))
+    for start in range(0, len(wanted), ID_CHUNK):
+        chunk = wanted[start : start + ID_CHUNK]
+        tracks.update({track.id: track for track in db.scalars(select(Track).where(Track.id.in_(chunk)))})
+    return {youtube_id: tracks[track_id] for youtube_id, track_id in ids.items()}
+
+
+def files_of(db: Session, track: Track, gone: Collection[int] = ()) -> list[str]:
+    """The files that belong only to this track. The whole audio of a cut can also be the source of others;
+    tracks in `gone` are deleted together with it and need nothing any more."""
+    files = [paths.cover_rel_path(track.youtube_id, size) for size in paths.COVER_SIZES]
+    if track.source_id is not None and track.file_path is not None:
+        files.append(track.file_path)
+    source_id = track.source_id or track.youtube_id
+    others = select(Track.id).where(
+        or_(Track.youtube_id == source_id, Track.source_id == source_id), Track.id != track.id
+    )
+    if all(other in gone for other in db.scalars(others)):
+        files.append(paths.audio_rel_path(source_id))
+    return files
+
+
 def delete_tracks(db: Session, settings: Settings, tracks: Sequence[Track]) -> None:
     """Delete tracks with their files, and the albums and artists that only they had."""
+    gone = {track.id for track in tracks}
     for track in tracks:
-        if track.file_path is not None:
-            paths.absolute(settings, track.file_path).unlink(missing_ok=True)
-        for size in paths.COVER_SIZES:
-            paths.absolute(settings, paths.cover_rel_path(track.youtube_id, size)).unlink(missing_ok=True)
+        for file in files_of(db, track, gone):
+            paths.absolute(settings, file).unlink(missing_ok=True)
     remove_from_index(db, [track.id for track in tracks])
     for track in tracks:
         db.delete(track)
@@ -139,6 +187,16 @@ def merge_artists(db: Session, source: Artist, target: Artist) -> list[int]:
             for track in db.scalars(select(Track).where(Track.album_id == album.id)):
                 track.album_id = target_album.id
                 track.album = target_album
+            db.execute(
+                insert(AlbumFavorite)
+                .prefix_with("OR IGNORE")
+                .from_select(
+                    ["user_id", "album_id", "created_at"],
+                    select(AlbumFavorite.user_id, literal(target_album.id), AlbumFavorite.created_at).where(
+                        AlbumFavorite.album_id == album.id
+                    ),
+                )
+            )
             db.delete(album)
         else:
             album.artist_id = target.id

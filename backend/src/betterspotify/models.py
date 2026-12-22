@@ -150,12 +150,17 @@ class Track(Base):
         Index("ix_tracks_artist_id", "artist_id"),
         Index("ix_tracks_album_id", "album_id"),
         Index("ix_tracks_soundcloud_url", "soundcloud_url"),
+        Index("ix_tracks_source_id", "source_id"),
         _in_check("status", TRACK_STATUSES, "ck_tracks_status"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     youtube_id: Mapped[str] = mapped_column(String, unique=True)
     soundcloud_url: Mapped[str | None] = mapped_column(String)
+    # Only for cut tracks (`cuts.py`): the id of the whole audio and the part of it that is played.
+    source_id: Mapped[str | None] = mapped_column(String)
+    cut_start_ms: Mapped[int | None] = mapped_column(Integer)
+    cut_end_ms: Mapped[int | None] = mapped_column(Integer)
     title: Mapped[str] = mapped_column(String)
     artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id"))
     album_id: Mapped[int | None] = mapped_column(ForeignKey("albums.id", ondelete="SET NULL"))
@@ -232,6 +237,14 @@ class Like(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class AlbumFavorite(Base):
+    __tablename__ = "album_favorites"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    album_id: Mapped[int] = mapped_column(ForeignKey("albums.id", ondelete="CASCADE"), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 

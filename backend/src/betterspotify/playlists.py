@@ -8,6 +8,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from betterspotify.catalog import ID_CHUNK
 from betterspotify.errors import AppError
 from betterspotify.models import (
     Playlist,
@@ -81,7 +82,10 @@ def add_tracks(
         raise ValueError("added_at must have the same length as track_ids")
     deduped = list(dict.fromkeys(track_ids))
     if deduped:
-        found = {track.id for track in db.scalars(select(Track).where(Track.id.in_(deduped)))}
+        found: set[int] = set()
+        for start in range(0, len(deduped), ID_CHUNK):
+            chunk = deduped[start : start + ID_CHUNK]
+            found.update(db.scalars(select(Track.id).where(Track.id.in_(chunk))))
         missing = [track_id for track_id in deduped if track_id not in found]
         if missing:
             raise AppError(404, "track_not_found", "Track not found")

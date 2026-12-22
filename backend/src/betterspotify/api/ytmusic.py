@@ -6,14 +6,14 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from betterspotify.api.imports import publish_import
+from betterspotify.catalog import track_ids_by_source
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
 from betterspotify.importer import JobDetailOut, job_detail_out
-from betterspotify.models import Track, User
+from betterspotify.models import User
 from betterspotify.schemas import ApiModel
 from betterspotify.security import current_user
 from betterspotify.ytmusic import (
@@ -96,9 +96,7 @@ def _artist_ids(item: YtmTrack | YtmRelease) -> list[str | None]:
 
 
 def _track_outs(db: Session, tracks: Sequence[YtmTrack]) -> list[YtmTrackOut]:
-    ids = [track.youtube_id for track in tracks if track.youtube_id is not None]
-    rows = db.execute(select(Track.youtube_id, Track.id).where(Track.youtube_id.in_(ids))).all()
-    existing = {youtube_id: track_id for youtube_id, track_id in rows}
+    existing = track_ids_by_source(db, [track.youtube_id for track in tracks if track.youtube_id is not None])
     return [
         YtmTrackOut(
             youtube_id=track.youtube_id,

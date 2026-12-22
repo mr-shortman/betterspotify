@@ -5,10 +5,15 @@ from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify.catalog import get_or_create_album, get_or_create_artist, normalize_name, reindex_tracks
+from betterspotify.catalog import (
+    get_or_create_album,
+    get_or_create_artist,
+    normalize_name,
+    reindex_tracks,
+    tracks_by_source,
+)
 from betterspotify.errors import AppError
 from betterspotify.importer import refresh_job
 from betterspotify.matching import comparable_title
@@ -139,9 +144,9 @@ def import_artist(
 
 
 def _tracks_by_youtube_id(db: Session, planned: Sequence[PlannedTrack]) -> dict[str, Track]:
-    ids = [entry.track.youtube_id for entry in planned if entry.track.youtube_id is not None]
-    tracks = db.scalars(select(Track).where(Track.youtube_id.in_(ids))).all()
-    return {track.youtube_id: track for track in tracks}
+    return tracks_by_source(
+        db, [entry.track.youtube_id for entry in planned if entry.track.youtube_id is not None]
+    )
 
 
 def _new_track(db: Session, user: User, entry: PlannedTrack, youtube_id: str) -> Track:

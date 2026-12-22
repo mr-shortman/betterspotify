@@ -9,12 +9,14 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, field_validator, model_validator
-from sqlalchemy import asc, desc, nulls_last, select
+from sqlalchemy import asc, desc, nulls_last, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from betterspotify import catalog, paths
 from betterspotify.api.imports import get_downloader, get_preview_cache
 from betterspotify.config import Settings
+from betterspotify.cuts import Cut, set_cut
+from betterspotify.cutting import cut_track
 from betterspotify.db import get_db
 from betterspotify.downloader import Downloader, DownloadError
 from betterspotify.errors import AppError
@@ -32,11 +34,15 @@ from betterspotify.models import (
     Artist,
     ImportJob,
     ImportJobItem,
+    Playlist,
+    PlaylistFollow,
+    PlaylistTrack,
     Track,
     User,
     utcnow,
 )
 from betterspotify.player import PlayerHub
+from betterspotify.playlists import can_remove_entry
 from betterspotify.schemas import TrackOut, track_out, track_outs
 from betterspotify.security import current_user
 from betterspotify.worker import Worker
@@ -245,8 +251,39 @@ def get_track(
     return track_out(db, track, user)
 
 
-def stream_response(db: Session, settings: Settings, track_id: int) -> FileResponse:
-    """A ready track with HTTP range support; Starlette's FileResponse parses `Range`."""
+class TrackPlaylistOut(BaseModel):
+    playlist_id: int
+    can_remove: bool
+
+
+@router.get("/{track_id}/playlists", response_model=list[TrackPlaylistOut])
+def list_track_playlists(
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> list[TrackPlaylistOut]:
+    """The playlists in the library of the user that have the track."""
+    followed_ids = select(PlaylistFollow.playlist_id).where(PlaylistFollow.user_id == user.id)
+    rows = db.execute(
+        select(Playlist, PlaylistTrack)
+        .join(PlaylistTrack, PlaylistTrack.playlist_id == Playlist.id)
+        .where(
+            PlaylistTrack.track_id == track_id,
+            or_(Playlist.owner_id == user.id, Playlist.id.in_(followed_ids)),
+        )
+        .order_by(Playlist.id)
+    )
+    return [
+        TrackPlaylistOut(playlist_id=playlist.id, can_remove=can_remove_entry(playlist, entry, user))
+        for playlist, entry in rows
+    ]
+
+
+def stream_response(
+    db: Session, settings: Settings, track_id: int, version: str | None = None
+) -> FileResponse:
+    """A ready track with HTTP range support; Starlette's FileResponse parses `Range`. With the id of the
+    whole audio as `version` a cut track is played uncut."""
     track = db.get(Track, track_id)
     if track is None:
         raise AppError(404, "track_not_found", "Track not found")
@@ -255,7 +292,10 @@ def stream_response(db: Session, settings: Settings, track_id: int) -> FileRespo
     if track.file_path is None:
         logger.error("Track %s is ready but has no file path", track_id)
         raise AppError(404, "track_not_found", "Track file not found")
-    file_path = paths.absolute(settings, track.file_path)
+    whole = track.source_id is not None and version == track.source_id
+    file_path = paths.absolute(
+        settings, paths.audio_rel_path(version) if whole and version else track.file_path
+    )
     if not file_path.is_file():
         logger.error("Track %s file is missing: %s", track_id, file_path)
         raise AppError(404, "track_not_found", "Track file not found")
@@ -266,10 +306,11 @@ def stream_response(db: Session, settings: Settings, track_id: int) -> FileRespo
 def stream_track(
     request: Request,
     track_id: int = Path(..., ge=0, le=MAX_ID),
+    v: str | None = None,
     db: Session = Depends(get_db),
     _user: User = Depends(current_user),
 ) -> FileResponse:
-    return stream_response(db, _settings(request), track_id)
+    return stream_response(db, _settings(request), track_id, v)
 
 
 @router.patch("/{track_id}", response_model=TrackOut)
@@ -324,6 +365,29 @@ def update_track(
     return track_out(db, track, user)
 
 
+@router.put("/{track_id}/cut", response_model=TrackOut)
+def set_track_cut(
+    body: Cut,
+    request: Request,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> TrackOut:
+    """The part of the audio that the track plays; everything from 0 without an end takes the cut back."""
+    track = db.get(Track, track_id)
+    if track is None:
+        raise AppError(404, "track_not_found", "Track not found")
+    cut_track(db, _settings(request), track, body)
+    bus: EventBus = request.app.state.events
+    bus.publish(
+        Event(
+            type="track",
+            data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status},
+        )
+    )
+    return track_out(db, track, user)
+
+
 @router.post("/{track_id}/source", response_model=TrackOut)
 def replace_track_source(
     body: SourceBody,
@@ -351,7 +415,7 @@ def replace_track_source(
     video_id = ref.video_id
     assert video_id is not None
 
-    if video_id == track.youtube_id:
+    if video_id in (track.youtube_id, track.source_id):
         raise AppError(400, "same_source", "The track already uses this video")
     other = db.scalar(select(Track).where(Track.youtube_id == video_id, Track.id != track.id))
     if other is not None:
@@ -371,12 +435,10 @@ def replace_track_source(
     detach_items(db, track)
 
     settings = _settings(request)
-    if track.file_path is not None:
-        paths.absolute(settings, track.file_path).unlink(missing_ok=True)
-    for size in paths.COVER_SIZES:
-        paths.absolute(settings, paths.cover_rel_path(old_youtube_id, size)).unlink(missing_ok=True)
+    for file in catalog.files_of(db, track):
+        paths.absolute(settings, file).unlink(missing_ok=True)
 
-    track.youtube_id = video_id
+    set_cut(track, video_id, None)
     track.soundcloud_url = None
     track.uploaded = False
     track.status = "pending"

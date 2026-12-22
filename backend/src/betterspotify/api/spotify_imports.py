@@ -51,8 +51,8 @@ from betterspotify.youtube_url import UrlError
 
 router = APIRouter(prefix="/api/spotify-imports", tags=["spotify-imports"])
 
-# 2 MB CSV; one byte more means the upload is too large.
-MAX_CSV_BYTES = 2 * 1024 * 1024
+# No limit for playlists (that is more than 100,000 tracks), only for files that are something else.
+MAX_CSV_BYTES = 50 * 1024 * 1024
 LIST_LIMIT = 50
 
 
@@ -68,7 +68,7 @@ async def _read_csv(file: UploadFile) -> bytes:
         chunks.append(chunk)
         total += len(chunk)
         if total > MAX_CSV_BYTES:
-            raise AppError(413, "too_large", "CSV file must be at most 2 MB")
+            raise AppError(413, "too_large", "CSV file must be at most 50 MB")
     return b"".join(chunks)
 
 
@@ -170,8 +170,8 @@ def delete_spotify_import(
     publish_changed(request, "spotify_imports", user.id)
 
 
-def _editable_track(imp: SpotifyImport, track_id: int) -> SpotifyImportTrack:
-    row = get_own_track(imp, track_id)
+def _editable_track(db: Session, imp: SpotifyImport, track_id: int) -> SpotifyImportTrack:
+    row = get_own_track(db, imp, track_id)
     if imp.status == "imported":
         raise AppError(409, "spotify_import_done", "Spotify import was already imported")
     return row
@@ -180,7 +180,7 @@ def _editable_track(imp: SpotifyImport, track_id: int) -> SpotifyImportTrack:
 def _finish_track_action(
     request: Request, db: Session, imp: SpotifyImport, row: SpotifyImportTrack
 ) -> SpotifyImportTrackOut:
-    refresh_spotify_import(imp)
+    refresh_spotify_import(db, imp)
     db.commit()
     events: EventPublisher = request.app.state.events
     publish_spotify_events(events, db, imp, row)
@@ -197,7 +197,7 @@ def select_spotify_import_candidate(
     user: User = Depends(current_user),
 ) -> SpotifyImportTrackOut:
     imp = get_own_import(db, import_id, user)
-    row = _editable_track(imp, track_id)
+    row = _editable_track(db, imp, track_id)
     select_candidate(row, body.selected_youtube_id)
     return _finish_track_action(request, db, imp, row)
 
@@ -213,7 +213,7 @@ def search_spotify_import_track(
     user: User = Depends(current_user),
 ) -> SpotifyImportTrackOut:
     imp = get_own_import(db, import_id, user)
-    row = _editable_track(imp, track_id)
+    row = _editable_track(db, imp, track_id)
     search_candidates(db, downloader, row, body.query or None)
     return _finish_track_action(request, db, imp, row)
 
@@ -230,7 +230,7 @@ def link_spotify_import_track(
     user: User = Depends(current_user),
 ) -> SpotifyImportTrackOut:
     imp = get_own_import(db, import_id, user)
-    row = _editable_track(imp, track_id)
+    row = _editable_track(db, imp, track_id)
     add_link_candidate(db, downloader, cache, row, body.url)
     return _finish_track_action(request, db, imp, row)
 

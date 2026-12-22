@@ -8,7 +8,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PlainSerializer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from betterspotify.models import Album, Artist, Like, Track, User
+from betterspotify.models import Album, AlbumFavorite, Artist, Like, Track, User
 
 
 def utc_zulu(value: datetime) -> str:
@@ -71,11 +71,20 @@ class CoverColorOut(ApiModel):
     saturation: float
 
 
+class TrackCutOut(ApiModel):
+    """Times in the whole audio, which has the id `source_id`; without an end the rest is played."""
+
+    source_id: str
+    start_ms: int
+    end_ms: int | None
+
+
 class TrackOut(ApiModel):
     id: int
     youtube_id: str
     soundcloud_url: str | None
     uploaded: bool
+    cut: TrackCutOut | None
     title: str
     artist: ArtistRefOut
     album: AlbumRefOut | None
@@ -120,6 +129,12 @@ def _cover_color_out(track: Track) -> CoverColorOut | None:
     return CoverColorOut(hue=track.cover_hue, saturation=track.cover_saturation)
 
 
+def _cut_out(track: Track) -> TrackCutOut | None:
+    if track.source_id is None:
+        return None
+    return TrackCutOut(source_id=track.source_id, start_ms=track.cut_start_ms or 0, end_ms=track.cut_end_ms)
+
+
 def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
     added_by = track.added_by_user
     album = track.album
@@ -128,6 +143,7 @@ def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
         youtube_id=track.youtube_id,
         soundcloud_url=track.soundcloud_url,
         uploaded=track.uploaded,
+        cut=_cut_out(track),
         title=track.title,
         artist=ArtistRefOut.model_validate(track.artist),
         album=AlbumRefOut.model_validate(album) if album is not None else None,
@@ -159,6 +175,7 @@ class AlbumOut(ApiModel):
     artist: ArtistRefOut
     track_count: int
     cover_youtube_id: str | None
+    favorite: bool
 
 
 class ArtistDetailOut(ArtistOut):
@@ -190,8 +207,8 @@ def artist_outs(db: Session, artists: Sequence[Artist]) -> list[ArtistOut]:
     ]
 
 
-def album_outs(db: Session, albums: Sequence[Album]) -> list[AlbumOut]:
-    """Album outputs with track counts and the first ready cover track; grouped queries, no N+1."""
+def album_outs(db: Session, albums: Sequence[Album], user: User) -> list[AlbumOut]:
+    """Album outputs with `user`'s favorites, track counts and first ready covers; grouped queries, no N+1."""
     ids = [album.id for album in albums]
     if not ids:
         return []
@@ -211,6 +228,13 @@ def album_outs(db: Session, albums: Sequence[Album]) -> list[AlbumOut]:
     for album_id, youtube_id in cover_rows:
         if album_id is not None:
             covers.setdefault(album_id, youtube_id)
+    favorites = set(
+        db.scalars(
+            select(AlbumFavorite.album_id).where(
+                AlbumFavorite.user_id == user.id, AlbumFavorite.album_id.in_(ids)
+            )
+        )
+    )
     artist_ids = {album.artist_id for album in albums}
     artists = {artist.id: artist for artist in db.scalars(select(Artist).where(Artist.id.in_(artist_ids)))}
     return [
@@ -221,6 +245,7 @@ def album_outs(db: Session, albums: Sequence[Album]) -> list[AlbumOut]:
             artist=ArtistRefOut(id=artists[album.artist_id].id, name=artists[album.artist_id].name),
             track_count=counts.get(album.id, 0),
             cover_youtube_id=covers.get(album.id),
+            favorite=album.id in favorites,
         )
         for album in albums
     ]

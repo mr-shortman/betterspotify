@@ -4,7 +4,7 @@ import importlib.util
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 import yt_dlp
@@ -377,6 +377,37 @@ def test_search_uses_the_search_pacer(tmp_path: Path) -> None:
     downloader.search("second")
     assert len(sleeps) == 1
     assert 5 <= sleeps[0] <= 7.5
+
+
+def test_search_videos_keeps_only_playable_videos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    entries = [
+        {
+            "id": "v" * 11,
+            "title": "Falco - Jeanny (Video)",
+            "channel": "FALCO",
+            "duration": 360.0,
+            "thumbnails": [
+                {"url": "https://i.ytimg.com/small.jpg"},
+                {"url": "https://i.ytimg.com/large.jpg"},
+            ],
+        },
+        {"id": "UCMU63WkFaKXxg3I7uG-TDUg", "title": "A channel"},
+        {"id": "l" * 11, "title": "Radio", "live_status": "is_live"},
+        {"id": "p" * 11, "title": "[Private video]"},
+    ]
+    downloader = _music_downloader(tmp_path, FakeMusic())
+    asked: list[tuple[str, dict[str, Any]]] = []
+
+    def extract(url: str, options: dict[str, Any], *, download: bool = False) -> dict[str, Any]:
+        asked.append((url, options))
+        return {"entries": entries}
+
+    monkeypatch.setattr(downloader, "_extract", extract)
+    (video,) = downloader.search_videos("falco: jeanny", 20)
+    assert asked[0][0] == "ytsearch20:falco: jeanny"
+    assert asked[0][1]["extract_flat"] == "in_playlist"
+    assert (video.youtube_id, video.title, video.channel) == ("v" * 11, "Falco - Jeanny (Video)", "FALCO")
+    assert (video.duration_s, video.thumbnail_url) == (360, "https://i.ytimg.com/small.jpg")
 
 
 def test_fake_downloader_search() -> None:

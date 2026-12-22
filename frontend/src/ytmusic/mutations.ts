@@ -1,4 +1,4 @@
-/** Imports from YouTube Music. Songs use the normal link import; new tracks reach the library
+/** Imports from YouTube Music and YouTube. Songs use the normal link import; new tracks reach the library
  * lists through the server events. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -10,6 +10,7 @@ function useImport<T>(request: (input: T) => Promise<JobDetail>) {
     mutationFn: request,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["ytmusic"] });
+      void queryClient.invalidateQueries({ queryKey: ["youtube"] });
       void queryClient.invalidateQueries({ queryKey: ["jobs"] });
     },
   });

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
@@ -181,6 +181,48 @@ describe("SpotifyReviewPage", () => {
     expect(expand.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(expand);
     expect(expand.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("counts tracks that are not searched yet as to check, not as without match", async () => {
+    const pending = Array.from({ length: 4 }, (_, index) => track(index + 3, { search_status: "pending" }));
+    mockFetch({
+      "GET /api/spotify-imports/7": () =>
+        detail({
+          status: "searching",
+          tracks: [
+            track(1, { candidates: [candidate("yt1", 92)], selected_youtube_id: "yt1" }),
+            track(2),
+            ...pending,
+          ],
+        }),
+    });
+    renderPage();
+    await screen.findByText("1 good · 4 to check · 1 without match");
+  });
+
+  it("shows a long import in steps while scrolling", async () => {
+    const reached: (() => void)[] = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          reached.push(() =>
+            callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver),
+          );
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    mockFetch({
+      "GET /api/spotify-imports/7": () =>
+        detail({ source: "csv", tracks: Array.from({ length: 150 }, (_, index) => track(index + 1)) }),
+    });
+    renderPage();
+    await screen.findByText("Song 100");
+    expect(screen.queryByText("Song 101")).toBeNull();
+    act(() => reached.at(-1)!());
+    expect(screen.getByText("Song 150")).toBeTruthy();
   });
 
   it("filters to tracks that need attention", async () => {

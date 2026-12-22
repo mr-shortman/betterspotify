@@ -1,0 +1,73 @@
+"""Cuts a track that is already in the library, from the whole audio that stays on the server (`cuts.py`)."""
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from betterspotify import catalog, media, paths
+from betterspotify.config import Settings
+from betterspotify.cover_color import set_cover_color
+from betterspotify.cuts import Cut, checked_cut, copy_covers, cut_id, set_cut
+from betterspotify.errors import AppError
+from betterspotify.importer import detach_items, move_spotify_matches
+from betterspotify.models import ImportJobItem, Track
+
+
+def cut_track(db: Session, settings: Settings, track: Track, cut: Cut) -> None:
+    """Cut a loaded track, change its cut or, with a cut that leaves everything in, take it back. Commits."""
+    queued = select(ImportJobItem.id).where(
+        ImportJobItem.track_id == track.id, ImportJobItem.status == "queued"
+    )
+    if track.status in ("downloading", "processing") or db.scalar(queued.limit(1)) is not None:
+        raise AppError(409, "track_busy", "Track is being downloaded")
+    if track.status != "ready" or track.file_path is None:
+        raise AppError(409, "track_not_ready", "Track is not ready yet")
+    old_id = track.youtube_id
+    source_id = track.source_id or old_id
+    source = paths.absolute(settings, paths.audio_rel_path(source_id))
+    if not source.is_file():
+        raise AppError(404, "track_not_found", "Track file not found")
+    wanted = checked_cut(cut, media.duration_ms(source))
+    new_id = cut_id(source_id, wanted)
+    if new_id == old_id:
+        return
+    other = db.scalar(select(Track.id).where(Track.youtube_id == new_id))
+    if other is not None:
+        raise AppError(
+            409, "source_in_use", "Another track already uses this audio", extra={"other_id": other}
+        )
+
+    audio_rel = paths.audio_rel_path(new_id)
+    audio = paths.absolute(settings, audio_rel)
+    try:
+        if wanted is not None:
+            media.cut_audio(source, audio, wanted.start_ms, wanted.end_ms)
+        info = media.probe_audio(audio)
+        loudness = media.measure_loudness(audio)
+    except media.MediaError as exc:
+        if wanted is not None:
+            audio.unlink(missing_ok=True)
+        raise AppError(422, "processing_failed", str(exc)) from exc
+
+    # That took a while: somebody else may have changed the track.
+    db.refresh(track)
+    if track.youtube_id != old_id or track.status != "ready":
+        if wanted is not None:
+            audio.unlink(missing_ok=True)
+        raise AppError(409, "track_busy", "Track was changed meanwhile")
+    track.has_cover = track.has_cover and copy_covers(settings, old_id, new_id)
+    detach_items(db, track)
+    move_spotify_matches(db, old_id, new_id)
+    old_files = catalog.files_of(db, track)
+    set_cut(track, source_id, wanted)
+    track.file_path = audio_rel
+    track.file_size = info.size_bytes
+    track.codec = info.codec
+    track.bitrate = info.bitrate_kbps
+    track.duration_s = info.duration_s
+    track.loudness_lufs = loudness
+    track.gain_db = media.gain_for(loudness)
+    set_cover_color(settings, track)
+    db.commit()
+    kept = catalog.files_of(db, track)
+    for file in set(old_files) - set(kept):
+        paths.absolute(settings, file).unlink(missing_ok=True)

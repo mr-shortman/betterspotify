@@ -1,15 +1,20 @@
 """Spotify imports: output models, creation from a playlist, artist or CSV,
 status bookkeeping and ownership. Matching, review and confirm live in later tasks."""
 
-from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from betterspotify.catalog import get_or_create_album, get_or_create_artist, reindex_tracks
+from betterspotify.catalog import (
+    get_or_create_album,
+    get_or_create_artist,
+    reindex_tracks,
+    track_ids_by_source,
+    tracks_by_source,
+)
 from betterspotify.downloader import Downloader, DownloadError, VideoInfo
 from betterspotify.errors import AppError
 from betterspotify.events import Event, EventPublisher
@@ -168,13 +173,16 @@ def create_spotify_import(
     return imp
 
 
-def refresh_spotify_import(imp: SpotifyImport) -> None:
+def refresh_spotify_import(db: Session, imp: SpotifyImport) -> None:
     """Recount: `searched` = tracks not pending, `total` = all tracks; a
     `searching` import becomes `review` once no track is pending; `imported` never changes."""
-    statuses = [track.search_status for track in imp.tracks]
-    imp.total = len(statuses)
-    imp.searched = sum(1 for status in statuses if status != "pending")
-    if imp.status == "searching" and not any(status == "pending" for status in statuses):
+    db.flush()
+    # Counted by the database: this runs after every search, and there can be thousands of tracks.
+    statement = select(func.count(), func.count().filter(SpotifyImportTrack.search_status == "pending"))
+    total, pending = db.execute(statement.where(SpotifyImportTrack.import_id == imp.id)).one()
+    imp.total = total
+    imp.searched = total - pending
+    if imp.status == "searching" and pending == 0:
         imp.status = "review"
 
 
@@ -187,14 +195,6 @@ def get_own_import(db: Session, import_id: int, user: User) -> SpotifyImport:
 
 def import_out(imp: SpotifyImport) -> SpotifyImportOut:
     return SpotifyImportOut.model_validate(imp)
-
-
-def _existing_track_ids(db: Session, youtube_ids: Sequence[str]) -> dict[str, int]:
-    unique = list(dict.fromkeys(youtube_ids))
-    if not unique:
-        return {}
-    rows = db.execute(select(Track.youtube_id, Track.id).where(Track.youtube_id.in_(unique))).all()
-    return {youtube_id: track_id for youtube_id, track_id in rows}
 
 
 def _track_out(row: SpotifyImportTrack, existing: dict[str, int]) -> SpotifyImportTrackOut:
@@ -224,7 +224,7 @@ def _track_out(row: SpotifyImportTrack, existing: dict[str, int]) -> SpotifyImpo
 
 def track_out(db: Session, row: SpotifyImportTrack) -> SpotifyImportTrackOut:
     youtube_ids = [candidate["youtube_id"] for candidate in row.candidates]
-    return _track_out(row, _existing_track_ids(db, youtube_ids))
+    return _track_out(row, track_ids_by_source(db, youtube_ids))
 
 
 def _candidate_ids(imp: SpotifyImport) -> list[str]:
@@ -238,7 +238,7 @@ def _candidate_ids(imp: SpotifyImport) -> list[str]:
 
 
 def import_detail_out(db: Session, imp: SpotifyImport) -> SpotifyImportDetailOut:
-    existing = _existing_track_ids(db, _candidate_ids(imp))
+    existing = track_ids_by_source(db, _candidate_ids(imp))
     tracks = [_track_out(row, existing) for row in sorted(imp.tracks, key=lambda item: item.position)]
     return SpotifyImportDetailOut(**import_out(imp).model_dump(), tracks=tracks)
 
@@ -343,10 +343,10 @@ def search_candidates(
         row.selected_youtube_id = None
 
 
-def get_own_track(imp: SpotifyImport, track_id: int) -> SpotifyImportTrack:
-    for row in imp.tracks:
-        if row.id == track_id:
-            return row
+def get_own_track(db: Session, imp: SpotifyImport, track_id: int) -> SpotifyImportTrack:
+    row = db.get(SpotifyImportTrack, track_id)
+    if row is not None and row.import_id == imp.id:
+        return row
     raise AppError(404, "spotify_import_not_found", "Spotify import not found")
 
 
@@ -432,14 +432,6 @@ def _selected_candidate(row: SpotifyImportTrack) -> dict[str, Any]:
     raise AppError(400, "nothing_selected", "No candidate is selected for this track")
 
 
-def _tracks_by_youtube_id(db: Session, youtube_ids: Sequence[str]) -> dict[str, Track]:
-    unique = list(dict.fromkeys(youtube_ids))
-    if not unique:
-        return {}
-    tracks = db.scalars(select(Track).where(Track.youtube_id.in_(unique))).all()
-    return {track.youtube_id: track for track in tracks}
-
-
 def _upsert_match(db: Session, spotify_track_id: str, youtube_id: str) -> None:
     match = db.get(SpotifyTrackMatch, spotify_track_id)
     if match is None:
@@ -492,7 +484,7 @@ def confirm_spotify_import(db: Session, user: User, imp: SpotifyImport) -> tuple
     db.add(job)
     db.flush()
 
-    existing = _tracks_by_youtube_id(
+    existing = tracks_by_source(
         db, [row.selected_youtube_id for row in selected_rows if row.selected_youtube_id is not None]
     )
     created_or_reset: list[Track] = []
@@ -545,7 +537,7 @@ def confirm_spotify_import(db: Session, user: User, imp: SpotifyImport) -> tuple
             )
         )
         if row.spotify_track_id is not None:
-            _upsert_match(db, row.spotify_track_id, youtube_id)
+            _upsert_match(db, row.spotify_track_id, track.youtube_id)
     db.flush()
     added_dates = [row.source_added_at or now for row in selected_rows]
     add_tracks(db, playlist, playlist_track_ids, user, added_at=added_dates)
