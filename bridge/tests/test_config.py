@@ -29,6 +29,7 @@ def test_all_values() -> None:
         {"BRIDGE_TOKEN": " "},
         {"HTTP_PORT": "99999"},
         {"SNAPSERVER": "pi:x"},
+        {"SNAPSERVER_BUFFER": "1s"},
     ],
 )
 def test_wrong_values(change: dict[str, str]) -> None:
@@ -40,3 +41,5 @@ def test_snapserver() -> None:
     assert load_config(REQUIRED).snapserver is None
     assert load_config(REQUIRED | {"SNAPSERVER": "192.168.1.5"}).snapserver == ("192.168.1.5", 1705)
     assert load_config(REQUIRED | {"SNAPSERVER": "tcp://pi:1800"}).snapserver == ("pi", 1800)
+    assert load_config(REQUIRED).snapserver_buffer_ms == 1000
+    assert load_config(REQUIRED | {"SNAPSERVER_BUFFER": "150"}).snapserver_buffer_ms == 150

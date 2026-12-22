@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
 
+from betterspotify_bridge.config import SNAPSERVER_BUFFER_MS
 from betterspotify_bridge.outputs.base import FINAL, Media, Output, OutputError, Snapshot, Status
 from betterspotify_bridge.outputs.pcm import SAMPLE_FORMAT, PcmStream
 
@@ -84,9 +85,13 @@ def _parse_group(data: dict[str, Any]) -> Group:
 
 
 class Snapserver:
-    """Connection to the control port of snapserver. It is opened again whenever it breaks."""
+    """Connection to the control port of snapserver. It is opened again whenever it breaks.
 
-    def __init__(self, host: str, port: int) -> None:
+    `buffer_ms` is the `buffer` in its configuration, which it does not tell.
+    """
+
+    def __init__(self, host: str, port: int, buffer_ms: int = SNAPSERVER_BUFFER_MS) -> None:
+        self.buffer_ms = buffer_ms
         self.groups: list[Group] = []
         # Name of every stream with its address (`host:port`, empty for other kinds).
         self.streams: dict[str, str] = {}
@@ -296,7 +301,7 @@ class SnapcastOutput(Output):
         if not self._server.connected:
             raise OutputError("no connection to snapserver")
         if self._stream is None:
-            stream = PcmStream(lambda: self.wake())
+            stream = PcmStream(lambda: self.wake(), self._server.buffer_ms)
             await stream.open(self._server.address)
             self._stream = stream
         self._duration_ms = media.duration_ms

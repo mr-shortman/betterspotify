@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 # The control port, not the one for the speakers (1704).
 SNAPSERVER_PORT = 1705
+# The default of `buffer` in snapserver.conf.
+SNAPSERVER_BUFFER_MS = 1000
 
 
 class ConfigError(Exception):
@@ -22,6 +24,7 @@ class Config:
     http_port: int = 8010
     lan_ip: str | None = None
     snapserver: tuple[str, int] | None = None
+    snapserver_buffer_ms: int = SNAPSERVER_BUFFER_MS
     log_level: str = "INFO"
 
 
@@ -45,6 +48,9 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
     port = env.get("HTTP_PORT", "").strip() or "8010"
     if not port.isdecimal() or not 0 < int(port) < 65536:
         raise ConfigError(f"HTTP_PORT is not a port: {port}")
+    buffer_ms = env.get("SNAPSERVER_BUFFER", "").strip() or str(SNAPSERVER_BUFFER_MS)
+    if not buffer_ms.isdecimal():
+        raise ConfigError(f"SNAPSERVER_BUFFER is not a number of milliseconds: {buffer_ms}")
     return Config(
         server_url=server_url,
         token=token,
@@ -53,5 +59,6 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
         http_port=int(port),
         lan_ip=env.get("LAN_IP", "").strip() or None,
         snapserver=_snapserver(env.get("SNAPSERVER", "").strip()),
+        snapserver_buffer_ms=int(buffer_ms),
         log_level=env.get("LOG_LEVEL", "").strip().upper() or "INFO",
     )

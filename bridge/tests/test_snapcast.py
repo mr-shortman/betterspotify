@@ -254,6 +254,21 @@ def test_audio_is_sent_at_the_speed_of_the_music(audio: AudioServer) -> None:
     snapcast_test(test)
 
 
+def test_the_position_is_what_can_be_heard(audio: AudioServer) -> None:
+    async def test(setup: Setup) -> None:
+        setup.server.buffer_ms = 200
+        kitchen = setup.outputs["Kitchen"]
+        await kitchen.load(media(audio, track_id=1), 20_000)
+        await plays(kitchen)
+        assert (await kitchen.poll()).position_ms == 20_000
+        received = setup.fake.received["betterspotify Kitchen"]
+        await until(lambda: len(received) >= 500 * BYTES_PER_MS)
+        heard_ms = (await kitchen.poll()).position_ms - 20_000
+        assert heard_ms == pytest.approx(500 - 200 - LEAD_S * 1000, abs=3 * pcm.CHUNK_MS)
+
+    snapcast_test(test)
+
+
 def test_the_end_of_a_track_and_broken_tracks(audio: AudioServer, monkeypatch: pytest.MonkeyPatch) -> None:
     async def test(setup: Setup) -> None:
         fake, kitchen = setup.fake, setup.outputs["Kitchen"]
@@ -412,7 +427,7 @@ def test_a_missing_ffmpeg_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
 
     async def test() -> None:
         changes: list[None] = []
-        stream = PcmStream(lambda: changes.append(None))
+        stream = PcmStream(lambda: changes.append(None), 1000)
         await stream.load("http://x/5.m4a", 0.0, 0)
         await until(lambda: bool(changes))
         assert stream.status is Status.ERROR
