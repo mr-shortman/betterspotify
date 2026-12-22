@@ -16,7 +16,9 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 | `frontend/src/` | Frontend, structure in SPEC §7.2 |
 | `frontend/src/lib/types.ts` | API types, mirror of SPEC appendix B |
 | `bridge/` | Bridge for speakers in the home network, own package (SPEC §5.3); the only place for its dependencies |
-| `shared/queue-cases.json` | Queue rules as test cases for `player/store.ts` and `queue_rules.py`: change all three together |
+| `android/` | Android app (SPEC §5.5), own Gradle project; the only place for its dependencies ([android/README.md](android/README.md)) |
+| `shared/queue-cases.json` | Queue rules as test cases for `player/store.ts`, `queue_rules.py` and `QueueRules.kt`: change all together |
+| `shared/app-messages.json` | Examples of every message from the page to the Android app: change with `native/app.ts` and `web/Protocol.kt` |
 | `docs/design.md` | Design system of all apps: colors, type, shapes, interaction rules |
 | `frontend/src/i18n/` | `defineMessages`/`useT`, `errors.ts` with all error codes |
 | `tasks/` | Task files and workflow scripts ([tasks/README.md](tasks/README.md)) |
@@ -29,6 +31,7 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 | `cd backend && uv run pytest -q` / `uv run mypy` / `uv run ruff check . && uv run ruff format .` | after every backend change |
 | `cd frontend && pnpm typecheck && pnpm test` | after every frontend change |
 | `cd bridge && uv run pytest -q` / `uv run mypy` / `uv run ruff check . && uv run ruff format .` | after every bridge change |
+| `cd android && ./gradlew testDebugUnitTest lintDebug` | after every Android change (needs `JAVA_HOME` and `ANDROID_HOME`) |
 | `scripts/check.sh` | before "done": everything (format check, lint, types, tests, frontend build) |
 | `cd backend && uv run pytest -m network` | **do not run**: hits YouTube |
 
@@ -39,8 +42,8 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 - Follow SPEC appendix A/B/C exactly: table and column names, paths, JSON field names, status values, error codes. If the
   spec is wrong or missing something, do the minimal sensible thing and report it in the task report.
 - No new dependencies: do not edit `backend/pyproject.toml` dependency lists, `backend/uv.lock`,
-  `frontend/package.json` dependencies, `frontend/pnpm-lock.yaml`, `bridge/pyproject.toml` dependency lists or
-  `bridge/uv.lock`.
+  `frontend/package.json` dependencies, `frontend/pnpm-lock.yaml`, `bridge/pyproject.toml` dependency lists,
+  `bridge/uv.lock` or `android/gradle/libs.versions.toml`.
 - Only change the files the task names. If more is needed, explain why in the report.
 - Never delete or weaken existing tests to make them pass.
 - Tests never touch the network: YouTube is replaced by the fake downloader (`backend/tests/fakes.py`), audio by
@@ -59,7 +62,8 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
   new ones. No `alert`, `confirm` or `prompt`: use the dialog component. Component tests use `src/test/render.tsx`.
 - Look: follow [docs/design.md](docs/design.md). Only the color roles of `index.css` (`bg-surface`, `text-accent`, …), never fixed colors:
   the whole app changes its hue with the cover. Reuse `.page`, `.card`, `.field`, `.chip` and `ui/`.
-- Player: components call store actions and `playerSync`; only `player/session.ts` talks to `/api/player`. Whatever makes
+- Player: components call store actions and `playerSync`; only `player/session.ts` talks to `/api/player`, and
+  `BackgroundSession.kt` while the page of the Android app sleeps. A change of one of the two usually concerns the other. Whatever makes
   sound or counts plays checks `role === "local"` (SPEC §5.2).
 - Live data (SPEC §5.4): every endpoint that changes something others can see calls `publish_changed` (or publishes `track`, `job`
   …) after the commit. A new topic needs an entry in `events.TOPICS` and in `events/topics.ts`. Only `events/stream.ts` opens an

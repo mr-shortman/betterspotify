@@ -3,7 +3,7 @@
 # betterspotify
 
 Self-hosted Spotify-style music streaming for a household or circle of friends. Search YouTube Music and download songs,
-albums or whole artists, or paste a YouTube link: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone can stream it in the browser or the installable PWA.
+albums or whole artists, or paste a YouTube link: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone can stream it in the browser, the installable PWA or the Android app.
 What and why: [SPEC.md](SPEC.md). Rules for coding agents: [AGENTS.md](AGENTS.md). Task workflow:
 [tasks/README.md](tasks/README.md).
 
@@ -33,7 +33,7 @@ Checks (must be green before a task is done):
 
 ```sh
 scripts/check.sh            # backend and bridge: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build
-scripts/check.sh backend    # or only one part: backend, frontend, bridge
+scripts/check.sh backend    # or only one part: backend, frontend, bridge, android
 ```
 
 ## Repository layout
@@ -43,6 +43,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge
 | `backend/` | FastAPI app (`src/betterspotify`), Alembic migrations, pytest tests |
 | `frontend/` | React + Vite SPA, PWA |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
+| `android/` | Android app: the web app with a native player and downloads ([android/README.md](android/README.md)) |
 | `tasks/` | Task files and the Qwen/DeepSeek workflow scripts |
 | `scripts/check.sh` | All checks |
 | `.pi/prompts/` | pi commands `/implement`, `/rework` (Qwen) and `/task`, `/review` (DeepSeek) |
@@ -143,6 +144,13 @@ devices of the home network to reach it, for example `sudo ufw allow from 192.16
 answers to the search (UDP, mDNS port 5353 and SSDP) are blocked. A speaker is found but nothing plays: TCP port 8010
 (`HTTP_PORT`), from which speakers load the audio, is blocked. With several networks on the host, `LAN_IP` sets the address the speakers use.
 `docker compose -f compose.bridge.yaml logs -f` shows what happens; `LOG_LEVEL=DEBUG` shows more.
+
+### Android app
+
+The app shows the web app of your server and plays with Android's own player, so music, notification and downloads also work
+while it is in the background or closed. It is not in a store: build the APK as described in
+[android/README.md](android/README.md) and copy it to the phone. On the first start it asks for the address of the server,
+the same one you open in the browser (`PUBLIC_URL`). With Tailscale the phone has to be in the tailnet.
 
 Database backups are written daily to `data/backups/` (the 7 newest are kept); audio files are not backed up because
 they can be downloaded again.

@@ -359,7 +359,7 @@ Playlists and "Liked songs" can be downloaded to a device and play there without
 - **Sync:** a download is a live copy: tracks added later are downloaded, removed tracks are deleted from the device
   (unless another downloaded list contains them). The sync runs while the app is open: at app start, when the app becomes
   visible again, when the connection comes back, and when the list changes on its open page. One file at a time. There is
-  no download in the background (iOS does not offer it to web apps).
+  no download in the background (iOS does not offer it to web apps); only the Android app goes on when it is closed (§5.5).
 - **Storage:** Cache Storage, one file per YouTube id. No size limit in the app; the settings show the used space and a
   "Delete all downloads" button. When the device is full, the sync stops with a message; what is already stored stays. The
   browser is asked for persistent storage (`navigator.storage.persist()`) at the first download. If the system deletes
@@ -379,7 +379,7 @@ Playlists and "Liked songs" can be downloaded to a device and play there without
 Like Spotify Connect: music plays on one device and every other device of the same user shows and controls it. Reasons,
 UI texts and acceptance criteria: [docs/playback-devices.md](docs/playback-devices.md).
 
-- **Terms:** a *client* is one open page (`client_id`, new per page load); a *browser device* is one browser or PWA
+- **Terms:** a *client* is one open page (`client_id`, new per page load) or the running Android app (one per process, §5.5); a *browser device* is one browser or PWA
   (`device_id` in localStorage, several tabs are one entry in the menu); an *output* is a speaker or sound card behind a
   bridge (§5.3). The *active target* is the client or output that produces sound, at most one per user.
 - **No active target:** play on a client makes it the active target. **Another target is active** (playing or paused):
@@ -474,8 +474,41 @@ acceptance criteria: [docs/realtime-sync.md](docs/realtime-sync.md).
   request on a dead connection would never end.
 - **Streams end with their login:** logout, removed session, changed password, deleted user, changed role.
 - **Native apps** log in with `POST /api/auth/app-login` and send the token as `Authorization: Bearer`. They change the queue with
-  `POST /api/player/command`. `shared/queue-cases.json` describes the rules; `player/store.ts`, `queue_rules.py` and later the
-  Android app run the same cases. A desktop shell loads the web app from the server and needs nothing special.
+  `POST /api/player/command`. `shared/queue-cases.json` describes the rules; `player/store.ts`, `queue_rules.py` and, for
+  the steps it takes by itself, the Android app run the same cases. A desktop shell loads the web app from the server and needs
+  nothing special. The Android app uses neither, see §5.5.
+
+### 5.5 Android app
+
+`android/` is a Kotlin app: a WebView with the web app of the server, and Media3 for everything that has to work while the page
+sleeps. Android slows the JavaScript of a hidden page down or stops it, so the page is only in charge while it is visible.
+
+- **Player:** the app has one ExoPlayer in a `MediaSessionService` (notification, lock screen, headphones, audio focus). The page gets
+  `NativeEngine` instead of `AudioEngine`: it sends the **whole queue** and keeps store and player the same. The app changes
+  tracks, repeats, applies volume and normalization and handles connection loss (§5) by itself; the page follows. Whatever
+  reorders the queue (shuffle, "play next") stays in `player/store.ts`.
+- **Bridge between page and app:** `betterspotifyBridge` (`WebViewCompat.addWebMessageListener`) and the start script
+  `betterspotifyApp` are bound to the origin of the server; only its main frame sees them. The page picks the highest
+  common protocol version (`hello`); without one it plays like in a browser, and the settings say that the app does not fit.
+  Messages: `web/Protocol.kt` and `native/app.ts`, examples that both test: `shared/app-messages.json`. Every `player` message has
+  a number that comes back as `ack`; the page drops events that do not know its last message yet.
+- **Who talks to the server:** exactly one side, always with the same `client_id` (one per process). Visible: `player/session.ts`.
+  Hidden: `suspend` → the page closes its event stream and hands over what it knows, `BackgroundSession.kt` opens a stream,
+  reports every 10 s, sends track changes and buttons and does what other devices ask for. Visible again: `resume` with the
+  state of the player; if something could not be sent (`unsent`), the page claims the session as after an offline phase (§5.2).
+  After 10 minutes of pause the app lets go and the notification disappears.
+- **The page may go at any time** (swiped away, memory, a new version): the music plays on, and the next page takes over
+  what plays. A paused player ends when the app is swiped away.
+- **Another device takes the music** while the app is hidden: it pauses but keeps the notification for 10 minutes; "play" there
+  brings the music back.
+- **Downloads:** `offline/files.ts` hands the complete list of wanted tracks to the app. WorkManager loads them, also when the
+  app is closed or the phone was restarted, and waits for the network. The files are in the private storage of the app; the
+  lists themselves are only refreshed while the page is open.
+- **History:** the app counts, by the time the sound was on (`PlayCounter.kt`); `player/history.ts` does nothing there.
+- **Login:** the page logs in as in a browser. The app reads the session cookie from the WebView and sends it, with the
+  `Origin` of the server, only to that server. No redirects are followed.
+- **Also:** share target for text, file chooser, links to other sites open outside, the back gesture closes what is on top,
+  "Change server" in Settings → Offline. The address may be plain `http` for a server in the home network.
 
 ---
 
@@ -620,6 +653,10 @@ The bridge is an own package in `bridge/` (`src/betterspotify_bridge/`): `bridge
 `outputs/` (one driver per kind). Its dependencies (`httpx`, `PyChromecast`, `soco`, `async-upnp-client`; system: `mpv`,
 `ffmpeg`) belong only there.
 
+The Android app is an own Gradle project in `android/` (`app/src/main/kotlin/app/betterspotify/`): `player/` (`PlayerCore`,
+`QueueRules`, `PlayCounter`, `SessionPlayer`, `PlaybackService`), `session/` (`BackgroundSession`, `SessionApi`), `offline/`
+(`OfflineFiles`, `Downloads`), `web/` (`WebBridge`, `Protocol`, `PageClient`), `net/Api.kt`, `App.kt`, `MainActivity.kt`.
+
 ### 7.2 Frontend structure (`frontend/src/`)
 
 | Path | Content |
@@ -633,7 +670,8 @@ The bridge is an own package in `bridge/` (`src/betterspotify_bridge/`): `bridge
 | `ui/` | Shared components: buttons, chips, cover cards, page heads, dialog, menu, toast, logo |
 | `player/` | Zustand store, audio engine, player bar, mini and full-screen player, side panel (queue, devices), media session, shortcuts, persistence; `session.ts` (connection to the player session, §5.2) |
 | `events/` | `stream.ts` (keeps the event stream alive, §5.4), `topics.ts` (versions, queries of a topic), `refetch.ts`, `useServerEvents` |
-| `offline/` | Downloads on the device: files, store, sync, download switch, settings section (§5.1) |
+| `offline/` | Downloads on the device: files, store, sync, download switch, settings section (§5.1); `nativeFiles.ts` for the Android app |
+| `native/` | Connection to the Android app (§5.5): `app.ts` (protocol, `nativeApp`), `back.ts`; the player side is `player/nativeEngine.ts` |
 | `lib/connection.ts`, `lib/platform.ts`, `lib/device.ts` | Is the server reachable (probe `/api/health`); iOS and touch detection; client id, device id and name |
 | `import/`, `tracks/`, `library/`, `playlists/`, `artists/`, `albums/`, `search/`, `ytmusic/`, `home/`, `settings/`, `admin/` | Feature pages and components |
 | `routes.tsx` | Route table |
@@ -725,12 +763,14 @@ Sonos and DLNA.
 **M8: Realtime sync**: state that is always complete and current on all devices, known devices, confirmed transfer, live playlists,
 likes, history and settings; login and queue commands for native apps.
 
+**M9: Android app**: WebView with a Media3 player that works without the page, downloads with the app closed (§5.5).
+
 ---
 
 ## 10. Later (out of scope)
 
 True gapless and crossfade · volume normalization on iOS (needs a second, quieter file per loud track) · counting plays
-made offline · downloading single tracks and albums · native Android app and desktop shell (the server is ready for them, §5.4) ·
+made offline · downloading single tracks and albums · desktop shell ·
 lyrics (LRCLIB) · splitting long mixes by chapters · subscribing to YouTube playlists ·
 MusicBrainz enrichment · per-user statistics · Subsonic API.
 
@@ -795,7 +835,7 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 51 | Album and artist download | No playlist is created; the tracks appear under artists and albums, in album order |
 | 52 | Place of the YouTube Music search | Replaced by 61: one search for both |
 | 53 | Queue order | Single songs before playlists, albums and artists |
-| 54 | Android app (2026-12-22) | Native (Kotlin, Media3); the server offers queue commands and a token login |
+| 54 | Android app (2026-12-22) | Kotlin with the web app in a WebView; Media3 plays, counts and downloads natively (§5.5). Replaces the plan of a completely native UI on the same day |
 | 55 | Desktop app | A shell around the web app, loaded from the server |
 | 56 | Live on all devices | Also playlists, likes, history and home, account settings |
 | 57 | Own devices that are not reachable | Greyed out with "last online", forgotten after 30 days |

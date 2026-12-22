@@ -1,6 +1,7 @@
 /** Identity of this page and this browser as a playback device (SPEC §5.2). */
 import { create } from "zustand";
 import { defineMessages, translator, useLocale } from "../i18n";
+import { nativeApp } from "../native/app";
 import { describeUserAgent } from "../settings/userAgent";
 import { clientId, randomId } from "./clientId";
 import { isIos } from "./platform";
@@ -55,6 +56,7 @@ export function deviceType(nav: Navigator = navigator): DeviceType {
 }
 
 export function defaultDeviceName(nav: Navigator = navigator): string {
+  if (nativeApp !== null) return nativeApp.config.deviceName.slice(0, MAX_DEVICE_NAME);
   if (isIos(nav)) return deviceType(nav) === "phone" ? "iPhone" : "iPad";
   const t = translator(messages, useLocale.getState().locale);
   const info = describeUserAgent(nav.userAgent);

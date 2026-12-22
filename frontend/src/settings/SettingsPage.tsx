@@ -12,8 +12,8 @@ import { formatRelative } from "../lib/format";
 import { DownloadsSection } from "../offline/DownloadsSection";
 import type { Me, SessionInfo } from "../lib/types";
 import { AppearanceSection } from "./AppearanceSection";
+import { AppSection } from "./AppSection";
 import { DevicesSection } from "./DevicesSection";
-import { InstallSection } from "./InstallSection";
 import { SETTINGS_SECTIONS, SettingsLayout, type SettingsSection } from "./SettingsLayout";
 import { ShortcutSection } from "./ShortcutSection";
 import { Button } from "../ui/Button";
@@ -159,7 +159,7 @@ export function SettingsPage() {
       {section === "offline" && (
         <>
           <DownloadsSection />
-          <InstallSection />
+          <AppSection />
         </>
       )}
       {section === "account" && (

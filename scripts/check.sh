@@ -1,6 +1,6 @@
 #!/bin/bash
 # All checks that must be green before a task counts as done.
-# Usage: scripts/check.sh [backend|frontend|bridge]   (no argument: all)
+# Usage: scripts/check.sh [backend|frontend|bridge|android]   (no argument: all; android only with an Android SDK)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 what=${1:-all}
@@ -38,5 +38,19 @@ if [[ $what == all || $what == frontend ]]; then
     pnpm test
     pnpm build >/dev/null
   )
+fi
+
+if [[ $what == all || $what == android ]]; then
+  export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
+  if [[ -z ${JAVA_HOME:-} && -d $HOME/Android/jdk-21 ]]; then export JAVA_HOME=$HOME/Android/jdk-21; fi
+  if [[ -d $ANDROID_HOME/platforms ]] && { [[ -n ${JAVA_HOME:-} ]] || command -v java >/dev/null; }; then
+    echo "== android"
+    (cd android && ./gradlew --quiet --console=plain testDebugUnitTest lintDebug assembleDebug)
+  elif [[ $what == android ]]; then
+    echo "No Android SDK or JDK found, see android/README.md" >&2
+    exit 1
+  else
+    echo "== android SKIPPED: no Android SDK or JDK found, see android/README.md"
+  fi
 fi
 echo "== all checks green"

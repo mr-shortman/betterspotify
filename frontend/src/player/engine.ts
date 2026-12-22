@@ -4,6 +4,7 @@ import { isIos } from "../lib/platform";
 import { isPlayable, nextPlayable, sourceUrl } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import { effectiveVolume, useNormalization } from "./normalization";
+import { createNativeEngine } from "./nativeEngine";
 import type { PlayerStoreState } from "./store";
 import { playerSync } from "./session";
 import { automatically, currentTrack, usePlayer } from "./store";
@@ -357,7 +358,7 @@ export class AudioEngine {
 
 export function useAudioEngine(): void {
   useEffect(() => {
-    const engine = new AudioEngine();
+    const engine = createNativeEngine() ?? new AudioEngine();
     engine.start();
     return () => engine.stop();
   }, []);

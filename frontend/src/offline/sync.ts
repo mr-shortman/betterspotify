@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { ApiError, api } from "../lib/api";
 import { checkConnection, useConnection } from "../lib/connection";
 import type { Playlist, PlaylistDetail, Track } from "../lib/types";
+import { nativeApp } from "../native/app";
 import {
   clearFiles,
   deleteTrack,
@@ -14,7 +15,8 @@ import {
   type OfflineSource,
   type OfflineState,
 } from "./files";
-import { missingTracks, useOffline, wantedTracks } from "./store";
+import { downloadInApp, followApp } from "./nativeFiles";
+import { missingTracks, useOffline, wantedTracks, type OfflineStatus } from "./store";
 
 const LOCK_NAME = "bs-offline-sync";
 
@@ -140,7 +142,9 @@ async function deleteUnwanted(): Promise<void> {
   }
 }
 
-async function downloadMissing(): Promise<"paused" | "full" | null> {
+async function downloadMissing(): Promise<OfflineStatus | null> {
+  // The app goes on by itself, also when it is closed, and reports every track.
+  if (nativeApp !== null) return downloadInApp(nativeApp, [...wantedTracks(useOffline.getState().sources).values()]);
   const failed = new Set<string>();
   let saved = 0;
   while (true) {
@@ -175,7 +179,7 @@ async function downloadMissing(): Promise<"paused" | "full" | null> {
 async function runOnce(): Promise<void> {
   if (useOffline.getState().userId === null) return;
   useOffline.setState({ status: "syncing" });
-  let stopped: "paused" | "full" | null = null;
+  let stopped: OfflineStatus | null = null;
   try {
     const keys = useOffline.getState().sources.map((source) => source.key);
     for (const key of keys) {
@@ -211,6 +215,9 @@ async function runOnce(): Promise<void> {
         // Only warms the service worker cache.
       }
       await deleteUnwanted();
+      stopped = await downloadMissing();
+    } else if (nativeApp !== null) {
+      // It waits for the connection by itself, also when this page is gone by then.
       stopped = await downloadMissing();
     }
     await saveStateSafe();
@@ -291,6 +298,8 @@ export async function clearOffline(): Promise<void> {
 }
 
 export function useOfflineSync(userId: number | null): void {
+  useEffect(() => (nativeApp === null ? undefined : followApp(nativeApp)), []);
+
   const online = useConnection((state) => state.online);
   const wasOnline = useRef(online);
 

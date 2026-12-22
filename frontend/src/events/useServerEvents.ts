@@ -4,6 +4,7 @@ import { ApiError } from "../lib/api";
 import { takeCachedAnswer } from "../lib/cachedAnswers";
 import { useConnection } from "../lib/connection";
 import type { ChangedEvent, PlayerSession, ServerEvent, SyncEvent } from "../lib/types";
+import { nativeApp } from "../native/app";
 import { useOffline } from "../offline/store";
 import { syncOffline } from "../offline/sync";
 import { playerSync } from "../player/session";
@@ -107,7 +108,11 @@ export function useServerEvents(query = "", enabled = true) {
     const unsubscribe = useConnection.subscribe((state, previous) => {
       if (state.online && !previous.online) stream.wake();
     });
-    stream.start();
+    // The app opens the stream in the name of this device while the page sleeps (SPEC §5.5).
+    nativeApp?.send({ type: "registration", query });
+    if (!nativeApp?.suspended) stream.start();
+    const offSuspend = nativeApp?.on("suspend", () => stream.stop());
+    const offResume = nativeApp?.on("resume", () => stream.start());
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("focus", onWake);
     window.addEventListener("online", onWake);
@@ -119,6 +124,8 @@ export function useServerEvents(query = "", enabled = true) {
       window.removeEventListener("online", onWake);
       window.removeEventListener("pageshow", onPageShow);
       unsubscribe();
+      offSuspend?.();
+      offResume?.();
       stream.stop();
       refetcher.stop();
     };

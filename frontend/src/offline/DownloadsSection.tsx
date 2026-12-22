@@ -4,7 +4,8 @@ import { defineMessages, useT } from "../i18n";
 import { formatBytes } from "../lib/format";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
-import { offlineSupported } from "./files";
+import { nativeApp } from "../native/app";
+import { freeSpace, offlineSupported } from "./files";
 import { missingTracks, useOffline } from "./store";
 import { clearOffline, disableSource } from "./sync";
 
@@ -23,6 +24,7 @@ const messages = defineMessages({
     removeConfirm: "Remove",
     empty: "Nothing downloaded. Use “Download” on a playlist or your liked songs.",
     hint: "Downloads run only while the app is open.",
+    hintApp: "Downloads also run while the app is closed.",
     deleteAll: "Delete all downloads",
     deleteAllMessage: "All downloaded tracks are deleted from this device.",
     deleteAllConfirm: "Delete all downloads",
@@ -41,6 +43,7 @@ const messages = defineMessages({
     removeConfirm: "Entfernen",
     empty: "Nichts heruntergeladen. Nutze „Herunterladen“ bei einer Playlist oder deinen Lieblingssongs.",
     hint: "Downloads laufen nur, solange die App offen ist.",
+    hintApp: "Downloads laufen auch weiter, wenn die App geschlossen ist.",
     deleteAll: "Alle Downloads löschen",
     deleteAllMessage: "Alle heruntergeladenen Titel werden von diesem Gerät gelöscht.",
     deleteAllConfirm: "Alle Downloads löschen",
@@ -65,26 +68,10 @@ function DownloadsContent() {
   const used = Object.values(bytes).reduce((sum, size) => sum + size, 0);
 
   useEffect(() => {
-    const estimate = navigator.storage?.estimate;
-    if (typeof estimate !== "function") {
-      setFree(null);
-      return;
-    }
     let cancelled = false;
-    void Promise.resolve(navigator.storage.estimate())
-      .then((value) => {
-        if (cancelled) return;
-        const quota = value?.quota;
-        const usage = value?.usage;
-        setFree(
-          typeof quota === "number" && typeof usage === "number"
-            ? Math.max(0, quota - usage)
-            : null,
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setFree(null);
-      });
+    void freeSpace().then((value) => {
+      if (!cancelled) setFree(value);
+    });
     return () => {
       cancelled = true;
     };
@@ -134,7 +121,7 @@ function DownloadsContent() {
         </ul>
       )}
 
-      <p className="text-sm text-text-muted">{t("hint")}</p>
+      <p className="text-sm text-text-muted">{t(nativeApp === null ? "hint" : "hintApp")}</p>
       <Button variant="danger" onClick={() => setDeleteAllOpen(true)}>
         {t("deleteAll")}
       </Button>

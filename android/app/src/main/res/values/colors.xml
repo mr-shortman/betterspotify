@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colors of the web app before it has loaded: ocean, dark (docs/design.md). -->
+<resources>
+    <color name="canvas">#031119</color>
+    <color name="surface">#0D1E28</color>
+    <color name="text">#EEF3F6</color>
+    <color name="text_muted">#9FB0BA</color>
+    <color name="danger">#FF9B8F</color>
+    <color name="honey">#F9C737</color>
+    <color name="ink">#17191C</color>
+</resources>
