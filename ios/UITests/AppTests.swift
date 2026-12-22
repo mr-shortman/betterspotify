@@ -8,7 +8,11 @@ final class AppTests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = true
         app = XCUIApplication()
-        XCUIDevice.shared.appearance = .dark
+        try await setTheme("dark")
+    }
+
+    private func setTheme(_ theme: String) async throws {
+        _ = try await ask("PATCH", "/api/me", body: ["theme": theme])
     }
 
     private func launch(reset: Bool = true, _ more: [String] = []) {
@@ -68,7 +72,9 @@ final class AppTests: XCTestCase {
     private var title: String { app.staticTexts["player-title"].label }
 
     /// Asks the server what it knows, as another device would.
-    private func session() async throws -> [String: Any] {
+    private func session() async throws -> [String: Any] { try await ask("GET", "/api/player") }
+
+    private func ask(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> [String: Any] {
         func json(_ request: URLRequest) async throws -> [String: Any] {
             let (data, _) = try await URLSession.shared.data(for: request)
             return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -79,7 +85,12 @@ final class AppTests: XCTestCase {
         login.httpBody = Data(#"{"username":"demo","password":"demodemo","device_name":"UI test"}"#.utf8)
         let answer = try await json(login)
         let token = try XCTUnwrap(answer["token"] as? String)
-        var request = URLRequest(url: URL(string: "http://localhost:8000/api/player")!)
+        var request = URLRequest(url: URL(string: "http://localhost:8000" + path)!)
+        request.httpMethod = method
+        if let body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return try await json(request)
     }
@@ -140,6 +151,22 @@ final class AppTests: XCTestCase {
         tap("close-player")
         sleep(1)
         picture("05-home")
+
+        // Closed by force while it plays: the new start must not wait for the old process, nor play by itself.
+        tap("mini-toggle")
+        wait("plays") { self.app.buttons["mini-toggle"].label == "Pause" }
+        sleep(2)
+        app.terminate()
+        launch(reset: false)
+        wait("paused after the restart", timeout: 15) { self.app.buttons["mini-toggle"].exists }
+        sleep(2)
+        XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
+        tap("mini-toggle")
+        sleep(3)
+        state = try await session()
+        XCTAssertEqual(state["is_playing"] as? Bool, true, "plays on the new process")
+        XCTAssertGreaterThan(state["position_ms"] as? Int ?? 0, 0)
+        tap("mini-toggle")
     }
 
     func test3Library() {
@@ -177,17 +204,31 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("ember\n")
+        XCTAssertTrue(app.buttons["track-Ember"].waitForExistence(timeout: 15), "found in the library")
         tap("import-Salt", timeout: 15)
         sleep(1)
         picture("10-search")
+        // A link: the preview stays, and the import starts.
+        field.tap()
+        field.buttons.firstMatch.tap()
+        field.typeText("https://www.youtube.com/watch?v=song0000002\n")
+        let button = app.buttons["Import"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 15), "preview of the link")
+        sleep(3)
+        XCTAssertTrue(button.exists, "the preview stays")
+        picture("14-link")
+        button.tap()
+        sleep(1)
+        // While searching the tab bar shows only the last tab.
+        app.buttons["Home"].firstMatch.tap()
         tap("imports")
         XCTAssertTrue(app.navigationBars["Imports"].waitForExistence(timeout: 10))
         sleep(3)
         picture("11-imports")
     }
 
-    func test5SettingsInGermanAndLight() {
-        XCUIDevice.shared.appearance = .light
+    func test5SettingsInGermanAndLight() async throws {
+        try await setTheme("light")
         launch(["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"])
         logIn()
         tap("settings", timeout: 20)

@@ -13,6 +13,8 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
     @State private var value: (path: String, value: Value)?
     @State private var error: Error?
     @State private var attempt = 0
+    /// SwiftUI starts the task again when the content takes the place of the spinner.
+    @State private var loaded: Key?
 
     private struct Key: Hashable {
         var path: String, changes: Int, attempt: Int, also: String
@@ -32,11 +34,18 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 200)
             }
         }
-        .task(id: Key(path: path, changes: account.live.count(topics), attempt: attempt, also: also)) { await load() }
+        .task(id: key) {
+            if loaded != key { await load() }
+        }
         .refreshable { await load() }
     }
 
+    private var key: Key {
+        Key(path: path, changes: account.live.count(topics), attempt: attempt, also: also)
+    }
+
     private func load() async {
+        let key = key
         if value?.path != path {
             error = nil
             if let old = account.answers[path], let decoded = try? Json.decode(Value.self, from: old) {
@@ -50,6 +59,7 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
             guard !Task.isCancelled else { return }
             value = (path, decoded)
             error = nil
+            loaded = key
         } catch is CancellationError {
         } catch {
             if (error as? APIError)?.isTemporary == true { Task { await account.connectivity.check() } }

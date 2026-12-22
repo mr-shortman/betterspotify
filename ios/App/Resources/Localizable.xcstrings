@@ -181,6 +181,16 @@
         }
       }
     },
+    "Album": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Album"
+          }
+        }
+      }
+    },
     "Album not found.": {
       "localizations": {
         "de": {
@@ -1367,6 +1377,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zufallswiedergabe"
+          }
+        }
+      }
+    },
+    "Single": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Single"
           }
         }
       }

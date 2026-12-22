@@ -36,12 +36,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         // SwiftUI has no way to set the font of page titles.
-        func font(_ size: CGFloat, _ style: UIFont.TextStyle) -> UIFont? {
-            UIFont(name: "InstrumentSans-SemiBold", size: size).map { UIFontMetrics(forTextStyle: style).scaledFont(for: $0) }
+        func font(_ size: CGFloat, _ style: UIFont.TextStyle) -> UIFont {
+            let semibold = [UIFontDescriptor.TraitKey.weight: UIFont.Weight.semibold]
+            let descriptor = UIFontDescriptor(fontAttributes: [.family: "Instrument Sans", .traits: semibold])
+            return UIFontMetrics(forTextStyle: style).scaledFont(for: UIFont(descriptor: descriptor, size: size))
         }
         let bar = UINavigationBar.appearance()
-        if let large = font(30, .largeTitle) { bar.largeTitleTextAttributes = [.font: large, .kern: -0.75] }
-        if let small = font(17, .headline) { bar.titleTextAttributes = [.font: small] }
+        bar.largeTitleTextAttributes = [.font: font(30, .largeTitle), .kern: -0.75]
+        bar.titleTextAttributes = [.font: font(17, .headline)]
         return true
     }
 

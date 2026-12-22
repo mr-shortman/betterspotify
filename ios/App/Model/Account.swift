@@ -27,6 +27,7 @@ final class Account {
     @ObservationIgnored private let network = NWPathMonitor()
     @ObservationIgnored private var inFront = false
     @ObservationIgnored private var sleeping: Task<Void, Never>?
+    @ObservationIgnored private var farewell: Task<Void, Never>?
     @ObservationIgnored private var login: SavedLogin
     @ObservationIgnored private let onLoggedOut: @MainActor () -> Void
 
@@ -74,6 +75,7 @@ final class Account {
             Task { @MainActor in self?.stream.wake(newNetwork: true) }
         }
         network.start(queue: .main)
+        farewell = sayGoodbye()
         sync.start(streamed: true)
     }
 
@@ -124,13 +126,29 @@ final class Account {
         return "/api/events?client_id=\(api.clientId)&device_id=\(Self.deviceId)&name=\(escaped(name))&type=\(type)"
     }
 
+    /// When the app was closed by force, the server still waits for that process and would send it what is tapped here.
+    private func sayGoodbye() -> Task<Void, Never>? {
+        let last = UserDefaults.standard.string(forKey: "clientId")
+        UserDefaults.standard.set(api.clientId, forKey: "clientId")
+        guard let last else { return nil }
+        struct Body: Encodable { var clientId: String }
+        return Task { [api] in try? await api.run("POST", "/api/player/leave", Body(clientId: last)) }
+    }
+
     // MARK: In front and in the background
 
     func appeared() {
         inFront = true
         sleeping?.cancel()
         sleeping = nil
-        if stream.running { stream.wake() } else { stream.start() }
+        if stream.running {
+            stream.wake()
+        } else {
+            Task {
+                await farewell?.value
+                if inFront || playsHere { stream.start() }
+            }
+        }
         downloads.refresh()
         Task { await loadMe() }
     }

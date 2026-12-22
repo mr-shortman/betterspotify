@@ -6,6 +6,9 @@ struct SearchView: View {
     @Environment(Account.self) private var account
     @State private var text = ""
     @State private var query = ""
+    @State private var library: SearchResult?
+
+    private struct Key: Hashable { var query: String, changes: Int }
 
     private var isLink: Bool { query.hasPrefix("http://") || query.hasPrefix("https://") }
 
@@ -20,7 +23,7 @@ struct SearchView: View {
                     if isLink {
                         LinkImport(url: query)
                     } else {
-                        LibraryResults(query: query)
+                        if let library, !library.isEmpty { LibraryResults(result: library) }
                         MusicResults(query: query)
                     }
                 }
@@ -40,6 +43,12 @@ struct SearchView: View {
             try? await Task.sleep(for: .milliseconds(text.isEmpty ? 0 : 350))
             if !Task.isCancelled { query = text.trimmingCharacters(in: .whitespacesAndNewlines) }
         }
+        .task(id: Key(query: query, changes: account.live.count(["library"]))) {
+            guard !query.isEmpty, !isLink else { return library = nil }
+            if let found: SearchResult = try? await account.api.get("/api/search?q=\(escaped(query))&limit=8") {
+                library = found
+            }
+        }
     }
 }
 
@@ -52,40 +61,30 @@ private struct ResultHead: View {
 }
 
 private struct LibraryResults: View {
-    let query: String
+    let result: SearchResult
     @Environment(Account.self) private var account
-    @State private var result: SearchResult?
-
-    private struct Key: Hashable { var query: String, changes: Int }
 
     var body: some View {
-        Group {
-            if let result, !result.isEmpty {
-                ResultHead(title: "In the library")
-                ForEach(result.artists.prefix(3)) { artist in
-                    RouteButton(route: .artist(artist.id)) { ArtistRow(artist: artist) }.plainRow()
-                }
-                ForEach(result.albums.prefix(3)) { album in
-                    RouteButton(route: .album(album.id)) {
-                        ResultRow(title: album.title, second: album.artist.name) { Cover(youtubeId: album.coverYoutubeId) }
-                    }
-                    .plainRow()
-                }
-                ForEach(result.playlists.prefix(3)) { list in
-                    RouteButton(route: .playlist(list.id)) { PlaylistRow(list: list) }.plainRow()
-                }
-                ForEach(Array(result.tracks.enumerated()), id: \.element.id) { index, track in
-                    TrackRow(track: track) {
-                        account.sync.playContext(result.tracks, at: index, context: PlayerContext(type: "search"))
-                    }
-                    .plainRow()
-                }
-            }
+        ResultHead(title: "In the library")
+        ForEach(result.artists.prefix(3)) { artist in
+            RouteButton(route: .artist(artist.id)) { ArtistRow(artist: artist) }.plainRow()
         }
-        .task(id: Key(query: query, changes: account.live.count(["library"]))) {
-            if let found: SearchResult = try? await account.api.get("/api/search?q=\(escaped(query))&limit=8") {
-                result = found
+        ForEach(result.albums.prefix(3)) { album in
+            RouteButton(route: .album(album.id)) {
+                ResultRow(title: album.title, second: "\(kindName("album")) · \(album.artist.name)") {
+                    Cover(youtubeId: album.coverYoutubeId)
+                }
             }
+            .plainRow()
+        }
+        ForEach(result.playlists.prefix(3)) { list in
+            RouteButton(route: .playlist(list.id)) { PlaylistRow(list: list) }.plainRow()
+        }
+        ForEach(Array(result.tracks.enumerated()), id: \.element.id) { index, track in
+            TrackRow(track: track) {
+                account.sync.playContext(result.tracks, at: index, context: PlayerContext(type: "search"))
+            }
+            .plainRow()
         }
     }
 }
@@ -97,10 +96,13 @@ private struct MusicResults: View {
     @State private var result: YtMusicSearchResult?
     @State private var error: String?
     @State private var busy = true
+    /// Scrolling back to the first row starts its task again.
+    @State private var loadedFor: String?
 
     var body: some View {
         Group {
-            ResultHead(title: "On YouTube Music")
+            // In a list the task belongs to a single row: on the group every row would start its own.
+            ResultHead(title: "On YouTube Music").task(id: query) { await load() }
             if let error { Text(error).style(.second).foregroundStyle(palette(.muted)).plainRow() }
             if let result, error == nil {
                 if result.isEmpty { Text("Nothing found.").style(.second).foregroundStyle(palette(.muted)).plainRow() }
@@ -109,7 +111,10 @@ private struct MusicResults: View {
                 }
                 ForEach(result.albums.prefix(6)) { album in
                     RouteButton(route: .musicAlbum(album.browseId)) {
-                        ResultRow(title: album.title, second: album.artists.joined(separator: ", ")) {
+                        ResultRow(
+                            title: album.title,
+                            second: ([kindName(album.kind)] + album.artists).joined(separator: " · ")
+                        ) {
                             ForeignCover(url: album.thumbnailUrl)
                         }
                     }
@@ -124,20 +129,32 @@ private struct MusicResults: View {
             }
             if busy { ProgressView().frame(maxWidth: .infinity).plainRow() }
         }
-        .task(id: query) {
-            busy = true
-            error = nil
-            do {
-                // This one asks YouTube, so it waits a little longer for the user to finish.
-                try await Task.sleep(for: .milliseconds(300))
-                result = try await account.api.get("/api/ytmusic/search?q=\(escaped(String(query.prefix(200))))")
-                busy = false
-            } catch is CancellationError {
-            } catch {
-                self.error = errorText(error)
-                busy = false
-            }
+    }
+
+    private func load() async {
+        guard loadedFor != query else { return }
+        busy = true
+        error = nil
+        do {
+            // This one asks YouTube, so it waits a little longer for the user to finish.
+            try await Task.sleep(for: .milliseconds(300))
+            result = try await account.api.get("/api/ytmusic/search?q=\(escaped(String(query.prefix(200))))")
+            loadedFor = query
+            busy = false
+        } catch is CancellationError {
+        } catch {
+            self.error = errorText(error)
+            busy = false
         }
+    }
+}
+
+/// Songs and albums often have the same name.
+func kindName(_ kind: String) -> String {
+    switch kind {
+    case "single": String(localized: "Single")
+    case "ep": "EP"
+    default: String(localized: "Album")
     }
 }
 
@@ -204,7 +221,8 @@ private struct LinkImport: View {
     private var isSpotify: Bool { url.contains("open.spotify.com") }
 
     var body: some View {
-        Group {
+        // One row, whatever it shows: another row would start the task again.
+        VStack(alignment: .leading, spacing: 0) {
             if isSpotify {
                 offer("Spotify playlist", "The matches are reviewed in the web app.") { importSpotify() }
             } else if let error {
@@ -326,7 +344,10 @@ struct MusicArtistView: View {
                 Text(artist.name).style(.page).plainRow()
                 ForEach(artist.releases) { release in
                     RouteButton(route: .musicAlbum(release.browseId)) {
-                        ResultRow(title: release.title, second: release.year.map(String.init)) {
+                        ResultRow(
+                            title: release.title,
+                            second: ([kindName(release.kind)] + (release.year.map { [String($0)] } ?? [])).joined(separator: " · ")
+                        ) {
                             ForeignCover(url: release.thumbnailUrl)
                         }
                     }
