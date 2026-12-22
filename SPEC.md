@@ -423,7 +423,9 @@ the login nor Tailscale.
   its own on snapserver (`Stream.AddStream`, `tcp://…&mode=client`: snapserver connects to the bridge), so there is no limit
   on how many play different music at once. The stream is removed on `stop`, on takeover and 30 s after the last track; the
   group then gets its former stream back. Another stream chosen for the group is `taken_over`. After a restart of snapserver
-  the stream is created again and the music continues. Sound follows commands about 1.2 s later (buffer of Snapcast).
+  the stream is created again and the music continues. A pause is
+  heard after the `buffer` of snapserver (1 s by default) and 60 ms; the position counts from what is heard, so the bridge
+  has to know a changed `buffer` (`SNAPSERVER_BUFFER`). A new track or a jump needs about 0.2 s more.
 - **Commands and reports** carry a `play_id`, new for every `load`; reports with an old one are ignored. For 5 s after a
   command (20 s after `load`) a report that contradicts it is ignored too, later it counts as done at the speaker.
 - **Reconnect:** the bridge reports what still plays, then sends its list of outputs; the server answers with what differs.
@@ -439,6 +441,7 @@ the login nor Tailscale.
 | `LOCAL_OUTPUT` | empty = off | ALSA device for mpv, e.g. `default`; `null` plays silently (tests) |
 | `LOCAL_NAME` | host name | Name of the local output |
 | `SNAPSERVER` | empty = off | Snapcast server, `host` or `host:port` of its control port (1705) |
+| `SNAPSERVER_BUFFER` | `1000` | `buffer` in `snapserver.conf` in ms |
 | `HTTP_PORT` | `8010` | Port from which speakers fetch the audio |
 | `LAN_IP` | detected per speaker | Address speakers use, for hosts with several networks |
 | `LOG_LEVEL` | `INFO` | |

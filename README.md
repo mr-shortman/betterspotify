@@ -133,6 +133,11 @@ different music at the same time. Afterwards the group returns to the stream it 
 audio from the bridge on a random TCP port. If it runs in Docker without `network_mode: host`, use the LAN address
 instead of `localhost`. Tested with Snapcast 0.31.
 
+Snapcast plays everything one second late by default. For a quicker response set `buffer = 150` in the section `[stream]`
+of `/etc/snapserver.conf`, restart `snapserver`, and set `SNAPSERVER_BUFFER=150` for the bridge. 150 ms are enough when
+`snapclient` runs on the same computer; speakers connected over Wi-Fi need more, about 300 to 500 ms, otherwise the music
+drops out.
+
 **Firewall:** a firewall on the bridge computer (`ufw`, `firewalld`) usually blocks both the search and the audio. Allow
 devices of the home network to reach it, for example `sudo ufw allow from 192.168.178.0/24`. No speaker is found: the
 answers to the search (UDP, mDNS port 5353 and SSDP) are blocked. A speaker is found but nothing plays: TCP port 8010
