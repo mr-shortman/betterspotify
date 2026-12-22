@@ -1,4 +1,4 @@
-"""Worker pipeline tests (task 012, SPEC §3.3, §3.4, appendix A job rules, appendix B "Events")."""
+"""Worker pipeline tests."""
 
 import asyncio
 import contextlib

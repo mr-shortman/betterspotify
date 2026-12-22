@@ -1,4 +1,4 @@
-/** A YouTube Music artist (SPEC §3.9): all releases, preselected, downloaded with one job. */
+/** A YouTube Music artist: all releases, preselected, downloaded with one job. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownToLine } from "lucide-react";

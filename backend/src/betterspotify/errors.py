@@ -1,4 +1,4 @@
-"""Uniform API errors (SPEC appendix B): every error response is
+"""Uniform API errors: every error response is
 `{"error": {"code": "<snake_case>", "message": "<English text>"}}`. The frontend translates by `code`."""
 
 from typing import Any

@@ -1,4 +1,4 @@
-"""Home API tests (task 043, SPEC §6.2, appendix B "Home")."""
+"""Home API tests."""
 
 from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta

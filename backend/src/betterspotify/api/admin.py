@@ -1,4 +1,4 @@
-"""Admin API: stats, yt-dlp update and cookies.txt (SPEC §3.5, §6.2 "Admin", appendix B "Admin")."""
+"""Admin API: stats, yt-dlp update and cookies.txt."""
 
 import os
 import shutil
@@ -29,7 +29,7 @@ from betterspotify.ytdlp_admin import RestartController, UpgradeResult, upgrade_
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
-# 1 MB cookies.txt; one byte more means the upload is too large (SPEC §3.5, appendix B).
+# 1 MB cookies.txt; one byte more means the upload is too large.
 MAX_COOKIES_BYTES = 1024 * 1024
 _COOKIE_FILE_HEADERS = ("# Netscape HTTP Cookie File", "# HTTP Cookie File")
 
@@ -181,7 +181,7 @@ def update_ytdlp(
     upgrader: Callable[[], UpgradeResult] = Depends(get_upgrader),
     _admin: User = Depends(require_admin),
 ) -> UpdateResponse:
-    """Upgrade yt-dlp in place; when the version changed, request the graceful self-restart (SPEC §3.5)."""
+    """Upgrade yt-dlp in place; when the version changed, request the graceful self-restart."""
     set_server_state(db, "ytdlp_last_check_at", utcnow().isoformat())
     db.commit()
     result = upgrader()

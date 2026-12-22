@@ -1,4 +1,4 @@
-"""In-memory sliding-window rate limiter for login and setup attempts (SPEC section 8)."""
+"""In-memory sliding-window rate limiter for login and setup attempts."""
 
 import time
 from collections import defaultdict, deque

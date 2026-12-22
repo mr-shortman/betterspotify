@@ -1,4 +1,4 @@
-/** Sidebar of wide windows (SPEC §6.1): Home, Library and the user's playlists; only icons and covers below 1024 px. */
+/** Sidebar of wide windows: Home, Library and the user's playlists; only icons and covers below 1024 px. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Heart, Home, Library, Plus, type LucideIcon } from "lucide-react";

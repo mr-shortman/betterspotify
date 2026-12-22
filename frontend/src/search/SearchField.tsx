@@ -1,4 +1,4 @@
-/** The one input of the app (SPEC §6.2): searches the library and YouTube Music and takes links. The text lives in the
+/** The one input of the app: searches the library and YouTube Music and takes links. The text lives in the
  * address (`/search?q=`), so that back and reload keep it. */
 import { useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";

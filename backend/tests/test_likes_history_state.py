@@ -1,4 +1,4 @@
-"""Likes and play history API tests (task 030, SPEC §4, appendix B)."""
+"""Likes and play history API tests."""
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select

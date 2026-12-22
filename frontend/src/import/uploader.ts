@@ -1,4 +1,4 @@
-/** Sends own music files to the server (SPEC §3.10). Lives outside the pages, so that uploads go on while the
+/** Sends own music files to the server. Lives outside the pages, so that uploads go on while the
  * user looks at something else. */
 import { create } from "zustand";
 import { ApiError } from "../lib/api";

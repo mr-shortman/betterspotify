@@ -1,6 +1,6 @@
-"""All YouTube access goes through the `Downloader` protocol (SPEC §3.3, §3.5): video metadata,
+"""All YouTube access goes through the `Downloader` protocol: video metadata,
 flat playlist metadata and the audio download with progress. yt-dlp errors become the download
-codes of SPEC appendix C. Tests use `tests.fakes.FakeDownloader` and never touch the network."""
+codes of `DOWNLOAD_ERROR_CODES`. Tests use `tests.fakes.FakeDownloader` and never touch the network."""
 
 import logging
 import random
@@ -38,7 +38,7 @@ _UNAVAILABLE_TITLES = frozenset({"[Private video]", "[Deleted video]"})
 _UNAVAILABLE_AVAILABILITY = frozenset({"private", "premium_only", "subscriber_only", "needs_auth"})
 _LIVE_STATUSES = frozenset({"is_live", "is_upcoming"})
 
-# Lowercase substring rules in this order, first hit wins (task 008, real yt-dlp messages).
+# Lowercase substring rules in this order, first hit wins (real yt-dlp messages).
 _ERROR_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("video_private", ("private video",)),
     (
@@ -81,7 +81,7 @@ _ERROR_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 
 class DownloadError(Exception):
-    """A download failed: `code` is an appendix C download code, `detail` the yt-dlp message."""
+    """A download failed: `code` is a download error code, `detail` the yt-dlp message."""
 
     def __init__(self, code: str, detail: str) -> None:
         super().__init__(detail)
@@ -141,7 +141,7 @@ class Downloader(Protocol):
 
 
 def classify_error(message: str) -> str:
-    """Map a yt-dlp error message to a download code (SPEC appendix C); first matching rule wins."""
+    """Map a yt-dlp error message to a download code; first matching rule wins."""
     lowered = message.lower()
     for code, needles in _ERROR_PATTERNS:
         if any(needle in lowered for needle in needles):
@@ -150,7 +150,7 @@ def classify_error(message: str) -> str:
 
 
 def ytdlp_version() -> str:
-    """The installed yt-dlp version (SPEC §3.5, shown in the admin area)."""
+    """The installed yt-dlp version (shown in the admin area)."""
     return yt_dlp.version.__version__
 
 
@@ -239,7 +239,7 @@ def _find_audio(video_id: str, work_dir: Path, info: Mapping[str, Any]) -> Path:
 
 
 class DownloadPacer:
-    """Spaces out download starts across all worker threads (SPEC §3.3): each start comes at least
+    """Spaces out download starts across all worker threads: each start comes at least
     `pause_s` after the previous one, plus up to 50 % random jitter. The first one never waits."""
 
     def __init__(
@@ -266,7 +266,7 @@ class DownloadPacer:
 
 
 class YtDlpDownloader:
-    """The production `Downloader` (SPEC §3.3): yt-dlp as a library, never as a subprocess."""
+    """The production `Downloader`: yt-dlp as a library, never as a subprocess."""
 
     def __init__(self, settings: Settings, music: YtMusicClient | None = None) -> None:
         self._settings = settings
@@ -282,8 +282,8 @@ class YtDlpDownloader:
         flat_playlist_limit: int | None = None,
     ) -> dict[str, Any]:
         """yt-dlp options for one call. `work_dir` selects the download options, `flat_playlist_limit`
-        the playlist options; `cookiefile` is only set when the cookie file exists at call time
-        (SPEC §3.5). yt-dlp sends its warnings and errors to `logger` even with `no_warnings`."""
+         the playlist options; `cookiefile` is only set when the cookie file exists at call
+        time. yt-dlp sends its warnings and errors to `logger` even with `no_warnings`."""
         options: dict[str, Any] = {"quiet": True, "no_warnings": True, "logger": logger}
         if flat_playlist_limit is not None:
             options["extract_flat"] = "in_playlist"
@@ -336,7 +336,7 @@ class YtDlpDownloader:
         )
 
     def search(self, query: str, limit: int = 8) -> list[VideoInfo]:
-        """Songs on YouTube Music only (SPEC §3.6), never regular YouTube videos."""
+        """Songs on YouTube Music only, never regular YouTube videos."""
         self._search_pacer.wait()
         try:
             songs = self._music.search_songs(query)

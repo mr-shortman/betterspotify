@@ -1,4 +1,4 @@
-"""Spotify review action tests (task 055, SPEC §3.6, appendix B "Spotify imports")."""
+"""Spotify review action tests."""
 
 import asyncio
 from typing import cast

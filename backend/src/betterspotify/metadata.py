@@ -1,4 +1,4 @@
-"""Derive title, artist, album and year from a yt-dlp info dict (SPEC §3.3)."""
+"""Derive title, artist, album and year from a yt-dlp info dict."""
 
 import re
 from collections.abc import Mapping

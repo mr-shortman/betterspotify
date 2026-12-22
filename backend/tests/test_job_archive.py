@@ -1,4 +1,4 @@
-"""Cancelling, deleting and archiving imports (SPEC §3.11)."""
+"""Cancelling, deleting and archiving imports."""
 
 import asyncio
 from collections.abc import Callable

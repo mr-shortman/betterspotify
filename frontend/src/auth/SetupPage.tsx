@@ -1,4 +1,4 @@
-/** First-run setup page (SPEC appendix B "Auth"): creates the first user, which becomes the admin. */
+/** First-run setup page: creates the first user, which becomes the admin. */
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "react-router";

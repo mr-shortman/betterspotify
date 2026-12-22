@@ -1,4 +1,4 @@
-/** Name of what is playing: the playlist, album or artist the queue came from (SPEC §6.1). */
+/** Name of what is playing: the playlist, album or artist the queue came from. */
 import { useQuery } from "@tanstack/react-query";
 import { defineMessages, useT } from "../i18n";
 import { api } from "../lib/api";

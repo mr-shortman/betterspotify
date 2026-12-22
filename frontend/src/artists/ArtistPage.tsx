@@ -1,4 +1,4 @@
-/** Artist page (task 034, SPEC §6.2): header with play, rename and merge; rows of releases, then the tracks. */
+/** Artist page: header with play, rename and merge; rows of releases, then the tracks. */
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
@@ -94,7 +94,7 @@ export function ArtistPage() {
   });
   const detail = detailQuery.data;
 
-  /** After rename or merge: artist, album, track and search data may have changed (task 034). */
+  /** After rename or merge: artist, album, track and search data may have changed. */
   function onChanged() {
     for (const queryKey of [["artists"], ["artist"], ["albums"], ["album"], ["tracks"], ["search"]]) {
       void queryClient.invalidateQueries({ queryKey });

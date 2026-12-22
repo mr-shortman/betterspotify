@@ -1,4 +1,4 @@
-/** The desktop app: a window around the web app of the server, which keeps running in the tray (SPEC §5.5). */
+/** The desktop app: a window around the web app of the server, which keeps running in the tray. */
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, ipcMain, net, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";

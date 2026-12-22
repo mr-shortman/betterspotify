@@ -53,7 +53,7 @@ data class Wanted(
 
 /**
  * The player of the app. It has the whole queue and needs neither the page nor the server's session to go on: it changes
- * tracks, waits for the network, skips broken tracks (SPEC §5) and counts plays. Main thread only.
+ * tracks, waits for the network, skips broken tracks and counts plays. Main thread only.
  *
  * For a crossfade there are two ExoPlayers. [exo] is the one everybody sees; shortly before the end of a track [spare] gets
  * the same queue at the next track, and when the fade begins the two change places. The old one plays its track to the end.
@@ -332,7 +332,7 @@ class PlayerCore(
         for (player in players) player.repeatMode = mode
     }
 
-    /** Louder tracks are turned down, quieter ones are not boosted (SPEC §5). */
+    /** Louder tracks are turned down, quieter ones are not boosted. */
     private fun applyVolume() {
         val fade = fade
         val gains = fade?.let { Crossfade.gains((SystemClock.elapsedRealtime() - it.startedAt).toDouble() / it.ms) }
@@ -524,12 +524,12 @@ class PlayerCore(
             try {
                 api.send("POST", "/api/history", body)
             } catch (_: IOException) {
-                // Plays without a connection are not counted (SPEC §5.1).
+                // Plays without a connection are not counted.
             }
         }
     }
 
-    /** The current track could not be loaded (SPEC §5 "Connection loss"). The player is idle at its position. */
+    /** The current track could not be loaded. The player is idle at its position. */
     private suspend fun recover(error: PlaybackException) {
         val broken = entry ?: return
         if (error.errorCode in FILE_ERRORS && files.has(broken.youtubeId)) {

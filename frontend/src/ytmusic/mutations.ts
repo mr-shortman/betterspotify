@@ -1,4 +1,4 @@
-/** Imports from YouTube Music (SPEC §3.9). Songs use the normal link import; new tracks reach the library
+/** Imports from YouTube Music. Songs use the normal link import; new tracks reach the library
  * lists through the server events. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";

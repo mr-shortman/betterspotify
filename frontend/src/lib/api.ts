@@ -1,4 +1,4 @@
-/** Thin fetch wrapper for /api. Errors follow SPEC appendix B: `{ "error": { "code", "message" } }`. */
+/** Thin fetch wrapper for /api. Errors look like `{ "error": { "code", "message" } }`. */
 import { noteAnswer } from "./cachedAnswers";
 import { clientId } from "./clientId";
 import { checkConnection } from "./connection";
@@ -6,7 +6,7 @@ import { checkConnection } from "./connection";
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
-  /** Extra fields of the error object (SPEC appendix B, e.g. `other_id` on 409 `artist_exists`). */
+  /** Extra fields of the error object (e.g. `other_id` on 409 `artist_exists`). */
   readonly details: Record<string, unknown>;
 
   constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}) {
@@ -21,7 +21,7 @@ type Json = Record<string, unknown> | unknown[];
 
 /** A request on a connection that died silently would never end and block the ones after it. */
 const READ_TIMEOUT_MS = 30_000;
-/** The player waits for its requests one by one (SPEC §5.2). */
+/** The player waits for its requests one by one. */
 const PLAYER_TIMEOUT_MS = 10_000;
 
 function timeoutOf(method: string, path: string): number | null {

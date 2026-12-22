@@ -1,4 +1,4 @@
-"""Track list, detail, streaming and cover tests (task 014, SPEC §5, appendix B "Tracks and covers")."""
+"""Track list, detail, streaming and cover tests."""
 
 import base64
 import logging

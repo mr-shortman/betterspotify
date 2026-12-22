@@ -1,4 +1,4 @@
-"""Replace the YouTube source of a track tests (task 057, SPEC §3.7)."""
+"""Replace the YouTube source of a track tests."""
 
 import asyncio
 from collections.abc import Iterator

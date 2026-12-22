@@ -1,4 +1,4 @@
-/** TanStack mutations for track actions (task 031). Invalidations follow the query keys of AGENTS.md. */
+/** TanStack mutations for track actions. Invalidations follow the query keys of AGENTS.md. */
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { Playlist, Track } from "../lib/types";

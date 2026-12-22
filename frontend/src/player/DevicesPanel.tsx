@@ -1,4 +1,4 @@
-/** Content of the "Devices" panel (SPEC §6.1): where the music plays, its volume and where it can go. */
+/** Content of the "Devices" panel: where the music plays, its volume and where it can go. */
 import { useQuery } from "@tanstack/react-query";
 import { Check, Settings, Volume2 } from "lucide-react";
 import { Link } from "react-router";

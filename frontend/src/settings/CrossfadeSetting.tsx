@@ -1,4 +1,4 @@
-/** Settings → Playback: crossfade between tracks (SPEC §5), a switch and the length in seconds. */
+/** Settings → Playback: crossfade between tracks, a switch and the length in seconds. */
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { defineMessages, useLocale, useT } from "../i18n";

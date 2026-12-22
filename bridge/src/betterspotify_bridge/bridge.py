@@ -23,7 +23,7 @@ RETRY_S = (1, 2, 4, 8)
 REFUSED_RETRY_S = 60
 # The server sends a ping every 15 s.
 SILENCE_S = 40
-# The server has given up on the outputs by then (SPEC §5.2 "lost").
+# The server has given up on the outputs by then.
 STOP_AFTER_S = 45
 OUTPUTS_DELAY_S = 0.5
 RESYNC_TIMEOUT_S = 5

@@ -1,4 +1,4 @@
-"""Fake YouTube downloader for tests (task 008, SPEC §3.3): no network, only ffmpeg test media."""
+"""Fake YouTube downloader for tests: no network, only ffmpeg test media."""
 
 import threading
 import time

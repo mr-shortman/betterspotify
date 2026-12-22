@@ -2,7 +2,6 @@
 
 Status: open
 Depends on: –
-Milestone: M1
 
 ## Goal
 
@@ -10,8 +9,8 @@ One to three sentences: what is different afterwards, and how can you see it?
 
 ## Background
 
-Only what the implementer cannot learn from the code: SPEC sections, decisions, examples, approaches deliberately
-rejected.
+Only what the implementer cannot learn from the code: sections of docs/architecture.md, decisions, examples,
+approaches deliberately rejected.
 
 ## Files
 

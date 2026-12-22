@@ -1,4 +1,4 @@
-/** Shows where the music plays and opens the devices (SPEC §6.1); in the accent color while another device plays. */
+/** Shows where the music plays and opens the devices; in the accent color while another device plays. */
 import { defineMessages, useT } from "../i18n";
 import { deviceType } from "../lib/device";
 import { DEVICE_ICONS } from "./deviceIcons";

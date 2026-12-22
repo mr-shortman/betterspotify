@@ -1,4 +1,4 @@
-"""What the queue commands of native apps do (SPEC §5.4): the rules of `frontend/src/player/store.ts` on track
+"""What the queue commands of native apps do: the rules of `frontend/src/player/store.ts` on track
 ids. Both sides run the cases of `shared/queue-cases.json`; change them together.
 
 Every function gets the current state and returns the fields that change, or an empty dict.

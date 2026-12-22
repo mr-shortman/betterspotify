@@ -1,4 +1,4 @@
-"""Runtime configuration from environment variables (SPEC section 8)."""
+"""Runtime configuration from environment variables."""
 
 from functools import lru_cache
 from pathlib import Path
@@ -11,11 +11,11 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("./data")
     max_parallel_downloads: int = 2
-    # Uploaded own files converted at the same time, besides the downloads (SPEC §3.10).
+    # Uploaded own files converted at the same time, besides the downloads.
     max_parallel_uploads: int = 2
-    # Minimum seconds between two download starts, 0 = no pause (YouTube rate limit, SPEC §3.3).
+    # Minimum seconds between two download starts, 0 = no pause (YouTube rate limit).
     download_pause_s: float = 10
-    # Minimum seconds between two YouTube Music searches of the Spotify matcher, 0 = no pause (SPEC §3.6).
+    # Minimum seconds between two YouTube Music searches of the Spotify matcher, 0 = no pause.
     search_pause_s: float = 3
     public_url: str = "http://localhost:8000"
     session_secret: str = "dev-insecure-change-me"

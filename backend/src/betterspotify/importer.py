@@ -1,8 +1,8 @@
-"""Import (SPEC §3.1, §3.2, §3.3, appendix B "Import"): parse the pasted link, fetch video or playlist
+"""Import: parse the pasted link, fetch video or playlist
 metadata through the `Downloader` with a 10-minute cache, map the preview response, and create import jobs:
 one job for a single video (reuse an existing track by YouTube id or create a pending track, optionally
-appended to a target playlist) or one job for a playlist whose first entries become a new private playlist
-(decision 22). Nothing is downloaded here (task 012 does that)."""
+appended to a target playlist) or one job for a playlist whose first entries become a new private
+playlist. Nothing is downloaded here (the worker does that)."""
 
 import time
 from collections.abc import Callable, Sequence
@@ -41,8 +41,8 @@ PREVIEW_TTL_S = 600
 
 
 class PreviewCache:
-    """In-memory preview cache keyed by `("video", id)` / `("playlist", id)`, entries expire after `ttl_s`
-    (SPEC §3.2). `clock` is injectable so tests can expire entries without waiting."""
+    """In-memory preview cache keyed by `("video", id)` / `("playlist", id)`, entries expire after
+    `ttl_s`. `clock` is injectable so tests can expire entries without waiting."""
 
     def __init__(self, ttl_s: float = PREVIEW_TTL_S, clock: Callable[[], float] = time.monotonic) -> None:
         self._ttl_s = ttl_s
@@ -160,7 +160,7 @@ PreviewOut = NeedsChoiceOut | VideoPreviewResponse | PlaylistPreviewResponse
 
 
 def _existing_track_ids(db: Session, youtube_ids: Sequence[str]) -> dict[str, int]:
-    """Id of the `tracks` row per YouTube id, any status; one query for all ids (SPEC §3.2)."""
+    """Id of the `tracks` row per YouTube id, any status; one query for all ids."""
     unique = list(dict.fromkeys(youtube_ids))
     if not unique:
         return {}
@@ -294,7 +294,7 @@ class ImportRequest(BaseModel):
 
 
 def refresh_job(job: ImportJob) -> None:
-    """Recount the items and set the job status per appendix A: `queued` while no item has started, `running`
+    """Recount the items and set the job status: `queued` while no item has started, `running`
     while an item is active and at least one has started, `done`/`failed` once none is active (`failed` when
     every non-skipped item failed or there are no non-skipped items). `finished_at` is set when the job ends
     and cleared when it becomes active again, which also takes it out of the archive."""
@@ -319,7 +319,7 @@ def refresh_job(job: ImportJob) -> None:
 
 
 def detach_items(db: Session, track: Track) -> None:
-    """The track gets another source (SPEC §3.7): its queued items are skipped and its failed ones forget it,
+    """The track gets another source: its queued items are skipped and its failed ones forget it,
     so that neither loads the old source again."""
     job_ids: set[int] = set()
     for item in db.scalars(select(ImportJobItem).where(ImportJobItem.track_id == track.id)):
@@ -336,7 +336,7 @@ def detach_items(db: Session, track: Track) -> None:
 
 
 def move_spotify_matches(db: Session, old_id: str, new_id: str) -> None:
-    """Remembered Spotify matches follow a track to its new source (SPEC §3.7)."""
+    """Remembered Spotify matches follow a track to its new source."""
     now = utcnow()
     for match in db.scalars(select(SpotifyTrackMatch).where(SpotifyTrackMatch.youtube_id == old_id)).all():
         match.youtube_id = new_id
@@ -344,7 +344,7 @@ def move_spotify_matches(db: Session, old_id: str, new_id: str) -> None:
 
 
 def _override(value: str | None) -> str | None:
-    """A request override that counts: stripped and non-empty, else None (appendix B "Import")."""
+    """A request override that counts: stripped and non-empty, else None."""
     if value is None:
         return None
     return value.strip() or None
@@ -360,7 +360,7 @@ def _tracks_by_youtube_id(db: Session, youtube_ids: Sequence[str]) -> dict[str, 
 
 
 def _track_from_playlist_entry(db: Session, user: User, entry: PlaylistEntry, info: PlaylistInfo) -> Track:
-    """A pending track from a flat playlist entry (SPEC §3.3, decision 22): flat entries carry no
+    """A pending track from a flat playlist entry: flat entries carry no
     YouTube Music fields, so the track gets `needs_metadata = True` and the worker re-derives it
     after the download."""
     metadata = extract_metadata(entry.raw)
@@ -394,7 +394,7 @@ def create_import(
     user: User,
     req: ImportRequest,
 ) -> tuple[ImportJob, list[Track]]:
-    """Create an import job (SPEC §3.2, §3.3, appendix B "Import"): a playlist link becomes one job whose
+    """Create an import job: a playlist link becomes one job whose
     first `PLAYLIST_LIMIT` entries fill a new private playlist, a video becomes one job that reuses an
     existing track (item `reused`), resets a failed one to `pending` or creates a new `pending` track.
     A video with `playlist_id` is appended to that playlist (checked before anything is created); a
@@ -536,7 +536,7 @@ def _create_playlist_import(
     user: User,
     ref: YoutubeRef,
 ) -> tuple[ImportJob, list[Track]]:
-    """Playlist import (SPEC §3.3, appendix B "Import"): one job for the first `PLAYLIST_LIMIT` entries,
+    """Playlist import: one job for the first `PLAYLIST_LIMIT` entries,
     a new private playlist named like the YouTube playlist, one item per entry in YouTube order; every
     non-skipped entry joins the playlist (duplicates are skipped by `add_tracks`)."""
     try:

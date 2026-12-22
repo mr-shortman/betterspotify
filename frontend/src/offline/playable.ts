@@ -1,4 +1,4 @@
-/** Offline-aware playback helpers (SPEC §5.1). */
+/** Offline-aware playback helpers. */
 import { useConnection } from "../lib/connection";
 import type { RepeatMode, Track } from "../lib/types";
 import { nextIndex, trackUrl } from "../player/queue";

@@ -1,4 +1,4 @@
-"""Speakers and local outputs behind a bridge (SPEC §5.3): what is online, who uses it, what comes next.
+"""Speakers and local outputs behind a bridge: what is online, who uses it, what comes next.
 
 A part of `player.PlayerHub`: every method runs while the caller holds the hub's lock, except the ones the
 bridge API calls directly, which take it themselves. Commands reach the bridge through its event stream.

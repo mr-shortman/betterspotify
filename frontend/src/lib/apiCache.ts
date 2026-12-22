@@ -1,4 +1,4 @@
-/** Stored API answers of the service worker (SPEC §5.1, §6.4). */
+/** Stored API answers of the service worker. */
 export async function clearApiCache(): Promise<void> {
   if (typeof caches === "undefined") return;
   try {

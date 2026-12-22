@@ -1,4 +1,4 @@
-"""Search API tests (task 026, SPEC §6.2, appendix B "Artists, albums, search")."""
+"""Search API tests."""
 
 from datetime import timedelta
 from typing import Any, cast

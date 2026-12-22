@@ -1,4 +1,4 @@
-"""`changed` events: who hears of a change of playlists, likes, history and settings (SPEC §5.4)."""
+"""`changed` events: who hears of a change of playlists, likes, history and settings."""
 
 from collections.abc import Callable
 from typing import Any

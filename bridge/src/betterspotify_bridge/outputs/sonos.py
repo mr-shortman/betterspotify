@@ -1,4 +1,4 @@
-"""Sonos rooms (soco). A room in a group plays in the whole group (SPEC §5.3)."""
+"""Sonos rooms (soco). A room in a group plays in the whole group."""
 
 from __future__ import annotations
 

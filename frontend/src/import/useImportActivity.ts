@@ -8,7 +8,7 @@ export function isActive(job: Job): boolean {
   return job.status === "queued" || job.status === "running";
 }
 
-/** Songs are missing until the user tries again, archives or deletes the import (SPEC §3.11). */
+/** Songs are missing until the user tries again, archives or deletes the import. */
 export function needsAttention(job: Job): boolean {
   return !isActive(job) && job.unresolved > 0;
 }

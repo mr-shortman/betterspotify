@@ -1,4 +1,4 @@
-"""In-process event bus for server-sent events (SPEC §5.4, appendix B "Events").
+"""In-process event bus for server-sent events.
 
 Producers (endpoints, worker threads) publish `Event`s; logged-in clients receive them through
 `event_stream`. `publish` may be called from any thread: when a loop is bound and the caller is not

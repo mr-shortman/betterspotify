@@ -1,4 +1,4 @@
-"""iOS shortcut import endpoint (SPEC §3.8, appendix B "API tokens and shortcut")."""
+"""iOS shortcut import endpoint."""
 
 from typing import Literal
 

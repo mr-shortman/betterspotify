@@ -2,7 +2,7 @@
 description: Implement a task from tasks/ and push it as a branch off develop (no number: next ready task)
 argument-hint: "[NNN]"
 ---
-Implement a task from `tasks/`. Follow AGENTS.md. Work through these steps in order.
+Implement a task from `tasks/`. Follow AGENTS.md and the guardrails. Work through these steps in order.
 
 0. Determine the number: requested is `${1:-next}`. If it says `next`, run `tasks/status.sh --next` and take that number.
    If the script prints nothing, show me `tasks/status.sh` and stop. Below, NNN is that number.
@@ -14,10 +14,10 @@ Implement a task from `tasks/`. Follow AGENTS.md. Work through these steps in or
    If `origin/task/NNN` already exists, the task is in progress: stop and tell me to use `/rework NNN`.
    If the checkout has uncommitted changes that do not belong to this task: abort and tell me.
 2. Read the whole task: `ls tasks/NNN-*.md`, then the file.
-3. Dependencies: `tasks/status.sh` shows them. Every task under "Depends on" must be `done` on develop, every other
+3. Dependencies: `tasks/status.sh` shows them. Every task under "Depends on" must be merged into develop, every other
    condition there must hold in the checkout. Otherwise: status `blocked`, reason under "## Report", continue with 8.
 4. Set the status to `in progress`.
-5. Read the files under "## Files" and the SPEC sections the task names. Other files only when you need them.
+5. Read the files under "## Files" and the sections of docs/ the task names. Other files only when you need them.
 6. Implement in small steps. After each change run the fast checks of the part you touched
    (`cd backend && uv run pytest -q && uv run mypy` or `cd frontend && pnpm typecheck && pnpm test`).
    Write the tests from the acceptance criteria. Run `cd backend && uv run ruff format . && uv run ruff check --fix .`

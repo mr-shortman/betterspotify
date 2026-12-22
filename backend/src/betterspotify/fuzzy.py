@@ -1,4 +1,4 @@
-"""Typo-tolerant matching for the search (SPEC §6.6): pure functions, no database.
+"""Typo-tolerant matching for the search: pure functions, no database.
 
 `frontend/src/lib/fuzzy.ts` has the same rules for the filters of the library. Both sides run the cases of
 `shared/search-cases.json`; change them together.

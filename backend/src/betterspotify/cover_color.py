@@ -1,4 +1,4 @@
-"""Color of a cover (SPEC §6.5): the hue the apps tint themselves with while its track plays. It is measured
+"""Color of a cover: the hue the apps tint themselves with while its track plays. It is measured
 once on the server, so the web, Android and desktop apps always agree. ffmpeg decodes, no image library."""
 
 import logging

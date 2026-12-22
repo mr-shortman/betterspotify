@@ -1,4 +1,4 @@
-/** Search page (SPEC §6.2): results of the library and of YouTube Music below each other; links show their preview. */
+/** Search page: results of the library and of YouTube Music below each other; links show their preview. */
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link2 } from "lucide-react";

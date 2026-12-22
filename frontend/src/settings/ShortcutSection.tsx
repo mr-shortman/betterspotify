@@ -1,4 +1,4 @@
-/** API tokens and iOS shortcut instructions in the settings (SPEC §3.8, §6.2). */
+/** API tokens and iOS shortcut instructions in the settings. */
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Plus, Trash2 } from "lucide-react";

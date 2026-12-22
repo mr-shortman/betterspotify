@@ -1,4 +1,4 @@
-"""Player session endpoints (SPEC §5.2, appendix B "Player")."""
+"""Player session endpoints."""
 
 from __future__ import annotations
 
@@ -236,7 +236,7 @@ def patch_session(
 def command(
     body: CommandIn, user: User = Depends(current_user), player: PlayerHub = Depends(get_player)
 ) -> Any:
-    """Queue actions for apps without a queue logic of their own (SPEC §5.4)."""
+    """Queue actions for apps without a queue logic of their own."""
     values = body.command.model_dump(by_alias=True)
     return player.command(user.id, body.client_id, body.command_id, values.pop("type"), values)
 

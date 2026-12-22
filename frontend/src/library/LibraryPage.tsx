@@ -39,7 +39,7 @@ const tabs = [
 
 type TabPath = (typeof tabs)[number]["path"];
 
-/** The library (SPEC §6.2): four tabs as links; the liked songs have their own page like a playlist. */
+/** The library: four tabs as links; the liked songs have their own page like a playlist. */
 export function LibraryPage() {
   const t = useT(messages);
   const { tab } = useParams<{ tab?: string }>();

@@ -1,4 +1,4 @@
-"""Spotify import API tests (task 053, SPEC §3.6, appendix B "Spotify imports")."""
+"""Spotify import API tests."""
 
 from collections.abc import Callable
 from dataclasses import replace

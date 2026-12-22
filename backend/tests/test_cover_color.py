@@ -1,4 +1,4 @@
-"""Color of the covers (SPEC §6.5): the measurement, and that every way to a cover also leads to its color."""
+"""Color of the covers: the measurement, and that every way to a cover also leads to its color."""
 
 from pathlib import Path
 

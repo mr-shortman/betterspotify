@@ -1,4 +1,4 @@
-"""HTTP server for the speakers: passes audio and covers of the server on (SPEC §5.3).
+"""HTTP server for the speakers: passes audio and covers of the server on.
 
 Speakers know neither the login nor the tailnet, so they load `http://{LAN_IP}:{HTTP_PORT}/a/{secret}/…` from
 here. A secret belongs to one loaded track and stops working some time after the track was replaced.

@@ -1,4 +1,4 @@
-"""Bridges and outputs: account rules, protocol, playback without browsers (SPEC §5.3)."""
+"""Bridges and outputs: account rules, protocol, playback without browsers."""
 
 from collections.abc import Callable
 from datetime import timedelta

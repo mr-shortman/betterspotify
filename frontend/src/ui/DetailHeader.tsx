@@ -1,4 +1,4 @@
-/** Head of a playlist, album or artist: cover on a colored ground, below it the row of actions (SPEC §6.1). */
+/** Head of a playlist, album or artist: cover on a colored ground, below it the row of actions. */
 import type { ReactNode } from "react";
 
 interface DetailHeaderProps {

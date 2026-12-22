@@ -1,4 +1,4 @@
-/** What the user can do with import jobs (SPEC §3.11). */
+/** What the user can do with import jobs. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { Job, JobDetail } from "../lib/types";

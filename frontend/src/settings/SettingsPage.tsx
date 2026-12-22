@@ -1,4 +1,4 @@
-/** Settings page (SPEC §6.2, appendix B "Me"): one section per address, `/settings/:section`. */
+/** Settings page: one section per address, `/settings/:section`. */
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";

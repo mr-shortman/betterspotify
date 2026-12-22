@@ -1,4 +1,4 @@
-"""Spotify playlist links, CSV exports and the public web-player client (SPEC §3.6)."""
+"""Spotify playlist links, CSV exports and the public web-player client."""
 
 import csv
 import io
@@ -65,7 +65,7 @@ class _ArtistOverview:
 
 
 class SpotifyError(Exception):
-    """A Spotify playlist could not be read: `code` is an appendix C code, `detail` the message."""
+    """A Spotify playlist could not be read: `code` is an API error code, `detail` the message."""
 
     def __init__(self, code: str, detail: str) -> None:
         super().__init__(detail)

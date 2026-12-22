@@ -1,4 +1,4 @@
-"""Album list and detail endpoints (SPEC §4, appendix B "Artists, albums, search")."""
+"""Album list and detail endpoints."""
 
 from typing import Literal
 

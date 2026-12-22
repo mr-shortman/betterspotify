@@ -1,4 +1,4 @@
-/** Album page (task 034, SPEC §6.2): cover, info and the track list without the album column. */
+/** Album page: cover, info and the track list without the album column. */
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { Search } from "lucide-react";

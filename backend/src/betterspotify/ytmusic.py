@@ -1,4 +1,4 @@
-"""YouTube Music catalog (SPEC §3.9): search, albums and artist discographies through the anonymous
+"""YouTube Music catalog: search, albums and artist discographies through the anonymous
 web client's JSON API (`/youtubei/v1`). Only catalog data is read here; the audio goes through
 `downloader.py`. Unofficial: when YouTube changes the format, calls fail with `ytmusic_unavailable`."""
 
@@ -52,7 +52,7 @@ _YEAR_RE = re.compile(r"^(?:19|20)\d{2}$")
 
 
 class YtMusicError(Exception):
-    """`code` is `ytmusic_unavailable`, `ytmusic_rate_limited` or `ytmusic_not_found` (SPEC appendix C)."""
+    """`code` is `ytmusic_unavailable`, `ytmusic_rate_limited` or `ytmusic_not_found`."""
 
     def __init__(self, code: str, detail: str) -> None:
         super().__init__(detail)
@@ -334,7 +334,7 @@ def _parsed[T](rows: Iterator[dict[str, Any]], parse: Callable[[dict[str, Any]],
 
 
 class RequestThrottle:
-    """Keeps all catalog requests of the server below YouTube's limits (SPEC §3.9): a token bucket that
+    """Keeps all catalog requests of the server below YouTube's limits: a token bucket that
     allows short bursts, and a pause for everybody once YouTube blocked a request."""
 
     def __init__(self, clock: Callable[[], float], sleep: Callable[[float], None]) -> None:

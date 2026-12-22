@@ -1,4 +1,4 @@
-"""Search over tracks, artists, albums and playlists; YouTube link detection first (SPEC §6.2, appendix B)."""
+"""Search over tracks, artists, albums and playlists; YouTube link detection first."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-/** The downloads of the Android app (SPEC §5.1, §5.6): it keeps the files and also loads them while it is closed. */
+/** The downloads of the Android app: it keeps the files and also loads them while it is closed. */
 import type { Track } from "../lib/types";
 import type { DownloadStatus, NativeApp } from "../native/app";
 import { useOffline } from "./store";

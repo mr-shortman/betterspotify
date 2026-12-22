@@ -1,4 +1,4 @@
-"""What users do with their import jobs (SPEC §3.11): cancel, delete, archive.
+"""What users do with their import jobs: cancel, delete, archive.
 
 Songs that were never loaded go together with the job that should have loaded them, unless another job still
 needs them. Loaded songs always stay."""
@@ -54,7 +54,7 @@ def _needed_by_others(db: Session, track: Track, job_ids: Collection[int]) -> li
 
 
 def _may_delete(db: Session, track: Track, user: User) -> bool:
-    """A song that was played had audio once: its source was replaced (SPEC §3.7), so it is worth keeping."""
+    """A song that was played had audio once: its source was replaced, so it is worth keeping."""
     if user.role != "admin" and track.added_by != user.id:
         return False
     return db.scalar(select(PlayHistory.id).where(PlayHistory.track_id == track.id).limit(1)) is None
@@ -111,7 +111,7 @@ def cancel_job(db: Session, settings: Settings, job: ImportJob, user: User) -> J
         if item.id not in cancelled or track is None:
             continue
         if track.file_path is not None:
-            # An own file should have replaced its audio (SPEC §3.10).
+            # An own file should have replaced its audio.
             if track.status == "downloading":
                 track.status = "ready"
                 changes.tracks.append(track)

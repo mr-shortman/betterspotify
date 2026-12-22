@@ -1,4 +1,4 @@
-"""Playlist CRUD, visibility, follow and track-entry endpoints (SPEC §2, appendix B "Playlists")."""
+"""Playlist CRUD, visibility, follow and track-entry endpoints."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ router = APIRouter(prefix="/api/playlists", tags=["playlists"])
 MAX_ID = 2**63 - 1
 Visibility = Literal["private", "shared", "collaborative"]
 
-# 5 MB covers; one byte more means the upload is too large (SPEC appendix B).
+# 5 MB covers; one byte more means the upload is too large.
 MAX_COVER_BYTES = 5 * 1024 * 1024
 JPEG_MAGIC = b"\xff\xd8\xff"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"

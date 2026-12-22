@@ -1,4 +1,4 @@
-"""Own music files (SPEC §3.10). An uploaded file waits in `uploads` until its user imports it; the import is
+"""Own music files. An uploaded file waits in `uploads` until its user imports it; the import is
 a normal job whose items the worker makes from the files instead of downloads."""
 
 import hashlib

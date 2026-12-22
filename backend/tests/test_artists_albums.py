@@ -1,4 +1,4 @@
-"""Artists and albums API tests (task 024, SPEC §4, appendix B "Artists, albums, search")."""
+"""Artists and albums API tests."""
 
 from collections.abc import Iterator
 from datetime import timedelta

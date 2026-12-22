@@ -1,9 +1,9 @@
-/** API types. Mirror of SPEC appendix B; change both together. Timestamps are ISO 8601 UTC strings. */
+/** API types. Mirror of the output models of the backend; change both together. Timestamps are ISO 8601 UTC strings. */
 
 export type Role = "admin" | "user";
 export type Locale = "en" | "de";
 export type Theme = "system" | "dark" | "light";
-/** `cover`: the color of the current track; the others are fixed (SPEC §6.5). */
+/** `cover`: the color of the current track; the others are fixed. */
 export type AppColor = "cover" | "ocean" | "honey" | "coral" | "fir" | "lilac" | "graphite";
 export type TrackStatus = "pending" | "downloading" | "processing" | "ready" | "failed";
 export type Visibility = "private" | "shared" | "collaborative";
@@ -51,7 +51,7 @@ export interface Track {
   id: number;
   youtube_id: string;
   soundcloud_url: string | null;
-  /** Made from a file of a user (SPEC §3.10); `youtube_id` is then the id of the file. */
+  /** Made from a file of a user; `youtube_id` is then the id of the file. */
   uploaded: boolean;
   title: string;
   artist: ArtistRef;

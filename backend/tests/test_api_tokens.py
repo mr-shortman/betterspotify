@@ -1,4 +1,4 @@
-"""Personal API token tests (task 072, SPEC section 3.8, appendix B)."""
+"""Personal API token tests."""
 
 from datetime import timedelta
 from pathlib import Path

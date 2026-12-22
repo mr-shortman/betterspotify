@@ -1,4 +1,4 @@
-/** Music dropped anywhere on the app is uploaded (SPEC §3.10). Mounted once in AppLayout. */
+/** Music dropped anywhere on the app is uploaded. Mounted once in AppLayout. */
 import { useCallback, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { defineMessages, useT } from "../i18n";

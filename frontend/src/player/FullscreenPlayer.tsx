@@ -1,4 +1,4 @@
-/** Full-screen player (SPEC §5 and §6.1): large cover next to the controls, on phones above them. Closes by swipe down,
+/** Full-screen player: large cover next to the controls, on phones above them. Closes by swipe down,
  * the close button, Escape or when a link leads to another page. */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronDown, Heart, ListMusic } from "lucide-react";

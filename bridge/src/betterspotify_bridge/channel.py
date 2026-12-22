@@ -1,4 +1,4 @@
-"""One output as the server sees it: runs its commands in order and reports what it does (SPEC §5.3)."""
+"""One output as the server sees it: runs its commands in order and reports what it does."""
 
 from __future__ import annotations
 

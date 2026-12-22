@@ -1,4 +1,4 @@
-"""Admin API tests (task 041, SPEC §3.5, appendix B "Admin")."""
+"""Admin API tests."""
 
 import asyncio
 import stat

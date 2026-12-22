@@ -1,4 +1,4 @@
-/** Identity of this page and this browser as a playback device (SPEC §5.2). */
+/** Identity of this page and this browser as a playback device. */
 import { create } from "zustand";
 import { defineMessages, translator, useLocale } from "../i18n";
 import { nativeApp } from "../native/app";

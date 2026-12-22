@@ -1,4 +1,4 @@
-/** Archive of the downloads (`/import/archive`, SPEC §3.11): imports that need nothing any more. */
+/** Archive of the downloads (`/import/archive`): imports that need nothing any more. */
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";

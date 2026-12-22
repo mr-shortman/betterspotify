@@ -1,4 +1,4 @@
-/** Readable browser and OS names from a user agent string (SPEC §6.2 sessions). No parsing library: a few regexes. */
+/** Readable browser and OS names from a user agent string for the list of sessions. No parsing library: a few regexes. */
 
 export interface UserAgentInfo {
   browser: string;

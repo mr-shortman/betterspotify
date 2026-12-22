@@ -1,4 +1,4 @@
-"""Schema tests: the migration creates everything of SPEC appendix A and behaves as specified."""
+"""Schema tests: the migration creates every table, and constraints and cascades work."""
 
 from datetime import datetime
 from typing import Any, cast

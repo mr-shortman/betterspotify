@@ -1,4 +1,4 @@
-"""Player session: changes, presence, transfer, claim (SPEC §5.2, appendix B "Player")."""
+"""Player session: changes, presence, transfer, claim."""
 
 from collections.abc import Callable
 from dataclasses import replace

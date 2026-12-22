@@ -1,4 +1,4 @@
-"""Typo-tolerant matching (SPEC §6.6): the shared cases and the order of the hits."""
+"""Typo-tolerant matching: the shared cases and the order of the hits."""
 
 import json
 from pathlib import Path

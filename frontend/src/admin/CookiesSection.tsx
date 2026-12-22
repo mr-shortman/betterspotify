@@ -1,4 +1,4 @@
-/** Admin cookies.txt: status, upload and removal (SPEC §3.5, appendix B "Admin"). */
+/** Admin cookies.txt: status, upload and removal. */
 import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";

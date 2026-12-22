@@ -1,4 +1,4 @@
-/** Copy of the session in localStorage for starts without a connection (SPEC §5.2). */
+/** Copy of the session in localStorage for starts without a connection. */
 import { useEffect } from "react";
 import { api } from "../lib/api";
 import { writeDeviceVolume } from "../lib/device";
@@ -10,7 +10,7 @@ import { usePlayer, type PlayerStoreState } from "./store";
 const LOCAL_KEY_PREFIX = "bs.player.";
 /** Position is written to localStorage at most every 5 s. */
 const POSITION_WRITE_MS = 5000;
-/** The `ids` parameter is capped at 1000 (SPEC appendix B). */
+/** The `ids` parameter is capped at 1000. */
 const MAX_IDS = 1000;
 
 export interface StoredPlayerState {
@@ -101,7 +101,7 @@ export function applyRestoredState(state: PlayerState, tracks: Track[]): void {
     originalQueue,
     index,
     context: state.context,
-    isPlaying: false, // playback never starts automatically (SPEC §5)
+    isPlaying: false, // playback never starts automatically
     positionMs: state.position_ms,
     durationMs: 0,
     volume: state.volume,

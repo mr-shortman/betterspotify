@@ -1,4 +1,4 @@
-/** A YouTube Music album before the import (SPEC §3.9): track list, download of single songs or everything. */
+/** A YouTube Music album before the import: track list, download of single songs or everything. */
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownToLine, Check } from "lucide-react";
 import { Link, useParams } from "react-router";

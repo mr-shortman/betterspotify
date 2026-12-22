@@ -1,4 +1,4 @@
-/** Toasts about the active device and the "Tap to play here" dialog (SPEC §6.1). */
+/** Toasts about the active device and the "Tap to play here" dialog. */
 import { useEffect, useState } from "react";
 import { defineMessages, translator, useLocale, useT } from "../i18n";
 import { Button } from "../ui/Button";

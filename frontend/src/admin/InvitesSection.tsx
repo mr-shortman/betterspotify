@@ -1,4 +1,4 @@
-/** Admin invites: create, copy the link, list open invites and revoke (SPEC §2, appendix B "Invites and users"). */
+/** Admin invites: create, copy the link, list open invites and revoke. */
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Plus, X } from "lucide-react";

@@ -1,4 +1,4 @@
-/** Crossfade (SPEC §5): the end of a track and the beginning of the next one sound at the same time. */
+/** Crossfade: the end of a track and the beginning of the next one sound at the same time. */
 import { create } from "zustand";
 
 export const MAX_CROSSFADE_S = 12;
@@ -25,7 +25,7 @@ interface CrossfadeSettings {
   setSeconds: (seconds: number) => void;
 }
 
-/** The `me.crossfade_s` setting (SPEC appendix B "Me") for the engines. Off until the setting loads. */
+/** The `me.crossfade_s` setting for the engines. Off until the setting loads. */
 export const useCrossfade = create<CrossfadeSettings>()((set) => ({
   seconds: 0,
   setSeconds: (seconds) => set({ seconds }),

@@ -1,4 +1,4 @@
-/** Text helpers for client-side filters: case- and accent-insensitive matching (task 032), typos (SPEC §6.6). */
+/** Text helpers for client-side filters: case- and accent-insensitive matching, typos. */
 import { fuzzyFilter } from "./fuzzy";
 
 /** Normalizes a string for comparison: NFKD, without combining marks, lowercased. */

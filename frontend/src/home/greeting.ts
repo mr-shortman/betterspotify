@@ -1,4 +1,4 @@
-/** Time-of-day greeting (SPEC §6.2 "Home"): 5–11 morning, 12–17 afternoon, otherwise evening. */
+/** Time-of-day greeting: 5–11 morning, 12–17 afternoon, otherwise evening. */
 export type GreetingKey = "morning" | "afternoon" | "evening";
 
 export function greetingKey(hour: number): GreetingKey {

@@ -1,4 +1,4 @@
-"""Cover image endpoint (SPEC §5, appendix B "Tracks and covers")."""
+"""Cover image endpoint."""
 
 import re
 

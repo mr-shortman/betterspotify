@@ -1,5 +1,5 @@
 /**
- * The event stream of this page (SPEC §5.4). An `EventSource` says nothing when its connection dies without an
+ * The event stream of this page. An `EventSource` says nothing when its connection dies without an
  * error, which is what happens to a phone that slept or changed its network. So this class watches for silence,
  * answers the pings of the server and checks the stream at every sign that the page came back.
  */

@@ -1,4 +1,4 @@
-/** Translations for every API error code of SPEC appendix C. Use `errorMessage(err, locale)` to show an error. */
+/** Translations for every error code of the API. Use `errorMessage(err, locale)` to show an error. */
 import { ApiError } from "../lib/api";
 import { defineMessages, translator, type Locale } from "./index";
 

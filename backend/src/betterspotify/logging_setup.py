@@ -1,4 +1,4 @@
-"""Structured JSON logs on stdout (SPEC section 8)."""
+"""Structured JSON logs on stdout."""
 
 import json
 import logging

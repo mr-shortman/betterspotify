@@ -1,4 +1,4 @@
-"""ORM models for the full schema (SPEC appendix A). Tables are created only by Alembic migrations."""
+"""ORM models for the full schema. Tables are created only by Alembic migrations."""
 
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ class ApiToken(Base):
 
 
 class Device(Base):
-    """A browser or app the user has used as a playback device (SPEC §5.2)."""
+    """A browser or app the user has used as a playback device."""
 
     __tablename__ = "devices"
 
@@ -175,7 +175,7 @@ class Track(Base):
     cover_hue: Mapped[int | None] = mapped_column(Integer)
     cover_saturation: Mapped[float | None] = mapped_column(Float)
     needs_metadata: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
-    # Made from a file of a user (SPEC §3.10); `youtube_id` is then the id of the file.
+    # Made from a file of a user; `youtube_id` is then the id of the file.
     uploaded: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     source_title: Mapped[str] = mapped_column(String)
     source_channel: Mapped[str] = mapped_column(String)
@@ -296,7 +296,7 @@ class UserOutput(Base):
 
 
 class Upload(Base):
-    """An own music file that waits for its import (SPEC §3.10)."""
+    """An own music file that waits for its import."""
 
     __tablename__ = "uploads"
     __table_args__ = (UniqueConstraint("user_id", "source_id", name="uq_uploads_user_source"),)

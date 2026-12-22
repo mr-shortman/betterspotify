@@ -1,5 +1,5 @@
 /**
- * Takes the place of `AudioEngine` in the Android app (SPEC §5.6): Media3 plays, this class only keeps the store and the
+ * Takes the place of `AudioEngine` in the Android app: Media3 plays, this class only keeps the store and the
  * app's player the same. The app gets the whole queue and changes tracks by itself, so both sides can change something
  * at the same time. Every message to the app has a number; events that do not know the last one yet are dropped, because
  * the app answers every message.

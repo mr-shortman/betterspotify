@@ -1,4 +1,4 @@
-/** Toast when the device runs full during downloads (SPEC §5.1). */
+/** Toast when the device runs full during downloads. */
 import { useEffect, useRef } from "react";
 import { defineMessages, translator, useLocale } from "../i18n";
 import { useToast } from "../ui/Toast";

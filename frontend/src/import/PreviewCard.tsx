@@ -71,7 +71,7 @@ interface PreviewCardProps {
   onChange: (card: PreviewCardState) => void;
   onRemove: (id: string) => void;
   onChoose: (card: PreviewCardState, mode: "video" | "playlist") => void;
-  /** Library playlists for the target-playlist select of video cards (task 033). */
+  /** Library playlists for the target-playlist select of video cards. */
   playlists?: Playlist[];
 }
 

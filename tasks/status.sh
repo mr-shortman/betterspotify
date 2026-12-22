@@ -1,13 +1,19 @@
 #!/bin/bash
 # Overview of all tasks: status on develop, status on the task branch, and what can be implemented next.
-# "ready":  open, no branch yet, every task under "Depends on" is done on develop.
+# "ready":  open, no branch yet, every task under "Depends on" is merged. merge.sh removes the file of a merged task, so a task
+#           counts as merged when develop had its file once and has it no more.
 # "ready?": like ready, but "Depends on" also names a condition only a human or agent can check.
-# Usage: tasks/status.sh [--next]   (--next: only the number of the first ready task)
+# Usage: tasks/status.sh [--next|--new]   (--next: only the number of the first ready task, --new: the first number never used)
 main() {
   set -euo pipefail
   cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
   git fetch -q --prune origin
-  local base=origin/develop f nr title st_dev st_branch depends deps rest ready dep dst
+  local base=origin/develop f nr title st_dev st_branch depends deps rest ready dep dst used
+  used=$(git log --format= --name-only --diff-filter=A "$base" -- tasks/ | sed -nE 's|^tasks/([0-9]{3})-.*|\1|p' | sort -u)
+  if [[ ${1:-} == --new ]]; then
+    printf '%03d\n' $((10#$(tail -1 <<<"${used:-000}") + 1))
+    return
+  fi
   declare -A status_dev=()
   local files
   files=$(git ls-tree --name-only "$base" tasks/ | grep -E '^tasks/[0-9]{3}-' || true)
@@ -34,6 +40,7 @@ main() {
       ready=ready
       for dep in $deps; do
         dst=${status_dev[$dep]:-missing}
+        [[ $dst == missing ]] && grep -qx "$dep" <<<"$used" && dst=done
         [[ $dst == done ]] || { ready="waits:$dep"; break; }
       done
       [[ $ready == ready && -n $rest ]] && ready="ready?"

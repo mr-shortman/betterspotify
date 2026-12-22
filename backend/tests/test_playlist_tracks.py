@@ -1,4 +1,4 @@
-"""Playlist entry tests: add, remove, reorder (task 027, SPEC §2, decision 13, appendix B "Playlists")."""
+"""Playlist entry tests: add, remove, reorder."""
 
 from datetime import datetime, timedelta
 from typing import Any, cast

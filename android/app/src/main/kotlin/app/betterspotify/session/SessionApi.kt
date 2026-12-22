@@ -20,7 +20,7 @@ data class Target(val kind: String, val id: String)
 @Serializable
 data class Context(val type: String? = null, val id: Long? = null)
 
-/** `PlayerSession` of SPEC appendix B. */
+/** `PlayerSession` of the server's player API. */
 @Serializable
 data class Session(
     val epoch: String,
@@ -76,7 +76,7 @@ private data class TrackData(
 @Serializable
 private data class TrackPage(val items: List<TrackData>)
 
-/** The player requests of SPEC appendix B, all in the name of this app's client id. */
+/** The requests of `/api/player`, all in the name of this app's client id. */
 interface SessionApi {
     val clientId: String
 

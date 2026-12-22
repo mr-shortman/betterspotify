@@ -1,7 +1,7 @@
 # Android app
 
 The web app of your server in a WebView, with a native player (Media3), native downloads (WorkManager) and its own connection to
-the server while the page sleeps. How the parts work together: [SPEC §5.6](../SPEC.md). Android 8 or newer.
+the server while the page sleeps. How the parts work together: [docs/architecture.md](../docs/architecture.md). Android 8 or newer.
 
 ## Tools
 

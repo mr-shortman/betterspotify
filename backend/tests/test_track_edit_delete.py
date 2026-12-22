@@ -1,4 +1,4 @@
-"""Track metadata editing and deletion tests (task 023, SPEC §2, §4, appendix B)."""
+"""Track metadata editing and deletion tests."""
 
 from collections.abc import Iterator
 from typing import cast

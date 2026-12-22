@@ -1,4 +1,4 @@
-"""Setup, login, register, invite lookup and current-user endpoints (SPEC appendix B "Auth")."""
+"""Setup, login, register, invite lookup and current-user endpoints."""
 
 from typing import Any, cast
 
@@ -145,7 +145,7 @@ def _valid_invite(db: Session, token: str) -> Invite:
 
 @router.get("/invite/{token}", response_model=InviteInfo)
 def invite_info(token: str, db: Session = Depends(get_db)) -> InviteInfo:
-    """Public invite check (SPEC appendix B "Auth")."""
+    """Public invite check."""
     return InviteInfo(expires_at=_valid_invite(db, token).expires_at)
 
 

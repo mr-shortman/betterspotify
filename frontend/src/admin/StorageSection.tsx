@@ -1,4 +1,4 @@
-/** Admin storage overview: audio, covers, database, backups, disk usage and track counts (SPEC §6.2 "Admin"). */
+/** Admin storage overview: audio, covers, database, backups, disk usage and track counts. */
 import { defineMessages, useT } from "../i18n";
 import { formatBytes } from "../lib/format";
 import type { AdminStats } from "../lib/types";

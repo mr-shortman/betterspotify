@@ -29,7 +29,7 @@ val AppJson = Json {
     encodeDefaults = true
 }
 
-/** The server answered with an error; `code` as in SPEC appendix C. Every other [IOException] means no connection. */
+/** The server answered with an error; `code` is one of the error codes of the server. Every other [IOException] means no connection. */
 class ApiException(val status: Int, val code: String) : IOException("$status $code")
 
 /** `scheme://host[:port]` of what the user typed, https unless something else is given; null when it is no address. */
@@ -64,7 +64,7 @@ class Api(private val origin: () -> String?, private val cookies: () -> String?,
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
-    /** The player waits for its requests one by one (SPEC §5.4). */
+    /** The player waits for its requests one by one. */
     private val requests = client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
     private val probes = client.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
 

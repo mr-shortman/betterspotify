@@ -1,4 +1,4 @@
-"""Current user's settings, password change and session management (SPEC appendix B "Me")."""
+"""Current user's settings, password change and session management."""
 
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ def change_password(
     session: UserSession = Depends(current_session),
     db: Session = Depends(get_db),
 ) -> None:
-    """Set the new hash and end all other sessions (SPEC section 8)."""
+    """Set the new hash and end all other sessions."""
     if not verify_password(user.password_hash, body.current_password):
         raise AppError(403, "wrong_password", "Current password is wrong")
     validate_password(body.new_password)

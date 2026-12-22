@@ -1,4 +1,4 @@
-"""Personal API tokens (SPEC section 3.8, appendix B "API tokens and shortcut")."""
+"""Personal API tokens."""
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, field_validator

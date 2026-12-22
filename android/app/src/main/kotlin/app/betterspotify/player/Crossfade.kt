@@ -5,7 +5,7 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-/** The numbers of the crossfade (SPEC §5), the same as in `player/crossfade.ts` of the web app. */
+/** The numbers of the crossfade, the same as in `player/crossfade.ts` of the web app. */
 object Crossfade {
     data class Gains(val outgoing: Double, val incoming: Double)
 

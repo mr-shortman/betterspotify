@@ -1,4 +1,4 @@
-"""Daily SQLite snapshot backups (SPEC §8 "Backup").
+"""Daily SQLite snapshot backups.
 
 `VACUUM INTO` writes a compact snapshot of the live database into a new file. The target path cannot be a
 bound parameter, so it is quoted safely: the path is built by the app and contains no quote, but `'` is still
@@ -15,7 +15,7 @@ from betterspotify.config import Settings
 
 logger = logging.getLogger(__name__)
 
-# SPEC §8: `backups/betterspotify-YYYY-MM-DD.db`, the 7 newest are kept.
+# `backups/betterspotify-YYYY-MM-DD.db`, the 7 newest are kept.
 BACKUP_PATTERN = "betterspotify-*.db"
 DEFAULT_KEEP = 7
 

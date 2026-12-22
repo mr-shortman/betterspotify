@@ -1,4 +1,4 @@
-/** Tab bar of phones (SPEC §6.1): Home, Search and Library, floating at the bottom edge. */
+/** Tab bar of phones: Home, Search and Library, floating at the bottom edge. */
 import { Home, Library, Search, type LucideIcon } from "lucide-react";
 import { NavLink } from "react-router";
 import { defineMessages, useT } from "../i18n";

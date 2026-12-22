@@ -1,4 +1,4 @@
-/** Seek and volume sliders of all players; they act on the active device (SPEC §5.2). */
+/** Seek and volume sliders of all players; they act on the active device. */
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { supportsVolume } from "../lib/device";
 import { playerSync } from "./session";

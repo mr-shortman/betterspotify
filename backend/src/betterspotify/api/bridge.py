@@ -1,4 +1,4 @@
-"""Protocol between the server and a bridge in a home network (SPEC §5.3, appendix B "Bridge protocol").
+"""Protocol between the server and a bridge in a home network.
 
 Authentication is only the bearer token of the bridge, so the prefix is exempt from the Origin check."""
 

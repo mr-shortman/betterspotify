@@ -3,7 +3,7 @@ package app.betterspotify.player
 data class Play(val trackId: Long, val playedMs: Long)
 
 /**
- * Counts how long a track was heard (SPEC §4), like `player/history.ts` in the web app. It measures the time the sound
+ * Counts how long a track was heard, like `player/history.ts` in the web app. It measures the time the sound
  * was on, so jumps need no special case. [clock] has to run on while the device sleeps.
  */
 class PlayCounter(private val clock: () -> Long) {

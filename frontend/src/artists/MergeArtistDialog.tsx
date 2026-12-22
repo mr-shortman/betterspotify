@@ -1,4 +1,4 @@
-/** Merge dialog (SPEC §4): pick another artist, confirm, POST /api/artists/{id}/merge (task 034). */
+/** Merge dialog: pick another artist, confirm, POST /api/artists/{id}/merge. */
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";

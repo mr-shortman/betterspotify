@@ -1,4 +1,4 @@
-/** Offline downloads (SPEC §5.1): in Cache Storage, in the Android app in its own files. */
+/** Offline downloads: in Cache Storage, in the Android app in its own files. */
 import { ApiError } from "../lib/api";
 import type { Track } from "../lib/types";
 import { nativeApp } from "../native/app";

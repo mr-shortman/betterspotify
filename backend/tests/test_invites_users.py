@@ -1,4 +1,4 @@
-"""Invite, registration and user management tests (task 039, SPEC section 2, appendix B)."""
+"""Invite, registration and user management tests."""
 
 from datetime import datetime, timedelta
 

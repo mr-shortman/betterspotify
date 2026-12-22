@@ -1,4 +1,4 @@
-"""Track list, detail and streaming endpoints (SPEC §5, appendix B "Tracks and covers")."""
+"""Track list, detail and streaming endpoints."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/tracks", tags=["tracks"])
 
 SearchSort = Literal["added_at", "title", "artist", "album", "duration"]
-# The FTS id filter and the `ids` parameter are both capped at 1000 (appendix B).
+# The FTS id filter and the `ids` parameter are both capped at 1000.
 SEARCH_LIMIT = 1000
 MAX_IDS = 1000
 # SQLite binds signed 64-bit integers only; larger values would raise OverflowError (500).
@@ -151,7 +151,7 @@ def list_tracks(
     cursor: str | None = None,
     ids: str | None = None,
 ) -> TrackPage:
-    """Track list (appendix B): filters, FTS search, sorting and offset paging. With `ids` every other
+    """Track list: filters, FTS search, sorting and offset paging. With `ids` every other
     parameter is ignored and the existing tracks come back in the given order without paging. With `query`
     and no explicit `sort`, the search rank (best first) is the order; typos are allowed only without
     an exact hit."""
@@ -246,7 +246,7 @@ def get_track(
 
 
 def stream_response(db: Session, settings: Settings, track_id: int) -> FileResponse:
-    """A ready track with HTTP range support (SPEC §5); Starlette's FileResponse parses `Range`."""
+    """A ready track with HTTP range support; Starlette's FileResponse parses `Range`."""
     track = db.get(Track, track_id)
     if track is None:
         raise AppError(404, "track_not_found", "Track not found")

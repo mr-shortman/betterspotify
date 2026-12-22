@@ -1,4 +1,4 @@
-/** Small transient messages above the player (SPEC §6.2 feedback, task 031). Auto-hide after 3 s. */
+/** Small transient messages above the player. Auto-hide after 3 s. */
 import { create } from "zustand";
 
 export const TOAST_HIDE_MS = 3000;
