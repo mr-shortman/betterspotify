@@ -207,6 +207,51 @@ export interface SearchResult {
   playlists: Playlist[];
 }
 
+export type YtMusicKind = "album" | "ep" | "single";
+
+export interface YtMusicTrack {
+  youtube_id: string | null;
+  title: string;
+  artists: string[];
+  album: string | null;
+  duration_s: number | null;
+  thumbnail_url: string | null;
+  existing_track_id: number | null;
+}
+
+export interface YtMusicRelease {
+  browse_id: string;
+  title: string;
+  artists: string[];
+  kind: YtMusicKind;
+  year: number | null;
+  thumbnail_url: string | null;
+}
+
+export interface YtMusicAlbum extends YtMusicRelease {
+  tracks: YtMusicTrack[];
+}
+
+export interface YtMusicArtistRef {
+  channel_id: string;
+  name: string;
+  thumbnail_url: string | null;
+}
+
+export interface YtMusicArtist {
+  channel_id: string;
+  name: string;
+  releases: YtMusicRelease[];
+  truncated: boolean;
+  max_import_releases: number;
+}
+
+export interface YtMusicSearchResult {
+  songs: YtMusicTrack[];
+  albums: YtMusicRelease[];
+  artists: YtMusicArtistRef[];
+}
+
 export interface HistoryEntry {
   track: Track;
   played_at: string;

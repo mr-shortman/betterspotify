@@ -1,4 +1,4 @@
-"""Background loop that searches YouTube for the pending tracks of Spotify imports
+"""Background loop that searches YouTube Music for the pending tracks of Spotify imports
 (SPEC §3.6, §8, appendix A status rules, appendix B "Events")."""
 
 import asyncio

@@ -138,6 +138,7 @@ class Track(Base):
     title: Mapped[str] = mapped_column(String)
     artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id"))
     album_id: Mapped[int | None] = mapped_column(ForeignKey("albums.id", ondelete="SET NULL"))
+    track_number: Mapped[int | None] = mapped_column(Integer)
     year: Mapped[int | None] = mapped_column(Integer)
     duration_s: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String)

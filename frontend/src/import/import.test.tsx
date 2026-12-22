@@ -317,7 +317,7 @@ describe("ImportPage", () => {
     await screen.findByText("Spotify playlist");
     expect(
       screen.getByText(
-        "The tracks are searched on YouTube. You review the matches before anything is downloaded.",
+        "The tracks are searched on YouTube Music. You review the matches before anything is downloaded.",
       ),
     ).toBeTruthy();
     expect(screen.getByText(spotifyUrl)).toBeTruthy();
@@ -490,7 +490,7 @@ describe("ImportPage", () => {
     await screen.findByText("Spotify-Playlist");
     expect(
       screen.getByText(
-        "Die Titel werden auf YouTube gesucht. Du prüfst die Treffer, bevor etwas heruntergeladen wird.",
+        "Die Titel werden auf YouTube Music gesucht. Du prüfst die Treffer, bevor etwas heruntergeladen wird.",
       ),
     ).toBeTruthy();
 
@@ -499,5 +499,18 @@ describe("ImportPage", () => {
     expect(
       within(dialog).getByText("Bereits importierte Playlists und Titel bleiben erhalten."),
     ).toBeTruthy();
+  });
+
+  it("opens the artist page for a YouTube Music artist link", async () => {
+    mockFetch({ "GET /api/import/jobs": () => [], "GET /api/spotify-imports": () => [], "GET /api/playlists": () => [] });
+    const artist = "UCRr1xG_2WIDs18a6cIiCxeA";
+    renderWithProviders(
+      <Routes>
+        <Route path="/import" element={<ImportPage />} />
+        <Route path="*" element={<LocationProbe />} />
+      </Routes>,
+      { route: `/import?url=${encodeURIComponent(`https://music.youtube.com/channel/${artist}`)}` },
+    );
+    expect((await screen.findByTestId("location")).textContent).toBe(`/ytmusic/artists/${artist}`);
   });
 });

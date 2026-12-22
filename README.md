@@ -2,8 +2,8 @@
 
 # betterspotify
 
-Self-hosted Spotify-style music streaming for a household or circle of friends. Paste a YouTube link, the server
-downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone can stream it in the browser or the installable PWA.
+Self-hosted Spotify-style music streaming for a household or circle of friends. Search YouTube Music and download songs,
+albums or whole artists, or paste a YouTube link: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone can stream it in the browser or the installable PWA.
 What and why: [SPEC.md](SPEC.md). Rules for coding agents: [AGENTS.md](AGENTS.md). Task workflow:
 [tasks/README.md](tasks/README.md).
 

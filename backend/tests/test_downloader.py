@@ -4,6 +4,7 @@ import importlib.util
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yt_dlp
@@ -22,6 +23,8 @@ from betterspotify.downloader import (
     ytdlp_version,
 )
 from betterspotify.media import probe_audio
+from betterspotify.metadata import extract_metadata
+from betterspotify.ytmusic import YtmTrack, YtMusicClient, YtMusicError
 from tests.fakes import FakeDownloader, fake_video
 from tests.media_helpers import image_size
 
@@ -269,14 +272,6 @@ def test_build_options_playlist_limit() -> None:
     assert "noplaylist" not in options
 
 
-def test_build_options_search() -> None:
-    options = _downloader(Path("data")).build_options(search=True)
-    assert options["extract_flat"] == "in_playlist"
-    assert "playlistend" not in options
-    assert "format" not in options
-    assert "noplaylist" not in options
-
-
 def test_build_options_download(tmp_path: Path) -> None:
     work_dir = tmp_path / "work"
     options = _downloader(tmp_path / "data").build_options(work_dir=work_dir, progress=lambda value: None)
@@ -302,131 +297,77 @@ def test_challenge_solver_scripts_are_installed() -> None:
     assert importlib.util.find_spec("yt_dlp_ejs") is not None
 
 
-def test_search_builds_ytsearch_url_and_options(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: dict[str, object] = {}
+class FakeMusic:
+    """The part of `YtMusicClient` that the downloader uses."""
 
-    class FakeYoutubeDL:
-        def __init__(self, options: dict[str, object]) -> None:
-            captured["options"] = options
+    def __init__(self, songs: tuple[YtmTrack, ...] = (), error: YtMusicError | None = None) -> None:
+        self.songs = songs
+        self.error = error
+        self.queries: list[str] = []
 
-        def __enter__(self) -> "FakeYoutubeDL":
-            return self
-
-        def __exit__(self, *args: object) -> None:
-            return None
-
-        def extract_info(self, url: str, download: bool = False) -> dict[str, object]:
-            captured["url"] = url
-            captured["download"] = download
-            return {"entries": []}
-
-    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYoutubeDL)
-    results = _downloader(tmp_path / "data").search("Duran Duran - Hungry Like the Wolf", 8)
-    assert results == []
-    assert captured["url"] == "ytsearch8:Duran Duran - Hungry Like the Wolf"
-    assert captured["download"] is False
-    options = captured["options"]
-    assert isinstance(options, dict)
-    assert options["extract_flat"] == "in_playlist"
-    assert "format" not in options
+    def search_songs(self, query: str) -> tuple[YtmTrack, ...]:
+        self.queries.append(query)
+        if self.error is not None:
+            raise self.error
+        return self.songs
 
 
-def test_search_filters_entries_and_maps_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    entries = [
-        {
-            "id": "oJL-lCzEXgI",
-            "title": "Duran Duran - Hungry like the Wolf",
-            "channel": "Duran Duran",
-            "duration": 223,
-            "live_status": None,
-            "thumbnails": [
-                {"url": "https://i.ytimg.com/a.jpg"},
-                {"url": "https://i.ytimg.com/b.jpg"},
-                {"height": 1},
-            ],
-        },
-        "not a dict",
-        {"id": "live1234567", "title": "Live", "channel": "C", "live_status": "is_live"},
-        {"id": "upcoming123", "title": "Upcoming", "channel": "C", "live_status": "is_upcoming"},
-        {"id": "UC3Pb3fztIUVLCisYZgygcjg", "title": "Channel", "channel": "C"},
-        {"title": "No id", "channel": "C"},
-        {"id": "bad id", "title": "Bad id", "channel": "C"},
-    ]
+def _music_downloader(tmp_path: Path, music: FakeMusic, pause_s: float = 0) -> YtDlpDownloader:
+    settings = Settings(data_dir=tmp_path / "data", search_pause_s=pause_s)
+    return YtDlpDownloader(settings, cast(YtMusicClient, music))
 
-    class FakeYoutubeDL:
-        def __init__(self, options: dict[str, object]) -> None:
-            pass
 
-        def __enter__(self) -> "FakeYoutubeDL":
-            return self
+def _song(youtube_id: str | None, title: str = "Hungry Like the Wolf", *artists: str) -> YtmTrack:
+    return YtmTrack(
+        youtube_id=youtube_id,
+        title=title,
+        artists=artists,
+        album="Rio",
+        duration_s=221,
+        thumbnail_url="https://example.test/a.jpg",
+    )
 
-        def __exit__(self, *args: object) -> None:
-            return None
 
-        def extract_info(self, url: str, download: bool = False) -> dict[str, object]:
-            return {"entries": entries}
+def test_search_asks_only_youtube_music(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_ytdlp(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the search must not use yt-dlp")
 
-    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYoutubeDL)
-    results = _downloader(tmp_path / "data").search("Duran Duran - Hungry Like the Wolf", 8)
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", no_ytdlp)
+    music = FakeMusic((_song("oJL-lCzEXgI", "Hungry Like the Wolf", "Duran Duran", "Guest"),))
+    results = _music_downloader(tmp_path, music).search("Duran Duran - Hungry Like the Wolf", 8)
+    assert music.queries == ["Duran Duran - Hungry Like the Wolf"]
     assert len(results) == 1
     result = results[0]
     assert result.youtube_id == "oJL-lCzEXgI"
-    assert result.title == "Duran Duran - Hungry like the Wolf"
-    assert result.channel == "Duran Duran"
-    assert result.duration_s == 223
-    assert result.thumbnail_url == "https://i.ytimg.com/b.jpg"
-    assert result.raw == entries[0]
+    assert result.title == "Hungry Like the Wolf"
+    assert result.channel == "Duran Duran - Topic"
+    assert result.duration_s == 221
+    assert result.thumbnail_url == "https://example.test/a.jpg"
+    metadata = extract_metadata(result.raw)
+    assert (metadata.title, metadata.artist, metadata.album) == ("Hungry Like the Wolf", "Duran Duran", "Rio")
 
 
-def test_search_uses_uploader_when_channel_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    class FakeYoutubeDL:
-        def __init__(self, options: dict[str, object]) -> None:
-            pass
-
-        def __enter__(self) -> "FakeYoutubeDL":
-            return self
-
-        def __exit__(self, *args: object) -> None:
-            return None
-
-        def extract_info(self, url: str, download: bool = False) -> dict[str, object]:
-            return {"entries": [{"id": "oJL-lCzEXgI", "title": "Song", "uploader": "Uploader Name"}]}
-
-    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYoutubeDL)
-    results = _downloader(tmp_path / "data").search("Song")
-    assert len(results) == 1
-    assert results[0].channel == "Uploader Name"
-    assert results[0].thumbnail_url is None
-    assert results[0].duration_s is None
+def test_search_drops_unavailable_songs_and_keeps_the_limit(tmp_path: Path) -> None:
+    music = FakeMusic((_song(None), _song("a" * 11), _song("b" * 11), _song("c" * 11)))
+    results = _music_downloader(tmp_path, music).search("Song", 2)
+    assert [result.youtube_id for result in results] == ["a" * 11, "b" * 11]
+    assert results[0].channel == ""
 
 
-def test_search_bot_detected_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    class FakeYoutubeDL:
-        def __init__(self, options: dict[str, object]) -> None:
-            pass
-
-        def __enter__(self) -> "FakeYoutubeDL":
-            return self
-
-        def __exit__(self, *args: object) -> None:
-            return None
-
-        def extract_info(self, url: str, download: bool = False) -> dict[str, object]:
-            raise yt_dlp.utils.DownloadError("ERROR: Sign in to confirm you\u2019re not a bot")
-
-    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYoutubeDL)
+def test_search_maps_errors_to_a_download_code(tmp_path: Path) -> None:
+    music = FakeMusic(error=YtMusicError("ytmusic_unavailable", "HTTP 503"))
     with pytest.raises(DownloadError) as exc_info:
-        _downloader(tmp_path / "data").search("Song")
-    assert exc_info.value.code == "bot_detected"
+        _music_downloader(tmp_path, music).search("Song")
+    assert exc_info.value.code == "network_error"
+    assert exc_info.value.detail == "HTTP 503"
 
 
-def test_search_uses_the_search_pacer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    downloader = YtDlpDownloader(Settings(data_dir=tmp_path / "data", search_pause_s=5))
+def test_search_uses_the_search_pacer(tmp_path: Path) -> None:
+    downloader = _music_downloader(tmp_path, FakeMusic(), pause_s=5)
     sleeps: list[float] = []
     downloader._search_pacer._clock = lambda: 100.0
     downloader._search_pacer._sleep = sleeps.append
     assert downloader._search_pacer is not downloader._pacer
-    monkeypatch.setattr(downloader, "_extract", lambda url, options, *, download=False: {"entries": []})
     downloader.search("first")
     assert sleeps == []
     downloader.search("second")

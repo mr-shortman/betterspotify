@@ -24,9 +24,14 @@ def normalize_name(name: str) -> str:
     return " ".join(spaced.split())
 
 
+def _identity(name: str) -> str:
+    """The normalized name, or the name itself when it only has symbols (artist `!!!`, album `÷`)."""
+    return normalize_name(name) or name.strip().casefold()
+
+
 def get_or_create_artist(db: Session, name: str) -> Artist:
     """Match by normalized name; an existing artist's name never changes. Flushes so the id is set."""
-    normalized = normalize_name(name)
+    normalized = _identity(name)
     if not normalized:
         raise ValueError(f"artist name is empty after normalization: {name!r}")
     artist = db.scalar(select(Artist).where(Artist.name_normalized == normalized))
@@ -40,7 +45,7 @@ def get_or_create_artist(db: Session, name: str) -> Artist:
 
 def get_or_create_album(db: Session, artist: Artist, title: str, year: int | None = None) -> Album:
     """Match by (artist_id, title_normalized); an existing album's year is only filled, never overwritten."""
-    normalized = normalize_name(title)
+    normalized = _identity(title)
     if not normalized:
         raise ValueError(f"album title is empty after normalization: {title!r}")
     album = db.scalar(select(Album).where(Album.artist_id == artist.id, Album.title_normalized == normalized))

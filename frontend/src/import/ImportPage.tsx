@@ -6,7 +6,7 @@ import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { looksLikeSpotifyUrl } from "../lib/spotify";
 import type { JobDetail, Playlist, Preview, SpotifyImport } from "../lib/types";
-import { splitLinks } from "../lib/youtube";
+import { splitLinks, youtubeMusicPath } from "../lib/youtube";
 import { Button } from "../ui/Button";
 import { JobList } from "./JobList";
 import { PreviewCard, type PreviewCardState } from "./PreviewCard";
@@ -83,6 +83,11 @@ export function ImportPage() {
     const links = splitLinks(text);
     if (links.length === 0) {
       setCards([]);
+      return;
+    }
+    const musicPath = links.length === 1 ? youtubeMusicPath(links[0]!) : null;
+    if (musicPath !== null) {
+      navigate(musicPath);
       return;
     }
     setPreviewing(true);

@@ -18,6 +18,8 @@ import { PlaylistPage } from "./playlists/PlaylistPage";
 import { SearchPage } from "./search/SearchPage";
 import { SharePage } from "./share/SharePage";
 import { SettingsPage } from "./settings/SettingsPage";
+import { YtMusicAlbumPage } from "./ytmusic/YtMusicAlbumPage";
+import { YtMusicArtistPage } from "./ytmusic/YtMusicArtistPage";
 
 function AdminGuard() {
   const me = useMe();
@@ -42,6 +44,8 @@ export const routes: RouteObject[] = [
           { path: "playlists/:id", element: <PlaylistPage /> },
           { path: "artists/:id", element: <ArtistPage /> },
           { path: "albums/:id", element: <AlbumPage /> },
+          { path: "ytmusic/albums/:id", element: <YtMusicAlbumPage /> },
+          { path: "ytmusic/artists/:id", element: <YtMusicArtistPage /> },
           { path: "import", element: <ImportPage /> },
           { path: "import/spotify/:id", element: <SpotifyReviewPage /> },
           { path: "settings", element: <SettingsPage /> },

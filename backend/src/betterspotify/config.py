@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     max_parallel_downloads: int = 2
     # Minimum seconds between two download starts, 0 = no pause (YouTube rate limit, SPEC §3.3).
     download_pause_s: float = 10
-    # Minimum seconds between two YouTube searches of the Spotify matcher, 0 = no pause (SPEC §3.6).
+    # Minimum seconds between two YouTube Music searches of the Spotify matcher, 0 = no pause (SPEC §3.6).
     search_pause_s: float = 3
     public_url: str = "http://localhost:8000"
     session_secret: str = "dev-insecure-change-me"

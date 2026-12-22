@@ -22,7 +22,7 @@ const messages = defineMessages({
     noPlaylist: "None",
     spotifyPlaylist: "Spotify playlist",
     spotifyHint:
-      "The tracks are searched on YouTube. You review the matches before anything is downloaded.",
+      "The tracks are searched on YouTube Music. You review the matches before anything is downloaded.",
   },
   de: {
     title: "Titel",
@@ -40,7 +40,7 @@ const messages = defineMessages({
     noPlaylist: "Keine",
     spotifyPlaylist: "Spotify-Playlist",
     spotifyHint:
-      "Die Titel werden auf YouTube gesucht. Du prüfst die Treffer, bevor etwas heruntergeladen wird.",
+      "Die Titel werden auf YouTube Music gesucht. Du prüfst die Treffer, bevor etwas heruntergeladen wird.",
   },
 });
 
