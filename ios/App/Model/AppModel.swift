@@ -1,0 +1,113 @@
+/// The login of this app: which server, which user.
+import BetterspotifyCore
+import Foundation
+import Observation
+import Security
+import UIKit
+
+struct SavedLogin: Codable {
+    var server: URL
+    var token: String
+    var user: Me
+}
+
+@MainActor @Observable
+final class AppModel {
+    private(set) var account: Account?
+    /// Shown on the login page.
+    var message: String?
+
+    init() {
+        if ProcessInfo.processInfo.arguments.contains("-reset") { Self.reset() }
+        if let login = Keychain.read() { open(login) }
+    }
+
+    func login(server text: String, username: String, password: String) async throws {
+        guard let server = API.serverURL(from: text) else { throw APIError(status: 400, code: "invalid_server") }
+        struct Body: Encodable { var username: String, password: String, deviceName: String }
+        let login: Login = try await API(server: server, token: nil, clientId: randomId()).post(
+            "/api/auth/app-login",
+            Body(username: username, password: password, deviceName: "betterspotify, \(UIDevice.current.model)"))
+        let saved = SavedLogin(server: server, token: login.token, user: login.user)
+        Keychain.write(saved)
+        UserDefaults.standard.set(server.absoluteString, forKey: "server")
+        message = nil
+        open(saved)
+        account?.appeared()
+    }
+
+    func logout() async {
+        guard let account else { return }
+        try? await account.api.run("POST", "/api/auth/logout")
+        close()
+    }
+
+    private func open(_ login: SavedLogin) {
+        account = Account(login: login) { [weak self] in
+            self?.message = String(localized: "You were logged out. Please log in again.")
+            self?.close()
+        }
+    }
+
+    private func close() {
+        account?.close()
+        account = nil
+        Keychain.delete()
+    }
+
+    /// A clean start for the UI tests.
+    private static func reset() {
+        Keychain.delete()
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        try? FileManager.default.removeItem(at: Files.root)
+    }
+}
+
+/// The token gives full access to the account, so it lives in the keychain.
+enum Keychain {
+    private static let query: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword, kSecAttrService: "app.betterspotify.login",
+    ]
+
+    static func read() -> SavedLogin? {
+        var query = query
+        query[kSecReturnData] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
+            return nil
+        }
+        return try? JSONDecoder().decode(SavedLogin.self, from: data)
+    }
+
+    static func write(_ login: SavedLogin) {
+        guard let data = try? JSONEncoder().encode(login) else { return }
+        delete()
+        var query = query
+        query[kSecValueData] = data
+        // Music goes on, and downloads finish, while the phone is locked.
+        query[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(query as CFDictionary, nil)
+    }
+
+    static func delete() {
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
+enum Files {
+    /// Everything this app stores; not in the backup, because the server has it all.
+    static let root: URL = {
+        var url = URL.applicationSupportDirectory.appending(path: "betterspotify")
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+        return url
+    }()
+
+    static func folder(_ name: String) -> URL {
+        let url = root.appending(path: name)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+}

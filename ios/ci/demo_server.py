@@ -1,0 +1,282 @@
+"""The real backend with invented music, for the tests and screenshots of the iOS app. No network: songs are
+test tones, covers are gradients, YouTube is replaced by the fakes of the backend tests.
+
+    cd backend && uv run python ../ios/ci/demo_server.py /tmp/demo-data
+
+Then http://localhost:8000 (or `PORT`), user demo, password demodemo.
+"""
+
+import asyncio
+import contextlib
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+
+import uvicorn
+from fastapi import FastAPI
+from tests.fakes import FakeDownloader, fake_video
+from tests.helpers import create_user
+
+from betterspotify import catalog, media, paths
+from betterspotify.config import Settings
+from betterspotify.cover_color import set_cover_color
+from betterspotify.main import create_app
+from betterspotify.models import Like, PlayHistory, Playlist, PlaylistTrack, Track, utcnow
+from betterspotify.ratelimit import RateLimiter
+from betterspotify.ytmusic import YtmAlbum, YtmArtist, YtmRelease, YtmSearchResult, YtmTrack
+
+# artist, album, year, two colors of the cover, tracks
+ALBUMS = [
+    (
+        "Mira Falk",
+        "Glass Harbor",
+        2024,
+        "0x0b3d91",
+        "0x35c4e8",
+        ["Low Tide", "Glass Harbor", "Signal Fires", "Northern Line", "Paper Boats"],
+    ),
+    (
+        "The Lanternfish",
+        "Slow Neon",
+        2023,
+        "0x5b1a8b",
+        "0xff5fa2",
+        ["Slow Neon", "Afterimage", "Violet Hour", "Parallel Streets"],
+    ),
+    (
+        "Oskar Wren",
+        "Orchard Songs",
+        2021,
+        "0x1d5c2e",
+        "0xc9e265",
+        ["Orchard", "First Frost", "Wooden Stairs", "Letters Home"],
+    ),
+    (
+        "Halvorsen",
+        "Ember",
+        2025,
+        "0x7a1f0a",
+        "0xffb038",
+        ["Ember", "Kindling", "Smoke Signals", "A Very Long Title That Has To Be Cut Off Somewhere"],
+    ),
+    ("Nadia Sol", "Monochrome", 2020, "0x222222", "0xbbbbbb", ["Grayscale", "Contact Sheet", "Negative"]),
+]
+SECONDS = 40
+
+
+def ffmpeg(*args: str) -> None:
+    subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-y", *args], check=True)
+
+
+def make_media(settings: Settings, number: int, first: str, second: str) -> None:
+    youtube_id = f"demo{number:07d}"
+    audio = paths.absolute(settings, paths.audio_rel_path(youtube_id))
+    audio.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        f"sine=frequency={220 + 20 * number}:duration={SECONDS}",
+        "-af",
+        "volume=0.1",
+        "-c:a",
+        "aac",
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+        str(audio),
+    )
+    source = paths.tmp_dir(settings) / f"{youtube_id}.png"
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        f"gradients=s=640x640:c0={first}:c1={second}:x0=80:y0=40:x1=560:y1=600:n=2:d=1",
+        "-frames:v",
+        "1",
+        str(source),
+    )
+    media.make_covers(
+        source,
+        paths.absolute(settings, paths.cover_rel_path(youtube_id, 600)),
+        paths.absolute(settings, paths.cover_rel_path(youtube_id, 120)),
+    )
+
+
+def add_track(app: FastAPI, db, number: int, album: tuple, title: str, position: int, user_id: int) -> Track:
+    artist_name, album_name, year, *_ = album
+    youtube_id = f"demo{number:07d}"
+    artist = catalog.get_or_create_artist(db, artist_name)
+    track = Track(
+        youtube_id=youtube_id,
+        title=title,
+        artist=artist,
+        year=year,
+        track_number=position,
+        album=catalog.get_or_create_album(db, artist, album_name),
+        status="ready",
+        source_title=title,
+        source_channel=artist_name,
+        added_by=user_id,
+        added_at=utcnow() - timedelta(hours=number),
+        duration_s=SECONDS,
+        gain_db=-3.0,
+        has_cover=True,
+        file_path=paths.audio_rel_path(youtube_id),
+    )
+    db.add(track)
+    set_cover_color(app.state.settings, track)
+    db.flush()
+    return track
+
+
+def seed(app: FastAPI) -> None:
+    colors = [(album[3], album[4]) for album in ALBUMS for _ in album[5]]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = [
+            pool.submit(make_media, app.state.settings, number, *pair)
+            for number, pair in enumerate(colors, 1)
+        ]
+        for job in jobs:
+            job.result()
+    with app.state.sessionmaker() as db:
+        user = create_user(db, "demo", "demodemo", role="admin")
+        other = create_user(db, "robin", "demodemo")
+        # One each for the tests of ios/Core, which run at the same time.
+        for name in ("control", "offline", "likes", "tap"):
+            create_user(db, name, "demodemo")
+        tracks: list[Track] = []
+        for album in ALBUMS:
+            for position, title in enumerate(album[5], start=1):
+                tracks.append(add_track(app, db, len(tracks) + 1, album, title, position, user.id))
+        now = utcnow()
+        lists = [
+            (user, "Morning Coffee", "Quiet songs for early hours", "private", tracks[8:13] + tracks[0:3]),
+            (user, "Night Drive", "", "collaborative", tracks[5:9] + tracks[13:17]),
+            (other, "Robin's Finds", "What I heard this week", "shared", tracks[::3]),
+        ]
+        for owner, name, description, visibility, entries in lists:
+            playlist = Playlist(
+                owner_id=owner.id,
+                name=name,
+                description=description,
+                visibility=visibility,
+                created_at=now,
+                updated_at=now,
+            )
+            db.add(playlist)
+            db.flush()
+            for position, track in enumerate(entries):
+                db.add(
+                    PlaylistTrack(
+                        playlist_id=playlist.id,
+                        track_id=track.id,
+                        position=position,
+                        added_by=owner.id,
+                        added_at=now,
+                    )
+                )
+        for age, track in enumerate([tracks[13], tracks[1], tracks[5], tracks[10]]):
+            db.add(Like(user_id=user.id, track_id=track.id, created_at=now - timedelta(minutes=age)))
+        for age, track in enumerate([tracks[5], tracks[14], tracks[2], tracks[9], tracks[18], tracks[0]]):
+            db.add(
+                PlayHistory(
+                    user_id=user.id, track_id=track.id, played_at=now - timedelta(hours=age), played_ms=30000
+                )
+            )
+        catalog.reindex_tracks(db, [track.id for track in tracks])
+        db.commit()
+
+
+class DemoMusic:
+    """Answers every search of YouTube Music with the same invented songs."""
+
+    release = YtmRelease(
+        browse_id="MPREb_demo",
+        title="Tidewater",
+        artists=("Mira Falk",),
+        kind="album",
+        year=2026,
+        thumbnail_url=None,
+        playlist_id="demo",
+    )
+    songs = tuple(
+        YtmTrack(
+            youtube_id=f"song{number:07d}",
+            title=title,
+            artists=("Mira Falk",),
+            album="Tidewater",
+            duration_s=200 + number,
+            thumbnail_url=None,
+        )
+        for number, title in enumerate(["Tidewater", "Salt", "Moorings"])
+    )
+
+    def search(self, query: str) -> YtmSearchResult:
+        return YtmSearchResult(songs=self.songs, albums=(self.release,), artists=())
+
+    def search_songs(self, query: str) -> tuple[YtmTrack, ...]:
+        return self.songs
+
+    def album(self, browse_id: str) -> YtmAlbum:
+        return YtmAlbum(release=self.release, tracks=self.songs)
+
+    def release_tracks(self, release: YtmRelease) -> tuple[YtmTrack, ...]:
+        return self.songs
+
+    def artist(self, channel_id: str) -> YtmArtist:
+        raise NotImplementedError
+
+
+def main() -> None:
+    data = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/betterspotify-demo")
+    if data.exists() and any(data.iterdir()) and not (data / "betterspotify.db").exists():
+        sys.exit(f"{data} is not the folder of an earlier demo, so it is not replaced")
+    shutil.rmtree(data, ignore_errors=True)
+    port = int(os.environ.get("PORT", "8000"))
+    app = create_app(
+        Settings(
+            data_dir=data,
+            public_url=f"http://localhost:{port}",
+            session_secret="demo",
+            run_background_tasks=False,
+            download_pause_s=0,
+            _env_file=None,
+        )
+    )
+    app.state.login_limiter = RateLimiter(limit=10_000)
+    app.state.ytmusic = DemoMusic()
+    app.state.downloader = FakeDownloader(delay_s=1)
+    for song in DemoMusic.songs:
+        app.state.downloader.videos[song.youtube_id] = fake_video(
+            song.youtube_id, f"Mira Falk - {song.title}", "Mira Falk"
+        )
+    original = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(target: FastAPI) -> AsyncIterator[None]:
+        async with original(target):
+            await asyncio.to_thread(seed, target)
+            tasks = [asyncio.create_task(app.state.worker.run()), asyncio.create_task(app.state.player.run())]
+            print("ready", flush=True)
+            yield
+            for task in tasks:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+
+    app.router.lifespan_context = lifespan
+    uvicorn.run(app, host="0.0.0.0", port=port, log_config=None, timeout_graceful_shutdown=2)
+
+
+if __name__ == "__main__":
+    main()

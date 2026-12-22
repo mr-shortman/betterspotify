@@ -1,0 +1,113 @@
+/// What the player shows. Views read single properties, so a new position does not redraw a list of tracks.
+import Foundation
+import Observation
+
+public enum PlayerRole: Sendable {
+    /// This app makes the sound, or nobody does.
+    case local
+    /// Another device makes the sound and this app only controls it (SPEC §5.2).
+    case remote
+}
+
+/// Something the user should know about the active device.
+public struct PlayerNotice: Equatable, Sendable {
+    public var code: String
+    public var name: String?
+    public var key: String
+}
+
+@MainActor @Observable
+public final class PlayerModel {
+    public private(set) var queue: [Track] = []
+    public private(set) var originalQueue: [Track]?
+    public private(set) var index = -1
+    public private(set) var context = PlayerContext()
+    public private(set) var isPlaying = false
+    public private(set) var shuffle = false
+    public private(set) var repeatMode = RepeatMode.off
+    public internal(set) var positionMs = 0
+    public internal(set) var durationMs = 0
+    public internal(set) var role = PlayerRole.local
+    /// The active device of the session, also when it is this one.
+    public internal(set) var target: Target?
+    /// The device that was asked to take over the music.
+    public internal(set) var pendingTarget: Target?
+    public internal(set) var notice: PlayerNotice?
+    public internal(set) var waitingForNetwork = false
+    /// Changes when the player has to jump to `positionMs`.
+    @ObservationIgnored public private(set) var seeks = 0
+    @ObservationIgnored private var listeners: [@MainActor () -> Void] = []
+
+    public init() {}
+
+    public var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
+
+    public var upcoming: ArraySlice<Track> { index + 1 < queue.count ? queue[max(0, index + 1)...] : [] }
+
+    /// Everything the queue rules work on. Not for views: reading it depends on all of it.
+    var state: PlayState {
+        get {
+            var state = PlayState()
+            state.queue = queue
+            state.originalQueue = originalQueue
+            state.index = index
+            state.context = context
+            state.isPlaying = isPlaying
+            state.positionMs = positionMs
+            state.shuffle = shuffle
+            state.repeat = repeatMode
+            state.seeks = seeks
+            return state
+        }
+        set {
+            if queue != newValue.queue { queue = newValue.queue }
+            if originalQueue != newValue.originalQueue { originalQueue = newValue.originalQueue }
+            if index != newValue.index { index = newValue.index }
+            if context != newValue.context { context = newValue.context }
+            if isPlaying != newValue.isPlaying { isPlaying = newValue.isPlaying }
+            if positionMs != newValue.positionMs { positionMs = newValue.positionMs }
+            if shuffle != newValue.shuffle { shuffle = newValue.shuffle }
+            if repeatMode != newValue.repeat { repeatMode = newValue.repeat }
+            seeks = newValue.seeks
+        }
+    }
+
+    /// Called after every change of the session, not for a running position.
+    public func onChange(_ listener: @escaping @MainActor () -> Void) {
+        listeners.append(listener)
+    }
+
+    func changed() {
+        for listener in listeners { listener() }
+    }
+
+    func reset() {
+        var empty = PlayState()
+        empty.seeks = seeks + 1
+        state = empty
+        durationMs = 0
+        role = .local
+        target = nil
+        pendingTarget = nil
+        notice = nil
+        waitingForNetwork = false
+        changed()
+    }
+
+    func setLiked(_ trackId: Int, _ liked: Bool) {
+        func update(_ list: [Track]) -> [Track] {
+            list.map { track in
+                var track = track
+                if track.id == trackId { track.liked = liked }
+                return track
+            }
+        }
+        guard queue.contains(where: { $0.id == trackId && $0.liked != liked }) else { return }
+        queue = update(queue)
+        originalQueue = originalQueue.map(update)
+    }
+
+    public func dismissNotice() {
+        notice = nil
+    }
+}

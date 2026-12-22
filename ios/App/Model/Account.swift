@@ -1,0 +1,325 @@
+/// Everything that belongs to the logged-in user: player, live data, downloads.
+import BetterspotifyCore
+import Network
+import Observation
+import SwiftUI
+import UIKit
+
+@MainActor @Observable
+final class Account {
+    private(set) var me: Me
+    let server: URL
+    let api: API
+    let player = PlayerModel()
+    let sync: PlayerSync
+    let connectivity: Connectivity
+    let live = LiveData()
+    let answers: AnswerCache
+    let images: ImageStore
+    let downloads: Downloads
+    /// Newer than what the loaded lists say.
+    private var likes: [Int: Bool] = [:]
+    var toast: Toast?
+
+    @ObservationIgnored private var stream: ServerStream!
+    @ObservationIgnored private var engine: AudioEngine!
+    @ObservationIgnored private var versions = KnownVersions()
+    @ObservationIgnored private let network = NWPathMonitor()
+    @ObservationIgnored private var inFront = false
+    @ObservationIgnored private var sleeping: Task<Void, Never>?
+    @ObservationIgnored private var login: SavedLogin
+    @ObservationIgnored private let onLoggedOut: @MainActor () -> Void
+
+    init(login: SavedLogin, onLoggedOut: @escaping @MainActor () -> Void) {
+        self.login = login
+        self.onLoggedOut = onLoggedOut
+        me = login.user
+        server = login.server
+        let api = API(server: login.server, token: login.token, clientId: randomId())
+        self.api = api
+        let connectivity = Connectivity(api: api)
+        self.connectivity = connectivity
+        answers = AnswerCache()
+        let downloads = Downloads(api: api, userId: login.user.id)
+        self.downloads = downloads
+        images = ImageStore(api: api, downloads: downloads)
+        let store = SessionFile(userId: login.user.id)
+        sync = PlayerSync(
+            model: player, transport: api, clientId: api.clientId, connectivity: connectivity, local: store.read(),
+            isDownloaded: { downloads.stored[$0.youtubeId] != nil }, save: store.write)
+
+        engine = AudioEngine(account: self)
+        stream = ServerStream(
+            api: api, path: { [weak self] in self?.streamPath ?? "" },
+            handlers: .init(
+                onEvent: { [weak self] in self?.receive($0) },
+                isCurrent: { [weak self] in
+                    guard let self else { return true }
+                    return self.versions.isCurrent($0) && self.sync.isCurrent($0)
+                },
+                onLoggedOut: { [weak self] in self?.onLoggedOut() },
+                onTrouble: { [weak self] in
+                    guard let self else { return }
+                    Task { await self.connectivity.check() }
+                }))
+        connectivity.onChange { [weak self] online in
+            guard let self, online else { return }
+            self.stream.wake()
+            self.live.bump(LiveData.all)
+            self.engine.connectionIsBack()
+            self.downloads.refresh()
+        }
+        player.onChange { [weak self] in self?.playerChanged() }
+        network.pathUpdateHandler = { [weak self] _ in
+            Task { @MainActor in self?.stream.wake(newNetwork: true) }
+        }
+        network.start(queue: .main)
+        sync.start(streamed: true)
+    }
+
+    func close() {
+        network.cancel()
+        stream.stop()
+        engine.stop()
+        sync.stop()
+        connectivity.stop()
+        answers.clear()
+        images.clear()
+    }
+
+    var colorScheme: ColorScheme? {
+        switch me.theme {
+        case "dark": .dark
+        case "light": .light
+        default: nil
+        }
+    }
+
+    // MARK: Device
+
+    static let defaultDeviceName = UIDevice.current.name
+
+    var deviceName: String = UserDefaults.standard.string(forKey: "deviceName") ?? Account.defaultDeviceName {
+        didSet { UserDefaults.standard.set(deviceName, forKey: "deviceName") }
+    }
+
+    /// The name is sent when the stream opens.
+    func deviceNameChanged() {
+        guard stream.running else { return }
+        stream.stop()
+        stream.start()
+    }
+
+    private static let deviceId: String = {
+        if let id = UserDefaults.standard.string(forKey: "deviceId") { return id }
+        let id = randomId()
+        UserDefaults.standard.set(id, forKey: "deviceId")
+        return id
+    }()
+
+    private var streamPath: String {
+        let trimmed = deviceName.trimmingCharacters(in: .whitespaces)
+        let name = String((trimmed.isEmpty ? Self.defaultDeviceName : trimmed).prefix(50))
+        let type = UIDevice.current.userInterfaceIdiom == .pad ? "tablet" : "phone"
+        return "/api/events?client_id=\(api.clientId)&device_id=\(Self.deviceId)&name=\(escaped(name))&type=\(type)"
+    }
+
+    // MARK: In front and in the background
+
+    func appeared() {
+        inFront = true
+        sleeping?.cancel()
+        sleeping = nil
+        if stream.running { stream.wake() } else { stream.start() }
+        downloads.refresh()
+        Task { await loadMe() }
+    }
+
+    func disappeared() {
+        inFront = false
+        sync.saveLocal()
+        sleepSoon()
+    }
+
+    /// In the background iOS lets the app run only while it plays. Before it stops, the other devices should know.
+    private func sleepSoon() {
+        guard !inFront, !playsHere, sleeping == nil, stream.running else { return }
+        let application = UIApplication.shared
+        var background = UIBackgroundTaskIdentifier.invalid
+        background = application.beginBackgroundTask { application.endBackgroundTask(background) }
+        sleeping = Task {
+            // Pausing and going on shortly after should not disconnect.
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled && !inFront && !playsHere {
+                stream.stop()
+                await sync.leave()
+            }
+            sleeping = nil
+            application.endBackgroundTask(background)
+        }
+    }
+
+    private var playsHere: Bool { player.role == .local && player.isPlaying }
+
+    private func playerChanged() {
+        engine.update()
+        guard !inFront else { return }
+        if !playsHere {
+            sleepSoon()
+        } else if !stream.running {
+            // Started from the lock screen or with the headphones.
+            stream.start()
+        }
+    }
+
+    // MARK: Events
+
+    private func receive(_ event: ServerEvent) {
+        let data = Data(event.data.utf8)
+        func read<T: Decodable>(_ type: T.Type) -> T? { try? Json.decode(type, from: data) }
+        if !event.id.isEmpty { versions.see(event.id) }
+        switch event.type {
+        case "sync":
+            guard let state = read(SyncEvent.self) else { return }
+            let topics = versions.sync(epoch: state.epoch, versions: state.versions) ?? LiveData.all
+            if topics.contains("likes") { likes = [:] }
+            live.bump(topics.union(["devices"]))
+            sync.receive(state.player)
+        case "player":
+            read(PlayerSession.self).map(sync.receive)
+        case "player_volume":
+            struct Volume: Decodable { var volume: Double?, seq: Int? }
+            read(Volume.self).map { sync.receiveVolume($0.volume, seq: $0.seq) }
+        case "transfer_request":
+            struct Request: Decodable { var transferId: String }
+            if let request = read(Request.self) { Task { await sync.acceptTransfer(request.transferId) } }
+        case "changed":
+            guard let change = read(ChangedEvent.self) else { return }
+            if change.topic == "likes", let id = change.trackId, let liked = change.liked { setLiked(id, liked) }
+            if change.topic == "me" { Task { await loadMe() } }
+            if change.topic == "likes" || change.topic == "playlists" { downloads.refresh() }
+            live.bump([change.topic])
+        case "track": live.bump(["library"])
+        case "job", "job_item": live.bump(["jobs"])
+        default: break
+        }
+    }
+
+    // MARK: User
+
+    private func loadMe() async {
+        guard let me: Me = try? await api.get("/api/auth/me") else { return }
+        setMe(me)
+    }
+
+    private func setMe(_ me: Me) {
+        self.me = me
+        login.user = me
+        Keychain.write(login)
+        engine.update()
+    }
+
+    func change(theme: String? = nil, color: String? = nil, normalizeVolume: Bool? = nil) {
+        struct Body: Encodable { var theme: String?, color: String?, normalizeVolume: Bool? }
+        let before = me
+        if let theme { me.theme = theme }
+        if let color { me.color = color }
+        if let normalizeVolume { me.normalizeVolume = normalizeVolume }
+        attempt {
+            self.setMe(try await self.api.patch(
+                "/api/me", Body(theme: theme, color: color, normalizeVolume: normalizeVolume)))
+        } undo: { self.me = before }
+    }
+
+    // MARK: Likes
+
+    func isLiked(_ track: Track) -> Bool { likes[track.id] ?? track.liked }
+
+    private func setLiked(_ id: Int, _ liked: Bool) {
+        likes[id] = liked
+        sync.setLiked(id, liked)
+    }
+
+    func toggleLike(_ track: Track) {
+        let liked = !isLiked(track)
+        setLiked(track.id, liked)
+        attempt {
+            try await self.api.run(liked ? "PUT" : "DELETE", "/api/likes/\(track.id)")
+        } undo: { self.setLiked(track.id, !liked) }
+    }
+
+    // MARK: Requests
+
+    /// Runs a change. When the server refuses it, `undo` takes it back and the user reads why.
+    func attempt(
+        success: LocalizedStringResource? = nil, _ run: @escaping @MainActor () async throws -> Void,
+        undo: (@MainActor () -> Void)? = nil
+    ) {
+        Task {
+            do {
+                try await run()
+                if let success { toast = Toast(text: String(localized: success)) }
+            } catch is CancellationError {
+            } catch {
+                undo?()
+                toast = Toast(text: errorText(error))
+            }
+        }
+    }
+
+    func importLink(_ url: String, playlist: Bool = false) {
+        struct Body: Encodable { var url: String, mode: String }
+        attempt(success: "Added to the downloads") {
+            let _: JobDetail = try await self.api.post(
+                "/api/import", Body(url: url, mode: playlist ? "playlist" : "video"))
+            self.live.bump(["jobs"])
+        }
+    }
+}
+
+struct Toast: Equatable {
+    var id = UUID()
+    var text: String
+}
+
+/// Counts the changes of every topic (SPEC §5.4), so that views load again.
+@MainActor @Observable
+final class LiveData {
+    static let all: Set<String> = ["library", "playlists", "likes", "history", "me", "devices", "jobs"]
+
+    private(set) var counts: [String: Int] = [:]
+    @ObservationIgnored private var waiting: Set<String> = []
+    @ObservationIgnored private var task: Task<Void, Never>?
+
+    func count(_ topics: [String]) -> Int { topics.reduce(0) { $0 + (counts[$1] ?? 0) } }
+
+    /// An import changes many things at once; views load at most every 0.5 s.
+    func bump(_ topics: Set<String>) {
+        waiting.formUnion(topics)
+        guard task == nil, !waiting.isEmpty else { return }
+        task = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            for topic in waiting { counts[topic, default: 0] += 1 }
+            waiting = []
+            task = nil
+        }
+    }
+}
+
+/// The last session, for a start without a connection.
+struct SessionFile: Sendable {
+    private let url: URL
+    private let queue = DispatchQueue(label: "session")
+
+    init(userId: Int) {
+        url = Files.folder("sessions").appending(path: "\(userId).json")
+    }
+
+    func read() -> LocalSession? {
+        (try? Data(contentsOf: url)).flatMap { try? Json.decode(LocalSession.self, from: $0) }
+    }
+
+    func write(_ session: LocalSession) {
+        queue.async { [url] in try? Json.encode(session).write(to: url, options: .atomic) }
+    }
+}

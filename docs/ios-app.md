@@ -1,0 +1,83 @@
+# iOS app
+
+A native SwiftUI app for iPhone and iPad (iOS 26 or newer) that talks to the user's own server. It is built without a Mac and
+installed without a paid Apple developer account.
+
+## 1. Decisions (2026-12-22)
+
+| Question | Decision |
+|---|---|
+| Interface | Completely native (SwiftUI, tab bar, sheets and gestures of the system). Colors, type and rules from [design.md](design.md), icons from SF Symbols |
+| Users | At first only the author. Everyone else keeps the PWA |
+| iOS version | 26 or newer |
+| Build | GitHub Actions on a Mac runner, free for a public repository |
+| Signing | Free Apple Account with SideStore: 7 days, renewed on the phone |
+| Not in the app | Review of Spotify imports, metadata editing, admin pages, invites, pairing of speakers: web app |
+
+## 2. Structure
+
+| Path | Content |
+|---|---|
+| `ios/Core/` | Swift package without UI: API, event stream, queue rules, player session, colors, offline plan. Runs on Linux too |
+| `ios/App/Model/` | Login, account, downloads, caches |
+| `ios/App/Audio/` | `AudioEngine` (AVQueuePlayer), lock screen |
+| `ios/App/Views/` | Pages |
+| `ios/UITests/` | Uses the app against the demo server, takes the screenshots |
+| `ios/ci/` | Demo server, check of the translations, helpers of the workflow |
+| `ios/project.yml` | Project for XcodeGen; the `.xcodeproj` is not in the repository |
+
+`PlayerSync` is a port of `frontend/src/player/session.ts`, `ServerStream` of `events/stream.ts`, `QueueRules` of
+`player/store.ts` (SPEC §5.2, §5.4). Change them together. `QueueRules` runs `shared/queue-cases.json`.
+
+## 3. Behavior that differs from the web app
+
+- **Background:** iOS lets the app run only while it plays. 8 s after a pause in the background it closes the stream and calls
+  `leave`, so paused music has no active device any more. Play on the lock screen connects again.
+- **Without gaps:** the next track waits in the `AVQueuePlayer` from the middle of the current one.
+- **Volume:** belongs to the buttons of the phone (`volume` is `null`); loud tracks are turned down in the app.
+- **Downloads** go on while the app is closed (background `URLSession`). They are stored outside of the iCloud backup.
+- **Pages** show the last answer at once and also without a connection.
+- **The token** is stored in the keychain and sent only to the own server, never to the picture servers of YouTube.
+
+## 4. Checks
+
+```sh
+ios/test-core.sh                                   # tests of the core, needs Docker
+python3 ios/ci/check_strings.py                    # every text has a German translation
+cd backend && uv run python ../ios/ci/demo_server.py /tmp/demo   # server with invented music
+SERVER=http://localhost:8000 ios/test-core.sh      # also two apps against this server
+```
+
+The workflow `.github/workflows/ios.yml` runs with every push to `feature/ios-app` and `develop` that touches `ios/`. It builds
+the `.ipa`, runs all tests in the simulator and puts the screenshots into `ios/screenshots/`. Errors stand at the commit.
+
+## 5. Installation
+
+Once, with a cable:
+
+1. Install iloader and `usbmuxd` on the computer (Linux: DEB, RPM or AppImage; the AUR package is made by the community), see the
+   [SideStore documentation](https://docs.sidestore.io/docs/installation/prerequisites).
+2. iPhone: install LocalDevVPN from the App Store. Install SideStore with iloader and sign in with an Apple Account. A second
+   account only for this is a good idea.
+3. iPhone: trust the developer in Settings → General → VPN & Device Management, switch on Settings → Privacy & Security →
+   Developer Mode.
+
+For every version:
+
+1. GitHub → Actions → "iOS app" → newest run → artifact `betterspotify.ipa` (needs a GitHub login).
+2. Connect LocalDevVPN, open the file in SideStore. Then connect Tailscale again: iOS runs only one VPN at a time.
+
+Every 7 days at the latest: connect LocalDevVPN, "Refresh All" in SideStore. Login and downloads stay.
+
+The server needs the endpoints of SPEC §5.4 (`POST /api/auth/app-login`).
+
+## 6. Manual checks on a real iPhone
+
+The simulator cannot show these:
+
+- [ ] Music goes on with a locked screen for a whole album; lock screen and headphone buttons work
+- [ ] A call pauses the music and it goes on afterwards; unplugging headphones pauses
+- [ ] Change between Wi-Fi and mobile network while playing
+- [ ] Flight mode: a downloaded playlist plays, afterwards the server knows the position
+- [ ] AirPlay and Bluetooth
+- [ ] Login and downloads are still there after "Refresh All"

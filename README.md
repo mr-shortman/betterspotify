@@ -42,6 +42,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge
 |---|---|
 | `backend/` | FastAPI app (`src/betterspotify`), Alembic migrations, pytest tests |
 | `frontend/` | React + Vite SPA, PWA |
+| `ios/` | Native iOS app (SwiftUI), built on GitHub, installed with SideStore ([docs/ios-app.md](docs/ios-app.md)) |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
 | `tasks/` | Task files and the Qwen/DeepSeek workflow scripts |
 | `scripts/check.sh` | All checks |

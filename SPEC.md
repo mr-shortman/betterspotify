@@ -18,7 +18,7 @@ or circle of friends: in the desktop browser and as an installable web app (PWA)
 
 - No search of regular YouTube. The app searches only YouTube Music (§3.9, §3.6); a regular YouTube video gets into the
   library only when a user pastes its link.
-- No native app for iOS (decision 31), no Subsonic API
+- No App Store release of the iOS app (decision 31), no Subsonic API
 - No recommendations or algorithms (the "Haven't heard in a while" row in §6.2 is a fixed rule, not an algorithm)
 - No video, audio only
 - No import of local files
@@ -474,8 +474,8 @@ acceptance criteria: [docs/realtime-sync.md](docs/realtime-sync.md).
   request on a dead connection would never end.
 - **Streams end with their login:** logout, removed session, changed password, deleted user, changed role.
 - **Native apps** log in with `POST /api/auth/app-login` and send the token as `Authorization: Bearer`. They change the queue with
-  `POST /api/player/command`. `shared/queue-cases.json` describes the rules; `player/store.ts`, `queue_rules.py` and later the
-  Android app run the same cases. A desktop shell loads the web app from the server and needs nothing special.
+  `POST /api/player/command`. `shared/queue-cases.json` describes the rules; `player/store.ts`, `queue_rules.py` and the
+  native apps run the same cases. A desktop shell loads the web app from the server and needs nothing special.
 
 ---
 
@@ -772,7 +772,7 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 28 | Spotify scope | Playlists only (no albums, artists, single tracks); max 500 tracks like YouTube playlists; no re-sync later |
 | 29 | Spotify metadata | New tracks from a Spotify import take title, first artist, album and year from Spotify (`needs_metadata = false`) |
 | 30 | Remembered matches | Confirmed picks are stored per Spotify track id and reused without a search while the library track exists |
-| 31 | iPhone support | Improve the PWA; no native app (free signing expires every 7 days, a developer account costs 99 $/year) |
+| 31 | iPhone support | Changed on 2026-12-22: a native SwiftUI app ([docs/ios-app.md](docs/ios-app.md)), at first only for its author, signed for free with SideStore. The PWA stays for everyone else (free signing expires every 7 days, a developer account costs 99 $/year) |
 | 32 | Offline scope | Playlists and Liked songs by switch, kept in sync; no automatic downloads, no single tracks or albums |
 | 33 | Offline storage limit | None; show usage, stop with a message when the device is full |
 | 34 | Normalization on iOS | Not now (doubles the storage of loud tracks) |

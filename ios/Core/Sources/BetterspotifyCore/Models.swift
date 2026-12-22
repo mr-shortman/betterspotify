@@ -1,0 +1,407 @@
+/// API types. Mirror of SPEC appendix B, limited to the fields the app uses. Keys are converted from snake_case.
+import Foundation
+
+public struct UserRef: Codable, Hashable, Sendable {
+    public var id: Int
+    public var username: String
+}
+
+public struct Me: Codable, Hashable, Sendable {
+    public var id: Int
+    public var username: String
+    public var role: String
+    public var theme: String
+    public var color: String
+    public var normalizeVolume: Bool
+}
+
+public struct Login: Codable, Sendable {
+    public var token: String
+    public var user: Me
+}
+
+public struct ArtistRef: Codable, Hashable, Sendable {
+    public var id: Int
+    public var name: String
+}
+
+public struct AlbumRef: Codable, Hashable, Sendable {
+    public var id: Int
+    public var title: String
+}
+
+/// OKLCH hue in degrees and how colorful the cover is, from 0 (gray) to 1.
+public struct CoverColor: Codable, Hashable, Sendable {
+    public var hue: Double
+    public var saturation: Double
+
+    public init(hue: Double, saturation: Double) {
+        self.hue = hue
+        self.saturation = saturation
+    }
+}
+
+public struct Track: Codable, Hashable, Identifiable, Sendable {
+    public var id: Int
+    public var youtubeId: String
+    public var title: String
+    public var artist: ArtistRef
+    public var album: AlbumRef?
+    public var durationS: Int?
+    public var status: String
+    public var hasCover: Bool
+    public var coverColor: CoverColor?
+    public var gainDb: Double?
+    public var liked: Bool
+
+    public var isReady: Bool { status == "ready" }
+    public var durationMs: Int { (durationS ?? 0) * 1000 }
+
+    public init(
+        id: Int, youtubeId: String, title: String, artist: ArtistRef, album: AlbumRef? = nil, durationS: Int? = nil,
+        status: String = "ready", hasCover: Bool = false, coverColor: CoverColor? = nil, gainDb: Double? = nil,
+        liked: Bool = false
+    ) {
+        self.id = id
+        self.youtubeId = youtubeId
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.durationS = durationS
+        self.status = status
+        self.hasCover = hasCover
+        self.coverColor = coverColor
+        self.gainDb = gainDb
+        self.liked = liked
+    }
+
+    /// Stands in for a track the server no longer knows, so that queue and index still match.
+    static func placeholder(_ id: Int) -> Track {
+        Track(id: id, youtubeId: "", title: "–", artist: ArtistRef(id: 0, name: "–"), status: "failed")
+    }
+}
+
+public struct Page<Item: Codable & Sendable>: Codable, Sendable {
+    public var items: [Item]
+    public var nextCursor: String?
+}
+
+public struct Artist: Codable, Hashable, Identifiable, Sendable {
+    public var id: Int
+    public var name: String
+    public var trackCount: Int
+}
+
+public struct ArtistDetail: Codable, Hashable, Sendable {
+    public var id: Int
+    public var name: String
+    public var trackCount: Int
+    public var albums: [Album]
+    public var tracks: [Track]
+}
+
+public struct Album: Codable, Hashable, Identifiable, Sendable {
+    public var id: Int
+    public var title: String
+    public var year: Int?
+    public var artist: ArtistRef
+    public var trackCount: Int
+    public var coverYoutubeId: String?
+}
+
+public struct AlbumDetail: Codable, Hashable, Sendable {
+    public var id: Int
+    public var title: String
+    public var year: Int?
+    public var artist: ArtistRef
+    public var coverYoutubeId: String?
+    public var tracks: [Track]
+    public var durationS: Int
+}
+
+public struct Playlist: Codable, Hashable, Identifiable, Sendable {
+    public var id: Int
+    public var name: String
+    public var description: String
+    public var visibility: String
+    public var owner: UserRef
+    public var trackCount: Int
+    public var durationS: Int
+    public var coverYoutubeIds: [String]
+    public var hasCustomCover: Bool
+    public var followed: Bool
+    public var isOwner: Bool
+    public var canAdd: Bool
+    public var canReorder: Bool
+    public var updatedAt: String
+}
+
+public struct PlaylistEntry: Codable, Hashable, Identifiable, Sendable {
+    public var track: Track
+    public var position: Int
+    public var canRemove: Bool
+
+    public var id: Int { track.id }
+}
+
+public struct PlaylistDetail: Codable, Hashable, Identifiable, Sendable {
+    public var id: Int
+    public var name: String
+    public var description: String
+    public var visibility: String
+    public var owner: UserRef
+    public var trackCount: Int
+    public var durationS: Int
+    public var coverYoutubeIds: [String]
+    public var hasCustomCover: Bool
+    public var followed: Bool
+    public var isOwner: Bool
+    public var canAdd: Bool
+    public var canReorder: Bool
+    public var updatedAt: String
+    public var entries: [PlaylistEntry]
+
+    public var tracks: [Track] { entries.map(\.track) }
+}
+
+public struct AddedTracks: Codable, Sendable {
+    public var added: Int
+    public var skipped: Int
+}
+
+public struct Job: Codable, Hashable, Identifiable, Sendable {
+    public var id: Int
+    public var title: String
+    public var status: String
+    public var total: Int
+    public var done: Int
+    public var failed: Int
+    public var skipped: Int
+    public var createdAt: String
+
+    public var isActive: Bool { status == "queued" || status == "running" }
+}
+
+public struct JobItem: Codable, Hashable, Identifiable, Sendable {
+    public var id: Int
+    public var title: String
+    public var status: String
+    public var progress: Double
+    public var errorCode: String?
+}
+
+public struct JobDetail: Codable, Hashable, Sendable {
+    public var id: Int
+    public var title: String
+    public var status: String
+    public var failed: Int
+    public var items: [JobItem]
+}
+
+public struct VideoPreview: Codable, Hashable, Sendable {
+    public var youtubeId: String
+    public var title: String
+    public var artist: String
+    public var durationS: Int?
+    public var thumbnailUrl: String?
+    public var existingTrackId: Int?
+}
+
+public struct PlaylistPreview: Codable, Hashable, Sendable {
+    public var title: String
+    public var channel: String
+    public var count: Int
+    public var truncated: Bool
+}
+
+public struct ImportPreview: Codable, Hashable, Sendable {
+    /// `needs_choice`, `video` or `playlist`.
+    public var kind: String
+    public var video: VideoPreview?
+    public var playlist: PlaylistPreview?
+}
+
+public struct SpotifyImport: Codable, Hashable, Sendable {
+    public var id: Int
+    public var name: String
+}
+
+public struct LinkMatch: Codable, Hashable, Sendable {
+    public var kind: String
+}
+
+public struct SearchResult: Codable, Hashable, Sendable {
+    public var youtube: LinkMatch?
+    public var tracks: [Track]
+    public var artists: [Artist]
+    public var albums: [Album]
+    public var playlists: [Playlist]
+
+    public var isEmpty: Bool { tracks.isEmpty && artists.isEmpty && albums.isEmpty && playlists.isEmpty }
+}
+
+public struct YtMusicTrack: Codable, Hashable, Sendable {
+    public var youtubeId: String?
+    public var title: String
+    public var artists: [String]
+    public var album: String?
+    public var durationS: Int?
+    public var thumbnailUrl: String?
+    public var existingTrackId: Int?
+}
+
+public struct YtMusicRelease: Codable, Hashable, Identifiable, Sendable {
+    public var browseId: String
+    public var title: String
+    public var artists: [String]
+    public var kind: String
+    public var year: Int?
+    public var thumbnailUrl: String?
+
+    public var id: String { browseId }
+}
+
+public struct YtMusicAlbum: Codable, Hashable, Sendable {
+    public var browseId: String
+    public var title: String
+    public var artists: [String]
+    public var year: Int?
+    public var thumbnailUrl: String?
+    public var tracks: [YtMusicTrack]
+}
+
+public struct YtMusicArtistRef: Codable, Hashable, Identifiable, Sendable {
+    public var channelId: String
+    public var name: String
+    public var thumbnailUrl: String?
+
+    public var id: String { channelId }
+}
+
+public struct YtMusicArtist: Codable, Hashable, Sendable {
+    public var channelId: String
+    public var name: String
+    public var releases: [YtMusicRelease]
+    public var maxImportReleases: Int
+}
+
+public struct YtMusicSearchResult: Codable, Hashable, Sendable {
+    public var songs: [YtMusicTrack]
+    public var albums: [YtMusicRelease]
+    public var artists: [YtMusicArtistRef]
+
+    public var isEmpty: Bool { songs.isEmpty && albums.isEmpty && artists.isEmpty }
+}
+
+public struct HistoryEntry: Codable, Hashable, Sendable {
+    public var track: Track
+    public var playedAt: String
+}
+
+public struct HomeData: Codable, Hashable, Sendable {
+    public var recentlyPlayed: [Track]
+    public var recentlyAdded: [Track]
+    public var playlists: [Playlist]
+    public var rediscover: [Track]
+
+    public var isEmpty: Bool {
+        recentlyPlayed.isEmpty && recentlyAdded.isEmpty && playlists.isEmpty && rediscover.isEmpty
+    }
+}
+
+// MARK: - Player
+
+public enum RepeatMode: String, Codable, CaseIterable, Sendable {
+    case off, all, one
+}
+
+public struct PlayerContext: Codable, Hashable, Sendable {
+    public var type: String?
+    public var id: Int?
+
+    public init(type: String? = nil, id: Int? = nil) {
+        self.type = type
+        self.id = id
+    }
+
+    /// The server wants both fields, also when they are empty.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(type, forKey: .type)
+        try container.encode(id, forKey: .id)
+    }
+}
+
+public struct Target: Codable, Hashable, Sendable {
+    /// `client` or `output`.
+    public var kind: String
+    public var id: String
+    public var deviceId: String?
+    public var name: String
+    public var type: String
+    public var volume: Double?
+}
+
+public struct Device: Codable, Hashable, Identifiable, Sendable {
+    public var kind: String
+    public var id: String
+    public var deviceId: String?
+    public var name: String
+    public var type: String
+    public var volume: Double?
+    public var online: Bool
+    public var active: Bool
+    public var isGroup: Bool
+}
+
+public struct PlayerSession: Codable, Hashable, Sendable {
+    /// New at every start of the server.
+    public var epoch: String
+    /// Which of two states of one epoch is newer.
+    public var seq: Int
+    public var revision: Int
+    public var queueRevision: Int
+    public var index: Int
+    public var trackId: Int?
+    public var context: PlayerContext
+    public var shuffle: Bool
+    public var `repeat`: RepeatMode
+    public var isPlaying: Bool
+    public var positionMs: Int
+    public var positionRevision: Int
+    public var durationMs: Int?
+    public var active: Target?
+    /// The device that was asked to take over the music and has not answered yet.
+    public var pending: Target?
+    public var notice: String?
+    public var noticeName: String?
+}
+
+public struct PlayerQueue: Codable, Hashable, Sendable {
+    public var queueRevision: Int
+    public var queue: [Int]
+    public var originalQueue: [Int]?
+}
+
+/// First event of every stream: the complete current state.
+public struct SyncEvent: Codable, Sendable {
+    public var epoch: String
+    public var streamId: String
+    public var player: PlayerSession
+    public var devices: [Device]
+    public var versions: [String: Int]
+}
+
+/// Answer to `POST /api/events/alive`.
+public struct AliveAnswer: Codable, Sendable {
+    public var epoch: String
+    public var seq: Int
+    public var versions: [String: Int]
+}
+
+public struct ChangedEvent: Codable, Sendable {
+    public var topic: String
+    public var by: String?
+    public var trackId: Int?
+    public var liked: Bool?
+}

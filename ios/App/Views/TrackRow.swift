@@ -1,0 +1,283 @@
+import BetterspotifyCore
+import SwiftUI
+
+/// One track in a list. A tap plays the list from here; holding it, or the button, opens the menu.
+struct TrackRow: View {
+    let track: Track
+    var number: Int?
+    var showsCover = true
+    /// Only for tracks of a playlist.
+    var remove: (() -> Void)?
+    let play: () -> Void
+
+    @Environment(Account.self) private var account
+    @Environment(PlayerModel.self) private var player
+    @Environment(Downloads.self) private var downloads
+    @Environment(\.palette) private var palette
+    @State private var addsToPlaylist = false
+
+    private var isCurrent: Bool { player.current?.id == track.id }
+    private var isPlayable: Bool {
+        track.isReady && (account.connectivity.online || downloads.stored[track.youtubeId] != nil)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button {
+                if isCurrent { account.sync.toggle() } else { play() }
+            } label: {
+                HStack(spacing: 12) {
+                    if showsCover {
+                        Cover(track).frame(width: 48, height: 48).overlay { if isCurrent { mark } }
+                    } else {
+                        Group {
+                            if isCurrent {
+                                PlayingBars(isPlaying: player.isPlaying)
+                            } else {
+                                Text(verbatim: number.map(String.init) ?? "").style(.second).monospacedDigit()
+                                    .foregroundStyle(palette(.muted))
+                            }
+                        }
+                        .frame(width: 28, height: 48)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title).style(.title).foregroundStyle(palette(isCurrent ? .accent : .text))
+                        HStack(spacing: 4) {
+                            if downloads.stored[track.youtubeId] != nil {
+                                Image(systemName: "arrow.down.circle.fill").imageScale(.small)
+                                    .accessibilityLabel("Downloaded")
+                            }
+                            Text(track.isReady ? track.artist.name : statusText)
+                        }
+                        .style(.second)
+                        .foregroundStyle(palette(.muted))
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(.rect)
+            }
+            .disabled(!isPlayable)
+            .accessibilityIdentifier("track-\(track.title)")
+            if account.isLiked(track) {
+                Image(systemName: "heart.fill").imageScale(.small).foregroundStyle(palette(.accent))
+                    .accessibilityLabel("Liked")
+            }
+            Menu { menu } label: {
+                Image(systemName: "ellipsis").frame(width: 36, height: 44).contentShape(.rect)
+            }
+            .foregroundStyle(palette(.muted))
+            .accessibilityLabel("More")
+        }
+        .buttonStyle(.plain)
+        .opacity(isPlayable ? 1 : 0.45)
+        .contextMenu { menu }
+        .swipeActions(edge: .leading) {
+            Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward") { addToQueue() }
+                .tint(palette(.hover))
+        }
+        .sheet(isPresented: $addsToPlaylist) { AddToPlaylist(tracks: [track]) }
+    }
+
+    private var statusText: LocalizedStringKey {
+        track.status == "failed" ? "Could not be downloaded" : "Is being downloaded"
+    }
+
+    private var mark: some View {
+        ZStack {
+            Color.black.opacity(0.5)
+            PlayingBars(isPlaying: player.isPlaying).environment(\.palette, Palette(hue: palette.hue, tint: palette.tint, dark: true))
+        }
+        .clipShape(.rect(cornerRadius: 12))
+    }
+
+    private func addToQueue() {
+        account.sync.addToQueue([track])
+        account.toast = Toast(text: String(localized: "Added to the queue"))
+    }
+
+    @ViewBuilder private var menu: some View {
+        TrackMenu(track: track, remove: remove, addToPlaylist: { addsToPlaylist = true }, addToQueue: addToQueue)
+    }
+}
+
+struct TrackMenu: View {
+    let track: Track
+    var remove: (() -> Void)?
+    let addToPlaylist: () -> Void
+    let addToQueue: () -> Void
+    @Environment(Account.self) private var account
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        Group {
+            Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                account.sync.playNext([track])
+                account.toast = Toast(text: String(localized: "Plays next"))
+            }
+            Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward", action: addToQueue)
+        }
+        .disabled(!track.isReady)
+        Divider()
+        Button(
+            account.isLiked(track) ? "Remove from liked songs" : "Like",
+            systemImage: account.isLiked(track) ? "heart.slash" : "heart"
+        ) { account.toggleLike(track) }
+        Button("Add to playlist…", systemImage: "text.badge.plus", action: addToPlaylist)
+        if let remove {
+            Button("Remove from this playlist", systemImage: "minus.circle", role: .destructive, action: remove)
+        }
+        Divider()
+        Button("Go to artist", systemImage: "person") { navigator.open(.artist(track.artist.id)) }
+        if let album = track.album {
+            Button("Go to album", systemImage: "square.stack") { navigator.open(.album(album.id)) }
+        }
+    }
+}
+
+/// Moves while the current track plays, stands still when it is paused.
+struct PlayingBars: View {
+    let isPlaying: Bool
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 20, paused: !isPlaying || reduceMotion)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(0..<3) { bar in
+                    let height = isPlaying && !reduceMotion ? 0.55 + 0.45 * sin(time * (5 + Double(bar) * 1.7) + Double(bar) * 2) : 0.4
+                    Capsule().frame(width: 3, height: 16 * max(0.2, height))
+                }
+            }
+            .frame(height: 16, alignment: .bottom)
+        }
+        .foregroundStyle(palette(.accent))
+        .accessibilityLabel(isPlaying ? "Is playing" : "Paused")
+    }
+}
+
+/// Big buttons at the head of a list.
+struct PlayButtons: View {
+    let tracks: [Track]
+    let context: PlayerContext
+    @Environment(Account.self) private var account
+    @Environment(PlayerModel.self) private var player
+
+    private var isThis: Bool {
+        player.current != nil && context.id != nil && player.context == context
+            || context.type == "liked" && player.context.type == "liked"
+    }
+
+    var body: some View {
+        Button {
+            if isThis { account.sync.toggle() } else { account.sync.playContext(tracks, context: context) }
+        } label: {
+            if isThis && player.isPlaying {
+                Label("Pause", systemImage: "pause.fill")
+            } else {
+                Label("Play", systemImage: "play.fill")
+            }
+        }
+        .buttonStyle(MainButtonStyle())
+        .accessibilityIdentifier("play-all")
+        Button { account.sync.playShuffled(tracks, context: context) } label: { Image(systemName: "shuffle") }
+            .buttonStyle(QuietButtonStyle())
+            .accessibilityLabel("Shuffle")
+    }
+}
+
+/// Keeps a list on the device.
+struct DownloadButton: View {
+    let source: OfflineSource
+    @Environment(Downloads.self) private var downloads
+    @Environment(\.palette) private var palette
+    @State private var asks = false
+
+    var body: some View {
+        let progress = downloads.progress(source.id)
+        Button {
+            if progress == nil { downloads.set(source, on: true) } else { asks = true }
+        } label: {
+            if let progress, progress.done < progress.total {
+                ProgressView(value: Double(progress.done), total: Double(max(1, progress.total)))
+                    .progressViewStyle(RingStyle())
+                    .frame(width: 20, height: 20)
+            } else {
+                Image(systemName: progress == nil ? "arrow.down" : "checkmark")
+            }
+        }
+        .buttonStyle(QuietButtonStyle(active: progress != nil && progress!.done == progress!.total))
+        .accessibilityLabel(progress == nil ? "Download" : "Downloaded")
+        .accessibilityIdentifier("download")
+        .confirmationDialog("Remove the download?", isPresented: $asks, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { downloads.set(source, on: false) }
+        } message: {
+            Text("The tracks are deleted from this device. They stay on the server.")
+        }
+    }
+}
+
+struct RingStyle: ProgressViewStyle {
+    @Environment(\.palette) private var palette
+
+    func makeBody(configuration: Configuration) -> some View {
+        ZStack {
+            Circle().stroke(palette(.muted).opacity(0.3), lineWidth: 3)
+            Circle().trim(from: 0, to: configuration.fractionCompleted ?? 0)
+                .stroke(palette(.accent), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+    }
+}
+
+struct AddToPlaylist: View {
+    let tracks: [Track]
+    @Environment(Account.self) private var account
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.palette) private var palette
+    @State private var creates = false
+
+    var body: some View {
+        NavigationStack {
+            Loaded(path: "/api/playlists?scope=library", topics: ["playlists"]) { (lists: [Playlist]) in
+                List {
+                    Button { creates = true } label: {
+                        Label("New playlist", systemImage: "plus").style(.title).frame(minHeight: 48)
+                    }
+                    .plainRow()
+                    ForEach(lists.filter(\.canAdd)) { list in
+                        Button { add(to: list) } label: { PlaylistRow(list: list) }.plainRow()
+                    }
+                }
+                .listStyle(.plain)
+            }
+            .buttonStyle(.plain)
+            .page()
+            .navigationTitle("Add to playlist")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+        .sheet(isPresented: $creates) {
+            PlaylistForm { created in add(to: created) }
+        }
+    }
+
+    private func add(to list: Playlist) {
+        struct Body: Encodable { var trackIds: [Int] }
+        let ids = tracks.map(\.id)
+        dismiss()
+        Task {
+            do {
+                let result: AddedTracks = try await account.api.post(
+                    "/api/playlists/\(list.id)/tracks", Body(trackIds: ids))
+                account.live.bump(["playlists"])
+                account.toast = Toast(
+                    text: result.added > 0
+                        ? String(localized: "Added to “\(list.name)”")
+                        : String(localized: "Already in “\(list.name)”"))
+            } catch { account.toast = Toast(text: errorText(error)) }
+        }
+    }
+}

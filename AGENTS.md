@@ -16,7 +16,8 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 | `frontend/src/` | Frontend, structure in SPEC §7.2 |
 | `frontend/src/lib/types.ts` | API types, mirror of SPEC appendix B |
 | `bridge/` | Bridge for speakers in the home network, own package (SPEC §5.3); the only place for its dependencies |
-| `shared/queue-cases.json` | Queue rules as test cases for `player/store.ts` and `queue_rules.py`: change all three together |
+| `ios/` | Native iOS app: `Core/` (Swift package without UI), `App/` (SwiftUI), `ci/`; [docs/ios-app.md](docs/ios-app.md) |
+| `shared/queue-cases.json` | Queue rules as test cases for `player/store.ts`, `queue_rules.py` and `ios/Core/…/QueueRules.swift`: change all together |
 | `docs/design.md` | Design system of all apps: colors, type, shapes, interaction rules |
 | `frontend/src/i18n/` | `defineMessages`/`useT`, `errors.ts` with all error codes |
 | `tasks/` | Task files and workflow scripts ([tasks/README.md](tasks/README.md)) |
@@ -29,6 +30,7 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 | `cd backend && uv run pytest -q` / `uv run mypy` / `uv run ruff check . && uv run ruff format .` | after every backend change |
 | `cd frontend && pnpm typecheck && pnpm test` | after every frontend change |
 | `cd bridge && uv run pytest -q` / `uv run mypy` / `uv run ruff check . && uv run ruff format .` | after every bridge change |
+| `ios/test-core.sh` / `python3 ios/ci/check_strings.py` | after every change in `ios/`; the app itself is built only on GitHub |
 | `scripts/check.sh` | before "done": everything (format check, lint, types, tests, frontend build) |
 | `cd backend && uv run pytest -m network` | **do not run**: hits YouTube |
 
