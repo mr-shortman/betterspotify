@@ -3,7 +3,10 @@ import SwiftUI
 
 struct LibraryView: View {
     @Environment(\.palette) private var palette
+    @Environment(Account.self) private var account
     @State private var creates = false
+    /// Playlists of others that can be followed.
+    @State private var others: [Playlist] = []
 
     var body: some View {
         Loaded(path: "/api/playlists?scope=library", topics: ["playlists", "library"]) { (lists: [Playlist]) in
@@ -24,7 +27,10 @@ struct LibraryView: View {
                     }
                 }
                 ForEach(lists) { list in row(.playlist(list.id)) { PlaylistRow(list: list) } }
-                Discover()
+                if !others.isEmpty {
+                    Text("From others").style(.section).padding(.top, 14).plainRow().accessibilityAddTraits(.isHeader)
+                    ForEach(others) { list in row(.playlist(list.id)) { PlaylistRow(list: list) } }
+                }
             }
             .listStyle(.plain)
         }
@@ -37,6 +43,9 @@ struct LibraryView: View {
             MainToolbar()
         }
         .sheet(isPresented: $creates) { PlaylistForm() }
+        .task(id: account.live.count(["playlists"])) {
+            if let lists: [Playlist] = try? await account.api.get("/api/playlists?scope=discover") { others = lists }
+        }
     }
 
     private func link(_ title: LocalizedStringKey, _ route: Route) -> some View {
@@ -88,25 +97,6 @@ struct PlaylistRow: View {
             Spacer(minLength: 0)
         }
         .contentShape(.rect)
-    }
-}
-
-/// Playlists of others that can be followed.
-private struct Discover: View {
-    @Environment(Account.self) private var account
-    @State private var lists: [Playlist] = []
-
-    var body: some View {
-        Section {
-            ForEach(lists) { list in
-                RouteButton(route: .playlist(list.id)) { PlaylistRow(list: list) }.buttonStyle(.plain).plainRow()
-            }
-        } header: {
-            if !lists.isEmpty { Text("From others").style(.section) }
-        }
-        .task(id: account.live.count(["playlists"])) {
-            if let loaded: [Playlist] = try? await account.api.get("/api/playlists?scope=discover") { lists = loaded }
-        }
     }
 }
 

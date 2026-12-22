@@ -208,13 +208,18 @@ struct DownloadButton: View {
             }
         }
         .buttonStyle(QuietButtonStyle(active: progress != nil && progress!.done == progress!.total))
-        .accessibilityLabel(progress == nil ? "Download" : "Downloaded")
+        .accessibilityLabel(label(progress))
         .accessibilityIdentifier("download")
         .confirmationDialog("Remove the download?", isPresented: $asks, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { downloads.set(source, on: false) }
         } message: {
             Text("The tracks are deleted from this device. They stay on the server.")
         }
+    }
+
+    private func label(_ progress: (done: Int, total: Int)?) -> LocalizedStringKey {
+        guard let progress else { return "Download" }
+        return progress.done < progress.total ? "Is being downloaded" : "Downloaded"
     }
 }
 

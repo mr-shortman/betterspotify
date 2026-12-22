@@ -17,6 +17,7 @@ PATTERNS = [
     # Both sides of a condition, the second line of an offer and of a device.
     rf"(?:\?|:) {STRING}(?=\s*[:),}}])",
     rf'offer\("[^"]*", {STRING}',
+    rf"return {STRING}",
 ]
 
 

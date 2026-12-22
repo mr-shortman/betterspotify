@@ -8,6 +8,7 @@ final class AppTests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = true
         app = XCUIApplication()
+        XCUIDevice.shared.appearance = .dark
     }
 
     private func launch(reset: Bool = true, _ more: [String] = []) {
@@ -20,6 +21,22 @@ final class AppTests: XCTestCase {
         type("username", "demo")
         type("password", password)
         app.buttons["login"].tap()
+        if password == "demodemo" { refuseToSavePassword() }
+    }
+
+    /// iOS asks a moment after the login and covers the app with it.
+    private func refuseToSavePassword() {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let end = Date().addingTimeInterval(8)
+        while Date() < end {
+            for name in ["Not Now", "Nicht jetzt", "Jetzt nicht"] {
+                for button in [app.buttons[name], system.buttons[name]] where button.exists {
+                    button.tap()
+                    return
+                }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        }
     }
 
     private func type(_ id: String, _ text: String) {
@@ -76,6 +93,7 @@ final class AppTests: XCTestCase {
         field.tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "demodemo")
         app.buttons["login"].tap()
+        refuseToSavePassword()
         XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 15))
     }
 
@@ -130,11 +148,12 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 20))
         app.tabBars.buttons["Library"].tap()
         XCTAssertTrue(app.staticTexts["Morning Coffee"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Robin's Finds"].waitForExistence(timeout: 10))
         sleep(1)
         picture("06-library")
         app.staticTexts["Morning Coffee"].tap()
         tap("download")
-        wait("downloaded", timeout: 30) { self.app.images["Downloaded"].firstMatch.exists }
+        wait("downloaded", timeout: 40) { self.app.buttons["download"].label == "Downloaded" }
         sleep(2)
         tap("play-all")
         sleep(2)
@@ -168,9 +187,11 @@ final class AppTests: XCTestCase {
     }
 
     func test5SettingsInGermanAndLight() {
+        XCUIDevice.shared.appearance = .light
         launch(["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"])
         logIn()
         tap("settings", timeout: 20)
+        XCTAssertTrue(app.navigationBars["Einstellungen"].waitForExistence(timeout: 10))
         sleep(1)
         picture("12-settings-de")
         app.navigationBars.buttons.firstMatch.tap()

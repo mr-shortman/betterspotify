@@ -14,7 +14,7 @@ def main() -> None:
     lines: list[str] = []
     for line in log.splitlines():
         line = line.replace(root, "").strip()
-        if interesting.search(line) and line not in lines:
+        if interesting.search(line) and not line.startswith("objc[") and line not in lines:
             lines.append(line[:400])
     text = "\n".join(lines[:120]) or "Nothing found in the log"
     print(text)
