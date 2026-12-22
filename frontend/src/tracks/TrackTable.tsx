@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { CircleArrowDown, Heart, Play } from "lucide-react";
+import { CircleArrowDown, Heart, Pause, Play } from "lucide-react";
 import { Link } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -32,6 +32,7 @@ const messages = defineMessages({
     added: "Added",
     duration: "Duration",
     play: "Play",
+    pause: "Pause",
     like: "Like",
     unlike: "Remove from liked songs",
     downloaded: "Downloaded",
@@ -44,6 +45,7 @@ const messages = defineMessages({
     added: "Hinzugefügt",
     duration: "Dauer",
     play: "Abspielen",
+    pause: "Pause",
     like: "Gefällt mir",
     unlike: "Aus den Lieblingssongs entfernen",
     downloaded: "Heruntergeladen",
@@ -161,11 +163,15 @@ function TrackRow({
   const playable = usePlayable(track);
   const downloaded = useOffline((state) => state.available.has(track.youtube_id));
   const isCurrent = currentTrackId === track.id;
+  const isPlaying = usePlayer((state) => isCurrent && state.isPlaying);
+  const toggle = usePlayer((state) => state.toggle);
+  const PlayIcon = isPlaying ? Pause : Play;
 
   function playFromButton(event: MouseEvent<HTMLButtonElement>) {
     event.stopPropagation();
     if (event.detail > 1) return;
-    onPlay(track, index);
+    if (isCurrent) toggle();
+    else onPlay(track, index);
   }
 
   return (
@@ -197,21 +203,22 @@ function TrackRow({
     >
       {dragHandle !== undefined && <td className="w-8 align-middle">{dragHandle}</td>}
       <td className="hidden w-11 py-1 pl-2 text-center text-text-muted tabular-nums md:table-cell">
-        {playable ? (
-          <>
-            <span className="group-hover:hidden">{isCurrent ? <Equalizer /> : number}</span>
+        {/* Number and button share one fixed box, so that nothing moves on hover. */}
+        <div className="mx-auto grid size-8 place-items-center *:col-start-1 *:row-start-1">
+          <span className={playable ? "group-hover:invisible" : ""}>
+            {isCurrent && playable ? <Equalizer /> : number}
+          </span>
+          {playable && (
             <button
               type="button"
-              aria-label={t("play")}
-              className="hidden size-8 items-center justify-center rounded-full bg-accent text-on-accent group-hover:inline-flex"
+              aria-label={isPlaying ? t("pause") : t("play")}
+              className="invisible flex size-8 items-center justify-center rounded-full bg-accent text-on-accent group-hover:visible"
               onClick={playFromButton}
             >
-              <Play size={14} fill="currentColor" aria-hidden="true" />
+              <PlayIcon size={14} fill="currentColor" aria-hidden="true" />
             </button>
-          </>
-        ) : (
-          <span>{number}</span>
-        )}
+          )}
+        </div>
       </td>
       <td className="w-14 py-1 pr-1 md:pl-2">
         <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-11.5 max-w-none" />

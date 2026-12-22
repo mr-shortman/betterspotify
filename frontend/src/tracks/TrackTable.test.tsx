@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
 import type { Track } from "../lib/types";
+import { resetPlayer, usePlayer } from "../player/store";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { Cover } from "./Cover";
 import { TrackTable } from "./TrackTable";
@@ -91,6 +92,20 @@ describe("TrackTable", () => {
     fireEvent.click(button, { detail: 2 });
     fireEvent.doubleClick(button);
     expect(onPlay).toHaveBeenCalledTimes(1);
+  });
+
+  it("pauses and resumes the current track with its button instead of starting it again", () => {
+    const onPlay = vi.fn();
+    const current = track();
+    usePlayer.setState({ queue: [current], index: 0, isPlaying: true, positionMs: 5000 });
+    renderWithProviders(<TrackTable tracks={[current]} onPlay={onPlay} currentTrackId={current.id} />);
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(usePlayer.getState().isPlaying).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(usePlayer.getState().isPlaying).toBe(true);
+    expect(usePlayer.getState().positionMs).toBe(5000);
+    expect(onPlay).not.toHaveBeenCalled();
+    resetPlayer();
   });
 
   it("does not play the row when Enter is pressed on the artist link", () => {
