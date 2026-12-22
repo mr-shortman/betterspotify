@@ -14,7 +14,7 @@ from typing import Any, Protocol
 import yt_dlp
 
 from betterspotify.config import Settings
-from betterspotify.youtube_url import VIDEO_ID_RE
+from betterspotify.ytmusic import WebYtMusicClient, YtmTrack, YtMusicClient, YtMusicError
 
 logger = logging.getLogger(__name__)
 
@@ -195,17 +195,27 @@ def _video_info(youtube_id: str, info: Mapping[str, Any]) -> VideoInfo:
     )
 
 
-def _search_thumbnail(entry: Mapping[str, Any]) -> str | None:
-    thumbnails = entry.get("thumbnails")
-    if not isinstance(thumbnails, list):
-        return None
-    for thumbnail in reversed(thumbnails):
-        if not isinstance(thumbnail, dict):
-            continue
-        url = thumbnail.get("url")
-        if isinstance(url, str) and url:
-            return url
-    return None
+def _song_info(song: YtmTrack, youtube_id: str) -> VideoInfo:
+    """A YouTube Music song as `VideoInfo`, with the channel name and the fields that yt-dlp reports for
+    the same video."""
+    channel = f"{song.artists[0]} - Topic" if song.artists else ""
+    raw: dict[str, Any] = {
+        "id": youtube_id,
+        "title": song.title,
+        "track": song.title,
+        "artists": list(song.artists),
+        "album": song.album,
+        "channel": channel,
+        "duration": song.duration_s,
+    }
+    return VideoInfo(
+        youtube_id=youtube_id,
+        title=song.title,
+        channel=channel,
+        duration_s=song.duration_s,
+        thumbnail_url=song.thumbnail_url,
+        raw=raw,
+    )
 
 
 def _find_thumbnail(video_id: str, work_dir: Path) -> Path | None:
@@ -258,8 +268,9 @@ class DownloadPacer:
 class YtDlpDownloader:
     """The production `Downloader` (SPEC §3.3): yt-dlp as a library, never as a subprocess."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, music: YtMusicClient | None = None) -> None:
         self._settings = settings
+        self._music = music if music is not None else WebYtMusicClient()
         self._pacer = DownloadPacer(settings.download_pause_s)
         self._search_pacer = DownloadPacer(settings.search_pause_s)
 
@@ -269,16 +280,12 @@ class YtDlpDownloader:
         work_dir: Path | None = None,
         progress: ProgressCallback | None = None,
         flat_playlist_limit: int | None = None,
-        search: bool = False,
     ) -> dict[str, Any]:
         """yt-dlp options for one call. `work_dir` selects the download options, `flat_playlist_limit`
-        the playlist options, `search` the search options; `cookiefile` is only set when the cookie
-        file exists at call time (SPEC §3.5). yt-dlp sends its warnings and errors to `logger` even
-        with `no_warnings`."""
+        the playlist options; `cookiefile` is only set when the cookie file exists at call time
+        (SPEC §3.5). yt-dlp sends its warnings and errors to `logger` even with `no_warnings`."""
         options: dict[str, Any] = {"quiet": True, "no_warnings": True, "logger": logger}
-        if search:
-            options["extract_flat"] = "in_playlist"
-        elif flat_playlist_limit is not None:
+        if flat_playlist_limit is not None:
             options["extract_flat"] = "in_playlist"
             options["playlistend"] = flat_playlist_limit
         else:
@@ -329,30 +336,13 @@ class YtDlpDownloader:
         )
 
     def search(self, query: str, limit: int = 8) -> list[VideoInfo]:
+        """Songs on YouTube Music only (SPEC §3.6), never regular YouTube videos."""
         self._search_pacer.wait()
-        info = self._extract(f"ytsearch{limit}:{query}", self.build_options(search=True))
-        results: list[VideoInfo] = []
-        for entry in info.get("entries") or []:
-            if len(results) >= limit:
-                break
-            if not isinstance(entry, dict):
-                continue
-            youtube_id = entry.get("id")
-            if not isinstance(youtube_id, str) or not VIDEO_ID_RE.fullmatch(youtube_id):
-                continue
-            if entry.get("live_status") in _LIVE_STATUSES:
-                continue
-            results.append(
-                VideoInfo(
-                    youtube_id=youtube_id,
-                    title=str(entry.get("title") or ""),
-                    channel=str(entry.get("channel") or entry.get("uploader") or ""),
-                    duration_s=_optional_int(entry.get("duration")),
-                    thumbnail_url=_search_thumbnail(entry),
-                    raw=dict(entry),
-                )
-            )
-        return results
+        try:
+            songs = self._music.search_songs(query)
+        except YtMusicError as exc:
+            raise DownloadError("network_error", exc.detail) from exc
+        return [_song_info(song, song.youtube_id) for song in songs if song.youtube_id is not None][:limit]
 
     def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
         url = f"https://www.youtube.com/watch?v={video_id}"

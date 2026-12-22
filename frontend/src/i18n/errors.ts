@@ -74,6 +74,8 @@ export const errorMessages = defineMessages({
     bridge_not_found: "Bridge not found.",
     device_offline: "The device is not reachable.",
     invalid_bridge_token: "The token of the bridge is not valid.",
+    ytmusic_unavailable: "YouTube Music could not be reached. Try again later.",
+    ytmusic_not_found: "YouTube Music does not know this album or artist.",
   },
   de: {
     bad_request: "Die Anfrage war ungültig.",
@@ -146,6 +148,8 @@ export const errorMessages = defineMessages({
     bridge_not_found: "Bridge nicht gefunden.",
     device_offline: "Das Gerät ist nicht erreichbar.",
     invalid_bridge_token: "Das Token der Bridge ist ungültig.",
+    ytmusic_unavailable: "YouTube Music ist nicht erreichbar. Versuch es später noch einmal.",
+    ytmusic_not_found: "YouTube Music kennt dieses Album oder diesen Künstler nicht.",
   },
 });
 

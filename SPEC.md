@@ -1,6 +1,7 @@
 # Spec: betterspotify, self-hosted music streaming with YouTube as the source
 
-**Version:** v1.3 · 2026-12-22 (v1.3 adds playback on other devices, §5.2 and §5.3; v1.1 added the Spotify playlist import, §3.6, and "Replace source", §3.7; v1.2 adds the
+**Version:** v1.4 · 2026-12-22 (v1.4 makes YouTube Music the source of everything the app searches itself and adds its
+catalog with album and artist downloads, §3.9; v1.3 adds playback on other devices, §5.2 and §5.3; v1.1 added the Spotify playlist import, §3.6, and "Replace source", §3.7; v1.2 adds the
 phone work: iOS playback, connection loss, offline music, §5.1, and the iOS shortcut, §3.8). All open
 questions are resolved (see §11). Where this spec and a task file disagree, the task file wins for that task; report the
 conflict in the task report.
@@ -9,14 +10,14 @@ conflict in the task report.
 
 ## 1. Goal
 
-A self-hosted, Spotify-style music app that runs on a home server. Music enters the system when someone pastes a YouTube
-link. The server downloads the audio track, stores it permanently and makes it available to every user of the household
+A self-hosted, Spotify-style music app that runs on a home server. Music enters the system when someone picks it in the
+YouTube Music search (§3.9) or pastes a YouTube link. The server downloads the audio track, stores it permanently and makes it available to every user of the household
 or circle of friends: in the desktop browser and as an installable web app (PWA) on phones.
 
 ### Non-goals (for now)
 
-- No free searching *on* YouTube from inside the app. The only YouTube search is the matching of Spotify playlist
-  tracks (§3.6), including its "search again" with an edited query.
+- No search of regular YouTube. The app searches only YouTube Music (§3.9, §3.6); a regular YouTube video gets into the
+  library only when a user pastes its link.
 - No native apps, no Subsonic API
 - No recommendations or algorithms (the "Haven't heard in a while" row in §6.2 is a fixed rule, not an algorithm)
 - No video, audio only
@@ -30,7 +31,7 @@ or circle of friends: in the desktop browser and as an installable web app (PWA)
 | Role | May |
 |---|---|
 | **admin** | Everything a user may, plus: invite and manage users (change role, delete), delete any track, see the server overview (storage, all jobs, config), update yt-dlp, upload cookies.txt |
-| **user** | Import links, import Spotify playlists, listen to everything, own playlists, likes, history, edit metadata and replace the YouTube source of **any** track, rename and merge artists |
+| **user** | Import links, download songs, albums and artists from YouTube Music, import Spotify playlists, listen to everything, own playlists, likes, history, edit metadata and replace the YouTube source of **any** track, rename and merge artists |
 
 - The **first** account is created in the setup flow and is admin.
 - Further accounts only via **invite link** (single use, expires after 7 days). An invite always creates a `user`; the admin
@@ -67,6 +68,8 @@ or circle of friends: in the desktop browser and as an installable web app (PWA)
 - Other URLs are refused with a clear error (`unsupported_url`, text that is no URL at all: `invalid_url`).
 - Several links at once (one per line) are allowed; empty lines are ignored; each link gets its own preview and job.
 - `playlist?list=RD…` (a mix without a video) is refused with `unsupported_url`.
+- A single YouTube Music artist or album link (`music.youtube.com/channel/UC…`, `music.youtube.com/browse/MPREb_…`) opens
+  its page in the app (§3.9). The frontend does this; `POST /api/import` still answers `unsupported_url`.
 
 ### 3.2 Flow
 
@@ -115,6 +118,8 @@ Paste link(s)
 - **Parallelism:** 2 downloads at the same time by default (`MAX_PARALLEL_DOWNLOADS`). Download starts are at least 10 s
   apart (`DOWNLOAD_PAUSE_S`, plus up to 50 % random jitter), across all jobs and retries. This keeps large playlists below
   YouTube's limit for guests of about 300 videos per hour; a waiting item is already `downloading` with progress 0.
+  Queued items of single-track jobs (type `video`) are taken before those of playlists, albums and artists, so a large
+  import does not block a single song.
 - **Errors and retries:** the downloader maps yt-dlp/ffmpeg errors to codes (appendix C). Transient codes
   (`network_error`, `unknown_error`) are retried up to 3 attempts in total, waiting 10 s, then 60 s. Permanent codes
   (`video_private`, `age_restricted`, `geo_blocked`, `video_unavailable`, `members_only`, `live_stream`, `bot_detected`,
@@ -153,13 +158,13 @@ Only `ready` tracks are playable. All others are shown greyed out with a status 
 ### 3.6 Spotify playlist import
 
 Spotify audio cannot be downloaded (DRM). A Spotify playlist is "cloned" by reading its track list, searching each track
-on YouTube, letting the user review the matches, and then importing the chosen videos through the normal pipeline
+on YouTube Music, letting the user review the matches, and then importing the chosen videos through the normal pipeline
 (§3.2–3.3) into a new private playlist.
 
 ```
 Spotify link or CSV file
   → read the track list (max 500 tracks)                                  POST /api/spotify-imports(/csv)
-  → Spotify import, status "searching"; the matcher searches YouTube
+  → Spotify import, status "searching"; the matcher searches YouTube Music
     for one track after the other (paced) and stores scored candidates     spotify_matcher.SpotifyMatcher
   → status "review": the review page shows every track with all
     candidates and scores; the best one is preselected when its score
@@ -189,8 +194,9 @@ Spotify link or CSV file
 **Matching** (`matching.py`, `spotify_matcher.py`):
 
 - Query: `"{first artist} - {title}"` with version suffixes (`- 2009 Remaster`, `(Remastered 2011)`, `- Mono`) and
-  `feat.` parts removed. yt-dlp `ytsearch8:` with flat extraction gives up to 8 results (id, title, channel, duration);
-  live streams and non-video results are dropped.
+  `feat.` parts removed. The song search of YouTube Music (§3.9) gives up to 8 results (id, title, artists, album,
+  duration); regular YouTube videos are never candidates, except as a pasted link. The channel of a result is
+  `{first artist} - Topic`, as yt-dlp reports it for the same video.
 - Searches run one at a time in the background, at least `SEARCH_PAUSE_S` seconds apart (default 3, plus jitter). A
   search error marks the track `failed` with the download code; the user can search again.
 - **Known matches:** when a Spotify track id was confirmed before (`spotify_track_matches`) and that YouTube video is
@@ -238,6 +244,36 @@ iOS has no share target for PWAs. Instead, an Apple Shortcut in the share sheet 
   `POST /api/import` does. Spotify links are not supported here (they need the review page).
 - The settings page shows step-by-step instructions for building the shortcut (EN + DE).
 
+### 3.9 YouTube Music: search, albums, artists
+
+Everything the app looks up by itself comes from YouTube Music; regular YouTube is used only for links that a user pastes
+(§3.1, §3.7, a link in the Spotify review).
+
+**Reading the catalog** (`ytmusic.py`): the anonymous web client's JSON API (`https://music.youtube.com/youtubei/v1/search`
+and `/browse`, client `WEB_REMIX`, `hl: "en"`), no account and no key. It is unofficial: when YouTube changes it, calls
+answer `ytmusic_unavailable`. Network errors, 429 and 5xx are retried twice. Results are cached in memory for 10 minutes.
+
+- **Search:** songs, albums and artists, one filtered request each.
+- **Album** (`MPREb_…`): title, artists, year and cover from the album page; the tracks from the album's playlist
+  (`OLAK5uy_…`). The album page links the *music video* of a song when there is one, the playlist always has the album
+  recording.
+- **Artist** (`UC…`): the discography page (`MPAD` + channel id) with all albums, EPs and singles, at most 1000.
+
+**Downloads:**
+
+- A **song** is a normal link import (`POST /api/import` with its `music.youtube.com/watch` link).
+- An **album** or an **artist** becomes one import job (`type: "playlist"`, no playlist is created, `playlist_id` null,
+  `url` = the YouTube Music page) with one item per track. Unavailable tracks are `skipped`, library tracks `reused`, failed
+  ones queued again. An artist import takes the releases the user selected, at most 200 at once; the page preselects all.
+- New tracks take title, first artist, album, year and duration from YouTube Music (`needs_metadata = false`) and their
+  position on the album (`track_number`). The album belongs to the album's artist, also when a track has another first
+  artist. A reused track without an album joins this one; its other metadata stays.
+- **No duplicates in an artist import:** albums are taken first, then EPs, then singles. A song of a single is left out when
+  a selected album or EP has the same title (compared like in §3.6) with at most 2 s difference in length. Albums and EPs
+  stay complete.
+- **Equal titles:** the library has one album per artist and title. A second release with the same title adds only its new
+  songs, numbered after the first one's. A single or EP named like a selected album becomes `Title (Single)` / `Title (EP)`.
+
 ---
 
 ## 4. Library and data model
@@ -245,7 +281,8 @@ iOS has no share target for PWAs. Instead, an Apple Shortcut in the share sheet 
 Database: **SQLite** (WAL mode, foreign keys on) with **FTS5** for search. The exact schema is in **appendix A**.
 
 - Artists are merged at import by their normalized name (`catalog.normalize_name`: NFKD, strip diacritics, casefold,
-  every run of non-alphanumeric characters → one space, trim). Albums are merged by (artist, normalized title).
+  every run of non-alphanumeric characters → one space, trim). Albums are merged by (artist, normalized title). Names of
+  only symbols (`!!!`, `÷`) are compared by the casefolded name itself.
 - Any user can rename an artist; if the new normalized name belongs to another artist, the API answers `artist_exists`
   and the UI offers to merge. Merging moves all tracks and albums to the target artist (albums with the same normalized
   title are merged as well) and deletes the source artist.
@@ -436,7 +473,9 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
 | Area | Content |
 |---|---|
 | **Home** | Recently played (distinct tracks, last 20), recently added (ready tracks of all users, 20), your playlists (library, 10 most recently updated), "Haven't heard in a while" (see below) |
-| **Search** | Instant search (debounced 200 ms) over tracks (FTS5: title, artist, album), artists, albums and playlists the user can see. **Detects pasted YouTube links** and offers to import them directly. |
+| **Search** | Instant search (debounced 200 ms) over tracks (FTS5: title, artist, album), artists, albums and playlists the user can see. **Detects pasted YouTube links** and offers to import them directly. A switch "Library \| YouTube Music" (`?source=ytmusic`) searches YouTube Music instead (debounced 500 ms, §3.9): songs with a download button, albums, artists |
+| **YouTube Music album** (`/ytmusic/albums/:id`) | Cover, artists, year, track list with a download button per song, "Download album"; tracks in the library are marked |
+| **YouTube Music artist** (`/ytmusic/artists/:id`) | All albums, EPs and singles with checkboxes (preselected), "Download selection" |
 | **Library** | Tabs: Playlists · Liked songs · Artists · Albums · All tracks; sortable and filterable (text filter on the loaded list; All tracks: server-side sort, "Added by me" filter, status filter) |
 | **Playlist view** | Cover (2×2 collage of the first 4 distinct covers, or custom image), play, shuffle, follow (for others' shared playlists), reorder tracks by drag & drop, sharing settings, edit name/description/cover |
 | **Artist / album** | Tracks, total duration, play; artist: albums, rename, merge |
@@ -509,6 +548,8 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `media.py` | ffmpeg/ffprobe wrappers (remux/transcode, probe, loudness, cover) |
 | `downloader.py` | `Downloader` protocol, `YtDlpDownloader`, `DownloadError` with error code |
 | `importer.py` | Preview, job creation, preview cache |
+| `ytmusic.py` | YouTube Music catalog client (§3.9): search, albums, artists |
+| `ytmusic_import.py` | Album and artist imports: which tracks, job creation |
 | `spotify.py` | Spotify link parser, web-player client (`SpotifyClient` protocol), CSV parser (§3.6) |
 | `matching.py` | Text normalization, search query and candidate score (§3.6), pure functions |
 | `spotify_import.py` | Spotify imports: creation, output models, candidate search, review actions, confirm |
@@ -519,7 +560,7 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `events.py` | In-process event bus for SSE |
 | `playlists.py` | Playlist permission rules and track ordering |
 | `ytdlp_admin.py`, `scheduler.py`, `backup.py`, `home.py` | yt-dlp update/restart, daily background loops, backups, home rows |
-| `api/*.py` | One router per area (auth, imports, spotify_imports, events, tracks, covers, artists, albums, search, playlists, likes, history, player, devices, bridge, me, tokens, shortcut, invites, users, admin, home) |
+| `api/*.py` | One router per area (auth, imports, spotify_imports, ytmusic, events, tracks, covers, artists, albums, search, playlists, likes, history, player, devices, bridge, me, tokens, shortcut, invites, users, admin, home) |
 
 The bridge is an own package in `bridge/` (`src/betterspotify_bridge/`): `bridge.py` (connection to the server),
 `channel.py` (commands and reports of one output), `audio.py` (HTTP server for the speakers), `discovery.py`,
@@ -539,11 +580,11 @@ The bridge is an own package in `bridge/` (`src/betterspotify_bridge/`): `bridge
 | `events/` | `useServerEvents` (EventSource → query invalidation) |
 | `offline/` | Downloads on the device: files, store, sync, download switch, settings section (§5.1) |
 | `lib/connection.ts`, `lib/platform.ts`, `lib/device.ts` | Is the server reachable (probe `/api/health`); iOS and touch detection; client id, device id and name |
-| `import/`, `tracks/`, `library/`, `playlists/`, `artists/`, `albums/`, `search/`, `home/`, `settings/`, `admin/` | Feature pages and components |
+| `import/`, `tracks/`, `library/`, `playlists/`, `artists/`, `albums/`, `search/`, `ytmusic/`, `home/`, `settings/`, `admin/` | Feature pages and components |
 | `routes.tsx` | Route table |
 
 Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, `albums`, `tracks`), `/playlists/:id`,
-`/artists/:id`, `/albums/:id`, `/import`, `/import/spotify/:id`, `/settings`, `/admin`, `/setup`, `/login`,
+`/artists/:id`, `/albums/:id`, `/ytmusic/albums/:id`, `/ytmusic/artists/:id`, `/import`, `/import/spotify/:id`, `/settings`, `/admin`, `/setup`, `/login`,
 `/register?token=…`, `/share`.
 
 ---
@@ -658,12 +699,12 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 16 | yt-dlp update | In-place pip upgrade, then graceful self-restart via Docker restart policy |
 | 17 | Player state conflicts | Replaced by 37–48: one session on the server with a revision |
 | 18 | Album covers | No own file: an album shows the cover of its first ready track with a cover (by `added_at`) |
-| 19 | Album track order | By `added_at` ascending (YouTube has no track numbers) |
+| 19 | Album track order | By `track_number` (known for tracks from YouTube Music albums, §3.9), then the others by `added_at` ascending |
 | 20 | Invites | Always create role `user`; admin can promote |
 | 21 | Deleting a pending/busy track | `pending` may be deleted (its queued job items become `skipped`); `downloading`/`processing` → 409 `track_busy` |
 | 22 | Metadata of playlist entries | Re-derived from the full info after download (`needs_metadata`) |
 | 23 | Spotify source | Link via the web player's anonymous token + `fetchPlaylist` (no account, public playlists) and CSV upload (private playlists, Liked Songs); not the official Web API (Feb 2026 limits) |
-| 24 | YouTube search | Allowed only for matching Spotify tracks (§3.6); no free search |
+| 24 | YouTube search | Replaced by 49: free search, but only on YouTube Music |
 | 25 | Match review | Search everything first, then review: all candidates with score and breakdown; best one preselected at score ≥ 60; download only after confirm |
 | 26 | Score | Title 45 + artist 25 + duration 20 + channel 10 − 25 per unwanted version word, clamped 0–100; ≥ 80 good, 60–79 check, < 60 poor |
 | 27 | Replace source | Any user may replace the YouTube video of any track (like metadata edits); track id, metadata, likes, playlists stay |
@@ -688,6 +729,11 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 46 | Volume | Belongs to the device, does not move with the music |
 | 47 | Two devices played independently while one was offline | The most recent user action wins, the other one pauses |
 | 48 | Speakers of a bridge | The owner can switch off that other users may add them; default is on |
+| 49 | Main source (2026-12-22) | Only YouTube Music for everything the app searches; regular YouTube only for links pasted by hand |
+| 50 | Artist download | All albums, EPs and singles preselected, single ones can be deselected; songs of singles that are on a selected album or EP are skipped |
+| 51 | Album and artist download | No playlist is created; the tracks appear under artists and albums, in album order |
+| 52 | Place of the YouTube Music search | Switch on the search page; YouTube Music is asked only after switching |
+| 53 | Queue order | Single songs before playlists, albums and artists |
 
 ---
 
@@ -716,7 +762,8 @@ index on `user_id`
 (cascade) not null · `year` int null · unique (`artist_id`, `title_normalized`)
 
 **tracks**: `id` int PK · `youtube_id` text not null unique · `title` text not null · `artist_id` int FK → artists not
-null · `album_id` int FK → albums (set null) null · `year` int null · `duration_s` int null · `status` text not null
+null · `album_id` int FK → albums (set null) null · `track_number` int null (migration 0009; position on the album, cleared when
+the album changes) · `year` int null · `duration_s` int null · `status` text not null
 (`pending`|`downloading`|`processing`|`ready`|`failed`) · `error_code` text null · `error` text null · `file_path` text
 null · `file_size` int null · `codec` text null · `bitrate` int null (kbit/s) · `loudness_lufs` float null · `gain_db`
 float null · `has_cover` bool not null default false · `needs_metadata` bool not null default false · `source_title` text not null · `source_channel` text not null ·
@@ -945,6 +992,24 @@ too). `{track_id}` is the id of a `spotify_import_tracks` row of that import (el
 `existing_track_id` of a candidate is computed when the response is built (the library track with that `youtube_id`, any
 status). Tracks are returned with candidates sorted by score desc.
 
+### YouTube Music (`api/ytmusic.py`)
+
+All endpoints: auth. Unknown album or artist: 404 `ytmusic_not_found`; YouTube Music not readable: 502 `ytmusic_unavailable`.
+
+| Method & path | Body / query | Response |
+|---|---|---|
+| GET `/api/ytmusic/search` | `q` (max 200 characters) | `{songs: [YtMusicTrack], albums: [YtMusicRelease], artists: [{channel_id, name, thumbnail_url}]}`; empty lists for an empty `q` |
+| GET `/api/ytmusic/albums/{browse_id}` | | `YtMusicRelease + {tracks: [YtMusicTrack]}` |
+| POST `/api/ytmusic/albums/{browse_id}/import` | | 201 `JobDetail`; 422 `empty_playlist` if no track is available |
+| GET `/api/ytmusic/artists/{channel_id}` | | `{channel_id, name, releases: [YtMusicRelease], truncated, max_import_releases: 200}` |
+| POST `/api/ytmusic/artists/{channel_id}/import` | `{album_ids: [browse_id]}` (1–200) | 201 `JobDetail`; ids that are not releases of the artist are ignored, 404 `ytmusic_not_found` if none is left; 422 `empty_playlist` |
+
+```
+YtMusicTrack   {youtube_id: str|null (null = not available), title, artists: [str], album, duration_s, thumbnail_url,
+                existing_track_id: int|null}
+YtMusicRelease {browse_id, title, artists: [str], kind: "album"|"ep"|"single", year, thumbnail_url}
+```
+
 ### Events (`api/events.py`)
 
 `GET /api/events` (auth), `text/event-stream`. With the query parameters `client_id` (1–64), `device_id`, `name` (1–50),
@@ -991,8 +1056,8 @@ the track's artist after the edit); `album: null` removes the album.
 | GET `/api/albums/{id}` | auth | | `Album + {tracks: [Track], duration_s}`; 404 `album_not_found` |
 | GET `/api/search` | auth | `q`, `limit` (default 20, per group) | `{youtube: {kind: "video"\|"playlist"\|"needs_choice", video_id, playlist_id}\|null, tracks, artists, albums, playlists}`; if `q` is a YouTube URL only `youtube` is filled |
 
-Artist/album lists contain only entries with at least one track. Track lists inside artist/album are ordered by
-`added_at` ascending. `duration_s` sums `ready` tracks.
+Artist/album lists contain only entries with at least one track. Track lists inside an artist are ordered by
+`added_at` ascending, inside an album by `track_number` (tracks without one last), then `added_at`. `duration_s` sums `ready` tracks.
 
 ### Playlists (`api/playlists.py`)
 
@@ -1141,6 +1206,8 @@ stats = {tracks: {total, ready, failed, pending}, users: int,
 | `spotify_import_not_found` | 404 | |
 | `spotify_playlist_not_found` | 404 | Spotify does not know the playlist or it is private |
 | `spotify_unavailable` | 502 | Spotify could not be read (network, or the web player changed: update `SPOTIFY_PLAYLIST_QUERY_HASH`) |
+| `ytmusic_not_found` | 404 | YouTube Music does not know the album or artist |
+| `ytmusic_unavailable` | 502 | YouTube Music could not be read (network, or its web API changed) |
 | `invalid_csv` | 400 | CSV without a header row with title and artist columns, or not UTF-8 text |
 | `empty_playlist` | 422 | The playlist or CSV has no usable tracks |
 | `not_a_candidate` | 400 | The video is not a candidate of this track |

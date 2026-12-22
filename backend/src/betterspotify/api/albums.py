@@ -58,7 +58,7 @@ def get_album(
         db.scalars(
             select(Track)
             .where(Track.album_id == album.id)
-            .order_by(Track.added_at.asc(), Track.id.asc())
+            .order_by(nulls_last(Track.track_number.asc()), Track.added_at.asc(), Track.id.asc())
             .options(
                 selectinload(Track.artist),
                 selectinload(Track.album),

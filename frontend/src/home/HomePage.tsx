@@ -24,7 +24,7 @@ const messages = defineMessages({
     yourPlaylists: "Your playlists",
     rediscover: "Haven't heard in a while",
     welcomeTitle: "Welcome to BetterSpotify",
-    welcomeBody: "Paste a YouTube link to import your first music.",
+    welcomeBody: "Search on YouTube Music or paste a link to import your first music.",
     importMusic: "Import music",
   },
   de: {
@@ -36,7 +36,7 @@ const messages = defineMessages({
     yourPlaylists: "Deine Playlists",
     rediscover: "Lange nicht gehört",
     welcomeTitle: "Willkommen bei BetterSpotify",
-    welcomeBody: "Füge einen YouTube-Link ein, um deine erste Musik zu importieren.",
+    welcomeBody: "Suche auf YouTube Music oder füge einen Link ein, um deine erste Musik zu importieren.",
     importMusic: "Musik importieren",
   },
 });

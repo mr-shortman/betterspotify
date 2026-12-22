@@ -31,6 +31,7 @@ from betterspotify.spotify import WebPlayerSpotifyClient
 from betterspotify.spotify_matcher import SpotifyMatcher
 from betterspotify.worker import Worker
 from betterspotify.ytdlp_admin import RestartController
+from betterspotify.ytmusic import WebYtMusicClient
 
 
 def _include_routers(app: FastAPI) -> None:
@@ -114,7 +115,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Commands for bridges; here a "user id" is the id of a bridge.
     app.state.bridge_events = EventBus()
     app.state.player = PlayerHub(app.state.sessionmaker, app.state.events, app.state.bridge_events)
-    app.state.downloader = YtDlpDownloader(settings)
+    app.state.ytmusic = WebYtMusicClient()
+    app.state.downloader = YtDlpDownloader(settings, app.state.ytmusic)
     app.state.spotify_client = WebPlayerSpotifyClient(settings)
     app.state.preview_cache = PreviewCache()
     app.state.restart = RestartController()

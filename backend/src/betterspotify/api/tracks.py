@@ -275,6 +275,7 @@ def update_track(
     if track is None:
         raise AppError(404, "track_not_found", "Track not found")
     fields = body.model_fields_set
+    old_album_title = track.album.title_normalized if track.album is not None else None
 
     if "title" in fields and body.title is not None:
         track.title = body.title
@@ -296,6 +297,9 @@ def update_track(
 
     if "year" in fields:
         track.year = body.year
+
+    if track.album is None or track.album.title_normalized != old_album_title:
+        track.track_number = None
 
     catalog.delete_orphans(db)
     catalog.reindex_tracks(db, [track.id])

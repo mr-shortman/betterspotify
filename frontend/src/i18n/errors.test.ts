@@ -57,6 +57,13 @@ describe("errorMessage", () => {
     }
   });
 
+  it("translates the YouTube Music error codes", () => {
+    expect(errorMessage("ytmusic_unavailable", "en")).toBe("YouTube Music could not be reached. Try again later.");
+    expect(errorMessage("ytmusic_not_found", "de")).toBe(
+      "YouTube Music kennt dieses Album oder diesen Künstler nicht.",
+    );
+  });
+
   it("mentions Spotify playlist links in unsupported_url", () => {
     expect(errorMessage("unsupported_url", "en")).toBe(
       "Only YouTube video and playlist links and Spotify playlist links are supported.",

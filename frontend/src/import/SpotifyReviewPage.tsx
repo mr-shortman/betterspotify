@@ -17,7 +17,7 @@ const messages = defineMessages({
   en: {
     sourceLink: "Spotify link",
     sourceCsv: "CSV file",
-    searching: "Searching on YouTube… {searched} of {total}",
+    searching: "Searching on YouTube Music… {searched} of {total}",
     readyForReview: "Ready for review",
     imported: "Imported",
     openPlaylist: "Open playlist",
@@ -34,7 +34,7 @@ const messages = defineMessages({
   de: {
     sourceLink: "Spotify-Link",
     sourceCsv: "CSV-Datei",
-    searching: "Suche auf YouTube… {searched} von {total}",
+    searching: "Suche auf YouTube Music… {searched} von {total}",
     readyForReview: "Bereit zur Prüfung",
     imported: "Importiert",
     openPlaylist: "Playlist öffnen",

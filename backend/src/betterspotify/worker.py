@@ -146,18 +146,21 @@ class Worker:
         return len(items)
 
     def claim_next(self) -> int | None:
-        """Claim the first queued item in one transaction (appendix A): item `downloading`, attempts + 1,
-        progress 0, its track `downloading`, job `running`. The guarded UPDATE keeps two claims from
-        getting the same item; returns the item id, or None when nothing is claimable."""
+        """Claim the next queued item in one transaction (appendix A): item `downloading`, attempts + 1,
+        progress 0, its track `downloading`, job `running`. Items of single-track jobs come before those of
+        albums, artists and playlists, so a large import never blocks a single song. The guarded UPDATE
+        keeps two claims from getting the same item; returns the item id, or None when nothing is
+        claimable."""
         with self._sessionmaker() as db:
             now = utcnow()
             item_id = db.scalar(
                 select(ImportJobItem.id)
+                .join(ImportJob, ImportJob.id == ImportJobItem.job_id)
                 .where(
                     ImportJobItem.status == "queued",
                     or_(ImportJobItem.next_attempt_at.is_(None), ImportJobItem.next_attempt_at <= now),
                 )
-                .order_by(ImportJobItem.id)
+                .order_by(ImportJob.type != "video", ImportJobItem.id)
                 .limit(1)
             )
             if item_id is None:

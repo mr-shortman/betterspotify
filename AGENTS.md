@@ -52,9 +52,9 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 - Frontend: TanStack Query keys start with the resource name (`["tracks", params]`, `["track", id]`, `["jobs", scope]`,
   `["job", id]`, `["playlists", scope]`, `["playlist", id]`, `["artists"]`, `["artist", id]`, `["albums"]`,
   `["album", id]`, `["likes"]`, `["history"]`, `["home"]`, `["search", q]`, `["me"]`, `["admin", …]`,
-  `["spotify-imports"]`, `["spotify-import", id]`, `["tokens"]`, `["devices"]`, `["outputs"]`, `["bridges"]`), so server events
-  can invalidate by prefix. Reuse `src/ui/` components (dialog, menu, button) instead of new ones. No `alert`, `confirm`
-  or `prompt`: use the dialog component. Component tests use `src/test/render.tsx`.
+  `["spotify-imports"]`, `["spotify-import", id]`, `["ytmusic", kind, …]`, `["tokens"]`, `["devices"]`, `["outputs"]`,
+  `["bridges"]`), so server events can invalidate by prefix. Reuse `src/ui/` components (dialog, menu, button) instead of
+  new ones. No `alert`, `confirm` or `prompt`: use the dialog component. Component tests use `src/test/render.tsx`.
 - Player: components call store actions and `playerSync`; only `player/session.ts` talks to `/api/player`. Whatever makes
   sound or counts plays checks `role === "local"` (SPEC §5.2).
 - Match the style of the surrounding file. No comments that only describe the change.

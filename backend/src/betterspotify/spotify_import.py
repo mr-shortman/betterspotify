@@ -299,7 +299,7 @@ def search_candidates(
     row: SpotifyImportTrack,
     query: str | None,
 ) -> None:
-    """Search YouTube for one Spotify import track and update `row` without committing
+    """Search YouTube Music for one Spotify import track and update `row` without committing
     (SPEC §3.6): known matches skip the search, otherwise the candidates are scored and sorted."""
     if query is None:
         known = _known_candidate(db, row)

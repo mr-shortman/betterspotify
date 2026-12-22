@@ -155,7 +155,7 @@ describe("SpotifyReviewPage", () => {
         }),
     });
     renderPage();
-    await screen.findByText("Searching on YouTube… 1 of 3");
+    await screen.findByText("Searching on YouTube Music… 1 of 3");
     expect(screen.getAllByText("Searching…")).toHaveLength(3);
     const button = screen.getByRole("button", {
       name: "Import 0 tracks",
