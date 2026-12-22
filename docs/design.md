@@ -75,6 +75,7 @@ Times and counts use tabular figures. Sentence case everywhere, no capitals for 
 - **Touch targets:** at least 44 × 44 px; in lists with a mouse 36 px are allowed.
 - **Page padding:** 24 px, phones 16 px. Horizontal rows run to the edge of the screen.
 - **Depth:** areas differ by lightness, not by lines. Only what floats (player, tab bar, menus, dialogs) has a shadow.
+  Menus also have a fine edge (`.menu`), because they open above rows of their own color.
 - **Icons:** Lucide, 2 px stroke; play, pause, next and previous are filled.
 
 ## 5. Motion
@@ -96,7 +97,7 @@ With "reduce motion" in the system nothing moves; colors change at once.
    a dot when something needs the user.
 4. **The player never moves.** It keeps its place when panels open.
 5. **Menus and panels** stand next to their button in wide windows and come from the bottom edge on phones, with the cover and
-   title of what they are about.
+   title of what they are about. A right-click opens the menu with its corner at the pointer.
 6. **Deleting asks first** and says what else is affected.
 7. **Changes show at once** and are taken back when the server refuses them.
 
