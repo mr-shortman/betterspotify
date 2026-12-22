@@ -92,7 +92,7 @@ describe("player store", () => {
     expect(usePlayer.getState().positionMs).toBe(0);
   });
 
-  it("inserts play-next and appends to the queue, starting empty ones", () => {
+  it("inserts play-next and queued tracks before the rest of the context, starting empty ones", () => {
     const a = track(1);
     const b = track(2);
     const x = track(3);
@@ -101,7 +101,7 @@ describe("player store", () => {
     usePlayer.getState().playNext([x]);
     expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 2]);
     usePlayer.getState().addToQueue([y]);
-    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 2, 4]);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 4, 2]);
 
     resetPlayer();
     usePlayer.getState().addToQueue([y]);

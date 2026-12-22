@@ -85,6 +85,8 @@ class PlayerQueueOut(BaseModel):
     queue_revision: int
     queue: TrackIds
     original_queue: TrackIds | None
+    # Positions in `queue` of what the user queued; the other tracks come from the context.
+    queued: list[int]
 
 
 class PlayerChanges(BaseModel):
@@ -92,6 +94,8 @@ class PlayerChanges(BaseModel):
 
     queue: TrackIds = Field(default=[], max_length=MAX_QUEUE)
     original_queue: TrackIds | None = Field(default=None, max_length=MAX_QUEUE)
+    # Belongs to `queue` and is only read together with it.
+    queued: list[int] = Field(default=[], max_length=MAX_QUEUE)
     index: int = Field(default=-1, ge=-1)
     context: PlayerContext = PlayerContext()
     shuffle: bool = False
@@ -127,6 +131,7 @@ class ProgressIn(BaseModel):
 class ClaimState(BaseModel):
     queue: TrackIds = Field(max_length=MAX_QUEUE)
     original_queue: TrackIds | None = Field(max_length=MAX_QUEUE)
+    queued: list[int] = Field(default=[], max_length=MAX_QUEUE)
     index: int = Field(ge=-1)
     context: PlayerContext
     shuffle: bool
@@ -181,7 +186,12 @@ class RepeatIn(BaseModel):
 
 
 class SimpleIn(BaseModel):
-    type: Literal["play", "pause", "next", "previous", "clear"]
+    type: Literal["play", "pause", "next", "previous"]
+
+
+class ClearIn(BaseModel):
+    type: Literal["clear"]
+    part: Literal["all", "queued", "context"] = "all"
 
 
 class SeekIn(BaseModel):
@@ -200,7 +210,16 @@ class CommandIn(BaseModel):
     # Chosen by the app; a request that is sent again keeps it.
     command_id: str = Field(min_length=1, max_length=64)
     command: Annotated[
-        PlayContextIn | AddTracksIn | EntryIn | MoveIn | ShuffleIn | RepeatIn | SimpleIn | SeekIn | EndedIn,
+        PlayContextIn
+        | AddTracksIn
+        | EntryIn
+        | MoveIn
+        | ShuffleIn
+        | RepeatIn
+        | SimpleIn
+        | ClearIn
+        | SeekIn
+        | EndedIn,
         Field(discriminator="type"),
     ]
 

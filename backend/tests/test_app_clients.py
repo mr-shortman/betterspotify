@@ -118,6 +118,7 @@ def test_shared_queue_cases(client: TestClient, player: Player, a: Browser, case
         response = a.patch(
             queue=[ids[n] for n in state["queue"]],
             original_queue=[ids[n] for n in original] if original is not None else None,
+            queued=state.get("queued", []),
             index=state["index"],
             shuffle=state["shuffle"],
             repeat=state["repeat"],
@@ -148,6 +149,7 @@ def test_shared_queue_cases(client: TestClient, player: Player, a: Browser, case
     result = session | {
         "queue": [numbers[i] for i in queue["queue"]],
         "original_queue": [numbers[i] for i in queue["original_queue"]] if queue["original_queue"] else None,
+        "queued": queue["queued"],
     }
     assert {name: result[name] for name in case["expected"]} == case["expected"]
 

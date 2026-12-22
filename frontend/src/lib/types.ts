@@ -320,6 +320,8 @@ export interface PlayerContext {
 export interface PlayerState {
   queue: number[];
   original_queue: number[] | null;
+  /** Missing in copies of older versions. */
+  queued?: number[];
   index: number;
   position_ms: number;
   context: PlayerContext;
@@ -382,11 +384,15 @@ export interface PlayerQueue {
   queue_revision: number;
   queue: number[];
   original_queue: number[] | null;
+  /** Positions in `queue` of what the user queued; the other tracks come from the context. */
+  queued: number[];
 }
 
 export interface PlayerChanges {
   queue?: number[];
   original_queue?: number[] | null;
+  /** Only together with `queue`. */
+  queued?: number[];
   index?: number;
   context?: PlayerContext;
   shuffle?: boolean;

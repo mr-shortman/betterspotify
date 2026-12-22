@@ -83,6 +83,10 @@ One session per user, one device that makes the sound, all others control it, li
   and nobody else did.
 - **The queue logic exists three times** (web app, server, Android), because the web app has to work offline and the Android app without its
   page. The shared cases keep them equal.
+- **What the user queues and the context (playlist, album, …) are two parts of one list.** `queued` marks the tracks of the user. They
+  play right after the current track, before the context goes on, and stay when another context starts. Shuffle leaves them alone, and
+  repeat does not play them again. It is one list in playing order so that apps that only know "next" (Android, speakers) play it
+  correctly. An app that goes round by itself only sends the index; the server then drops what was queued with an extra revision.
 - **A play is counted once**, by the side that makes the sound; for speakers by the server.
 
 ### Live data

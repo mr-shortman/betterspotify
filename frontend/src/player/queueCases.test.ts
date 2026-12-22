@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useConnection } from "../lib/connection";
 import type { RepeatMode, Track } from "../lib/types";
 import { fakeTrack } from "../test/fakePlayerServer";
+import { queuedPositions, withQueued } from "./queue";
 import { resetPlayer, usePlayer } from "./store";
 
 interface Case {
@@ -12,6 +13,7 @@ interface Case {
   state: {
     queue: number[];
     original_queue: number[] | null;
+    queued?: number[];
     index: number;
     shuffle: boolean;
     repeat: RepeatMode;
@@ -20,7 +22,7 @@ interface Case {
   };
   unready?: number[];
   random?: number[];
-  command: { type: string; track_ids?: number[]; index?: number; from?: number; to?: number; mode?: RepeatMode; position_ms?: number };
+  command: { type: string; track_ids?: number[]; index?: number; from?: number; to?: number; mode?: RepeatMode; position_ms?: number; part?: "queued" | "context" };
   expected: Record<string, unknown>;
 }
 
@@ -50,7 +52,7 @@ function run({ command }: Case, tracks: (ids: number[]) => Track[]): void {
     case "jump":
       return player.playFromQueue(command.index ?? -1);
     case "clear":
-      return player.clearUpcoming();
+      return player.clearUpcoming(command.part);
     case "seek":
       return player.seek(command.position_ms ?? 0);
     case "play":
@@ -79,7 +81,7 @@ describe("shared queue cases", () => {
       ids.map((id) => fakeTrack(id, { status: item.unready?.includes(id) ? "pending" : "ready" }));
     const { state } = item;
     usePlayer.setState({
-      queue: tracks(state.queue),
+      queue: tracks(state.queue).map((track, position) => withQueued(track, state.queued?.includes(position) ?? false)),
       originalQueue: state.original_queue && tracks(state.original_queue),
       index: state.index,
       shuffle: state.shuffle,
@@ -94,6 +96,7 @@ describe("shared queue cases", () => {
     const result: Record<string, unknown> = {
       queue: after.queue.map((track) => track.id),
       original_queue: after.originalQueue?.map((track) => track.id) ?? null,
+      queued: queuedPositions(after.queue),
       index: after.index,
       shuffle: after.shuffle,
       repeat: after.repeat,

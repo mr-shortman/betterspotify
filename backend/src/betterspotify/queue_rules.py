@@ -1,6 +1,10 @@
 """What the queue commands of native apps do: the rules of `frontend/src/player/store.ts` on track
 ids. Both sides run the cases of `shared/queue-cases.json`; change them together.
 
+The queue is one list in the order it plays. `queued` names the positions of the tracks the user put
+there; the others come from the context (playlist, album, …). What is queued and has not played yet
+always stands right after the current track. `original_queue` only holds tracks of the context.
+
 Every function gets the current state and returns the fields that change, or an empty dict.
 """
 
@@ -8,7 +12,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 MAX_QUEUE = 1000
@@ -16,6 +20,10 @@ KEEP_BEFORE = 100
 RESTART_AFTER_MS = 3000
 
 Changes = dict[str, Any]
+
+
+# A track id and whether the user queued it.
+Entry = tuple[int, bool]
 
 
 @dataclass(frozen=True)
@@ -26,144 +34,202 @@ class QueueState:
     shuffle: bool
     repeat: str
     position_ms: int
+    queued: list[int] = field(default_factory=list)
 
     @property
-    def current(self) -> int | None:
-        return self.queue[self.index] if 0 <= self.index < len(self.queue) else None
+    def entries(self) -> list[Entry]:
+        queued = set(self.queued)
+        return [(track_id, position in queued) for position, track_id in enumerate(self.queue)]
+
+    @property
+    def queued_end(self) -> int:
+        """The position after the queued tracks that come next."""
+        queued = set(self.queued)
+        end = self.index + 1
+        while end < len(self.queue) and end in queued:
+            end += 1
+        return end
+
+
+def _changes(entries: list[Entry], index: int) -> Changes:
+    return {
+        "queue": [track_id for track_id, _ in entries],
+        "queued": [position for position, (_, queued) in enumerate(entries) if queued],
+        "index": index,
+    }
 
 
 def _find(queue: list[int], track_id: int | None) -> int:
     return queue.index(track_id) if track_id is not None and track_id in queue else -1
 
 
-def _limit(queue: list[int], index: int) -> tuple[list[int], int]:
+def _limit[T](queue: list[T], index: int) -> tuple[list[T], int]:
     if len(queue) <= MAX_QUEUE:
         return queue, index
     start = max(0, index - KEEP_BEFORE)
     return queue[start : start + MAX_QUEUE], index - start
 
 
-def _insert_after(queue: list[int], index: int, track_ids: list[int]) -> list[int]:
-    at = max(0, index + 1)
-    return [*queue[:at], *track_ids, *queue[at:]]
+def _context(entries: list[Entry]) -> list[int]:
+    return [track_id for track_id, queued in entries if not queued]
 
 
-def _start(track_ids: list[int], index: int) -> Changes:
-    queue, index = _limit(track_ids, index)
-    return {
-        "queue": queue,
+def _context_position(state: QueueState, original: list[int]) -> int:
+    """Where the context stands in its original order; -1 when nothing of it has played."""
+    played = _context(state.entries[: state.index + 1])
+    if not played:
+        return -1
+    at = _find(original, played[-1])
+    return at if at >= 0 else min(state.index, len(original) - 1)
+
+
+def _start(entries: list[Entry], index: int) -> Changes:
+    entries, index = _limit(entries, index)
+    return _changes(entries, index) | {
         "original_queue": None,
-        "index": index,
         "shuffle": False,
-        "is_playing": bool(queue),
+        "is_playing": bool(entries),
         "position_ms": 0,
     }
 
 
-def play_context(track_ids: list[int], index: int, ready: set[int]) -> Changes:
+def play_context(state: QueueState, track_ids: list[int], index: int, ready: set[int]) -> Changes:
+    """What the user queued stays and plays after the first track of the new context."""
     clicked = track_ids[index] if 0 <= index < len(track_ids) else None
     playable = [track_id for track_id in track_ids if track_id in ready]
     start = _find(playable, clicked)
     if start < 0:
         start = min(max(index, 0), len(playable) - 1)
-    return _start(playable, start)
+    queued = state.entries[state.index + 1 : state.queued_end]
+    context: list[Entry] = [(track_id, False) for track_id in playable]
+    entries = [*context[: start + 1], *queued, *context[start + 1 :]]
+    return _start(entries, 0 if start < 0 and queued else start)
+
+
+def _enqueue(state: QueueState, at: int, track_ids: list[int]) -> Changes:
+    if not track_ids:
+        return {}
+    added: list[Entry] = [(track_id, True) for track_id in track_ids]
+    if not state.queue:
+        return _start(added, 0)
+    entries = state.entries
+    return _changes(*_limit([*entries[:at], *added, *entries[at:]], state.index))
 
 
 def play_next(state: QueueState, track_ids: list[int]) -> Changes:
-    if not track_ids:
-        return {}
-    if not state.queue:
-        return _start(track_ids, 0)
-    queue, index = _limit(_insert_after(state.queue, state.index, track_ids), state.index)
-    changes: Changes = {"queue": queue, "index": index}
-    if state.shuffle and state.original_queue is not None:
-        at = max(0, _find(state.original_queue, state.current)) if state.current is not None else state.index
-        changes["original_queue"] = _limit(_insert_after(state.original_queue, at, track_ids), at)[0]
-    return changes
+    return _enqueue(state, state.index + 1, track_ids)
 
 
 def add_to_queue(state: QueueState, track_ids: list[int]) -> Changes:
-    if not track_ids:
-        return {}
-    if not state.queue:
-        return _start(track_ids, 0)
-    queue, index = _limit([*state.queue, *track_ids], state.index)
-    changes: Changes = {"queue": queue, "index": index}
-    if state.shuffle and state.original_queue is not None:
-        at = _find(state.original_queue, state.current)
-        changes["original_queue"] = _limit([*state.original_queue, *track_ids], at)[0]
-    return changes
+    """After what is already queued, before the context goes on."""
+    return _enqueue(state, state.queued_end, track_ids)
 
 
 def set_shuffle(state: QueueState, on: bool, rand: Callable[[], float] = random.random) -> Changes:
+    """Only the context is shuffled, what is queued keeps its order and place."""
     if on == state.shuffle:
         return {}
+    entries, end = state.entries, state.queued_end
     if on:
-        return {
-            "queue": _shuffle_rest(state.queue, state.index, rand),
-            "original_queue": state.queue,
-            "index": state.index,
+        rest: list[Entry] = [(track_id, False) for track_id in _context(entries[end:])]
+        return _changes([*entries[:end], *_shuffled(rest, rand)], state.index) | {
+            "original_queue": _context(entries),
             "shuffle": True,
         }
-    original = state.original_queue if state.original_queue is not None else state.queue
-    index = _find(original, state.current)
-    if index < 0:
-        index = min(max(state.index, -1), len(original) - 1)
-    return {"queue": original, "original_queue": None, "index": index, "shuffle": False}
+    original = state.original_queue if state.original_queue is not None else _context(entries)
+    at = _context_position(state, original)
+    context: list[Entry] = [(track_id, False) for track_id in original]
+    # A queued track that plays now is not part of the original order.
+    first = state.index if 0 <= state.index < len(entries) and entries[state.index][1] else state.index + 1
+    index = at + state.index + 1 - first
+    restored, index = _limit([*context[: at + 1], *entries[first:end], *context[at + 1 :]], index)
+    return _changes(restored, index) | {"original_queue": None, "shuffle": False}
 
 
-def _shuffle_rest(queue: list[int], index: int, rand: Callable[[], float]) -> list[int]:
-    """Fisher-Yates over everything after `index`."""
-    split = min(max(index, -1), len(queue) - 1)
-    rest = queue[split + 1 :]
-    for i in range(len(rest) - 1, 0, -1):
+def _shuffled(entries: list[Entry], rand: Callable[[], float]) -> list[Entry]:
+    """Fisher-Yates."""
+    entries = list(entries)
+    for i in range(len(entries) - 1, 0, -1):
         j = int(rand() * (i + 1))
-        rest[i], rest[j] = rest[j], rest[i]
-    return [*queue[: split + 1], *rest]
+        entries[i], entries[j] = entries[j], entries[i]
+    return entries
 
 
 def move(state: QueueState, source: int, target: int) -> Changes:
-    """Only entries after the current one can be moved."""
+    """Only entries after the current one can be moved. An entry becomes queued or part of the context
+    like the one whose place it takes."""
     first = state.index + 1 if state.index >= 0 else 0
     last = len(state.queue)
     if source == target or not first <= source < last or not first <= target < last:
         return {}
-    queue = list(state.queue)
-    queue.insert(target, queue.pop(source))
-    return {"queue": queue, "index": state.index}
+    entries = state.entries
+    queued = entries[target][1]
+    track_id, was_queued = entries.pop(source)
+    entries.insert(target, (track_id, queued))
+    changes = _changes(entries, state.index)
+    if state.original_queue is not None and queued != was_queued:
+        original = list(state.original_queue)
+        if not queued:
+            original.insert(_context_position(state, original) + 1, track_id)
+        elif track_id in original:
+            original.remove(track_id)
+        changes["original_queue"] = original[:MAX_QUEUE]
+    return changes
 
 
 def remove(state: QueueState, index: int) -> Changes:
     if not 0 <= index < len(state.queue) or index == state.index:
         return {}
-    changes: Changes = {
-        "queue": [*state.queue[:index], *state.queue[index + 1 :]],
-        "index": state.index - 1 if index < state.index else state.index,
-    }
-    if state.original_queue is not None:
+    entries = state.entries
+    track_id, queued = entries.pop(index)
+    changes = _changes(entries, state.index - 1 if index < state.index else state.index)
+    if state.original_queue is not None and not queued:
         original = list(state.original_queue)
-        if state.queue[index] in original:
-            original.remove(state.queue[index])
+        if track_id in original:
+            original.remove(track_id)
         changes["original_queue"] = original
     return changes
 
 
-def clear_upcoming(state: QueueState) -> Changes:
-    """Drops everything after the current entry."""
-    queue = state.queue[: state.index + 1]
-    if len(queue) == len(state.queue):
+def clear_upcoming(state: QueueState, part: str = "all") -> Changes:
+    """Drops what comes after the current entry: only what is `queued`, only the `context` or `all`."""
+    entries, now, end = state.entries, state.index + 1, state.queued_end
+    kept = entries[:end] if part == "context" else entries[:now]
+    if part == "queued":
+        kept = [*kept, *entries[end:]]
+    if len(kept) == len(entries):
         return {}
-    changes: Changes = {"queue": queue, "index": state.index}
-    if state.original_queue is not None:
-        changes["original_queue"] = [track_id for track_id in state.original_queue if track_id in queue]
+    changes = _changes(kept, state.index)
+    if state.original_queue is not None and part != "queued":
+        context = set(_context(kept))
+        changes["original_queue"] = [track_id for track_id in state.original_queue if track_id in context]
     return changes
 
 
 def jump(state: QueueState, index: int) -> Changes:
-    """Plays an entry that is already in the queue."""
+    """Plays an entry that is already in the queue. When it belongs to the context, what is queued still
+    comes next."""
     if not 0 <= index < len(state.queue):
         return {}
-    return {"index": index, "is_playing": True, "position_ms": 0}
+    changes: Changes = {"index": index, "is_playing": True, "position_ms": 0}
+    if state.index <= index < state.queued_end:
+        return changes
+    entries = state.entries
+    before = [entry for entry in entries[:index] if not entry[1]]
+    after = [entry for entry in entries[index + 1 :] if not entry[1]]
+    moved = [*before, entries[index], *entries[state.index + 1 : state.queued_end], *after]
+    return changes if moved == entries else changes | _changes(moved, len(before))
+
+
+def begin_again(state: QueueState, index: int) -> Changes:
+    """The queue goes round and `index` is the next entry. What was queued has played and is dropped,
+    unless there is nothing else."""
+    entries = state.entries
+    dropped = [position for position in state.queued if position != index]
+    if index >= state.index or not dropped or len(state.queued) == len(entries):
+        return {"index": index}
+    kept = [entry for position, entry in enumerate(entries) if position not in dropped]
+    return _changes(kept, index - sum(position < index for position in dropped))
 
 
 def _next_index(state: QueueState) -> int | None:
@@ -178,7 +244,7 @@ def next_track(state: QueueState, ready: set[int]) -> Changes:
         index = next((i for i, track_id in enumerate(state.queue) if track_id in ready), None)
     if index is None:
         return {"is_playing": False, "position_ms": 0}
-    return {"index": index, "position_ms": 0}
+    return begin_again(state, index) | {"position_ms": 0}
 
 
 def previous_track(state: QueueState) -> Changes:
@@ -193,4 +259,4 @@ def ended(state: QueueState) -> Changes:
     index = _next_index(state)
     if index is None:
         return {"is_playing": False, "position_ms": 0}
-    return {"index": index, "position_ms": 0}
+    return begin_again(state, index) | {"position_ms": 0}

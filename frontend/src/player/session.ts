@@ -16,6 +16,7 @@ import type {
   Target,
   Track,
 } from "../lib/types";
+import { queuedPositions, withQueued, type QueueTrack } from "./queue";
 import { readLocal, restorePlayerState, updateLocalMeta } from "./persistence";
 import {
   currentTrack,
@@ -46,6 +47,7 @@ interface Base {
   queueRevision: number | null;
   queue?: number[];
   originalQueue?: number[] | null;
+  queued?: number[];
   index?: number;
   context?: PlayerStoreState["context"];
   shuffle?: boolean;
@@ -79,6 +81,7 @@ function baseOf(state: PlayerStoreState, session: PlayerSession): Base {
     queueRevision: session.queue_revision,
     queue: ids(state.queue),
     originalQueue: state.originalQueue ? ids(state.originalQueue) : null,
+    queued: queuedPositions(state.queue),
     index: state.index,
     context: state.context,
     shuffle: state.shuffle,
@@ -91,8 +94,10 @@ function changesSince(base: Base, state: PlayerStoreState, positionMs: number | 
   const changes: PlayerChanges = {};
   const queue = ids(state.queue);
   const originalQueue = state.originalQueue ? ids(state.originalQueue) : null;
-  if (!sameIds(base.queue, queue)) {
+  const queued = queuedPositions(state.queue);
+  if (!sameIds(base.queue, queue) || !sameIds(base.queued, queued)) {
     changes.queue = queue;
+    changes.queued = queued;
     changes.index = state.index;
   }
   if (!sameIds(base.originalQueue, originalQueue)) changes.original_queue = originalQueue;
@@ -256,13 +261,14 @@ export class PlayerSync {
    */
   suspend(): Handover {
     this.suspended = true;
-    const { originalQueue, context, shuffle } = usePlayer.getState();
+    const { queue, originalQueue, context, shuffle } = usePlayer.getState();
     const clean = this.phase === "synced" && this.pending.length === 0 && !this.pumping && !this.transferring;
     return {
       revision: this.base?.revision ?? -1,
       positionRevision: this.base?.positionRevision ?? -1,
       queueRevision: this.base?.queueRevision ?? null,
       originalQueue: originalQueue ? ids(originalQueue) : null,
+      queued: queuedPositions(queue),
       context,
       shuffle,
       clean,
@@ -776,6 +782,7 @@ export class PlayerSync {
       state: {
         queue: ids(state.queue),
         original_queue: state.originalQueue ? ids(state.originalQueue) : null,
+        queued: queuedPositions(state.queue),
         index: state.index,
         context: state.context,
         shuffle: state.shuffle,
@@ -799,7 +806,7 @@ export class PlayerSync {
       // Be silent at once, the queue may take a moment to load.
       usePlayer.setState({ role, target: session.active });
     }
-    let queues: { queue: Track[]; originalQueue: Track[] | null } | null = null;
+    let queues: { queue: QueueTrack[]; originalQueue: Track[] | null } | null = null;
     if (session.queue_revision !== this.base?.queueRevision) {
       queues = await this.loadQueue(session);
       if (this.userId === null) return false;
@@ -865,7 +872,7 @@ export class PlayerSync {
 
   private async loadQueue(
     session: PlayerSession,
-  ): Promise<{ queue: Track[]; originalQueue: Track[] | null } | null> {
+  ): Promise<{ queue: QueueTrack[]; originalQueue: Track[] | null } | null> {
     const answer = await api.get<PlayerQueue>("/api/player/queue");
     if (answer.queue_revision !== session.queue_revision) return null;
     const state = usePlayer.getState();
@@ -880,8 +887,9 @@ export class PlayerSync {
       for (const track of page.items) known.set(track.id, track);
     }
     const find = (id: number): Track => known.get(id) ?? placeholder(id);
+    const queued = new Set(answer.queued);
     return {
-      queue: answer.queue.map(find),
+      queue: answer.queue.map((id, position) => withQueued(find(id), queued.has(position))),
       originalQueue: answer.original_queue ? answer.original_queue.map(find) : null,
     };
   }

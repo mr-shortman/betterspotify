@@ -112,6 +112,42 @@ describe("QueuePanel", () => {
     expect(within(panel).getByText("Song 1")).toBeTruthy();
   });
 
+  it("shows what the user queued before the rest of the playlist", () => {
+    usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
+    usePlayer.getState().addToQueue([track(8), track(9)]);
+    renderPlayer();
+    const panel = openQueue();
+    const parts = () =>
+      within(panel)
+        .getAllByRole("list")
+        .map((list) => within(list).getAllByRole("listitem").map((row) => row.textContent?.match(/Song \d/)?.[0]));
+    expect(within(panel).getByText("Next in queue")).toBeTruthy();
+    expect(within(panel).getByText("Next from Library")).toBeTruthy();
+    expect(parts()).toEqual([["Song 8", "Song 9"], ["Song 2", "Song 3"]]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Play Song 3" }));
+    expect(currentTrack(usePlayer.getState())?.id).toBe(3);
+    expect(parts()).toEqual([["Song 8", "Song 9"]]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear queue" }));
+    expect(within(panel).queryByText("Next in queue")).toBeNull();
+    expect(within(panel).getByText("Nothing is queued next.")).toBeTruthy();
+  });
+
+  it("names the album the queue came from while a queued track of another one plays", () => {
+    const album = (id: number, title: string) => ({ album: { id, title } }) as Partial<Track>;
+    usePlayer.getState().playContext([track(1, album(1, "First")), track(2, album(1, "First"))], 0, {
+      type: "album",
+      id: 1,
+    });
+    usePlayer.getState().addToQueue([track(8, album(2, "Second"))]);
+    usePlayer.getState().next();
+    renderPlayer();
+    openQueue();
+    expect(currentTrack(usePlayer.getState())?.id).toBe(8);
+    expect(screen.getByText("Next from First")).toBeTruthy();
+  });
+
   it("removes an upcoming track with its remove button", () => {
     usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
     renderPlayer();

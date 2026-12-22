@@ -337,6 +337,16 @@ def test_repeat_modes(
     assert bridge.commands()[-1]["track"]["id"] == tracks[expected]
 
 
+def test_a_speaker_plays_what_is_queued_only_once(client: TestClient, bridge: FakeBridge, a: Browser) -> None:
+    first, queued, last = make_tracks(client, 3)
+    play_id = start(bridge, a, [first, queued, last], index=2, queued=[1], repeat="all")
+    bridge.report(play_id, "ended")
+    assert (a.session()["index"], a.session()["track_id"]) == (0, first)
+    answer = a.http.get("/api/player/queue").json()
+    assert (answer["queue"], answer["queued"]) == ([first, last], [])
+    assert answer["queue_revision"] == a.session()["queue_revision"]
+
+
 def test_an_old_ended_does_not_skip(client: TestClient, bridge: FakeBridge, a: Browser) -> None:
     tracks = make_tracks(client, 3)
     play_id = start(bridge, a, tracks)

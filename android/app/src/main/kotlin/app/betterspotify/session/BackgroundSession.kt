@@ -29,6 +29,8 @@ data class Handover(
     val positionRevision: Long = -1,
     val queueRevision: Long? = null,
     val originalQueue: List<Long>? = null,
+    /** Positions of what the user queued. The server drops them when the queue goes round. */
+    val queued: List<Int> = emptyList(),
     val context: Context = Context(),
     val shuffle: Boolean = false,
     /** The server has everything the page did. */
@@ -369,6 +371,7 @@ class BackgroundSession(
                     put("state", buildJsonObject {
                         put("queue", ids(music.entries.map(Entry::id)))
                         put("original_queue", handover.originalQueue?.let(::ids) ?: JsonNull)
+                        put("queued", JsonArray(handover.queued.map(::JsonPrimitive)))
                         put("index", state.index)
                         put("context", AppJson.encodeToJsonElement(handover.context))
                         put("shuffle", handover.shuffle && handover.originalQueue != null)
@@ -441,7 +444,7 @@ class BackgroundSession(
         for (missing in answer.queue.filterNot(entries::containsKey).distinct().chunked(MAX_IDS)) {
             for (entry in api.tracks(missing)) entries[entry.id] = entry
         }
-        handover = handover.copy(originalQueue = answer.originalQueue)
+        handover = handover.copy(originalQueue = answer.originalQueue, queued = answer.queued)
         if (answer.queueRevision != session.queueRevision) throw IOException("The queue changed while it was loading")
         // A track the server no longer knows keeps its place, so that the index still fits.
         return answer.queue.map { entries[it] ?: Entry(it, "", "–", "–", ready = false) }

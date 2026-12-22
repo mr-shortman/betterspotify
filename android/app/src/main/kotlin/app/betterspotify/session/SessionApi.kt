@@ -43,6 +43,8 @@ data class Queue(
     @SerialName("queue_revision") val queueRevision: Long,
     val queue: List<Long>,
     @SerialName("original_queue") val originalQueue: List<Long>? = null,
+    /** Positions of what the user queued. */
+    val queued: List<Int> = emptyList(),
 )
 
 @Serializable

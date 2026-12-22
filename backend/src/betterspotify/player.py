@@ -132,6 +132,8 @@ class PlayerSession:
     position_revision: int = 0
     queue: list[int] = field(default_factory=list)
     original_queue: list[int] | None = None
+    # Positions of the tracks the user queued, see `queue_rules`.
+    queued: list[int] = field(default_factory=list)
     index: int = -1
     context: dict[str, Any] = field(default_factory=lambda: {"type": None, "id": None})
     shuffle: bool = False
@@ -297,6 +299,7 @@ class PlayerHub:
         session.queue = list(state.get("queue") or [])
         original = state.get("original_queue")
         session.original_queue = list(original) if original is not None else None
+        session.queued = list(state.get("queued") or [])
         session.index = min(state.get("index", -1), len(session.queue) - 1)
         session.context = state.get("context") or session.context
         session.shuffle = bool(state.get("shuffle", False))
@@ -316,6 +319,9 @@ class PlayerHub:
 
     def _remove_tracks(self, session: PlayerSession, gone: set[int], now: float) -> None:
         queue, index, outcome = without_tracks(session.queue, session.index, session.repeat, gone)
+        queued = set(session.queued)
+        remaining = [position for position, track_id in enumerate(session.queue) if track_id not in gone]
+        session.queued = [new for new, old in enumerate(remaining) if old in queued]
         session.queue = queue
         session.index = index
         if session.original_queue is not None:
@@ -345,6 +351,7 @@ class PlayerHub:
         state: dict[str, Any] = {
             "queue": session.queue,
             "original_queue": session.original_queue,
+            "queued": session.queued,
             "index": session.index,
             "position_ms": session.position(self.clock()),
             "context": session.context,
@@ -660,6 +667,7 @@ class PlayerHub:
                 "queue_revision": session.queue_revision,
                 "queue": session.queue,
                 "original_queue": session.original_queue,
+                "queued": session.queued,
             }
 
     def patch(
@@ -684,13 +692,29 @@ class PlayerHub:
             ):
                 raise AppError(422, "validation_error", "index must point into the queue")
 
+            old_index, last = session.index, len(session.queue) - 1
+            went_round = index < old_index and (automatic or (old_index == last and index < old_index - 1))
+            if "queue" not in changes and went_round:
+                return self._change(
+                    db, session, client_id, changes, automatic, self._begin_again(session, index)
+                )
             return self._change(db, session, client_id, changes, automatic)
 
     def _change(
-        self, db: Session, session: PlayerSession, client_id: str, changes: dict[str, Any], automatic: bool
+        self,
+        db: Session,
+        session: PlayerSession,
+        client_id: str,
+        changes: dict[str, Any],
+        automatic: bool,
+        correction: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """`correction` is a queue the caller does not know; the second revision makes it load that."""
         now = self.clock()
         self._apply_changes(db, session, changes, now)
+        if correction:
+            session.revision += 1
+            self._correct_queue(session, correction)
         if not automatic:
             session.last_action_at = now
         if session.is_playing and session.active is None:
@@ -698,6 +722,29 @@ class PlayerHub:
             self._activate(session, Target("client", client_id), now)
         self.outputs.apply(db, session)
         return self.commit(db, session, skip_client=client_id)
+
+    def _begin_again(self, session: PlayerSession, index: int) -> dict[str, Any]:
+        """An app that goes round by itself only sends the index: the queue it does not know yet."""
+        changes = queue_rules.begin_again(self._queue_state(session), index)
+        return changes if "queue" in changes else {}
+
+    def _correct_queue(self, session: PlayerSession, changes: dict[str, Any]) -> None:
+        """Another queue around the same current entry."""
+        session.queue = changes["queue"]
+        session.queued = changes["queued"]
+        session.index = changes["index"]
+        session.queue_revision = session.revision
+
+    def _queue_state(self, session: PlayerSession) -> QueueState:
+        return QueueState(
+            queue=session.queue,
+            original_queue=session.original_queue,
+            index=session.index,
+            shuffle=session.shuffle,
+            repeat=session.repeat,
+            position_ms=session.position(self.clock()),
+            queued=session.queued,
+        )
 
     def command(
         self, user_id: int, client_id: str, command_id: str, name: str, values: dict[str, Any]
@@ -724,18 +771,11 @@ class PlayerHub:
     def _command_changes(
         self, db: Session, session: PlayerSession, name: str, values: dict[str, Any]
     ) -> dict[str, Any]:
-        state = QueueState(
-            queue=session.queue,
-            original_queue=session.original_queue,
-            index=session.index,
-            shuffle=session.shuffle,
-            repeat=session.repeat,
-            position_ms=session.position(self.clock()),
-        )
+        state = self._queue_state(session)
         match name:
             case "play_context":
                 ready = self._ready(db, values["track_ids"])
-                changes = queue_rules.play_context(values["track_ids"], values["index"], ready)
+                changes = queue_rules.play_context(state, values["track_ids"], values["index"], ready)
                 return changes | {"context": values["context"]}
             case "play_next" | "add_to_queue":
                 ready = self._ready(db, values["track_ids"])
@@ -753,7 +793,7 @@ class PlayerHub:
             case "jump":
                 return queue_rules.jump(state, values["index"])
             case "clear":
-                return queue_rules.clear_upcoming(state)
+                return queue_rules.clear_upcoming(state, values["part"])
             case "next":
                 return queue_rules.next_track(state, self._ready(db, session.queue)) if session.queue else {}
             case "previous":
@@ -782,6 +822,9 @@ class PlayerHub:
                 setattr(session, name, changes[name])
         if "queue" in changes:
             session.queue = list(changes["queue"])
+            # An app that does not know `queued` sends a queue without it.
+            queued = set(changes.get("queued") or [])
+            session.queued = [position for position in range(len(session.queue)) if position in queued]
         if "original_queue" in changes:
             session.original_queue = changes["original_queue"]
         if "queue" in changes or "original_queue" in changes:
@@ -1079,7 +1122,10 @@ class PlayerHub:
             session.set_playing(False, now)
             session.set_position(0, now)
             return
+        correction = self._begin_again(session, index) if index < session.index else {}
         session.index = index
+        if correction:
+            self._correct_queue(session, correction)
         self.enter(db, session, now)
 
     def _next_index(self, db: Session, session: PlayerSession, repeat_one: bool) -> int | None:
