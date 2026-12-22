@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
 import type { Upload } from "../lib/types";
 import { mockFetch, renderWithProviders } from "../test/render";
+import { useToast } from "../ui/Toast";
 import { droppedFiles, isAudioFile } from "./audioFiles";
 import { ImportPage } from "./ImportPage";
 import { UploadPage } from "./UploadPage";
@@ -199,6 +200,10 @@ describe("UploadPage", () => {
     // One song still needs its decision.
     await waitFor(() => expect(screen.queryByText("Song 1")).toBeNull());
     expect(screen.getByText("Third")).toBeTruthy();
+    expect(useToast.getState().messages.at(-1)?.message).toBe(
+      "Import started. Songs that wait for your decision: 1",
+    );
+    expect(screen.getByText("Choose “Overwrite” or “Skip” for these songs first.")).toBeTruthy();
     expect(screen.getByTestId("location").textContent).toBe("/import/files");
   });
 

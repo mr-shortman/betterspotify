@@ -310,8 +310,9 @@ Choose or drop files
 - **Same song:** title (compared like in §3.6) and artist (the whole name or the first of several) are equal and the length
   differs by at most 5 s. Such a file is never imported without a decision; until then it keeps waiting. The same holds for the
   second of two waiting files with the same new song, and for a file whose track is being loaded right now.
+- **Failed downloads** have no audio to lose: such a track gets the file without a question.
 - **Overwrite:** the existing track gets the file as its audio. Id, metadata, cover, likes, history and playlists stay; the cover
-  of the file is only used when the track has none. Until the new audio is ready the old one stays, also when the
+  of the file is only used when the track has none, and a missing album (with track number) or year is filled in. Until the new audio is ready the old one stays, also when the
   conversion fails. Queued downloads of the track are skipped and remembered Spotify matches follow, as in §3.7.
 - Imported songs belong to the shared library like all others. Only the waiting files are private.
 

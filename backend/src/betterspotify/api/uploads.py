@@ -91,7 +91,8 @@ def _upload_outs(db: Session, uploads: list[Upload]) -> list[UploadOut]:
     for upload in uploads:
         out = UploadOut.model_validate(upload)
         track = songs.find(upload)
-        if track is not None:
+        # A failed download has no audio: the file is simply its new source.
+        if track is not None and track.status != "failed":
             out.existing_track = _existing_out(track)
         result.append(out)
     return result
