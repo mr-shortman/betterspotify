@@ -95,8 +95,8 @@ One session per user, one device that makes the sound, all others control it, li
 - **Volume belongs to the device** and does not move with the music. iOS reports `null`, because a page cannot set it.
 - **After an offline phase** the most recent user action wins. A paused device takes the state of the server, unless it changed something
   and nobody else did.
-- **The queue logic exists three times** (web app, server, Android), because the web app has to work offline and the Android app without its
-  page. The shared cases keep them equal.
+- **The queue logic exists four times** (web app, server, Android, iOS), because the web app and the iOS app have to work offline and the
+  Android app without its page. The shared cases keep them equal.
 - **What the user queues and the context (playlist, album, …) are two parts of one list.** `queued` marks the tracks of the user. They
   play right after the current track, before the context goes on, and stay when another context starts. Shuffle leaves them alone, and
   repeat does not play them again. It is one list in playing order so that apps that only know "next" (Android, speakers) play it

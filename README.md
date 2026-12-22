@@ -43,6 +43,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, deskt
 | `backend/` | FastAPI app (`src/betterspotify`), Alembic migrations, pytest tests |
 | `frontend/` | React + Vite SPA, PWA |
 | `desktop/` | Desktop app for Linux: Electron around the web app |
+| `ios/` | Native iOS app (SwiftUI), built on GitHub, installed with SideStore ([docs/ios-app.md](docs/ios-app.md)) |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
 | `android/` | Android app: the web app with a native player and downloads ([android/README.md](android/README.md)) |
 | `docs/` | Architecture with its decisions, design system |
