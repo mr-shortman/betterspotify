@@ -30,7 +30,7 @@
                 android:layout_height="56dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_notification"
-                android:tint="@color/honey"
+                android:tint="@color/accent"
                 tools:ignore="UseAppTint" />
 
             <TextView
@@ -81,7 +81,7 @@
                 android:background="@drawable/button"
                 android:stateListAnimator="@null"
                 android:textAllCaps="false"
-                android:textColor="@color/ink"
+                android:textColor="@color/on_accent"
                 android:textStyle="bold"
                 tools:text="@string/setup_connect" />
 

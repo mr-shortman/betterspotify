@@ -48,6 +48,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, deskt
 | `docs/` | Architecture with its decisions, design system |
 | `tasks/` | Workflow for small local models: task files and scripts ([tasks/README.md](tasks/README.md)) |
 | `scripts/check.sh` | All checks |
+| `scripts/icons.sh` | Renders the PNG icons from `assets/icon.svg` |
 | `.pi/` | pi commands of that workflow, and extra rules that only small models get |
 
 ## Deployment

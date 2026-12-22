@@ -118,6 +118,11 @@ Android: the first row on phones, the second on tablets and unfolded foldables.
 
 ## 8. Logo
 
-"Play-b": a stem and a play triangle that read as a "b" (`frontend/src/ui/Logo.tsx`, 64 × 64 grid). Inside the app it takes the
-accent color. The app icon is fixed: ink `#17191c` on honey yellow `#f9c737` (`assets/icon.svg`); the maskable icon scales the
-mark to 58 %. On Android the mark alone is the monochrome layer of the themed icon.
+An eighth note made of simple shapes: a circle, a stem and a quarter circle as its flag (`frontend/src/ui/Logo.tsx`, 64 × 64 grid,
+centered around (32, 32): scale it there and do not shift it). Inside the apps it takes the accent color. The app icon is fixed and
+the only place with colors of its own: note `#17191c` and flag `#fffaf0` on honey yellow `#f9c737` (`assets/icon.svg`), the mark at 66 %,
+in the maskable icon at 54 %, in the adaptive icon of Android at 46 %. On Android the mark alone is the monochrome layer of the
+themed icon and the notification icon.
+
+After a change of `assets/icon.svg` run `scripts/icons.sh` (needs `rsvg-convert`) and copy the paths to `Logo.tsx`,
+`desktop/pages/setup.html` and the Android drawables `ic_launcher_foreground.xml` and `ic_notification.xml`.
