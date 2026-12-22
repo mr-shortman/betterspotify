@@ -46,8 +46,9 @@ jobs:
 
   test:
     name: Tests and screenshots
-    runs-on: macos-26
-    timeout-minutes: 45
+    # ARM Macs were not available for hours.
+    runs-on: macos-26-intel
+    timeout-minutes: 80
     concurrency:
       group: ios-test-${{ github.ref }}
       cancel-in-progress: true
@@ -56,15 +57,28 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Programs of others run in this job, so only the last step gets the right to push.
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v7
       - name: Tools
-        run: brew install --quiet xcodegen ffmpeg
+        env:
+          # Homebrew has no finished ffmpeg for Intel Macs any more.
+          FFMPEG: https://github.com/zackees/ffmpeg_bins/raw/df95abcb0ce6efff710dda5ef28a2f6f1dc21493/v8.0/darwin.zip
+          SHA256: 70fd5b21cb37b6ea97c8b584cf76b3cc6a90179831c9c269811b9716c28605fb
+        run: |
+          brew install --quiet xcodegen
+          curl -sSfL "$FFMPEG" -o "$RUNNER_TEMP/ffmpeg.zip"
+          echo "$SHA256  $RUNNER_TEMP/ffmpeg.zip" | shasum -a 256 -c
+          unzip -qj "$RUNNER_TEMP/ffmpeg.zip" -d "$RUNNER_TEMP/bin"
+          chmod +x "$RUNNER_TEMP/bin/"*
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Demo server
         working-directory: backend
         run: |
           uv sync --quiet
           nohup uv run python ../ios/ci/demo_server.py "$RUNNER_TEMP/demo" > "$RUNNER_TEMP/server.log" 2>&1 &
-          for _ in $(seq 60); do curl -sf localhost:8000/api/health && exit 0; sleep 1; done
+          for _ in $(seq 180); do curl -sf localhost:8000/api/health && exit 0; sleep 1; done
           tail -20 "$RUNNER_TEMP/server.log"; exit 1
       - name: Tests of the core
         working-directory: ios/Core
@@ -91,10 +105,13 @@ jobs:
           python3 ci/screenshots.py build/result.xcresult screenshots
       - name: Save screenshots on the branch
         if: always() && github.ref_name != 'develop'
+        env:
+          TOKEN: ${{ github.token }}
         run: |
           test -d ios/screenshots || exit 0
           git add ios/screenshots
           git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -qm "iOS app: screenshots of the UI tests"
-          git pull -q --rebase && git push -q
+          remote="https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY"
+          git pull -q --rebase "$remote" "$GITHUB_REF_NAME" && git push -q "$remote" "HEAD:$GITHUB_REF_NAME"

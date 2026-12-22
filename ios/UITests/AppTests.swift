@@ -31,7 +31,7 @@ final class AppTests: XCTestCase {
     /// iOS asks a moment after the login and covers the app with it.
     private func refuseToSavePassword() {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let end = Date().addingTimeInterval(8)
+        let end = Date().addingTimeInterval(15)
         while Date() < end {
             for name in ["Not Now", "Nicht jetzt", "Jetzt nicht"] {
                 for button in [app.buttons[name], system.buttons[name]] where button.exists {
@@ -45,7 +45,7 @@ final class AppTests: XCTestCase {
 
     private func type(_ id: String, _ text: String) {
         let field = app.descendants(matching: .any)[id].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 20), "field \(id)")
+        XCTAssertTrue(field.waitForExistence(timeout: 40), "field \(id)")
         field.tap()
         field.typeText(text)
     }
@@ -57,13 +57,13 @@ final class AppTests: XCTestCase {
         add(attachment)
     }
 
-    private func tap(_ id: String, timeout: TimeInterval = 10, line: UInt = #line) {
+    private func tap(_ id: String, timeout: TimeInterval = 30, line: UInt = #line) {
         let element = app.descendants(matching: .any)[id].firstMatch
         XCTAssertTrue(element.waitForExistence(timeout: timeout), "\(id) is missing", line: line)
         if element.exists { element.tap() }
     }
 
-    private func wait(_ what: String, timeout: TimeInterval = 10, line: UInt = #line, _ done: () -> Bool) {
+    private func wait(_ what: String, timeout: TimeInterval = 30, line: UInt = #line, _ done: () -> Bool) {
         let end = Date().addingTimeInterval(timeout)
         while !done() && Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
         XCTAssertTrue(done(), what, line: line)
@@ -98,20 +98,20 @@ final class AppTests: XCTestCase {
     func test1Login() {
         launch()
         logIn(password: "wrong password")
-        XCTAssertTrue(app.staticTexts["message"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["message"].waitForExistence(timeout: 40))
         picture("01-login")
         let field = app.secureTextFields["password"]
         field.tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "demodemo")
         app.buttons["login"].tap()
         refuseToSavePassword()
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 40))
     }
 
     func test2Playing() async throws {
         launch()
         logIn()
-        tap("Glass Harbor", timeout: 20)
+        tap("Glass Harbor", timeout: 40)
         tap("mini-player")
         wait("player") { self.app.staticTexts["player-title"].exists }
         sleep(4)
@@ -128,7 +128,7 @@ final class AppTests: XCTestCase {
         let second = title
         app.descendants(matching: .any)["scrubber"].firstMatch
             .coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.3)).tap()
-        wait("goes on by itself", timeout: 15) { self.title != second && !self.title.isEmpty }
+        wait("goes on by itself", timeout: 40) { self.title != second && !self.title.isEmpty }
 
         tap("queue")
         sleep(1)
@@ -158,7 +158,7 @@ final class AppTests: XCTestCase {
         sleep(2)
         app.terminate()
         launch(reset: false)
-        wait("paused after the restart", timeout: 15) { self.app.buttons["mini-toggle"].exists }
+        wait("paused after the restart", timeout: 40) { self.app.buttons["mini-toggle"].exists }
         sleep(2)
         XCTAssertEqual(app.buttons["mini-toggle"].label, "Play")
         tap("mini-toggle")
@@ -172,10 +172,10 @@ final class AppTests: XCTestCase {
     func test3Library() {
         launch()
         logIn()
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 40))
         app.tabBars.buttons["Library"].tap()
-        XCTAssertTrue(app.staticTexts["Morning Coffee"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Robin's Finds"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Morning Coffee"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts["Robin's Finds"].waitForExistence(timeout: 40))
         sleep(1)
         picture("06-library")
         app.staticTexts["Morning Coffee"].tap()
@@ -187,7 +187,7 @@ final class AppTests: XCTestCase {
         picture("07-playlist")
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Albums"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Slow Neon"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Slow Neon"].waitForExistence(timeout: 40))
         sleep(1)
         picture("08-albums")
         app.staticTexts["Slow Neon"].firstMatch.tap()
@@ -198,14 +198,14 @@ final class AppTests: XCTestCase {
     func test4Search() {
         launch()
         logIn()
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 40))
         app.tabBars.buttons["Search"].tap()
         let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitForExistence(timeout: 40))
         field.tap()
         field.typeText("ember\n")
-        XCTAssertTrue(app.buttons["track-Ember"].waitForExistence(timeout: 15), "found in the library")
-        tap("import-Salt", timeout: 15)
+        XCTAssertTrue(app.buttons["track-Ember"].waitForExistence(timeout: 40), "found in the library")
+        tap("import-Salt", timeout: 40)
         sleep(1)
         picture("10-search")
         // A link: the preview stays, and the import starts.
@@ -213,7 +213,7 @@ final class AppTests: XCTestCase {
         field.buttons.firstMatch.tap()
         field.typeText("https://www.youtube.com/watch?v=song0000002\n")
         let button = app.buttons["Import"].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 15), "preview of the link")
+        XCTAssertTrue(button.waitForExistence(timeout: 40), "preview of the link")
         sleep(3)
         XCTAssertTrue(button.exists, "the preview stays")
         picture("14-link")
@@ -222,7 +222,7 @@ final class AppTests: XCTestCase {
         // While searching the tab bar shows only the last tab.
         app.buttons["Home"].firstMatch.tap()
         tap("imports")
-        XCTAssertTrue(app.navigationBars["Imports"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Imports"].waitForExistence(timeout: 40))
         sleep(3)
         picture("11-imports")
     }
@@ -231,8 +231,8 @@ final class AppTests: XCTestCase {
         try await setTheme("light")
         launch(["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"])
         logIn()
-        tap("settings", timeout: 20)
-        XCTAssertTrue(app.navigationBars["Einstellungen"].waitForExistence(timeout: 10))
+        tap("settings", timeout: 40)
+        XCTAssertTrue(app.navigationBars["Einstellungen"].waitForExistence(timeout: 40))
         sleep(1)
         picture("12-settings-de")
         app.navigationBars.buttons.firstMatch.tap()
@@ -241,12 +241,12 @@ final class AppTests: XCTestCase {
         // The login survives a restart.
         app.terminate()
         launch(reset: false, ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"])
-        XCTAssertTrue(app.navigationBars["Start"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.navigationBars["Start"].waitForExistence(timeout: 40))
         tap("settings")
         app.swipeUp()
         tap("logout")
         app.buttons["Abmelden"].firstMatch.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["server"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["server"].firstMatch.waitForExistence(timeout: 40))
     }
 
     private func launch(_ arguments: [String]) { launch(reset: true, arguments) }
