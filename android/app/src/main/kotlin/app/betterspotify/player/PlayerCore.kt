@@ -49,6 +49,8 @@ data class Wanted(
     val crossfadeMs: Long,
     /** The track began on another device. */
     val takeover: Boolean,
+    /** The server counts the plays of a party. */
+    val party: Boolean = false,
 )
 
 /**
@@ -101,6 +103,7 @@ class PlayerCore(
         private set
     private var normalize = false
     private var crossfadeMs = 0L
+    private var party = false
 
     /** The track [spare] is ready for, with the queue it has. */
     private var prepared: Prepared? = null
@@ -167,6 +170,7 @@ class PlayerCore(
         volume = wanted.volume
         normalize = wanted.normalize
         crossfadeMs = wanted.crossfadeMs
+        party = wanted.party
         applyRepeat(wanted.repeat)
         val queue = wanted.queue
         if (queue != null) {
@@ -233,9 +237,9 @@ class PlayerCore(
         publish(cause, failed)
     }
 
-    private fun publish(cause: Cause, failed: Boolean = false) {
+    private fun publish(cause: Cause, failed: Boolean = false, interruption: Interruption? = null) {
         val now = state
-        val change = Change(cause, now, entered, jumped, failed)
+        val change = Change(cause, now, entered, jumped, failed, interruption)
         entered = false
         jumped = false
         val before = published
@@ -482,10 +486,11 @@ class PlayerCore(
 
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) = outside()
 
+        /** Buttons are commands, so this is the system: another app wants the sound, or gives it back. */
         private fun outside() {
             if (busy || player !== exo) return
             if (!state.playing) endFade()
-            publish(Cause.USER)
+            publish(Cause.USER, interruption = if (exo.playWhenReady) Interruption.SHORT else Interruption.LOST)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -516,6 +521,7 @@ class PlayerCore(
 
     private fun count() {
         val play = counter.check() ?: return
+        if (party) return
         scope.launch {
             val body = buildJsonObject {
                 put("track_id", play.trackId)

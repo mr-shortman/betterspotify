@@ -54,8 +54,8 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, deskt
 
 ## Deployment
 
-Requirements: Docker (with Compose) and Tailscale installed on the host. betterspotify is meant to be reachable only
-through your tailnet.
+Requirements: Docker (with Compose) and a way to reach the server with HTTPS: Tailscale, as described here, or a
+[reverse proxy](#without-tailscale).
 
 1. Copy the example environment file and set `PUBLIC_URL` to the URL you will open and a random `SESSION_SECRET`:
 
@@ -91,6 +91,17 @@ Update to a newer version:
 git pull && docker compose up -d --build
 ```
 
+### Without Tailscale
+
+The container listens on `127.0.0.1:8000`. Put a reverse proxy with HTTPS in front of it and set `PUBLIC_URL` to its address.
+The proxy has to pass on `X-Forwarded-For` and `X-Forwarded-Proto` and must not buffer `/api/events` (server-sent events).
+
+- **Create the first account before the server is reachable.** On an empty database whoever comes first becomes the admin.
+- The limits for logins and party guests count per address. When the proxy is not in a private network, name it in `TRUSTED_PROXIES`;
+  otherwise all visitors look like one.
+- Only invited people get an account. The one page without a login is the guest page of a party (`/party/…`), while a host has
+  opened it: guests can search the shared library and add songs, but not listen.
+
 ### Configuration
 
 Environment variables of the server, in `.env`:
@@ -98,6 +109,7 @@ Environment variables of the server, in `.env`:
 | Variable | Default | Meaning |
 |---|---|---|
 | `PUBLIC_URL` | `http://localhost:8000` | URL users open; used for the Origin check, `https://` turns on Secure cookies |
+| `TRUSTED_PROXIES` | private networks | Addresses of the reverse proxy, comma-separated, networks as `10.0.0.0/8`. Only their `X-Forwarded-For` is believed |
 | `SESSION_SECRET` | dev value | Key for the hashes of logins and tokens. With an https `PUBLIC_URL` the app refuses to start with the dev value |
 | `DATA_DIR` | `./data` (image: `/data`) | Database, audio, covers, backups |
 | `MAX_PARALLEL_DOWNLOADS` | `2` | Downloads at the same time |
@@ -183,4 +195,4 @@ Database backups are written daily to `data/backups/` (the 7 newest are kept); a
 Downloads can be loaded again, but keep your own copy of music files that you uploaded: the server only stores them as AAC.
 
 > Legal note: downloading YouTube content violates YouTube's terms of service and can be relevant under copyright law.
-> Run betterspotify exclusively for private use in a closed circle and never expose it publicly.
+> Run betterspotify exclusively for private use in a closed circle, and give accounts only to people you know.

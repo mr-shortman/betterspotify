@@ -68,6 +68,7 @@ export function writeLocal(userId: number, envelope: StoredPlayerState): void {
 
 function writeStore(userId: number): void {
   const state = usePlayer.getState();
+  if (state.role === "party") return; // the queue of the party is not the own one
   writeLocal(userId, { state: toPlayerState(state), updated_at: new Date().toISOString(), ...meta });
 }
 

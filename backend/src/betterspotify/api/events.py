@@ -28,6 +28,7 @@ class AliveIn(BaseModel):
 class AliveOut(BaseModel):
     epoch: str
     seq: int
+    party_seq: int
     versions: dict[str, int]
 
 
@@ -42,6 +43,7 @@ async def events(
     name: Annotated[str, Query(min_length=1, max_length=50)] = "Web",
     client_type: Annotated[Literal["desktop", "phone", "tablet"], Query(alias="type")] = "desktop",
     volume: Annotated[float | None, Query(ge=0, le=1)] = None,
+    party: bool = False,
 ) -> AsyncIterator[ServerSentEvent]:
     """The first event is `sync`. With a `client_id` the connection also registers this page as a playback
     device."""
@@ -52,7 +54,7 @@ async def events(
     db.close()
     registration = None
     if client_id is not None:
-        registration = Registration(client_id, device_id, name, client_type, volume)
+        registration = Registration(client_id, device_id, name, client_type, volume, party)
     connection = None
     try:
         # Shielded: a cancelled registration would leave the page online forever.

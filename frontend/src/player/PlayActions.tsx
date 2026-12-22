@@ -1,5 +1,5 @@
 /** "Play" and "Shuffle" of a playlist, album, artist or the liked songs. */
-import { Play, Shuffle } from "lucide-react";
+import { ListEnd, Play, Shuffle } from "lucide-react";
 import { defineMessages, useT } from "../i18n";
 import { useConnection } from "../lib/connection";
 import type { PlayerContext, Track } from "../lib/types";
@@ -9,8 +9,8 @@ import { matchesContext } from "./context";
 import { usePlayer } from "./store";
 
 const messages = defineMessages({
-  en: { play: "Play", shuffle: "Shuffle" },
-  de: { play: "Abspielen", shuffle: "Zufallswiedergabe" },
+  en: { play: "Play", shuffle: "Shuffle", addToParty: "Add to party" },
+  de: { play: "Abspielen", shuffle: "Zufallswiedergabe", addToParty: "Zur Party hinzufügen" },
 });
 
 export function PlayActions({ tracks, context }: { tracks: Track[]; context: PlayerContext }) {
@@ -25,6 +25,8 @@ export function PlayActions({ tracks, context }: { tracks: Track[]; context: Pla
   const available = useOffline((state) => state.available);
   const playable = tracks.filter((track) => track.status === "ready" && (online || available.has(track.youtube_id)));
   const active = shuffle && isCurrent;
+  const party = usePlayer((state) => state.role === "party");
+  const addToQueue = usePlayer((state) => state.addToQueue);
 
   function handleShuffle() {
     if (isCurrent) {
@@ -33,6 +35,15 @@ export function PlayActions({ tracks, context }: { tracks: Track[]; context: Pla
     }
     playContext(playable, Math.floor(Math.random() * playable.length), context);
     toggleShuffle();
+  }
+
+  if (party) {
+    return (
+      <Button variant="primary" size="lg" disabled={playable.length === 0} onClick={() => addToQueue(playable)}>
+        <ListEnd size={20} aria-hidden="true" />
+        {t("addToParty")}
+      </Button>
+    );
   }
 
   return (

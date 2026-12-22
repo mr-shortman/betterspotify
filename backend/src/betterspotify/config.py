@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     # Minimum seconds between two YouTube Music searches of the Spotify matcher, 0 = no pause.
     search_pause_s: float = 3
     public_url: str = "http://localhost:8000"
+    # Addresses of the reverse proxy. Only its `X-Forwarded-For` counts: otherwise anybody could invent
+    # an address per attempt and get around the limits for logins and guests. Default: private networks.
+    trusted_proxies: str = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
     session_secret: str = "dev-insecure-change-me"
     frontend_dist: Path | None = None
     log_level: str = "INFO"

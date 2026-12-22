@@ -10,7 +10,8 @@ import { useCrossfade } from "./crossfade";
 import { useNormalization } from "./normalization";
 import { usePanels } from "./panelStore";
 import { playerSync } from "./session";
-import { resetPlayer, usePlayer } from "./store";
+import { partySync } from "../party/sync";
+import { resetPlayer, setPartyActions, usePlayer, type PartyActions } from "./store";
 
 type Message = Record<string, unknown> & { type: string };
 
@@ -307,5 +308,104 @@ describe("handleBack", () => {
     port.take();
     handleBack(app);
     expect(port.take()).toEqual([{ type: "leave" }]);
+  });
+});
+
+describe("NativeEngine in a party", () => {
+  let wanted: number;
+  const actions = {
+    play: vi.fn(),
+    pause: vi.fn(),
+    next: vi.fn(),
+    seek: vi.fn(),
+    playFromQueue: vi.fn(),
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    wanted = 20_000;
+    const began = performance.now();
+    vi.spyOn(partySync, "rawPosition").mockImplementation(() => wanted + performance.now() - began);
+    setPartyActions(actions as unknown as PartyActions);
+    welcome();
+    usePlayer.setState({ role: "party", speaking: true, queue: tracks, index: 0, isPlaying: true });
+  });
+
+  afterEach(() => {
+    setPartyActions(null);
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("plays the queue at the position of the party, uncounted", () => {
+    const [message, ...rest] = port.take();
+    expect(rest).toEqual([]);
+    expect(message).toMatchObject({ index: 0, playing: true, positionMs: 20_000, party: true, crossfadeMs: 0 });
+    usePlayer.getState().setPosition(20_250);
+    expect(port.take()).toEqual([]);
+  });
+
+  it("only corrects what is too far away, and gives the app time to follow", () => {
+    port.take();
+    vi.advanceTimersByTime(4000);
+    port.emit("tick", state(0, true, 23_600));
+    expect(port.take()).toEqual([]);
+    port.emit("tick", state(0, true, 21_000));
+    usePlayer.getState().setPosition(24_000);
+    expect(port.take()).toMatchObject([{ positionMs: 24_000 }]);
+    port.emit("tick", state(0, true, 22_000));
+    usePlayer.getState().setPosition(24_100);
+    expect(port.take()).toEqual([]);
+  });
+
+  it("waits for the common start", () => {
+    port.take();
+    wanted = -500;
+    usePlayer.setState({ index: 1 });
+    expect(port.take()).toMatchObject([{ index: 1, playing: false, positionMs: 0 }]);
+    vi.advanceTimersByTime(501);
+    expect(port.take()).toMatchObject([{ index: 1, playing: true }]);
+  });
+
+  it("does not repeat a track change that the app made by itself", () => {
+    port.take();
+    wanted = 0;
+    port.emit("player", { ...state(1, true, 0), cause: "auto", jumped: false, failed: false });
+    usePlayer.setState({ index: 1 });
+    expect(port.take()).toEqual([]);
+    expect(actions.next).not.toHaveBeenCalled();
+  });
+
+  it("turns the buttons of the notification into actions of the party", () => {
+    const press = (next: object) => port.emit("player", { cause: "user", jumped: false, failed: false, ...next });
+    press(state(0, false, 20_000));
+    press(state(1, false, 0));
+    press(state(0, false, 0));
+    press(state(0, false, 9000, { jumped: true }));
+    expect(actions.pause).toHaveBeenCalledTimes(1);
+    expect(actions.next).toHaveBeenCalledTimes(1);
+    expect(actions.playFromQueue).toHaveBeenCalledWith(0);
+    expect(actions.seek).toHaveBeenCalledWith(9000);
+  });
+
+  it("stays in the party during a call, and is no speaker any more when another app plays", () => {
+    const setSpeaker = vi.spyOn(partySync, "setSpeaker").mockResolvedValue();
+    const event = { ...state(0, false, 20_000), cause: "user", jumped: false, failed: false };
+    port.emit("player", { ...event, interruption: "short" });
+    expect(setSpeaker).not.toHaveBeenCalled();
+    port.emit("player", { ...event, interruption: "lost" });
+    expect(setSpeaker).toHaveBeenCalledWith("client", clientId, false);
+    expect(actions.pause).not.toHaveBeenCalled();
+  });
+
+  it("hands the party over to the app, and lets go when it is no speaker", () => {
+    port.take();
+    port.emit("suspend");
+    expect(port.take()).toMatchObject([{ type: "handover", session: { party: true } }]);
+    port.emit("resume", { ...idle, ...state(0, true, 20_000) });
+    port.take();
+    usePlayer.setState({ speaking: false });
+    expect(port.take().map(({ type }) => type)).toEqual(["release"]);
   });
 });

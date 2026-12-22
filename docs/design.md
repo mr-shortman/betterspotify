@@ -95,6 +95,7 @@ With "reduce motion" in the system nothing moves; colors change at once.
 1. **One search.** A single field finds the library and YouTube Music and takes links. Results of the library come first. A switch above
    the online results changes from YouTube Music to regular YouTube; the browser remembers it.
 2. **Where it plays is always visible.** The device name stands at the player; tapping it opens the devices.
+   In a party the button and the panel say "Party" instead: its speakers and people take the place of the devices.
 3. **Nothing technical in the navigation:** Home, (Search,) Library. Downloads are a button with the number of loading tracks and
    a dot when something needs the user.
 4. **The player never moves.** It keeps its place when panels open.

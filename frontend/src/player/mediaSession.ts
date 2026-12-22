@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { isIos } from "../lib/platform";
 import { nativeApp } from "../native/app";
-import { currentTrack, usePlayer } from "./store";
+import { currentTrack, makesSound, usePlayer } from "./store";
 
 function getMediaSession(): MediaSession | null {
   // The Android app has a media session of its own.
@@ -12,8 +12,8 @@ function getMediaSession(): MediaSession | null {
 
 export function useMediaSession(ios: boolean = isIos()): void {
   // The lock screen belongs to the device that makes the sound.
-  const local = usePlayer((state) => state.role === "local");
-  const track = usePlayer((state) => (state.role === "local" ? currentTrack(state) : null));
+  const local = usePlayer(makesSound);
+  const track = usePlayer((state) => (makesSound(state) ? currentTrack(state) : null));
   const isPlaying = usePlayer((state) => state.isPlaying);
   const positionMs = usePlayer((state) => state.positionMs);
   const durationMs = usePlayer((state) => state.durationMs);

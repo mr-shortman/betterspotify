@@ -9,6 +9,7 @@ import { clientId, deviceId, deviceType } from "../lib/device";
 import { formatRelative } from "../lib/format";
 import type { Device, Target } from "../lib/types";
 import { useToast } from "../ui/Toast";
+import { StartParty } from "../party/StartParty";
 import { DEVICE_ICONS } from "./deviceIcons";
 import { usePanels } from "./panelStore";
 import { playerSync } from "./session";
@@ -156,6 +157,8 @@ export function DevicesPanel() {
           <p className="px-3.5 py-2 text-sm text-text-muted">{t("noOthers")}</p>
         )}
       </section>
+
+      <StartParty />
 
       <Link
         to="/settings/devices"

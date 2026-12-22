@@ -158,6 +158,8 @@ export class PlayerSync {
   private transferring = false;
   /** The Android app holds the session while this page sleeps. */
   private suspended = false;
+  /** The page shows a party; the own session waits. */
+  private held = false;
   private reporting = false;
   private reportAgain = false;
   private lastActionAt = performance.now();
@@ -288,6 +290,26 @@ export class PlayerSync {
     else if (this.dirty) this.setDirty(false);
   }
 
+  /** A party begins or ends for this page (`party/sync.ts`). Afterwards the own session is loaded again. */
+  hold(held: boolean): void {
+    if (this.held === held) return;
+    this.held = held;
+    this.pending = [];
+    this.positionSet = false;
+    this.incoming = null;
+    this.activeIsMe = false;
+    if (held || this.userId === null) return;
+    usePlayer.setState({ queue: [], originalQueue: null, index: -1, isPlaying: false, positionMs: 0, durationMs: 0 });
+    usePlayer.setState({ role: "local", target: null, pendingTarget: null });
+    this.base = null;
+    this.phase = "starting";
+    void this.load();
+  }
+
+  private get resting(): boolean {
+    return this.suspended || this.held;
+  }
+
   private stopWaiting(): void {
     if (this.syncTimer !== null) clearTimeout(this.syncTimer);
     this.syncTimer = null;
@@ -309,13 +331,13 @@ export class PlayerSync {
 
   /** Whether this page has seen what the server knows. A running request brings its own answer. */
   isCurrent(answer: Pick<AliveAnswer, "epoch" | "seq">): boolean {
-    if (this.userId === null || this.pumping || this.transferring || this.reporting) return true;
+    if (this.userId === null || this.held || this.pumping || this.transferring || this.reporting) return true;
     return answer.epoch === this.epoch && this.seq >= answer.seq;
   }
 
   /** A `PlayerSession` from an event or an answer. */
   receive(session: PlayerSession): void {
-    if (this.userId === null || this.suspended) return;
+    if (this.userId === null || this.resting) return;
     if (!this.note(session)) return;
     if (session.revision <= this.blockedRevision) return;
     this.stopWaiting();
@@ -409,7 +431,7 @@ export class PlayerSync {
 
   /** Another device wants the music to play here. */
   async acceptTransfer(transferId: string): Promise<void> {
-    if (this.userId === null || this.suspended) return;
+    if (this.userId === null || this.resting) return;
     try {
       this.receive(
         await api.post<PlayerSession>(`/api/player/transfer/${encodeURIComponent(transferId)}/accept`),
@@ -477,7 +499,7 @@ export class PlayerSync {
 
   /** Tell the server where the sound is. The answer repairs events that were missed. */
   async report(): Promise<void> {
-    if (!this.activeIsMe || this.phase !== "synced" || this.base === null || this.suspended) return;
+    if (!this.activeIsMe || this.phase !== "synced" || this.base === null || this.resting) return;
     if (this.reporting) {
       this.reportAgain = true;
       return;
@@ -523,10 +545,10 @@ export class PlayerSync {
   // --- synchronization ------------------------------------------------------------------------------
 
   private async pump(): Promise<void> {
-    if (this.pumping || this.transferring || this.suspended) return;
+    if (this.pumping || this.transferring || this.resting) return;
     this.pumping = true;
     try {
-      while (this.userId !== null && !this.transferring && !this.suspended) {
+      while (this.userId !== null && !this.transferring && !this.resting) {
         if (this.needsLoad) {
           this.needsLoad = false;
           const session = await api.get<PlayerSession>("/api/player");
@@ -550,7 +572,7 @@ export class PlayerSync {
   }
 
   private contactLost(error: unknown): void {
-    if (this.userId === null) return;
+    if (this.userId === null || this.held) return;
     const starting = this.phase === "starting";
     if (this.pending.length > 0) {
       this.pending = [];
@@ -569,7 +591,7 @@ export class PlayerSync {
 
   /** Without the server this page only plays for itself. A remote control keeps what it showed, paused. */
   private goOffline(): void {
-    if (this.userId === null) return;
+    if (this.userId === null || this.held) return;
     if (this.phase === "starting" && this.base === null) {
       const local = readLocal(this.userId);
       this.base = {
@@ -730,6 +752,7 @@ export class PlayerSync {
 
   /** The server now has exactly `state`. */
   private adopt(state: PlayerStoreState, session: PlayerSession): void {
+    if (this.held) return;
     this.note(session);
     const wasMe = this.activeIsMe;
     this.base = baseOf(state, session);
@@ -801,6 +824,7 @@ export class PlayerSync {
 
   /** Make the store show `session`. False when newer news arrived while its queue was loading. */
   private async apply(session: PlayerSession, force = false): Promise<boolean> {
+    if (this.held) return false;
     this.note(session);
     const me = this.isMe(session);
     const role = session.active !== null && !me ? "remote" : "local";
@@ -811,7 +835,7 @@ export class PlayerSync {
     let queues: { queue: QueueTrack[]; originalQueue: Track[] | null } | null = null;
     if (session.queue_revision !== this.base?.queueRevision) {
       queues = await this.loadQueue(session);
-      if (this.userId === null) return false;
+      if (this.userId === null || this.held) return false;
       if (queues === null) {
         this.needsLoad = true;
         return false;

@@ -17,7 +17,8 @@ import { resetPlayer, usePlayer } from "./store";
 const pc = clientTarget("pc", { name: "Chrome on Linux", volume: 0.4 });
 
 function device(overrides: Partial<Device>): Device {
-  return { ...clientTarget("x"), online: true, active: false, is_group: false, last_seen_at: null, ...overrides };
+  return { ...clientTarget("x"), online: true, active: false, is_group: false, last_seen_at: null,
+    party: true, ...overrides };
 }
 
 function playOnPc() {

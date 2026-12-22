@@ -1,4 +1,4 @@
-import type { RepeatMode, Track } from "../lib/types";
+import type { PartyAddedBy, RepeatMode, Track } from "../lib/types";
 
 /**
  * The queue is one list in the order it plays. `queued` marks the tracks the user put there; the others come from the
@@ -6,6 +6,8 @@ import type { RepeatMode, Track } from "../lib/types";
  */
 export interface QueueTrack extends Track {
   queued?: boolean;
+  /** Only in a party: the entry of its queue, and who added it. */
+  entry?: { id: number; addedBy: PartyAddedBy | null };
 }
 
 export function withQueued(track: QueueTrack, queued: boolean): QueueTrack {

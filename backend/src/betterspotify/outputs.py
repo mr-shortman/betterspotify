@@ -67,9 +67,17 @@ class OutputItem:
     heard_ms: int = 0
     heard_at: float | None = None
     counted: bool = False
+    # The party that plays here instead of a session; `party_speakers.py` drives the output then.
+    party_id: str | None = None
+    # How much later than the command the sound starts, learned from the reports.
+    load_lead_ms: float = 0.0
+    seek_lead_ms: float = 0.0
+    corrections: int = 0
+    loading: bool = False
 
     def clear(self) -> None:
         self.user_id = None
+        self.party_id = None
         self.play_id = None
         self.playing = False
         self.synced = False
@@ -155,6 +163,7 @@ class OutputHub:
                     "active": active is not None and active.kind == "output" and active.output_id == row.id,
                     "is_group": row.is_group,
                     "last_seen_at": None,
+                    "party": True,
                 }
             )
         return result
@@ -240,6 +249,9 @@ class OutputHub:
     def _reconcile(self, db: Session, bridge_id: int) -> None:
         """After a reconnect: outputs that still play the wanted track only get what differs."""
         for item in self._of_bridge(bridge_id):
+            if item.party_id is not None:
+                self.hub.party.speakers.reconnected(db, item)
+                continue
             session = self._session_of(item)
             if session is None or item.play_id is None:
                 continue
@@ -260,6 +272,7 @@ class OutputHub:
         for bridge_id in known - existing:
             for item in self._of_bridge(bridge_id):
                 self._drop_sessions(db, item, None)
+                self.hub.party.output_gone(db, item.id)
                 del self.items[item.id]
             self.connections.pop(bridge_id, None)
             self.bus.close_streams(bridge_id)
@@ -275,6 +288,7 @@ class OutputHub:
             item = self.items.get(output_id)
             if item is not None:
                 self._drop_sessions(db, item, user_id)
+                self.hub.party.output_gone(db, output_id, user_id)
 
     def _drop_sessions(self, db: Session, item: OutputItem, user_id: int | None) -> None:
         for session in list(self.hub.sessions.values()):
@@ -377,6 +391,8 @@ class OutputHub:
         previous = self._session_of(item)
         if previous is not None and previous is not session:
             self.hub.drop_active(db, previous, "taken_over")
+        if item.party_id is not None:
+            self.hub.party.output_gone(db, item.id)
         position = session.position(now)
         if item.user_id != session.user_id or item.entry != session.entry:
             # Moved here from another device: from the threshold on the other side has counted the play.
@@ -498,6 +514,9 @@ class OutputHub:
                 return
             self._reported_volume(item, volume)
             if play_id is None:
+                return
+            if item.party_id is not None and play_id == item.play_id:
+                self.hub.party.speakers.report(db, item, status, position_ms)
                 return
             session = self._session_of(item)
             if play_id != item.play_id or session is None:

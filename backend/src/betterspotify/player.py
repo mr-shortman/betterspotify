@@ -28,6 +28,7 @@ from betterspotify.errors import AppError
 from betterspotify.events import Event, EventBus, Subscriber, changed
 from betterspotify.models import Device, PlayerState, Track, User, UserOutput, utcnow
 from betterspotify.outputs import TARGET_TYPES, OutputHub
+from betterspotify.party import PartyHub
 from betterspotify.queue_rules import QueueState
 from betterspotify.schemas import utc_zulu
 from betterspotify.visibility import visible_to
@@ -62,6 +63,8 @@ class Registration:
     name: str
     type: str
     volume: float | None
+    # Whether it can be a speaker of a party.
+    party: bool = False
 
 
 @dataclass
@@ -81,6 +84,7 @@ class Client:
     # The last answer to a ping.
     last_alive_at: float | None = None
     was_online: bool = False
+    party: bool = False
 
     def last_heard(self) -> float:
         """An open connection proves nothing: a phone that went to sleep does not close it."""
@@ -213,6 +217,7 @@ class PlayerHub:
         self.random: Callable[[], float] = random.random
         self._commands: defaultdict[int, deque[str]] = defaultdict(lambda: deque(maxlen=KNOWN_COMMANDS))
         self.outputs = OutputHub(self, bridge_bus)
+        self.party = PartyHub(self)
 
     # --- lifecycle ---------------------------------------------------------------------------------
 
@@ -227,6 +232,7 @@ class PlayerHub:
                 session = self.session(db, row.user_id)
                 if not self.outputs.resume(session, stored):
                     self.save(db, session)
+            self.party.load(db)
             db.commit()
 
     async def run(self) -> None:
@@ -495,6 +501,7 @@ class PlayerHub:
                 "epoch": self.epoch,
                 "player": self.session_out(session),
                 "devices": self._devices(db, session),
+                "party": self.party.view(user_id),
             }
 
             def sync(subscriber: Subscriber) -> Event:
@@ -516,6 +523,7 @@ class PlayerHub:
         client.device_id = registration.device_id
         client.name = registration.name
         client.type = registration.type
+        client.party = registration.party
         client.connections += 1
         client.connected_at = now
         self._remember_device(db, client)
@@ -548,6 +556,7 @@ class PlayerHub:
             return {
                 "epoch": self.epoch,
                 "seq": self.session(db, user_id).seq,
+                "party_seq": self.party.seq(user_id),
                 "versions": self.bus.versions(user_id, is_admin),
             }
 
@@ -564,6 +573,7 @@ class PlayerHub:
                 self._fail_transfer(db, session)
             self._close_client(client)
             del self.clients[(user_id, client_id)]
+            self.party.client_left(db, user_id, client_id)
             if client.was_online:
                 self._went_offline(client)
                 self._devices_changed(user_id)
@@ -654,6 +664,7 @@ class PlayerHub:
                 self.outputs.release(session)
             for key in [key for key in self.clients if key[0] == user_id]:
                 del self.clients[key]
+            self.party.user_deleted(db, user_id)
             self.outputs.forget_deleted_bridges(db)
 
     # --- operations of the API ---------------------------------------------------------------------
@@ -1046,6 +1057,7 @@ class PlayerHub:
         for session in self.sessions.values():
             if session.active == Target("output", str(output_id)):
                 self._volume_changed(session, volume)
+        self.party.speaker_changed("output", str(output_id))
 
     def devices(self, user_id: int) -> list[dict[str, Any]]:
         """Online devices, one entry per device with its active or newest client, then the ones that are
@@ -1068,6 +1080,7 @@ class PlayerHub:
         online = [
             _client_out(client)
             | {"online": True, "active": client is active, "is_group": False, "last_seen_at": None}
+            | {"party": client.party}
             for client in sorted(chosen.values(), key=lambda item: item.name.casefold())
         ]
         rows = db.scalars(
@@ -1087,6 +1100,7 @@ class PlayerHub:
                 "active": active is not None and active.device_id == row.device_id,
                 "is_group": False,
                 "last_seen_at": utc_zulu(row.last_seen_at),
+                "party": False,
             }
             for row in rows
             if row.device_id not in chosen
@@ -1107,6 +1121,7 @@ class PlayerHub:
                 self._load_duration(db, session)
                 self.outputs.apply(db, session)
                 self.commit(db, session)
+            self.party.track_deleted(db, track_id)
 
     # --- used by the outputs ------------------------------------------------------------------------
 

@@ -97,6 +97,7 @@ class WebBridge(private val app: App, private val origin: String, private val wi
 
     private fun config(): String = buildJsonObject {
         put("protocols", buildJsonArray { PROTOCOLS.forEach { add(it) } })
+        put("features", buildJsonArray { FEATURES.forEach { add(it) } })
         put("appVersion", BuildConfig.VERSION_NAME)
         put("clientId", app.clientId)
         // "Anna's Pixel", as set in the system settings.
@@ -130,11 +131,12 @@ class WebBridge(private val app: App, private val origin: String, private val wi
     private fun handOver(session: Handover) {
         patience?.cancel()
         if (visible || registration.isEmpty() || core.entries.isEmpty()) return
-        app.background.start(session, registration)
+        if (session.party) app.backgroundParty.start(registration) else app.background.start(session, registration)
     }
 
     private fun giveBack(type: String) {
         val unsent = app.background.stop()
+        app.backgroundParty.stop()
         send(type) {
             putState(core.state)
             put("volume", core.volume)
@@ -180,7 +182,7 @@ class WebBridge(private val app: App, private val origin: String, private val wi
     }
 
     private fun PageMessage.Player.wanted() =
-        Wanted(queue, index, playing, positionMs, repeat, volume.coerceIn(0f, 1f), normalize, crossfadeMs, takeover)
+        Wanted(queue, index, playing, positionMs, repeat, volume.coerceIn(0f, 1f), normalize, crossfadeMs, takeover, party)
 
     private suspend fun answer(request: PageMessage.Request) {
         val result = try {
@@ -234,6 +236,7 @@ class WebBridge(private val app: App, private val origin: String, private val wi
             put("cause", change.cause.name.lowercase())
             put("jumped", change.jumped)
             put("failed", change.failed)
+            put("interruption", change.interruption?.name?.lowercase())
             putState(change.state)
         }
     }

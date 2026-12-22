@@ -8,8 +8,7 @@ import { IconButton } from "../ui/Button";
 import { SeekLine, TransportControls } from "./Controls";
 import { DeviceButton } from "./DeviceButton";
 import { usePanels } from "./panelStore";
-import { playerSync } from "./session";
-import { useTargetVolume, VolumeSlider } from "./sliders";
+import { setTargetVolume, useTargetVolume, VolumeSlider } from "./sliders";
 import { currentTrack, usePlayer } from "./store";
 import { WaitingHint } from "./WaitingHint";
 
@@ -96,9 +95,9 @@ function VolumeControl({ disabled }: { disabled: boolean }) {
   function toggleMute() {
     if (volume > 0) {
       lastNonZeroVolume.current = volume;
-      playerSync.setVolume(0);
+      setTargetVolume(0);
     } else {
-      playerSync.setVolume(lastNonZeroVolume.current || 1);
+      setTargetVolume(lastNonZeroVolume.current || 1);
     }
   }
 

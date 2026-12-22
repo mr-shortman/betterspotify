@@ -28,6 +28,8 @@ class DeviceOut(TargetOut):
     is_group: bool
     # Only for a browser or app that is not reachable; its `id` is the `device_id`.
     last_seen_at: str | None
+    # Whether it can be a speaker of a party.
+    party: bool
 
 
 class BridgeRefOut(ApiModel):

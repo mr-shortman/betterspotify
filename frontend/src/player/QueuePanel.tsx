@@ -17,12 +17,11 @@ import { CSS } from "@dnd-kit/utilities";
 import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useT } from "../i18n";
 import { restrictToVerticalAxis } from "../lib/dndModifiers";
-import type { Track } from "../lib/types";
 import { Cover } from "../tracks/Cover";
 import { IconButton } from "../ui/Button";
 import { useContextLabel } from "./contextLabel";
 import { usePanels } from "./panelStore";
-import { queuedEnd } from "./queue";
+import { queuedEnd, type QueueTrack } from "./queue";
 import { usePlayer } from "./store";
 
 const messages = defineMessages({
@@ -38,6 +37,8 @@ const messages = defineMessages({
     remove: "Remove from queue",
     reorder: "Reorder",
     reorderHint: "Drag to reorder",
+    addedBy: "added by {name}",
+    guest: "a guest",
   },
   de: {
     nowPlaying: "Läuft gerade",
@@ -51,6 +52,8 @@ const messages = defineMessages({
     remove: "Aus der Warteschlange entfernen",
     reorder: "Verschieben",
     reorderHint: "Ziehen zum Sortieren",
+    addedBy: "von {name}",
+    guest: "einem Gast",
   },
 });
 
@@ -60,8 +63,16 @@ function closeCoveringPanel() {
   if (window.innerWidth < 768 || fullOpen) setFullOpen(false);
 }
 
+/** In a party: who wished for the song. */
+function AddedBy({ track }: { track: QueueTrack }) {
+  const t = useT(messages);
+  const addedBy = track.entry?.addedBy;
+  if (!addedBy) return null;
+  return <span> · {t("addedBy", { name: addedBy.name ?? t("guest") })}</span>;
+}
+
 interface SortableQueueRowProps {
-  track: Track;
+  track: QueueTrack;
   position: number;
   reorderLabel: string;
   reorderHint: string;
@@ -103,6 +114,7 @@ function SortableQueueRow({
           </button>
           <div className="truncate text-sm text-text-muted">
             <ArtistLink artist={track.artist} onClick={closeCoveringPanel} />
+            <AddedBy track={track} />
           </div>
         </div>
       </div>
@@ -220,6 +232,7 @@ export function QueuePanel() {
               <div className="truncate font-semibold text-accent">{current.title}</div>
               <div className="truncate text-sm text-text-muted">
                 <ArtistLink artist={current.artist} onClick={closeCoveringPanel} />
+                <AddedBy track={current} />
               </div>
             </div>
           </div>

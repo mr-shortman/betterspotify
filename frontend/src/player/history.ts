@@ -76,7 +76,8 @@ export function usePlayHistory(): void {
         tracker.trackId = null;
         return;
       }
-      if (state.role === "remote") {
+      // The server counts the plays of a party.
+      if (state.role !== "local") {
         tracker.trackId = null;
         return;
       }

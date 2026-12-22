@@ -43,6 +43,7 @@ router = APIRouter(prefix="/api/player", tags=["player"], route_class=_BodyLimit
 
 ContextType = Literal["playlist", "album", "artist", "liked", "tracks", "search"]
 RepeatMode = Literal["off", "all", "one"]
+DeviceType = Literal["desktop", "phone", "tablet", "player", "cast", "sonos", "dlna", "snapcast"]
 TrackIds = list[int]
 
 
@@ -56,7 +57,7 @@ class TargetOut(BaseModel):
     id: str
     device_id: str | None
     name: str
-    type: Literal["desktop", "phone", "tablet", "player", "cast", "sonos", "dlna", "snapcast"]
+    type: DeviceType
     volume: float | None
 
 
