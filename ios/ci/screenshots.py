@@ -16,6 +16,9 @@ def main() -> None:
             ["xcrun", "xcresulttool", "export", "attachments", "--path", result, "--output-path", temp],
             check=True,
         )
+        # Pictures of an earlier run must not look like results of this one.
+        for old in folder.glob("*.jpg"):
+            old.unlink()
         for test in json.loads((Path(temp) / "manifest.json").read_text()):
             for attachment in test["attachments"]:
                 # "02-player_0_<uuid>.png"
