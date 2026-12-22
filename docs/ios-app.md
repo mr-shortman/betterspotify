@@ -39,6 +39,11 @@ installed without a paid Apple developer account.
 - **Pages** show the last answer at once and also without a connection.
 - **The token** is stored in the keychain and sent only to the own server, never to the picture servers of YouTube.
 
+- **Party:** the app shows a party and can be one of its speakers (`PartySync` is a port of `frontend/src/party/sync.ts`).
+  `PartySpeaker` starts an `AVPlayer` at an exact host time and corrects it like the web app: a little faster or slower below 150 ms,
+  a new start above. Unplugging headphones switches the speaker off. Guests without an account use the browser. Servers without
+  parties are supported.
+
 ## 4. Checks
 
 ```sh
@@ -80,5 +85,6 @@ The simulator cannot show these:
 - [ ] A call pauses the music and it goes on afterwards; unplugging headphones pauses
 - [ ] Change between Wi-Fi and mobile network while playing
 - [ ] Flight mode: a downloaded playlist plays, afterwards the server knows the position
+- [ ] Party: two devices are in time, also with a locked iPhone; Bluetooth with the delay slider
 - [ ] AirPlay and Bluetooth
 - [ ] Login and downloads are still there after "Refresh All"

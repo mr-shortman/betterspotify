@@ -37,7 +37,7 @@ final class NowPlaying {
 
     func update() {
         let model = account.player
-        guard model.role == .local, let track = model.current else { return clear() }
+        guard account.makesSound, let track = model.current else { return clear() }
         loadArtwork(track)
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,

@@ -1,4 +1,5 @@
 /// Everything that belongs to the logged-in user: player, live data, downloads.
+import AVFoundation
 import BetterspotifyCore
 import Network
 import Observation
@@ -17,12 +18,14 @@ final class Account {
     let answers: AnswerCache
     let images: ImageStore
     let downloads: Downloads
+    let party: PartySync
     /// Newer than what the loaded lists say.
     private var likes: [Int: Bool] = [:]
     var toast: Toast?
 
     @ObservationIgnored private var stream: ServerStream!
     @ObservationIgnored private var engine: AudioEngine!
+    @ObservationIgnored private(set) var speaker: PartySpeaker!
     @ObservationIgnored private var versions = KnownVersions()
     @ObservationIgnored private let network = NWPathMonitor()
     @ObservationIgnored private var inFront = false
@@ -49,14 +52,20 @@ final class Account {
             model: player, transport: api, clientId: api.clientId, connectivity: connectivity, local: store.read(),
             isDownloaded: { downloads.stored[$0.youtubeId] != nil }, save: store.write)
 
-        engine = AudioEngine(account: self)
+        party = PartySync(model: player, session: sync, transport: api, clientId: api.clientId)
+
+        let sound = SoundSession()
+        engine = AudioEngine(account: self, sound: sound)
+        speaker = PartySpeaker(account: self, sound: sound)
+        party.onTimeline = { [weak self] in self?.speaker.set($0) }
+        party.onMessage = { [weak self] in self?.toast = Toast(text: partyText($0)) }
         stream = ServerStream(
             api: api, path: { [weak self] in self?.streamPath ?? "" },
             handlers: .init(
                 onEvent: { [weak self] in self?.receive($0) },
                 isCurrent: { [weak self] in
                     guard let self else { return true }
-                    return self.versions.isCurrent($0) && self.sync.isCurrent($0)
+                    return self.versions.isCurrent($0) && self.sync.isCurrent($0) && self.party.isCurrent($0)
                 },
                 onLoggedOut: { [weak self] in self?.onLoggedOut() },
                 onTrouble: { [weak self] in
@@ -82,6 +91,8 @@ final class Account {
     func close() {
         network.cancel()
         stream.stop()
+        party.stop()
+        speaker.stop()
         engine.stop()
         sync.stop()
         connectivity.stop()
@@ -112,7 +123,7 @@ final class Account {
         stream.start()
     }
 
-    private static let deviceId: String = {
+    static let deviceId: String = {
         if let id = UserDefaults.standard.string(forKey: "deviceId") { return id }
         let id = randomId()
         UserDefaults.standard.set(id, forKey: "deviceId")
@@ -123,7 +134,7 @@ final class Account {
         let trimmed = deviceName.trimmingCharacters(in: .whitespaces)
         let name = String((trimmed.isEmpty ? Self.defaultDeviceName : trimmed).prefix(50))
         let type = UIDevice.current.userInterfaceIdiom == .pad ? "tablet" : "phone"
-        return "/api/events?client_id=\(api.clientId)&device_id=\(Self.deviceId)&name=\(escaped(name))&type=\(type)"
+        return "/api/events?client_id=\(api.clientId)&device_id=\(Self.deviceId)&name=\(escaped(name))&type=\(type)&party=true"
     }
 
     /// When the app was closed by force, the server still waits for that process and would send it what is tapped here.
@@ -177,7 +188,21 @@ final class Account {
         }
     }
 
-    private var playsHere: Bool { player.role == .local && player.isPlaying }
+    /// Whether the sound comes from this device, alone or together with others.
+    var makesSound: Bool { player.role == .local || (player.role == .party && party.speaking) }
+
+    private var playsHere: Bool { makesSound && player.isPlaying }
+
+    /// A track for a player: the downloaded file, or the stream with the login.
+    func playerItem(_ track: Track) -> (item: AVPlayerItem, isLocal: Bool) {
+        if let file = downloads.audioFile(track.youtubeId) { return (AVPlayerItem(url: file), true) }
+        let asset = AVURLAsset(
+            url: api.url(MediaPath.stream(track)), options: ["AVURLAssetHTTPHeaderFieldsKey": api.headers])
+        let item = AVPlayerItem(asset: asset)
+        // Enough for a tunnel or a change of network.
+        item.preferredForwardBufferDuration = 120
+        return (item, false)
+    }
 
     private func playerChanged() {
         engine.update()
@@ -202,9 +227,13 @@ final class Account {
             let topics = versions.sync(epoch: state.epoch, versions: state.versions) ?? LiveData.all
             if topics.contains("likes") { likes = [:] }
             live.bump(topics.union(["devices"]))
+            // First the party: in one the own session waits.
+            state.party.map(party.receive)
             sync.receive(state.player)
         case "player":
             read(PlayerSession.self).map(sync.receive)
+        case "party":
+            read(PartyView.self).map(party.receive)
         case "player_volume":
             struct Volume: Decodable { var volume: Double?, seq: Int? }
             read(Volume.self).map { sync.receiveVolume($0.volume, seq: $0.seq) }

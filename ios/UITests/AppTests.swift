@@ -241,6 +241,33 @@ final class AppTests: XCTestCase {
         picture("11-imports")
     }
 
+    func test6Party() async throws {
+        do { _ = try await ask("DELETE", "/api/party") } catch {}
+        let known = try await ask("GET", "/api/party")
+        try XCTSkipIf(known["epoch"] == nil, "this server knows no parties")
+        launch()
+        logIn()
+        tap("Glass Harbor", timeout: 40)
+        tap("mini-player")
+        tap("devices")
+        tap("start-party")
+        app.buttons["Only invited people"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Your party"].waitForExistence(timeout: 20))
+        app.switches.matching(identifier: "party-this-device").firstMatch.switches.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Sound delay of this device"].waitForExistence(timeout: 20), "plays along")
+        picture("15-party")
+        app.buttons["Done"].firstMatch.tap()
+        if app.buttons["player-toggle"].label == "Play" { tap("player-toggle") }
+        sleep(5)
+        let view = try await ask("GET", "/api/party")
+        let party = try XCTUnwrap(view["party"] as? [String: Any])
+        XCTAssertEqual(party["is_playing"] as? Bool, true)
+        XCTAssertEqual((party["speakers"] as? [Any])?.count, 1)
+        picture("16-party-player")
+        _ = try await ask("DELETE", "/api/party")
+        wait("the own player is back") { self.app.buttons["devices"].label.contains("This device") }
+    }
+
     func test5SettingsInGermanAndLight() async throws {
         try await setTheme("light")
         launch(["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"])

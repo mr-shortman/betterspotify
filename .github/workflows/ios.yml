@@ -78,7 +78,7 @@ jobs:
       matrix:
         include:
           - {name: pages, mac: macos-26, tests: test1Login test4Search test5SettingsInGermanAndLight}
-          - {name: music, mac: macos-26, tests: test2Playing test3Library}
+          - {name: music, mac: macos-26, tests: test2Playing test3Library test6Party}
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7

@@ -7,6 +7,8 @@ public enum PlayerRole: Sendable {
     case local
     /// Another device makes the sound and this app only controls it.
     case remote
+    /// The player shows a party (`PartySync`); the own session waits.
+    case party
 }
 
 /// Something the user should know about the active device.

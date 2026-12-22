@@ -352,6 +352,8 @@ public struct Device: Codable, Hashable, Identifiable, Sendable {
     public var online: Bool
     public var active: Bool
     public var isGroup: Bool
+    /// Whether it can be a speaker of a party; older servers do not say.
+    public var party: Bool?
 }
 
 public struct PlayerSession: Codable, Hashable, Sendable {
@@ -392,6 +394,8 @@ public struct SyncEvent: Codable, Sendable {
     public var player: PlayerSession
     public var devices: [Device]
     public var versions: [String: Int]
+    /// Older servers know no parties.
+    public var party: PartyView?
 }
 
 /// Answer to `POST /api/events/alive`.
@@ -399,6 +403,7 @@ public struct AliveAnswer: Codable, Sendable {
     public var epoch: String
     public var seq: Int
     public var versions: [String: Int]
+    public var partySeq: Int?
 }
 
 public struct ChangedEvent: Codable, Sendable {

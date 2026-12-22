@@ -110,6 +110,12 @@ func errorText(_ error: Error) -> String {
     case "device_offline", "device_not_found": String(localized: "The device is not reachable.")
     case "order_mismatch": String(localized: "The playlist changed meanwhile. Please try again.")
     case "cannot_follow": String(localized: "This playlist cannot be followed.")
+    case "party_not_found": String(localized: "This party does not exist any more.")
+    case "not_in_party": String(localized: "You are not in a party.")
+    case "already_in_party": String(localized: "You are already in a party.")
+    case "party_full": String(localized: "The party has too many guests.")
+    case "no_party_speaker": String(localized: "Switch on a speaker first.")
+    case "device_not_supported": String(localized: "This device cannot play along in a party.")
     case "nothing_to_retry": String(localized: "Nothing to retry.")
     default: String(localized: "Something went wrong.")
     }
