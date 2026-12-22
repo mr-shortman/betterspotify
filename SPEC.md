@@ -316,6 +316,30 @@ Choose or drop files
   conversion fails. Queued downloads of the track are skipped and remembered Spotify matches follow, as in §3.7.
 - Imported songs belong to the shared library like all others. Only the waiting files are private.
 
+### 3.11 Downloads page: stop, delete, archive
+
+The page only shows what matters now: what needs the user, what is loading, and what ended in the last 24 hours. The rest is
+in the archive (`/import/archive`).
+
+- **Needs the user:** an import with `unresolved` > 0, no matter how old. A failed song is unresolved while its track is still
+  `failed` (or an own file has not replaced the audio of its track yet). It is settled when another import loaded it, or when
+  its track was deleted or got another source.
+- **Archive:** the hourly tick (§8) archives imports that ended more than 24 h ago with nothing unresolved, and failed imports
+  whose missing songs are all in the library from elsewhere (same song as in §3.10: title, artist, length ± 5 s). By hand: a
+  single import, also with unresolved songs, or everything that is done. Trying again takes an import out of the archive.
+- **Stop** (`cancel`): queued and downloading items become `skipped` with `error_code` `cancelled`; a running download ends at
+  its next progress, a song that is already being converted is finished. When nothing is left to do the import goes to the
+  archive at once.
+- **Delete** (ended imports only) removes the import and the Spotify import it was made from. Loaded songs always stay.
+- **Songs that were never loaded** disappear with "stop" and "delete", from the library and all playlists, and so does the
+  playlist that the import created when no song is left in it. They stay (as `failed`) when another import still lists them, when they
+  were played before (their source was replaced, §3.7), or when the user may not delete them (§4). When another import relied on a stopped
+  one (item `reused`), it loads the song itself.
+- Own files (§3.10) that were not imported go with their songs at the next cleanup; the dialog says that they have to be uploaded
+  again.
+- **Clear archive** deletes all archived imports of the user in the same way.
+- A Spotify import and its download are one entry: once imported, the page only shows the job.
+
 ---
 
 ## 4. Library and data model
@@ -590,7 +614,7 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
   close button or following a link closes it. The bar on top shows the app name or "back", downloads and the account; the search
   field stands only on the search page.
 - **Downloads button:** the number of tracks that are still loading, and a dot while a Spotify import or uploaded files wait for a review or an
-  import of the last 7 days has failed tracks.
+  import has unresolved songs (§3.11).
 - **Panel** next to the content (bottom sheet below 768 px) with two tabs. **Next up:** current track, then the queue: play,
   reorder, remove, clear. **Devices**, see below. Escape closes the panel before the full-screen player.
 - **Devices** (§5.2): the device button names the device that plays ("This device" otherwise) and opens the devices panel
@@ -617,7 +641,8 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
 | **Library** | Tabs: Playlists (with Liked songs first and a filter "On this device") · Tracks · Albums · Artists; "New" (playlist, links, own files, Spotify CSV); Liked songs (`/library/liked`) looks like a playlist; sortable and filterable (text filter on the loaded list; Tracks: server-side sort, "Added by me" filter, status filter) |
 | **Playlist view** | Cover (2×2 collage of the first 4 distinct covers, or custom image), play, shuffle, follow (for others' shared playlists), reorder tracks by drag & drop, sharing settings, edit name/description/cover |
 | **Artist / album** | Tracks, total duration, play, shuffle, search for more on YouTube Music; artist: albums, rename, merge |
-| **Downloads** (`/import`) | "Needs you" (uploaded files and Spotify imports to review, recently failed imports with retry), "Loading" (live progress), "Done" (history); "Add" (playlist, links, own files, Spotify CSV). With `?add=1` or `?url=` a form for YouTube **and Spotify playlist** links with preview (also: Ctrl+V anywhere in the app outside text fields) |
+| **Downloads** (`/import`) | "Needs you" (uploaded files and Spotify imports to review, imports with missing songs and their reasons: try again, archive, delete), "Loading" (live progress, stop), "Done" (last 24 h, "Archive all"), link to the archive (§3.11); "Add" (playlist, links, own files, Spotify CSV). With `?add=1` or `?url=` a form for YouTube **and Spotify playlist** links with preview (also: Ctrl+V anywhere in the app outside text fields) |
+| **Archive** (`/import/archive`) | Archived imports, newest first, with details, try again and delete; "Clear archive" |
 | **Own music** (`/import/files`) | Choose files or a folder, progress of the upload with cancel and "Try again"; "Already in the library" with "Overwrite" / "Skip" per song and for all; "New songs"; every file can be corrected or removed; "Import songs" |
 | **Spotify review** (`/import/spotify/:id`) | Header with cover, name, search progress, truncation hint; filter "All" / "Needs attention" (no selection or score < 80); per Spotify track: title, artists, album, duration, the selected candidate with score label; expand to see all candidates with score breakdown, open on YouTube, pick one or "Don't import", search again with an editable query, paste a YouTube link; "Import N tracks" button (disabled while searching, gone once imported), delete |
 | **Track context menu** | Play next, add to queue, add to playlist, like/unlike, edit metadata, replace source (§3.7), go to artist/album, open on YouTube, delete (if allowed) |
@@ -699,6 +724,7 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `importer.py` | Preview, job creation, preview cache |
 | `ytmusic.py` | YouTube Music catalog client (§3.9): search, albums, artists |
 | `ytmusic_import.py` | Album and artist imports: which tracks, job creation |
+| `jobs.py` | Stop, delete and archive import jobs (§3.11) |
 | `uploads.py` | Own music files (§3.10): tags, songs that are already there, job creation, cleanup |
 | `spotify.py` | Spotify link parser, web-player client (`SpotifyClient` protocol), CSV parser (§3.6) |
 | `matching.py` | Text normalization, search query and candidate score (§3.6), pure functions |
@@ -747,7 +773,7 @@ The Android app is an own Gradle project in `android/` (`app/src/main/kotlin/app
 | `routes.tsx` | Route table |
 
 Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, `albums`, `tracks`), `/playlists/:id`,
-`/artists/:id`, `/albums/:id`, `/ytmusic/albums/:id`, `/ytmusic/artists/:id`, `/import`, `/import/files`, `/import/spotify/:id`, `/settings/:section?`, `/admin`, `/setup`, `/login`,
+`/artists/:id`, `/albums/:id`, `/ytmusic/albums/:id`, `/ytmusic/artists/:id`, `/import`, `/import/archive`, `/import/files`, `/import/spotify/:id`, `/settings/:section?`, `/admin`, `/setup`, `/login`,
 `/register?token=…`, `/share`.
 
 ---
@@ -795,8 +821,8 @@ Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, 
 - **Backup:** daily SQLite snapshot (`VACUUM INTO`) to `/data/backups/betterspotify-YYYY-MM-DD.db`; the 7 newest are kept.
   Audio files are not backed up: downloads can be loaded again, own files (§3.10) only from the user's own copy.
 - **Background loops** (`scheduler.py`, only when `run_background_tasks` is on): worker; Spotify matcher; hourly tick that runs the backup
-  and the yt-dlp check when the last one is older than 24 h; expired sessions, invites and outputs that nobody added and no bridge has seen for 30 days and uploaded files that nobody imported for 7 days are deleted in the
-  same tick; the player check every 5 s (§5.2 "lost" and "released").
+  and the yt-dlp check when the last one is older than 24 h; expired sessions, invites and outputs that nobody added and no bridge has seen for 30 days and uploaded files that nobody imported for 7 days are deleted and
+  finished imports archived (§3.11) in the same tick; the player check every 5 s (§5.2 "lost" and "released").
 - **Logs:** structured JSON on stdout.
 
 ### Legal note
@@ -920,6 +946,9 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 66 | Quality of own files | AAC unchanged, everything else AAC 256 kbit/s; the original is not kept |
 | 67 | Own file of a song that the library has | The user is asked: overwrite the audio or skip |
 | 68 | Desktop app (2026-12-22) | Electron, for Linux as AppImage and pacman package; player unchanged, new are tray, running on with the window closed, one instance, autostart |
+| 69 | Archive of the downloads (2026-12-22) | Finished imports move there after 24 h; ones with missing songs stay until the user or the library settles them |
+| 70 | Deleting a half failed import | Goes together with its songs that never loaded; playlist and loaded songs stay |
+| 71 | Stopping downloads | Possible for every import; loaded songs stay |
 
 ---
 
@@ -998,7 +1027,7 @@ from 1001, 2001, …) · `year` int null · `duration_s` int not null · `create
 **import_jobs**: `id` int PK · `user_id` FK → users (cascade) not null · `url` text not null (`upload:` for own files) · `type` text not null
 (`video`|`playlist`) · `title` text not null · `status` text not null (`queued`|`running`|`done`|`failed`) · `total` int ·
 `done` int · `failed` int · `skipped` int (all default 0) · `playlist_id` int FK → playlists (set null) null · `created_at`
-· `finished_at` datetime null
+· `finished_at` datetime null · `archived_at` datetime null (migration 0013; null while the import is active)
 
 **import_job_items**: `id` int PK · `job_id` FK → import_jobs (cascade) not null · `position` int not null ·
 `youtube_id` text not null · `title` text not null · `track_id` int FK → tracks (set null) null · `status` text not null
@@ -1065,9 +1094,9 @@ Playlist     {id, name, description, visibility, owner: UserRef, track_count, du
               cover_youtube_ids: [str] (first 4 distinct tracks with cover), has_custom_cover, followed: bool,
               is_owner: bool, can_add: bool, can_reorder: bool, created_at, updated_at}
 PlaylistEntry {track: Track, position, added_by: UserRef|null, added_at, can_remove: bool}
-JobItem      {id, position, youtube_id, title, status, progress, attempts, error_code, error, track_id}
-Job          {id, url, type, title, status, total, done, failed, skipped, playlist_id, created_at, finished_at,
-              user: UserRef}
+JobItem      {id, position, youtube_id, title, status, progress, attempts, error_code, error, track_id, unresolved: bool}
+Job          {id, url, type, title, status, total, done, failed, skipped, cancelled: int (part of skipped),
+              unresolved: int (part of failed), playlist_id, created_at, finished_at, archived_at, user: UserRef}
 JobDetail    Job + {items: [JobItem]}
 SpotifyImport {id, source: "link"|"csv", url, name, spotify_playlist_id, cover_url, status: "searching"|"review"|"imported",
               total, searched, truncated, job_id, playlist_id, created_at}
@@ -1151,9 +1180,15 @@ Validation failures of username/password: 422 `invalid_username` / `password_too
 |---|---|---|---|
 | POST `/api/import/preview` | auth | `{url, mode?: "video"\|"playlist"}` | see below; 400 `invalid_url`/`unsupported_url`; 422 with a downloader code (appendix C) |
 | POST `/api/import` | auth | `{url, mode: "video"\|"playlist", playlist_id?: int, title?: str, artist?: str}` | 201 `JobDetail`; 403 `forbidden` if the user may not add to `playlist_id`; 404 `playlist_not_found` |
-| GET `/api/import/jobs` | auth | `?scope=mine\|all` (all: admin only, else 403) | `[Job]` newest first, max 100 |
+| GET `/api/import/jobs` | auth | `?scope=mine\|all` (all: admin only, else 403) | `[Job]` newest first; `mine` without the archive, `all` with it, max 100 |
 | GET `/api/import/jobs/{id}` | owner or admin | | `JobDetail`; 404 `job_not_found` |
 | POST `/api/import/jobs/{id}/retry` | owner or admin | | `JobDetail`; 409 `nothing_to_retry` if no item failed |
+| POST `/api/import/jobs/{id}/cancel` | owner or admin | | `JobDetail`; 409 `nothing_to_cancel` (§3.11) |
+| POST `/api/import/jobs/{id}/archive` | owner or admin | | 204; 409 `job_active` |
+| DELETE `/api/import/jobs/{id}` | owner or admin | | 204; 409 `job_active` (§3.11) |
+| GET `/api/import/archive` | auth | `?limit=1..10000` (default 100) | `[Job]` own archived, newest first |
+| POST `/api/import/archive` | auth | | 204: archives own imports that ended with nothing unresolved |
+| DELETE `/api/import/archive` | auth | | 204: deletes all own archived imports |
 
 Preview responses:
 ```
@@ -1231,7 +1266,7 @@ YtMusicRelease {browse_id, title, artists: [str], kind: "album"|"ep"|"single", y
 |---|---|---|---|
 | `sync` | `{epoch, stream_id, player: PlayerSession, devices: [Device], versions: {topic: int}}`, first event of every stream | | the new stream |
 | `ping` | `{}` every 20 s | | everyone |
-| `changed` | `{topic, by: client_id\|null, …}`; `playlists`: `playlist_id`; `likes`: `track_id`, `liked` | as named | `likes`, `history`, `me`, `devices`, `spotify_imports`, `uploads`: the user (`devices` of outputs and bridges: everyone); `playlists`: everyone who may or could see it; `library`: everyone |
+| `changed` | `{topic, by: client_id\|null, …}`; `playlists`: `playlist_id`; `likes`: `track_id`, `liked` | as named | `likes`, `history`, `me`, `devices`, `spotify_imports`, `uploads`: the user (`devices` of outputs and bridges: everyone); `jobs`: the job owner and admins; `playlists`: everyone who may or could see it; `library`: everyone |
 | `track` | `{id, youtube_id, status}` (status `deleted` on deletion) | `library` | everyone |
 | `job` | `Job` | `jobs` | job owner and admins |
 | `job_item` | `{job_id, item: JobItem}` | `jobs` | job owner and admins |
@@ -1434,6 +1469,8 @@ stats = {tracks: {total, ready, failed, pending}, users: int,
 | `invalid_url` | 400 | Not a URL |
 | `unsupported_url` | 400 | URL is not a supported YouTube link |
 | `nothing_to_retry` | 409 | Job has no failed items |
+| `nothing_to_cancel` | 409 | Job has no queued or downloading items |
+| `job_active` | 409 | Job has to end or be stopped before it is archived or deleted |
 | `track_not_ready` | 409 | Stream requested for a non-ready track |
 | `track_busy` | 409 | Track cannot be deleted while it is downloading or processing |
 | `artist_exists` | 409 | Rename collides with another artist |
@@ -1478,4 +1515,5 @@ stats = {tracks: {total, ready, failed, pending}, users: int,
 | `bot_detected` | | YouTube asks to sign in to confirm you're not a bot (upload cookies.txt) |
 | `network_error` | | Network problem (retried) |
 | `processing_failed` | | ffmpeg failed |
+| `cancelled` | | The user stopped the import (§3.11; never an API error) |
 | `unknown_error` | | Anything else (retried) |

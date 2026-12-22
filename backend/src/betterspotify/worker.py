@@ -48,6 +48,10 @@ UPLOAD_BITRATE_KBPS = 256
 MAX_ATTEMPTS = 3
 
 
+class _CancelledError(Exception):
+    """The user cancelled the item, or even deleted it, while it was loading (SPEC §3.11)."""
+
+
 def _is_replacement(item: ImportJobItem, track: Track) -> bool:
     """An own file that takes over a track (SPEC §3.10). The track keeps its old audio until that worked."""
     return item.youtube_id != track.youtube_id and track.file_path is not None
@@ -214,7 +218,8 @@ class Worker:
                 else:
                     result = self._download(item, track, work_dir)
                     source, thumbnail = result.audio_path, result.thumbnail_path
-                item.status = "processing"
+                if not self._advance(db, item, "processing"):
+                    raise _CancelledError
                 if track is not None:
                     track.status = "processing"
                 db.commit()
@@ -267,6 +272,8 @@ class Worker:
                     self._publish_track(track)
                 self._publish_item(job, item)
                 self._publish_job(job)
+            except _CancelledError:
+                logger.info("Item %s was cancelled", item_id)
             except DownloadError as exc:
                 self._fail(db, item, track, job, exc.code, exc.detail)
             except media.MediaError as exc:
@@ -276,6 +283,16 @@ class Worker:
                 self._fail(db, item, track, job, "unknown_error", "Unexpected worker error")
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
+
+    def _advance(self, db: Session, item: ImportJobItem, status: str) -> bool:
+        """The next status of a claimed item, or False when it was cancelled meanwhile. The guarded UPDATE
+        keeps a cancellation from being overwritten; the caller commits."""
+        advanced = db.execute(
+            update(ImportJobItem)
+            .where(ImportJobItem.id == item.id, ImportJobItem.status.in_(("downloading", "processing")))
+            .values(status=status)
+        )
+        return bool(cast(CursorResult[Any], advanced).rowcount)
 
     def _download(self, item: ImportJobItem, track: Track | None, work_dir: Path) -> DownloadResult:
         downloader = self._get_downloader()
@@ -341,7 +358,8 @@ class Worker:
 
     def _progress_callback(self, item_id: int) -> ProgressCallback:
         """Writes `item.progress` and publishes a `job_item` event at most once per second per item,
-        always at 1.0 (appendix B "Events"). Each call uses its own short-lived session."""
+        always at 1.0 (appendix B "Events"). Each call uses its own short-lived session. Raises
+        `_CancelledError` through the downloader when the item was cancelled."""
         last_publish = 0.0
 
         def on_progress(progress: float) -> None:
@@ -351,8 +369,14 @@ class Worker:
                 return
             last_publish = now
             with self._sessionmaker() as db:
-                db.execute(update(ImportJobItem).where(ImportJobItem.id == item_id).values(progress=progress))
+                updated = db.execute(
+                    update(ImportJobItem)
+                    .where(ImportJobItem.id == item_id, ImportJobItem.status == "downloading")
+                    .values(progress=progress)
+                )
                 db.commit()
+                if not cast(CursorResult[Any], updated).rowcount:
+                    raise _CancelledError
                 item = db.get(ImportJobItem, item_id)
                 job = db.get(ImportJob, item.job_id) if item is not None else None
                 if item is None or job is None:
@@ -404,7 +428,8 @@ class Worker:
         if code in TRANSIENT_CODES and item.attempts < MAX_ATTEMPTS:
             self._requeue_for_retry(db, item, track, job, code, message)
             return
-        item.status = "failed"
+        if not self._advance(db, item, "failed"):
+            return
         item.error_code = code
         item.error = message
         if track is not None and _is_replacement(item, track):
@@ -431,7 +456,8 @@ class Worker:
     ) -> None:
         """A transient error with attempts left (SPEC §3.3): item back to `queued` with the backoff delay,
         its error kept for display, track back to `pending`. The job stays active, so no `job` event."""
-        item.status = "queued"
+        if not self._advance(db, item, "queued"):
+            return
         item.next_attempt_at = utcnow() + timedelta(seconds=self.retry_delays[item.attempts - 1])
         item.error_code = code
         item.error = message

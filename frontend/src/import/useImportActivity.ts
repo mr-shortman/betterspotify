@@ -4,17 +4,16 @@ import { api } from "../lib/api";
 import type { Job, SpotifyImport } from "../lib/types";
 import { useUploads } from "./useUploads";
 
-/** Failed downloads ask for attention this long; later they are history. */
-const ATTENTION_MS = 7 * 24 * 60 * 60 * 1000;
-
 export function isActive(job: Job): boolean {
   return job.status === "queued" || job.status === "running";
 }
 
-export function needsAttention(job: Job, now: number = Date.now()): boolean {
-  return !isActive(job) && job.failed > 0 && now - new Date(job.created_at).getTime() < ATTENTION_MS;
+/** Songs are missing until the user tries again, archives or deletes the import (SPEC §3.11). */
+export function needsAttention(job: Job): boolean {
+  return !isActive(job) && job.unresolved > 0;
 }
 
+/** Without the archive. */
 export function useMyJobs() {
   return useQuery({
     queryKey: ["jobs", "mine"],
@@ -40,6 +39,6 @@ export function useImportActivity(): { loading: number; attention: boolean } {
     attention:
       uploads.length > 0 ||
       spotify.some((item) => item.status === "review") ||
-      jobs.some((job) => needsAttention(job)),
+      jobs.some(needsAttention),
   };
 }

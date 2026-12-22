@@ -140,6 +140,8 @@ export interface JobItem {
   error_code: string | null;
   error: string | null;
   track_id: number | null;
+  /** Failed, and the song is still missing. */
+  unresolved: boolean;
 }
 
 export interface Job {
@@ -152,9 +154,14 @@ export interface Job {
   done: number;
   failed: number;
   skipped: number;
+  /** Part of `skipped`: the user stopped them. */
+  cancelled: number;
+  /** Part of `failed`: the songs that are still missing. */
+  unresolved: number;
   playlist_id: number | null;
   created_at: string;
   finished_at: string | null;
+  archived_at: string | null;
   user: UserRef;
 }
 

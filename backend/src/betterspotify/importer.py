@@ -251,6 +251,7 @@ class JobItemOut(ApiModel):
     error_code: str | None
     error: str | None
     track_id: int | None
+    unresolved: bool
 
 
 class JobOut(ApiModel):
@@ -263,9 +264,12 @@ class JobOut(ApiModel):
     done: int
     failed: int
     skipped: int
+    cancelled: int
+    unresolved: int
     playlist_id: int | None
     created_at: UtcDateTime
     finished_at: UtcDateTime | None
+    archived_at: UtcDateTime | None
     user: UserRefOut
 
 
@@ -293,7 +297,7 @@ def refresh_job(job: ImportJob) -> None:
     """Recount the items and set the job status per appendix A: `queued` while no item has started, `running`
     while an item is active and at least one has started, `done`/`failed` once none is active (`failed` when
     every non-skipped item failed or there are no non-skipped items). `finished_at` is set when the job ends
-    and cleared when it becomes active again."""
+    and cleared when it becomes active again, which also takes it out of the archive."""
     statuses = [item.status for item in job.items]
     job.total = len(statuses)
     job.done = sum(1 for status in statuses if status in ("done", "reused"))
@@ -305,6 +309,7 @@ def refresh_job(job: ImportJob) -> None:
     if any(status in active for status in statuses):
         job.status = "running" if any(status in started for status in statuses) else "queued"
         job.finished_at = None
+        job.archived_at = None
         return
     non_skipped = [status for status in statuses if status != "skipped"]
     ended = "failed" if not non_skipped or all(status == "failed" for status in non_skipped) else "done"

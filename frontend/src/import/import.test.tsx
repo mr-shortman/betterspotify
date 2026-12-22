@@ -55,6 +55,9 @@ function job(id: number, overrides: Partial<Job> = {}): Job {
     done: 1,
     failed: 0,
     skipped: 0,
+    cancelled: 0,
+    unresolved: 0,
+    archived_at: null,
     playlist_id: null,
     created_at: "2026-01-01T10:00:00Z",
     finished_at: "2026-01-01T10:01:00Z",
@@ -242,6 +245,7 @@ describe("ImportPage", () => {
       total: 1,
       done: 0,
       failed: 1,
+      unresolved: 1,
     });
     const detail: JobDetail = {
       ...failedJob,
@@ -256,7 +260,8 @@ describe("ImportPage", () => {
           attempts: 3,
           error_code: "video_private",
           error: "Private",
-          track_id: null,
+          track_id: 5,
+          unresolved: true,
         },
       ],
     };
@@ -270,9 +275,11 @@ describe("ImportPage", () => {
       },
     });
     renderWithProviders(<ImportPage />, { route: "/import" });
-    await screen.findByText("48 of 50 imported, 2 unavailable, 0 failed");
-    fireEvent.click(screen.getByRole("button", { name: "Show details: Failed video" }));
+    await screen.findByText("48 of 50 imported, 2 unavailable");
+    // The missing song and its reason show without opening the details.
     await screen.findByText("The video is private.");
+    expect(screen.getByText("Private song")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show details: Failed video" }));
     expect(screen.getByText("Attempts: 3")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -280,29 +287,32 @@ describe("ImportPage", () => {
   });
 
   it("sorts imports by what they need from the user", async () => {
-    const recent = new Date().toISOString();
     const jobs = [
       job(1, { title: "Finished", status: "done", total: 1, done: 1 }),
-      job(2, { title: "Just failed", status: "failed", total: 1, failed: 1, created_at: recent }),
-      job(3, { title: "Failed long ago", status: "failed", total: 1, failed: 1 }),
+      job(2, { title: "Failed long ago", status: "failed", total: 1, done: 0, failed: 1, unresolved: 1 }),
+      job(3, { title: "Settled since", status: "failed", total: 1, done: 0, failed: 1 }),
       job(4, { title: "Still going", status: "running", total: 3, done: 1 }),
     ];
     mockFetch({
       "GET /api/import/jobs": () => jobs,
-      "GET /api/spotify-imports": () => [spotifyImport({ id: 5, name: "To review", status: "review" })],
+      "GET /api/spotify-imports": () => [
+        spotifyImport({ id: 5, name: "To review", status: "review" }),
+        spotifyImport({ id: 6, name: "Already a job", status: "imported", job_id: 4 }),
+      ],
     });
     renderWithProviders(<ImportPage />, { route: "/import" });
     const section = async (name: string) =>
       (await screen.findByRole("heading", { name })).closest("section") as HTMLElement;
     const attention = await section("Needs you");
-    expect(within(attention).getByText("Just failed")).toBeTruthy();
+    expect(within(attention).getByText("Failed long ago")).toBeTruthy();
     expect(within(attention).getByRole("link", { name: "Review" }).getAttribute("href")).toBe(
       "/import/spotify/5",
     );
     expect(within(await section("Loading")).getByText("Still going")).toBeTruthy();
     const done = await section("Done");
     expect(within(done).getByText("Finished")).toBeTruthy();
-    expect(within(done).getByText("Failed long ago")).toBeTruthy();
+    expect(within(done).getByText("Settled since")).toBeTruthy();
+    expect(screen.queryByText("Already a job")).toBeNull();
   });
 
   it("starts the preview automatically from ?url=", async () => {
