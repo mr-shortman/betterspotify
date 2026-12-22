@@ -1,4 +1,4 @@
-/// Connection between the player and the session on the server (SPEC §5.2), port of `frontend/src/player/session.ts`.
+/// Connection between the player and the session on the server, port of `frontend/src/player/session.ts`.
 /// Every action runs at once on the copy in `PlayerModel`; this class sends what changed, one request at a time, and
 /// applies what other devices did.
 import Foundation
@@ -7,6 +7,8 @@ import Foundation
 public struct LocalSession: Codable, Sendable {
     public var queue: [Track] = []
     public var originalQueue: [Track]?
+    /// Copies of older versions of the app do not have it.
+    public var queued: [Int]?
     public var index = -1
     public var context = PlayerContext()
     public var positionMs = 0
@@ -41,6 +43,7 @@ public final class PlayerSync {
         var queueRevision: Int?
         var queue: [Int]?
         var originalQueue: [Int]??
+        var queued: [Int]?
         var index: Int?
         var context: PlayerContext?
         var shuffle: Bool?
@@ -225,12 +228,9 @@ public final class PlayerSync {
         let ready = tracks.filter(\.isReady)
         guard let first = ready.indices.randomElement() else { return }
         record {
-            $1.playContext(&$0, tracks: ready, index: first, context: context)
             // The one that plays goes to the front, so that nothing is left out.
-            if $0.queue.indices.contains($0.index) {
-                $0.queue.swapAt(0, $0.index)
-                $0.index = 0
-            }
+            let turned = Array(ready[first...] + ready[..<first])
+            $1.playContext(&$0, tracks: turned, index: 0, context: context)
             $1.setShuffle(&$0, true)
             $0.originalQueue = ready.count <= QueueRules.maxQueue ? ready : $0.originalQueue
         }
@@ -510,6 +510,7 @@ public final class PlayerSync {
         var state = PlayState()
         state.queue = local.queue
         state.originalQueue = local.originalQueue
+        state.queued = local.queued ?? []
         state.index = local.index
         state.context = local.context
         state.positionMs = local.positionMs
@@ -557,8 +558,8 @@ public final class PlayerSync {
         let state = model.state
         save(
             LocalSession(
-                queue: state.queue, originalQueue: state.originalQueue, index: state.index, context: state.context,
-                positionMs: state.positionMs, shuffle: state.shuffle, repeat: state.repeat, revision: base.revision,
+                queue: state.queue, originalQueue: state.originalQueue, queued: state.queued, index: state.index,
+                context: state.context, positionMs: state.positionMs, shuffle: state.shuffle, repeat: state.repeat, revision: base.revision,
                 changedOffline: dirty))
     }
 
@@ -645,8 +646,9 @@ public final class PlayerSync {
         var changes: [String: Any] = [:]
         let queue = state.queue.map(\.id)
         let original = state.originalQueue?.map(\.id)
-        if base.queue != queue {
+        if base.queue != queue || base.queued != state.queued {
             changes["queue"] = queue
+            changes["queued"] = state.queued
             changes["index"] = state.index
         }
         if base.originalQueue != .some(original) { changes["original_queue"] = original ?? NSNull() }
@@ -690,8 +692,8 @@ public final class PlayerSync {
         Base(
             epoch: session.epoch, seq: session.seq, revision: session.revision,
             positionRevision: session.positionRevision, queueRevision: session.queueRevision,
-            queue: state.queue.map(\.id), originalQueue: .some(state.originalQueue?.map(\.id)), index: state.index,
-            context: state.context, shuffle: state.shuffle, repeat: state.repeat, isPlaying: state.isPlaying)
+            queue: state.queue.map(\.id), originalQueue: .some(state.originalQueue?.map(\.id)),
+            queued: state.queued, index: state.index, context: state.context, shuffle: state.shuffle, repeat: state.repeat, isPlaying: state.isPlaying)
     }
 
     /// The server now has exactly `state`.
@@ -754,7 +756,8 @@ public final class PlayerSync {
                 "is_playing": state.isPlaying, "position_ms": state.positionMs,
                 "state": [
                     "queue": state.queue.map(\.id), "original_queue": state.originalQueue?.map(\.id) ?? NSNull(),
-                    "index": state.index, "context": Self.json(state.context), "shuffle": state.shuffle,
+                    "queued": state.queued, "index": state.index, "context": Self.json(state.context),
+                    "shuffle": state.shuffle,
                     "repeat": state.repeat.rawValue,
                 ] as [String: Any],
             ])
@@ -778,7 +781,7 @@ public final class PlayerSync {
             model.target = session.active
             model.changed()
         }
-        var queues: (queue: [Track], original: [Track]?)?
+        var queues: (queue: [Track], original: [Track]?, queued: [Int])?
         if base?.queueRevision == nil || session.queueRevision != base?.queueRevision {
             queues = try await loadQueue(session)
             guard started else { return false }
@@ -796,7 +799,7 @@ public final class PlayerSync {
         var state = model.state
         let before = state.current
         let wasRemote = model.role == .remote
-        if let queues { (state.queue, state.originalQueue) = (queues.queue, queues.original) }
+        if let queues { (state.queue, state.originalQueue, state.queued) = queues }
         state.index = session.index
         state.context = session.context
         state.shuffle = session.shuffle
@@ -840,7 +843,9 @@ public final class PlayerSync {
         return true
     }
 
-    private func loadQueue(_ session: PlayerSession) async throws -> (queue: [Track], original: [Track]?)? {
+    private func loadQueue(_ session: PlayerSession) async throws
+        -> (queue: [Track], original: [Track]?, queued: [Int])?
+    {
         let answer: PlayerQueue = try await transport.get("/api/player/queue")
         guard answer.queueRevision == session.queueRevision else { return nil }
         var known: [Int: Track] = [:]
@@ -853,7 +858,7 @@ public final class PlayerSync {
             for track in page.items { known[track.id] = track }
         }
         let find = { (id: Int) in known[id] ?? Track.placeholder(id) }
-        return (answer.queue.map(find), answer.originalQueue?.map(find))
+        return (answer.queue.map(find), answer.originalQueue?.map(find), answer.queued ?? [])
     }
 
     private func showNotice(_ session: PlayerSession) {

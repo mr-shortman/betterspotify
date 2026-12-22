@@ -1,11 +1,18 @@
 /// What the player actions do to the queue: the rules of `frontend/src/player/store.ts` and `queue_rules.py`. All
 /// three run the cases of `shared/queue-cases.json`; change them together.
+///
+/// The queue is one list in the order it plays. `queued` names the positions of the tracks the user put there; the
+/// others come from the context (playlist, album, …). What is queued and has not played yet always stands right after
+/// the current track.
 import Foundation
 
 /// The shared part of the session as this app sees it.
 public struct PlayState: Equatable, Sendable {
     public var queue: [Track] = []
+    /// The context before it was shuffled, without what the user queued.
     public var originalQueue: [Track]?
+    /// Positions in `queue` of what the user queued, in ascending order.
+    public var queued: [Int] = []
     public var index = -1
     public var context = PlayerContext()
     public var isPlaying = false
@@ -18,9 +25,38 @@ public struct PlayState: Equatable, Sendable {
     public init() {}
 
     public var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
+
+    struct Entry {
+        var track: Track
+        var queued: Bool
+    }
+
+    var entries: [Entry] {
+        let positions = Set(queued)
+        return queue.enumerated().map { Entry(track: $1, queued: positions.contains($0)) }
+    }
+
+    /// The position after the queued tracks that come next.
+    var queuedEnd: Int {
+        let positions = Set(queued)
+        var end = index + 1
+        while end < queue.count, positions.contains(end) { end += 1 }
+        return end
+    }
+
+    mutating func set(_ entries: [Entry], index: Int) {
+        queue = entries.map(\.track)
+        queued = entries.indices.filter { entries[$0].queued }
+        self.index = index
+    }
 }
 
 public struct QueueRules {
+    /// What `clearUpcoming` drops.
+    public enum Part: String, Codable, Sendable { case all, queued, context }
+
+    private typealias Entry = PlayState.Entry
+
     public static let maxQueue = 1000
     static let keepBefore = 100
     static let restartAfterMs = 3000
@@ -41,6 +77,7 @@ public struct QueueRules {
 
     // MARK: Filling the queue
 
+    /// What the user queued stays and plays after the first track of the new context.
     public func playContext(_ state: inout PlayState, tracks: [Track], index: Int, context: PlayerContext) {
         let playable = tracks.filter(isPlayable)
         if playable.isEmpty && !online { return }
@@ -49,86 +86,124 @@ public struct QueueRules {
             start = playable.firstIndex { $0.id == tracks[index].id } ?? -1
         }
         if start < 0 { start = min(max(index, 0), playable.count - 1) }
-        begin(&state, playable, start)
+        let entries = state.entries
+        let end = min(state.queuedEnd, entries.count)
+        let queued = Array(entries[min(state.index + 1, end)..<end])
+        let all = insert(queued, into: Self.context(playable), at: start + 1)
+        begin(&state, all, start < 0 && !queued.isEmpty ? 0 : start)
         state.context = context
     }
 
     public func playNext(_ state: inout PlayState, tracks: [Track]) {
-        let ready = tracks.filter(\.isReady)
-        if ready.isEmpty { return }
-        if state.queue.isEmpty { return begin(&state, ready, 0) }
-        if state.shuffle, let original = state.originalQueue {
-            let at = state.current.map { current in max(0, find(original, current.id)) } ?? state.index
-            state.originalQueue = Self.limit(insert(ready, into: original, after: at), at).queue
-        }
-        (state.queue, state.index) = Self.limit(insert(ready, into: state.queue, after: state.index), state.index)
+        enqueue(&state, tracks, at: state.index + 1)
     }
 
+    /// After what is already queued, before the context goes on.
     public func addToQueue(_ state: inout PlayState, tracks: [Track]) {
-        let ready = tracks.filter(\.isReady)
-        if ready.isEmpty { return }
-        if state.queue.isEmpty { return begin(&state, ready, 0) }
-        if state.shuffle, let original = state.originalQueue {
-            state.originalQueue = Self.limit(original + ready, find(original, state.current?.id)).queue
-        }
-        (state.queue, state.index) = Self.limit(state.queue + ready, state.index)
+        enqueue(&state, tracks, at: state.queuedEnd)
     }
 
-    private func begin(_ state: inout PlayState, _ tracks: [Track], _ index: Int) {
-        (state.queue, state.index) = Self.limit(tracks, index)
+    private func enqueue(_ state: inout PlayState, _ tracks: [Track], at position: Int) {
+        let added = tracks.filter(\.isReady).map { Entry(track: $0, queued: true) }
+        if added.isEmpty { return }
+        if state.queue.isEmpty { return begin(&state, added, 0) }
+        let (entries, index) = Self.limit(insert(added, into: state.entries, at: position), state.index)
+        state.set(entries, index: index)
+    }
+
+    private func begin(_ state: inout PlayState, _ entries: [Entry], _ index: Int) {
+        let (kept, start) = Self.limit(entries, index)
+        state.set(kept, index: start)
         state.originalQueue = nil
         state.shuffle = false
-        state.isPlaying = !tracks.isEmpty
+        state.isPlaying = !entries.isEmpty
         restart(&state)
     }
 
     // MARK: Changing the queue
 
+    /// Only the context is shuffled, what is queued keeps its order and place.
     public func setShuffle(_ state: inout PlayState, _ on: Bool) {
         if on == state.shuffle { return }
         state.shuffle = on
+        let entries = state.entries
+        let end = min(state.queuedEnd, entries.count)
+        let ownOrder = entries.filter { !$0.queued }.map(\.track)
         if on {
-            state.originalQueue = state.queue
-            state.queue = shuffled(state.queue, after: state.index)
+            state.originalQueue = ownOrder
+            state.set(Array(entries[..<end]) + shuffled(entries[end...].filter { !$0.queued }), index: state.index)
             return
         }
-        let original = state.originalQueue ?? state.queue
-        let index = find(original, state.current?.id)
-        state.index = index >= 0 ? index : min(max(state.index, -1), original.count - 1)
-        state.queue = original
+        let original = state.originalQueue ?? ownOrder
+        let at = contextPosition(state, original)
+        // A queued track that plays now is not part of the original order.
+        let playsQueued = entries.indices.contains(state.index) && entries[state.index].queued
+        let first = min(playsQueued ? state.index : state.index + 1, end)
+        let all = insert(Array(entries[first..<end]), into: Self.context(original), at: at + 1)
+        let (restored, index) = Self.limit(all, playsQueued ? at + 1 : at)
+        state.set(restored, index: index)
         state.originalQueue = nil
     }
 
-    /// Only entries after the current one can be moved.
+    /// Only entries after the current one can be moved. An entry becomes queued or part of the context like the one
+    /// whose place it takes.
     public func move(_ state: inout PlayState, from: Int, to: Int) {
         let movable = max(0, state.index + 1)..<max(state.queue.count, state.index + 1, 0)
         guard from != to, movable.contains(from), movable.contains(to) else { return }
-        state.queue.insert(state.queue.remove(at: from), at: to)
+        var entries = state.entries
+        let queued = entries[to].queued
+        var moved = entries.remove(at: from)
+        if var original = state.originalQueue, queued != moved.queued {
+            if !queued {
+                original.insert(moved.track, at: contextPosition(state, original) + 1)
+            } else if let at = original.firstIndex(where: { $0.id == moved.track.id }) {
+                original.remove(at: at)
+            }
+            state.originalQueue = Array(original.prefix(Self.maxQueue))
+        }
+        moved.queued = queued
+        entries.insert(moved, at: to)
+        state.set(entries, index: state.index)
     }
 
     public func remove(_ state: inout PlayState, at index: Int) {
         guard state.queue.indices.contains(index), index != state.index else { return }
-        let removed = state.queue.remove(at: index)
-        if index < state.index { state.index -= 1 }
-        if let at = state.originalQueue?.firstIndex(where: { $0.id == removed.id }) {
+        var entries = state.entries
+        let removed = entries.remove(at: index)
+        state.set(entries, index: index < state.index ? state.index - 1 : state.index)
+        if !removed.queued, let at = state.originalQueue?.firstIndex(where: { $0.id == removed.track.id }) {
             state.originalQueue?.remove(at: at)
         }
     }
 
-    /// Drops everything after the current entry.
-    public func clearUpcoming(_ state: inout PlayState) {
-        let queue = Array(state.queue.prefix(state.index + 1))
-        if queue.count == state.queue.count { return }
-        let kept = Set(queue.map(\.id))
-        state.queue = queue
-        state.originalQueue = state.originalQueue?.filter { kept.contains($0.id) }
+    /// Drops what comes after the current entry: what the user queued, the rest of the context, or both.
+    public func clearUpcoming(_ state: inout PlayState, _ part: Part = .all) {
+        let entries = state.entries
+        let end = min(state.queuedEnd, entries.count)
+        var kept = Array(entries.prefix(part == .context ? end : state.index + 1))
+        if part == .queued { kept += entries[end...] }
+        if kept.count == entries.count { return }
+        state.set(kept, index: state.index)
+        if part == .queued { return }
+        let ids = Set(kept.filter { !$0.queued }.map(\.track.id))
+        state.originalQueue = state.originalQueue?.filter { ids.contains($0.id) }
     }
 
     // MARK: Moving in it
 
+    /// When the entry belongs to the context, what is queued still comes next.
     public func jump(_ state: inout PlayState, to index: Int) {
         guard state.queue.indices.contains(index) else { return }
-        state.index = index
+        let end = state.queuedEnd
+        if (state.index..<end).contains(index) {
+            state.index = index
+        } else {
+            let entries = state.entries
+            let before = entries[..<index].filter { !$0.queued }
+            let after = entries[(index + 1)...].filter { !$0.queued }
+            let queued = Array(entries[(state.index + 1)..<end])
+            state.set(before + [entries[index]] + queued + after, index: before.count)
+        }
         state.isPlaying = true
         restart(&state)
     }
@@ -143,7 +218,7 @@ public struct QueueRules {
 
     public func next(_ state: inout PlayState) {
         if let index = nextIndex(state) ?? state.queue.firstIndex(where: isPlayable) {
-            state.index = index
+            goOn(&state, to: index)
         } else {
             state.isPlaying = false
         }
@@ -159,7 +234,7 @@ public struct QueueRules {
         if state.repeat == .one {
             state.isPlaying = true
         } else if let index = nextIndex(state) {
-            state.index = index
+            goOn(&state, to: index)
         } else {
             // "Play" starts the last track again.
             state.isPlaying = false
@@ -187,6 +262,28 @@ public struct QueueRules {
 
     // MARK: Helpers
 
+    /// When the queue goes round, what was queued has played and is dropped, unless there is nothing else.
+    private func goOn(_ state: inout PlayState, to index: Int) {
+        let dropped = state.queued.filter { $0 != index }
+        guard index < state.index, !dropped.isEmpty, state.queued.count < state.queue.count else {
+            state.index = index
+            return
+        }
+        let gone = Set(dropped)
+        let kept = state.entries.enumerated().filter { !gone.contains($0.offset) }.map(\.element)
+        state.set(kept, index: index - dropped.count { $0 < index })
+    }
+
+    /// Where the context stands in its original order; -1 when nothing of it has played.
+    private func contextPosition(_ state: PlayState, _ original: [Track]) -> Int {
+        guard let played = state.entries.prefix(state.index + 1).last(where: { !$0.queued }) else { return -1 }
+        return original.firstIndex { $0.id == played.track.id } ?? min(state.index, original.count - 1)
+    }
+
+    private static func context(_ tracks: [Track]) -> [Entry] {
+        tracks.map { Entry(track: $0, queued: false) }
+    }
+
     private func following(_ state: PlayState, _ index: Int) -> Int? {
         if index + 1 < state.queue.count { return index + 1 }
         return state.repeat == .all && !state.queue.isEmpty ? 0 : nil
@@ -197,28 +294,23 @@ public struct QueueRules {
         state.seeks += 1
     }
 
-    private func find(_ queue: [Track], _ id: Int?) -> Int {
-        queue.firstIndex { $0.id == id } ?? -1
+    private func insert(_ added: [Entry], into entries: [Entry], at position: Int) -> [Entry] {
+        let at = min(max(0, position), entries.count)
+        return Array(entries[..<at]) + added + Array(entries[at...])
     }
 
-    private func insert(_ tracks: [Track], into queue: [Track], after index: Int) -> [Track] {
-        let at = min(max(0, index + 1), queue.count)
-        return Array(queue[..<at]) + tracks + Array(queue[at...])
-    }
-
-    /// Fisher-Yates over everything after `index`.
-    private func shuffled(_ queue: [Track], after index: Int) -> [Track] {
-        let split = min(max(index, -1), queue.count - 1)
-        var rest = Array(queue[(split + 1)...])
-        for i in stride(from: rest.count - 1, to: 0, by: -1) {
-            rest.swapAt(i, Int(random() * Double(i + 1)))
+    /// Fisher-Yates.
+    private func shuffled(_ entries: [Entry]) -> [Entry] {
+        var entries = entries
+        for i in stride(from: entries.count - 1, to: 0, by: -1) {
+            entries.swapAt(i, Int(random() * Double(i + 1)))
         }
-        return Array(queue[...split]) + rest
+        return entries
     }
 
-    static func limit(_ queue: [Track], _ index: Int) -> (queue: [Track], index: Int) {
-        if queue.count <= maxQueue { return (queue, index) }
+    private static func limit(_ entries: [Entry], _ index: Int) -> ([Entry], Int) {
+        if entries.count <= maxQueue { return (entries, index) }
         let from = max(0, index - keepBefore)
-        return (Array(queue[from..<min(queue.count, from + maxQueue)]), index - from)
+        return (Array(entries[from..<min(entries.count, from + maxQueue)]), index - from)
     }
 }

@@ -1,4 +1,4 @@
-/// API types. Mirror of SPEC appendix B, limited to the fields the app uses. Keys are converted from snake_case.
+/// API types. Mirror of `frontend/src/lib/types.ts`, limited to the fields the app uses. Keys are converted from snake_case.
 import Foundation
 
 public struct UserRef: Codable, Hashable, Sendable {
@@ -381,6 +381,8 @@ public struct PlayerQueue: Codable, Hashable, Sendable {
     public var queueRevision: Int
     public var queue: [Int]
     public var originalQueue: [Int]?
+    /// Positions of what the user queued; older servers do not send it.
+    public var queued: [Int]?
 }
 
 /// First event of every stream: the complete current state.

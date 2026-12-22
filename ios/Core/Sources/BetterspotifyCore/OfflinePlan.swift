@@ -1,4 +1,4 @@
-/// What has to be on the device: downloaded playlists and liked songs (SPEC §5.1).
+/// What has to be on the device: downloaded playlists and liked songs.
 import Foundation
 
 public struct OfflineSource: Codable, Hashable, Identifiable, Sendable {

@@ -1,4 +1,4 @@
-/// Offline music (SPEC §5.1): playlists and liked songs, kept in sync. iOS downloads them, also while the app is closed.
+/// Offline music: playlists and liked songs, kept in sync. iOS downloads them, also while the app is closed.
 import BetterspotifyCore
 import Foundation
 import Observation

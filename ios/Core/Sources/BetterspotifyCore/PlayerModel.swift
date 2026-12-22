@@ -5,7 +5,7 @@ import Observation
 public enum PlayerRole: Sendable {
     /// This app makes the sound, or nobody does.
     case local
-    /// Another device makes the sound and this app only controls it (SPEC §5.2).
+    /// Another device makes the sound and this app only controls it.
     case remote
 }
 
@@ -20,6 +20,8 @@ public struct PlayerNotice: Equatable, Sendable {
 public final class PlayerModel {
     public private(set) var queue: [Track] = []
     public private(set) var originalQueue: [Track]?
+    /// Positions in `queue` of what the user queued.
+    public private(set) var queued: [Int] = []
     public private(set) var index = -1
     public private(set) var context = PlayerContext()
     public private(set) var isPlaying = false
@@ -50,6 +52,7 @@ public final class PlayerModel {
             var state = PlayState()
             state.queue = queue
             state.originalQueue = originalQueue
+            state.queued = queued
             state.index = index
             state.context = context
             state.isPlaying = isPlaying
@@ -62,6 +65,7 @@ public final class PlayerModel {
         set {
             if queue != newValue.queue { queue = newValue.queue }
             if originalQueue != newValue.originalQueue { originalQueue = newValue.originalQueue }
+            if queued != newValue.queued { queued = newValue.queued }
             if index != newValue.index { index = newValue.index }
             if context != newValue.context { context = newValue.context }
             if isPlaying != newValue.isPlaying { isPlaying = newValue.isPlaying }

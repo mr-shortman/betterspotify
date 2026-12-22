@@ -67,8 +67,8 @@ jobs:
 
   ui:
     name: UI tests ${{ matrix.name }}
-    # ARM Macs were not available for hours. A simulator on an Intel Mac is slow, so several share the tests.
-    runs-on: macos-26-intel
+    # An Intel Mac (macos-26-intel) is free more often, but its simulator is too slow for most of the tests.
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     concurrency:
       group: ios-ui-${{ matrix.name }}-${{ github.ref }}
@@ -77,22 +77,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: account, tests: test1Login test5SettingsInGermanAndLight}
-          - {name: playing, tests: test2Playing}
-          - {name: library, tests: test3Library}
-          - {name: search, tests: test4Search}
+          - {name: pages, mac: macos-26, tests: test1Login test4Search test5SettingsInGermanAndLight}
+          - {name: music, mac: macos-26, tests: test2Playing test3Library}
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
       - name: Tools
-        env:
-          # Homebrew has no finished ffmpeg for Intel Macs any more.
-          FFMPEG: https://github.com/zackees/ffmpeg_bins/raw/df95abcb0ce6efff710dda5ef28a2f6f1dc21493/v8.0/darwin.zip
-          SHA256: 70fd5b21cb37b6ea97c8b584cf76b3cc6a90179831c9c269811b9716c28605fb
         run: |
           brew install --quiet xcodegen
-          curl -sSfL "$FFMPEG" -o "$RUNNER_TEMP/ffmpeg.zip"
-          echo "$SHA256  $RUNNER_TEMP/ffmpeg.zip" | shasum -a 256 -c
+          # Homebrew has no finished ffmpeg for Intel Macs any more.
+          if [ "$(uname -m)" = arm64 ]; then
+            file=darwin_arm64 sha=b2da44a8169c4d09a97db996250690c3346f72e4795521d23d3dbb1e72421207
+          else
+            file=darwin sha=70fd5b21cb37b6ea97c8b584cf76b3cc6a90179831c9c269811b9716c28605fb
+          fi
+          curl -sSfL "https://github.com/zackees/ffmpeg_bins/raw/df95abcb0ce6efff710dda5ef28a2f6f1dc21493/v8.0/$file.zip" \
+            -o "$RUNNER_TEMP/ffmpeg.zip"
+          echo "$sha  $RUNNER_TEMP/ffmpeg.zip" | shasum -a 256 -c
           unzip -qj "$RUNNER_TEMP/ffmpeg.zip" -d "$RUNNER_TEMP/bin"
           chmod +x "$RUNNER_TEMP/bin/"*
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
@@ -116,7 +117,7 @@ jobs:
           xcodebuild build-for-testing "${common[@]}" > build.log 2>&1 || { python3 ci/report.py build.log; exit 1; }
           # A simulator that just started keeps the whole Mac busy for minutes; tests would only run into timeouts.
           xcrun simctl bootstatus "iPhone 17" -b
-          for _ in $(seq 60); do
+          for _ in $(seq 18); do
             sleep 10
             [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt 12 ] && break
           done

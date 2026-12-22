@@ -27,7 +27,7 @@ installed without a paid Apple developer account.
 | `ios/project.yml` | Project for XcodeGen; the `.xcodeproj` is not in the repository |
 
 `PlayerSync` is a port of `frontend/src/player/session.ts`, `ServerStream` of `events/stream.ts`, `QueueRules` of
-`player/store.ts` (SPEC §5.2, §5.4). Change them together. `QueueRules` runs `shared/queue-cases.json`.
+`player/store.ts` ([architecture.md](architecture.md), section 4). Change them together. `QueueRules` runs `shared/queue-cases.json`.
 
 ## 3. Behavior that differs from the web app
 
@@ -49,7 +49,7 @@ SERVER=http://localhost:8000 ios/test-core.sh      # also two apps against this 
 ```
 
 The workflow `.github/workflows/ios.yml` runs with every push to `feature/ios-app` and `develop` that touches `ios/`. It builds
-the `.ipa`, tests the core on Linux and the app in simulators on several Intel Macs (ARM ones are often not available), and puts the
+the `.ipa`, tests the core on Linux and the app in simulators on two Macs (ARM ones are not always available), and puts the
 screenshots into `ios/screenshots/`. Errors stand at the commit.
 
 ## 5. Installation
@@ -70,7 +70,7 @@ For every version:
 
 Every 7 days at the latest: connect LocalDevVPN, "Refresh All" in SideStore. Login and downloads stay.
 
-The server needs the endpoints of SPEC §5.4 (`POST /api/auth/app-login`).
+The server needs the endpoint `POST /api/auth/app-login`.
 
 ## 6. Manual checks on a real iPhone
 

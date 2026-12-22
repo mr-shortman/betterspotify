@@ -1,4 +1,4 @@
-/// Requests to `/api` with the token of this login (SPEC §5.4 "Native apps").
+/// Requests to `/api` with the token of this login.
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -7,7 +7,7 @@ import FoundationNetworking
 public struct APIError: Error, Equatable, Sendable {
     /// 0 when there was no answer.
     public let status: Int
-    /// Code of SPEC appendix C, or `offline`.
+    /// Error code of the server, or `offline`.
     public let code: String
     public let message: String
 
@@ -45,7 +45,7 @@ public protocol PlayerTransport: Sendable {
 public final class API: PlayerTransport, Sendable {
     public let server: URL
     public let token: String?
-    /// One per process (SPEC §5.2).
+    /// One per process.
     public let clientId: String
     private let session: URLSession
 
@@ -176,7 +176,7 @@ public func randomId() -> String {
 
 /// Paths of files that belong to a track.
 public enum MediaPath {
-    /// `v` changes with the source of the track, so an old copy is never used (SPEC §3.7).
+    /// `v` changes with the source of the track, so an old copy is never used.
     public static func stream(_ track: Track) -> String {
         "/api/tracks/\(track.id)/stream?v=\(escaped(track.youtubeId))"
     }

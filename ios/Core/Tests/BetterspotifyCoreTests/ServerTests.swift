@@ -174,6 +174,8 @@ struct ServerTests {
         let expected = songs.count + 2
         await one.waitUntil("both additions") { one.model.queue.count == expected && one.model.repeatMode == .all }
         await two.waitUntil("same queue") { two.model.queue == one.model.queue }
+        await two.waitUntil("both know what is queued") { two.model.queued == one.model.queued }
+        #expect(one.model.queued.count == 2)
         one.sync.pause()
         await two.waitUntil("paused") { !two.model.isPlaying }
         one.sync.clearUpcoming()

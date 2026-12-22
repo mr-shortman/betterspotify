@@ -319,7 +319,7 @@ struct Toast: Equatable {
     var text: String
 }
 
-/// Counts the changes of every topic (SPEC §5.4), so that views load again.
+/// Counts the changes of every topic, so that views load again.
 @MainActor @Observable
 final class LiveData {
     static let all: Set<String> = ["library", "playlists", "likes", "history", "me", "devices", "jobs"]

@@ -1,4 +1,4 @@
-/// Keeps the event stream of this app alive (SPEC §5.4, port of `frontend/src/events/stream.ts`): watches for silence,
+/// Keeps the event stream of this app alive (port of `frontend/src/events/stream.ts`): watches for silence,
 /// answers the pings of the server and checks the stream whenever the app comes back.
 import Foundation
 

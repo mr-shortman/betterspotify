@@ -8,6 +8,7 @@ struct QueueCase: Decodable, CustomTestStringConvertible {
     struct State: Decodable {
         var queue: [Int]
         var originalQueue: [Int]?
+        var queued: [Int]?
         var index: Int
         var shuffle: Bool
         var `repeat`: RepeatMode
@@ -23,10 +24,12 @@ struct QueueCase: Decodable, CustomTestStringConvertible {
         var on: Bool?
         var mode: RepeatMode?
         var positionMs: Int?
+        var part: QueueRules.Part?
     }
     struct Expected: Decodable {
         var queue: [Int]?
         var originalQueue: [Int]?
+        var queued: [Int]?
         var index: Int?
         var shuffle: Bool?
         var `repeat`: RepeatMode?
@@ -62,6 +65,7 @@ func queueCase(_ item: QueueCase) {
     var state = PlayState()
     state.queue = tracks(item.state.queue)
     state.originalQueue = item.state.originalQueue.map(tracks)
+    state.queued = item.state.queued ?? []
     state.index = item.state.index
     state.shuffle = item.state.shuffle
     state.repeat = item.state.repeat
@@ -80,7 +84,7 @@ func queueCase(_ item: QueueCase) {
     case "remove": rules.remove(&state, at: command.index ?? -1)
     case "move": rules.move(&state, from: command.from ?? -1, to: command.to ?? -1)
     case "jump": rules.jump(&state, to: command.index ?? -1)
-    case "clear": rules.clearUpcoming(&state)
+    case "clear": rules.clearUpcoming(&state, command.part ?? .all)
     case "seek": rules.seek(&state, toMs: command.positionMs ?? 0)
     case "play": rules.play(&state)
     case "pause": rules.pause(&state)
@@ -92,6 +96,7 @@ func queueCase(_ item: QueueCase) {
     let expected = item.expected
     if let queue = expected.queue { #expect(state.queue.map(\.id) == queue) }
     if let original = expected.originalQueue { #expect(state.originalQueue?.map(\.id) == original) }
+    if let queued = expected.queued { #expect(state.queued == queued) }
     if let index = expected.index { #expect(state.index == index) }
     if let shuffle = expected.shuffle {
         #expect(state.shuffle == shuffle)

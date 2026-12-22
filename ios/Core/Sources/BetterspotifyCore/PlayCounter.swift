@@ -1,4 +1,4 @@
-/// Counts listened time and says when a play counts (SPEC §4): at 30 s or half of the track. Port of
+/// Counts listened time and says when a play counts: at 30 s or half of the track. Port of
 /// `frontend/src/player/history.ts`.
 import Foundation
 
@@ -49,7 +49,7 @@ public struct PlayCounter {
     }
 }
 
-/// `10^(min(gain, 0) / 20)`: louder tracks are turned down, quieter ones are not boosted (SPEC §5).
+/// `10^(min(gain, 0) / 20)`: louder tracks are turned down, quieter ones are not boosted.
 public func normalizedVolume(gainDb: Double?, enabled: Bool) -> Double {
     enabled ? pow(10, min(gainDb ?? 0, 0) / 20) : 1
 }
