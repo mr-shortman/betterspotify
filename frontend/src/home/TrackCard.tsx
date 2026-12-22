@@ -1,6 +1,7 @@
 import { ArtistLink } from "../artists/ArtistLink";
 import type { Track } from "../lib/types";
 import { Cover } from "../tracks/Cover";
+import { PrivateMark } from "../tracks/PrivateMark";
 import { TrackMenu } from "../tracks/TrackMenu";
 import { CoverButton } from "../ui/CoverCard";
 import { rowCardClass } from "../ui/Row";
@@ -26,7 +27,14 @@ export function TrackCard({ track, onPlay }: TrackCardProps) {
           />
         }
         title={track.title}
-        subtitle={<ArtistLink artist={track.artist} />}
+        subtitle={
+          <span className="flex items-center gap-1.5">
+            {track.private && <PrivateMark />}
+            <span className="min-w-0 truncate">
+              <ArtistLink artist={track.artist} />
+            </span>
+          </span>
+        }
       />
       <div className="absolute top-1.5 right-1.5 rounded-full bg-canvas/75 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100 pointer-coarse:hidden">
         <TrackMenu track={track} />

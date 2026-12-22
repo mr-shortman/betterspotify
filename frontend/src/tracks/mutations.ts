@@ -64,6 +64,19 @@ export function useEditTrack() {
   });
 }
 
+/** Share a private track or make a shared one private. */
+export function useSetPrivate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ trackId, value }: { trackId: number; value: boolean }) =>
+      api.put<Track>(`/api/tracks/${trackId}/visibility`, { private: value }),
+    onSuccess: (_data, { trackId }) => {
+      invalidateTrackCaches(queryClient, trackId);
+      void queryClient.invalidateQueries({ queryKey: ["playlists"] });
+    },
+  });
+}
+
 export function useReplaceSource() {
   const queryClient = useQueryClient();
   return useMutation({

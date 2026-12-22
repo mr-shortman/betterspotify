@@ -8,6 +8,7 @@ export function fakeTrack(id: number, overrides: Partial<Track> = {}): Track {
     youtube_id: `vid${String(id).padStart(8, "0")}`,
     soundcloud_url: null,
     uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -23,6 +24,7 @@ export function fakeTrack(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }

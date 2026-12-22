@@ -4,6 +4,7 @@ import { ArrowDownToLine, Check } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
+import { PrivateSwitch } from "../import/PrivateSwitch";
 import { api } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import type { YtMusicAlbum } from "../lib/types";
@@ -60,15 +61,18 @@ export function YtMusicAlbumPage() {
         kind={`${t(`kind_${album.kind}`)} · YouTube Music`}
         title={album.title}
         actions={
-          <Button
-            variant="primary"
-            size="lg"
-            disabled={complete || available.length === 0 || importAlbum.isPending}
-            onClick={() => importAlbum.mutate(id, { onSuccess: showStarted })}
-          >
-            {complete ? <Check size={20} aria-hidden="true" /> : <ArrowDownToLine size={20} aria-hidden="true" />}
-            {complete ? t("inLibrary") : t("downloadAlbum")}
-          </Button>
+          <>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={complete || available.length === 0 || importAlbum.isPending}
+              onClick={() => importAlbum.mutate(id, { onSuccess: showStarted })}
+            >
+              {complete ? <Check size={20} aria-hidden="true" /> : <ArrowDownToLine size={20} aria-hidden="true" />}
+              {complete ? t("inLibrary") : t("downloadAlbum")}
+            </Button>
+            {!complete && <PrivateSwitch />}
+          </>
         }
       >
         <p>

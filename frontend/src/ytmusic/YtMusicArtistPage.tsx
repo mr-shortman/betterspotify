@@ -5,6 +5,7 @@ import { ArrowDownToLine } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
+import { PrivateSwitch } from "../import/PrivateSwitch";
 import { api } from "../lib/api";
 import type { YtMusicArtist, YtMusicKind, YtMusicRelease } from "../lib/types";
 import { Button } from "../ui/Button";
@@ -97,6 +98,7 @@ function ArtistView({ id }: { id: string }) {
             {importArtist.isPending ? <Spinner className="h-4 w-4" /> : <ArrowDownToLine size={20} aria-hidden="true" />}
             {t("downloadSelected", { count: selected.size })}
           </Button>
+          <PrivateSwitch />
           <Button variant="tonal" onClick={() => setChosen(everything)}>{t("selectAll")}</Button>
           <Button variant="tonal" onClick={() => setChosen(new Set())}>{t("selectNone")}</Button>
         </div>

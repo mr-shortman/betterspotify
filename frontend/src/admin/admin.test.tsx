@@ -16,6 +16,7 @@ function me(overrides: Partial<Me> = {}): Me {
     color: "cover",
     normalize_volume: true,
     crossfade_s: 0,
+    import_private: false,
     ...overrides,
   };
 }

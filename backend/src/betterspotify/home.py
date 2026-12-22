@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from betterspotify.models import Like, PlayHistory, Playlist, PlaylistFollow, Track, User
 from betterspotify.playlists import PlaylistOut, playlist_outs
 from betterspotify.schemas import ApiModel, TrackOut, track_outs
+from betterspotify.visibility import visible_to
 
 RECENTLY_PLAYED_LIMIT = 20
 RECENTLY_ADDED_LIMIT = 20
@@ -48,17 +49,19 @@ def _recently_played(db: Session, user: User) -> list[Track]:
     track_ids = [row.track_id for row in rows]
     tracks = {
         track.id: track
-        for track in db.scalars(select(Track).where(Track.id.in_(track_ids)).options(*_track_options())).all()
+        for track in db.scalars(
+            select(Track).where(Track.id.in_(track_ids), visible_to(user.id)).options(*_track_options())
+        )
     }
     return [tracks[track_id] for track_id in track_ids if track_id in tracks]
 
 
-def _recently_added(db: Session) -> list[Track]:
-    """Ready tracks of all users, newest added first."""
+def _recently_added(db: Session, user: User) -> list[Track]:
+    """Ready tracks of all users and the private ones of `user`, newest added first."""
     return list(
         db.scalars(
             select(Track)
-            .where(Track.status == "ready")
+            .where(Track.status == "ready", visible_to(user.id))
             .order_by(desc(Track.added_at), desc(Track.id))
             .limit(RECENTLY_ADDED_LIMIT)
             .options(*_track_options())
@@ -105,6 +108,7 @@ def _rediscover(db: Session, user: User, now: datetime) -> list[Track]:
             .join(likes, likes.c.track_id == Track.id, isouter=True)
             .where(
                 Track.status == "ready",
+                visible_to(user.id),
                 or_(plays.c.play_count >= REDISCOVER_MIN_PLAYS, likes.c.track_id.isnot(None)),
                 or_(
                     plays.c.last_play < cutoff,
@@ -122,7 +126,7 @@ def _rediscover(db: Session, user: User, now: datetime) -> list[Track]:
 def home_rows(db: Session, user: User, now: datetime) -> HomeOut:
     """The four home rows for `user`; `now` decides the rediscover cutoff and the daily seed."""
     recent = _recently_played(db, user)
-    added = _recently_added(db)
+    added = _recently_added(db, user)
     playlists = _library_playlists(db, user)
     rediscover = _rediscover(db, user, now)
     return HomeOut(

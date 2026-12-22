@@ -390,7 +390,7 @@ def test_search_candidates_keeps_selected_link_candidate(admin_client: TestClien
         row.query = "previous query"
         db.commit()
 
-        search_candidates(db, fake, row, query=None)
+        search_candidates(db, fake, 1, row, query=None)
 
         assert row.search_status == "done"
         assert row.error_code is None

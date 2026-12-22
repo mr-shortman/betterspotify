@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from betterspotify.events import Event, EventBus, changed
 from betterspotify.models import Bridge, Output, PlayHistory, Track, UserOutput, utcnow
+from betterspotify.visibility import is_visible
 
 if TYPE_CHECKING:
     from betterspotify.player import PlayerHub, PlayerSession
@@ -118,6 +119,11 @@ class OutputHub:
     def is_online(self, output_id: int) -> bool:
         item = self.items.get(output_id)
         return item is not None and item.online
+
+    def listeners(self, bridge_id: int) -> set[int]:
+        """The users whose music plays on the bridge; it gets their private tracks."""
+        with self.hub.lock:
+            return {item.user_id for item in self._of_bridge(bridge_id) if item.user_id is not None}
 
     def online_ids(self) -> set[int]:
         with self.hub.lock:
@@ -361,7 +367,7 @@ class OutputHub:
         now = self.hub.clock()
         while True:
             track = db.get(Track, session.track_id) if session.track_id is not None else None
-            if track is not None and track.status == "ready":
+            if track is not None and track.status == "ready" and is_visible(track, session.user_id):
                 break
             self.hub.advance(db, session, failed=True)
             if not session.is_playing:

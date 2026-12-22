@@ -15,6 +15,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     youtube_id: `vid0000000${id}`,
     soundcloud_url: null,
     uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -30,6 +31,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -97,6 +99,7 @@ function stubSearchFetch(respond: (url: URL) => unknown): string[] {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url.startsWith("/api/ytmusic/")) return jsonResponse({ songs: [ytSong], albums: [], artists: [] });
+    if (url === "/api/auth/me") return jsonResponse(null);
     urls.push(url);
     const result = respond(new URL(url, "http://localhost"));
     return result instanceof Response ? result : jsonResponse(result);

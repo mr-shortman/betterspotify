@@ -12,6 +12,7 @@ function track(overrides: Partial<Track> = {}): Track {
     youtube_id: "vid00000001",
     soundcloud_url: null,
     uploaded: false,
+    private: false,
     title: "Song A",
     artist: { id: 3, name: "Artist A" },
     album: null,
@@ -27,6 +28,7 @@ function track(overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }

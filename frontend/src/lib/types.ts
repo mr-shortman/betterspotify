@@ -29,6 +29,8 @@ export interface Me extends User {
   normalize_volume: boolean;
   /** Seconds, 0 is off. */
   crossfade_s: number;
+  /** Whether the switch "private" of an import is on from the start. */
+  import_private: boolean;
 }
 
 export interface ArtistRef {
@@ -53,6 +55,8 @@ export interface Track {
   soundcloud_url: string | null;
   /** Made from a file of a user; `youtube_id` is then the id of the file. */
   uploaded: boolean;
+  /** Nobody but the user sees it. */
+  private: boolean;
   title: string;
   artist: ArtistRef;
   album: AlbumRef | null;
@@ -68,6 +72,7 @@ export interface Track {
   added_at: string;
   liked: boolean;
   can_delete: boolean;
+  can_make_private: boolean;
 }
 
 export interface Page<T> {
@@ -166,6 +171,7 @@ export interface Job {
   created_at: string;
   finished_at: string | null;
   archived_at: string | null;
+  private: boolean;
   user: UserRef;
 }
 
@@ -192,6 +198,7 @@ export interface Upload {
     album: string | null;
     duration_s: number | null;
     uploaded: boolean;
+    private: boolean;
   } | null;
 }
 
@@ -241,6 +248,8 @@ export interface ImportRequest {
   playlist_id?: number;
   title?: string;
   artist?: string;
+  /** Without it the default of the user counts. */
+  private?: boolean;
 }
 
 export interface YoutubeMatch {

@@ -38,6 +38,8 @@ export const errorMessages = defineMessages({
     job_active: "This import is still running.",
     track_not_ready: "This track is not ready yet.",
     track_busy: "The track is being downloaded. Try again in a moment.",
+    track_used_by_others:
+      "Others already have this track in their liked songs or playlists, so it can no longer become private.",
     artist_exists: "An artist with this name already exists.",
     merge_into_self: "An artist cannot be merged into itself.",
     order_mismatch: "The playlist changed meanwhile. Please reload.",
@@ -123,6 +125,8 @@ export const errorMessages = defineMessages({
     job_active: "Dieser Import läuft noch.",
     track_not_ready: "Dieser Titel ist noch nicht bereit.",
     track_busy: "Der Titel wird gerade heruntergeladen. Versuch es gleich noch einmal.",
+    track_used_by_others:
+      "Andere haben diesen Titel schon in ihren Lieblingssongs oder Playlists, deshalb kann er nicht mehr privat werden.",
     artist_exists: "Es gibt schon einen Künstler mit diesem Namen.",
     merge_into_self: "Ein Künstler kann nicht mit sich selbst zusammengeführt werden.",
     order_mismatch: "Die Playlist wurde inzwischen geändert. Bitte neu laden.",

@@ -17,6 +17,7 @@ import { AppSection } from "./AppSection";
 import { CrossfadeSetting } from "./CrossfadeSetting";
 import { DesktopSection } from "./DesktopSection";
 import { DevicesSection } from "./DevicesSection";
+import { PrivateImportSetting } from "./PrivateImportSetting";
 import { SETTINGS_SECTIONS, SettingsLayout, type SettingsSection } from "./SettingsLayout";
 import { ShortcutSection } from "./ShortcutSection";
 import { Button } from "../ui/Button";
@@ -186,6 +187,7 @@ export function SettingsPage() {
               {t("logout")}
             </Button>
           </section>
+          <PrivateImportSetting user={user} />
           <section className="space-y-3">
             <h2>{t("password")}</h2>
             <form className="max-w-sm space-y-3" onSubmit={handlePasswordSubmit}>

@@ -11,6 +11,7 @@ from betterspotify.errors import AppError
 from betterspotify.models import Album, Artist, Track, User
 from betterspotify.schemas import AlbumDetailOut, AlbumOut, album_outs, track_outs
 from betterspotify.security import current_user
+from betterspotify.visibility import visible_to
 
 router = APIRouter(prefix="/api/albums", tags=["albums"])
 
@@ -21,11 +22,11 @@ MAX_ID = 2**63 - 1
 def list_albums(
     sort: Literal["title", "year", "artist"] = "title",
     db: Session = Depends(get_db),
-    _user: User = Depends(current_user),
+    user: User = Depends(current_user),
 ) -> list[AlbumOut]:
     counts = (
         select(Track.album_id, func.count(Track.id).label("track_count"))
-        .where(Track.album_id.is_not(None))
+        .where(Track.album_id.is_not(None), visible_to(user.id))
         .group_by(Track.album_id)
         .subquery()
     )
@@ -42,7 +43,7 @@ def list_albums(
     else:
         statement = statement.order_by(Album.title.collate("NOCASE"), Album.id)
     albums = list(db.scalars(statement))
-    return album_outs(db, albums)
+    return album_outs(db, albums, user)
 
 
 @router.get("/{album_id}", response_model=AlbumDetailOut)
@@ -57,7 +58,7 @@ def get_album(
     tracks = list(
         db.scalars(
             select(Track)
-            .where(Track.album_id == album.id)
+            .where(Track.album_id == album.id, visible_to(user.id))
             .order_by(nulls_last(Track.track_number.asc()), Track.added_at.asc(), Track.id.asc())
             .options(
                 selectinload(Track.artist),
@@ -66,14 +67,11 @@ def get_album(
             )
         )
     )
-    duration = db.scalar(
-        select(func.coalesce(func.sum(Track.duration_s), 0)).where(
-            Track.album_id == album.id, Track.status == "ready"
-        )
-    )
-    album_out: AlbumOut = album_outs(db, [album])[0]
+    if not tracks:
+        raise AppError(404, "album_not_found", "Album not found")
+    album_out: AlbumOut = album_outs(db, [album], user)[0]
     return AlbumDetailOut(
         **album_out.model_dump(),
         tracks=track_outs(db, tracks, user),
-        duration_s=int(duration or 0),
+        duration_s=sum(track.duration_s or 0 for track in tracks if track.status == "ready"),
     )

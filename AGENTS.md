@@ -22,6 +22,7 @@ argument all parts. The parts you touched must be green before you are done. Nev
 - Never edit a merged Alembic migration, add a new one. `data/` and `.env` are real user data.
 - Colors only through the roles of `index.css` (`bg-surface`, `text-accent`, …): the whole app changes its hue with the cover.
 - Dialogs, menus and buttons come from `frontend/src/ui/`; no `alert`, `confirm` or `prompt`.
+- Tracks can be private: every query for a user goes through `visibility.py`, every track event through `events.track_event`.
 - Every endpoint that changes something others can see calls `publish_changed` (or publishes `track`, `job`, …) after the commit.
 - TanStack Query keys start with the resource name, because server events invalidate by prefix (`events/topics.ts`).
 - Only `player/session.ts` talks to `/api/player`, only `events/stream.ts` opens an `EventSource`. Whatever makes sound or counts

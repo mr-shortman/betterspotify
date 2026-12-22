@@ -30,6 +30,7 @@ from betterspotify.uploads import (
     import_uploads,
     waiting_uploads,
 )
+from betterspotify.visibility import wants_private
 
 router = APIRouter(prefix="/api/uploads", tags=["uploads"])
 
@@ -44,6 +45,7 @@ class ExistingSongOut(BaseModel):
     album: str | None
     duration_s: int | None
     uploaded: bool
+    private: bool
 
 
 class UploadOut(ApiModel):
@@ -60,7 +62,10 @@ class UploadOut(ApiModel):
 
 
 class UploadImportRequest(BaseModel):
+    private: bool | None = None  # None: the default of the user
+    # What happens to files whose song is already there, see `import_uploads`.
     replace: list[int] = Field(default_factory=list, max_length=MAX_DECISIONS)
+    keep: list[int] = Field(default_factory=list, max_length=MAX_DECISIONS)
     skip: list[int] = Field(default_factory=list, max_length=MAX_DECISIONS)
 
 
@@ -82,11 +87,12 @@ def _existing_out(track: Track) -> ExistingSongOut:
         album=track.album.title if track.album is not None else None,
         duration_s=track.duration_s,
         uploaded=track.uploaded,
+        private=track.private_to is not None,
     )
 
 
-def _upload_outs(db: Session, uploads: list[Upload]) -> list[UploadOut]:
-    songs = LibrarySongs(db, uploads)
+def _upload_outs(db: Session, user_id: int, uploads: list[Upload]) -> list[UploadOut]:
+    songs = LibrarySongs(db, user_id, uploads)
     result = []
     for upload in uploads:
         out = UploadOut.model_validate(upload)
@@ -142,7 +148,7 @@ async def upload_file(
     def store() -> UploadOut:
         with request.app.state.sessionmaker() as session:
             upload = add_upload(session, settings, user_id, temporary, file_name)
-            return _upload_outs(session, [upload])[0]
+            return _upload_outs(session, user_id, [upload])[0]
 
     try:
         await _receive(request, temporary)
@@ -155,7 +161,7 @@ async def upload_file(
 
 @router.get("", response_model=list[UploadOut])
 def list_uploads(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[UploadOut]:
-    return _upload_outs(db, waiting_uploads(db, user.id))
+    return _upload_outs(db, user.id, waiting_uploads(db, user.id))
 
 
 def _own_upload(
@@ -183,7 +189,7 @@ def update_upload(
         upload.album_artist = None
     db.commit()
     publish_changed(request, "uploads", upload.user_id)
-    return _upload_outs(db, [upload])[0]
+    return _upload_outs(db, upload.user_id, [upload])[0]
 
 
 @router.delete("", status_code=204)
@@ -216,9 +222,17 @@ def import_waiting(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> UploadImportOut:
-    result = import_uploads(db, _settings(request), user, set(body.replace), set(body.skip))
+    result = import_uploads(
+        db,
+        _settings(request),
+        user,
+        private=wants_private(user, body.private),
+        replace=set(body.replace),
+        skip=set(body.skip),
+        keep=set(body.keep),
+    )
     if result.job is not None:
-        publish_import(request, result.job, result.tracks, user)
+        publish_import(request, result.job, result.tracks)
     publish_changed(request, "uploads", user.id)
     return UploadImportOut(
         job=job_detail_out(result.job) if result.job is not None else None, waiting=result.waiting

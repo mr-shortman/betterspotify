@@ -23,6 +23,8 @@ from typing import Any, Literal, Protocol
 from fastapi import Request
 from fastapi.sse import ServerSentEvent
 
+from betterspotify.models import Track
+
 logger = logging.getLogger(__name__)
 
 QUEUE_MAXSIZE = 1000
@@ -64,6 +66,7 @@ class Event:
     private: bool = False  # only the user's own clients, admins do not get it
     only_client: str | None = None
     skip_client: str | None = None
+    skip_user: int | None = None  # with `user_id` None: everyone but this user
 
     @property
     def topic(self) -> Topic | None:
@@ -74,6 +77,28 @@ class Event:
 def changed(topic: Topic, user_id: int | None = None, by: str | None = None, **extra: Any) -> Event:
     """Data of a topic changed. With `user_id` only this user hears of it."""
     return Event("changed", {"topic": topic, "by": by, **extra}, user_id=user_id, private=user_id is not None)
+
+
+def track_event(track: Track) -> Event:
+    """The new status of a track, for everybody who sees it."""
+    return Event(
+        "track",
+        {"id": track.id, "youtube_id": track.youtube_id, "status": track.status},
+        user_id=track.private_to,
+        private=track.private_to is not None,
+    )
+
+
+def track_deleted_event(
+    track_id: int, youtube_id: str, private_to: int | None = None, skip_user: int | None = None
+) -> Event:
+    return Event(
+        "track",
+        {"id": track_id, "youtube_id": youtube_id, "status": "deleted"},
+        user_id=private_to,
+        private=private_to is not None,
+        skip_user=skip_user,
+    )
 
 
 def publish_changed(request: Request, topic: Topic, user_id: int | None = None, **extra: Any) -> None:
@@ -175,7 +200,9 @@ class EventBus:
     def _recipients(self, event: Event) -> list[Subscriber]:
         with self._lock:
             if event.user_id is None:
-                return list(self._subscribers)
+                return [
+                    s for s in self._subscribers if event.skip_user is None or s.user_id != event.skip_user
+                ]
             return [
                 subscriber
                 for subscriber in self._subscribers

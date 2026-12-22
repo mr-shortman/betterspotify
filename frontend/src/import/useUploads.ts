@@ -32,8 +32,8 @@ export function useDeleteUpload() {
 export function useImportUploads() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (decisions: { replace: number[]; skip: number[] }) =>
-      api.post<UploadImportResult>("/api/uploads/import", decisions),
+    mutationFn: (request: { private: boolean | undefined; replace: number[]; keep: number[]; skip: number[] }) =>
+      api.post<UploadImportResult>("/api/uploads/import", request),
     onSuccess: async () => {
       void queryClient.invalidateQueries({ queryKey: ["jobs"] });
       await queryClient.invalidateQueries({ queryKey: ["uploads"] });

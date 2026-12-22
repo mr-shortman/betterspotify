@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import logging
+from collections.abc import Collection
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
@@ -18,12 +19,12 @@ from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.downloader import Downloader, DownloadError
 from betterspotify.errors import AppError
-from betterspotify.events import Event, EventBus
+from betterspotify.events import EventBus, track_deleted_event, track_event
 from betterspotify.importer import (
     PreviewCache,
     detach_items,
     get_video_info,
-    job_out,
+    job_event,
     move_spotify_matches,
     refresh_job,
 )
@@ -39,6 +40,8 @@ from betterspotify.models import (
 from betterspotify.player import PlayerHub
 from betterspotify.schemas import TrackOut, track_out, track_outs
 from betterspotify.security import current_user
+from betterspotify.sharing import make_private, make_shared
+from betterspotify.visibility import get_visible_track, visible_to
 from betterspotify.worker import Worker
 from betterspotify.youtube_url import UrlError, YoutubeRef, parse_youtube_url
 
@@ -62,6 +65,10 @@ class TrackPage(BaseModel):
 
 class SourceBody(BaseModel):
     url: str
+
+
+class VisibilityBody(BaseModel):
+    private: bool
 
 
 class TrackPatch(BaseModel):
@@ -161,13 +168,13 @@ def list_tracks(
     offset = _decode_cursor(cursor) if cursor is not None else 0
     ranked_ids: list[int] | None = None
     if query is not None:
-        ranked_ids = catalog.search_track_ids(db, query, limit=SEARCH_LIMIT)
+        ranked_ids = catalog.search_track_ids(db, user.id, query, limit=SEARCH_LIMIT)
         if not ranked_ids:
-            ranked_ids = catalog.search_track_ids_fuzzy(db, query, limit=SEARCH_LIMIT)
+            ranked_ids = catalog.search_track_ids_fuzzy(db, user.id, query, limit=SEARCH_LIMIT)
         if not ranked_ids:
             return TrackPage(items=[], next_cursor=None)
 
-    statement = select(Track).options(*_track_options())
+    statement = select(Track).where(visible_to(user.id)).options(*_track_options())
     if artist_id is not None:
         statement = statement.where(Track.artist_id == artist_id)
     if album_id is not None:
@@ -227,7 +234,8 @@ def _list_by_ids(db: Session, ids: str, user: User) -> TrackPage:
         raise AppError(422, "validation_error", "ids must be a comma-separated list of integers") from None
     if any(track_id < 0 or track_id > MAX_ID for track_id in track_ids):
         raise AppError(422, "validation_error", f"ids must be within 0..{MAX_ID}")
-    tracks = db.scalars(select(Track).where(Track.id.in_(track_ids)).options(*_track_options())).all()
+    statement = select(Track).where(Track.id.in_(track_ids), visible_to(user.id))
+    tracks = db.scalars(statement.options(*_track_options())).all()
     by_id = {track.id: track for track in tracks}
     ordered = [by_id[track_id] for track_id in track_ids if track_id in by_id]
     return TrackPage(items=track_outs(db, ordered, user), next_cursor=None)
@@ -239,16 +247,17 @@ def get_track(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> TrackOut:
-    track = db.get(Track, track_id)
-    if track is None:
-        raise AppError(404, "track_not_found", "Track not found")
+    track = get_visible_track(db, track_id, user.id)
     return track_out(db, track, user)
 
 
-def stream_response(db: Session, settings: Settings, track_id: int) -> FileResponse:
-    """A ready track with HTTP range support; Starlette's FileResponse parses `Range`."""
+def stream_response(
+    db: Session, settings: Settings, track_id: int, user_ids: Collection[int]
+) -> FileResponse:
+    """A ready track that one of the users sees, with HTTP range support; Starlette's FileResponse parses
+    `Range`."""
     track = db.get(Track, track_id)
-    if track is None:
+    if track is None or not (track.private_to is None or track.private_to in user_ids):
         raise AppError(404, "track_not_found", "Track not found")
     if track.status != "ready":
         raise AppError(409, "track_not_ready", "Track is not ready for streaming")
@@ -267,9 +276,9 @@ def stream_track(
     request: Request,
     track_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
-    _user: User = Depends(current_user),
+    user: User = Depends(current_user),
 ) -> FileResponse:
-    return stream_response(db, _settings(request), track_id)
+    return stream_response(db, _settings(request), track_id, (user.id,))
 
 
 @router.patch("/{track_id}", response_model=TrackOut)
@@ -280,9 +289,7 @@ def update_track(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> TrackOut:
-    track = db.get(Track, track_id)
-    if track is None:
-        raise AppError(404, "track_not_found", "Track not found")
+    track = get_visible_track(db, track_id, user.id)
     fields = body.model_fields_set
     old_album_title = track.album.title_normalized if track.album is not None else None
 
@@ -315,12 +322,7 @@ def update_track(
     db.commit()
 
     bus: EventBus = request.app.state.events
-    bus.publish(
-        Event(
-            type="track",
-            data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status},
-        )
-    )
+    bus.publish(track_event(track))
     return track_out(db, track, user)
 
 
@@ -334,9 +336,7 @@ def replace_track_source(
     cache: PreviewCache = Depends(get_preview_cache),
     user: User = Depends(current_user),
 ) -> TrackOut:
-    track = db.get(Track, track_id)
-    if track is None:
-        raise AppError(404, "track_not_found", "Track not found")
+    track = get_visible_track(db, track_id, user.id)
     if track.status in ("downloading", "processing"):
         raise AppError(409, "track_busy", "Track is being downloaded")
 
@@ -353,7 +353,12 @@ def replace_track_source(
 
     if video_id == track.youtube_id:
         raise AppError(400, "same_source", "The track already uses this video")
-    other = db.scalar(select(Track).where(Track.youtube_id == video_id, Track.id != track.id))
+    # Each user and the shared library have every source once.
+    other = db.scalar(
+        select(Track).where(
+            Track.youtube_id == video_id, Track.id != track.id, Track.private_to == track.private_to
+        )
+    )
     if other is not None:
         raise AppError(
             409,
@@ -371,10 +376,8 @@ def replace_track_source(
     detach_items(db, track)
 
     settings = _settings(request)
-    if track.file_path is not None:
-        paths.absolute(settings, track.file_path).unlink(missing_ok=True)
-    for size in paths.COVER_SIZES:
-        paths.absolute(settings, paths.cover_rel_path(old_youtube_id, size)).unlink(missing_ok=True)
+    for file in catalog.own_files(db, settings, [track]):
+        file.unlink(missing_ok=True)
 
     track.youtube_id = video_id
     track.soundcloud_url = None
@@ -396,7 +399,8 @@ def replace_track_source(
     track.source_channel = info.channel
     track.needs_metadata = False
 
-    move_spotify_matches(db, old_youtube_id, video_id)
+    if track.private_to is None:
+        move_spotify_matches(db, old_youtube_id, video_id)
 
     job = ImportJob(
         user_id=user.id,
@@ -404,6 +408,7 @@ def replace_track_source(
         type="video",
         title=track.title,
         status="queued",
+        private=track.private_to is not None,
         created_at=utcnow(),
     )
     db.add(job)
@@ -423,16 +428,41 @@ def replace_track_source(
     db.commit()
 
     bus: EventBus = request.app.state.events
-    bus.publish(
-        Event(
-            type="track",
-            data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status},
-        )
-    )
-    bus.publish(Event(type="job", data=job_out(job).model_dump(mode="json"), user_id=user.id))
+    bus.publish(track_event(track))
+    bus.publish(job_event(job))
     worker: Worker = request.app.state.worker
     worker.wake()
     return track_out(db, track, user)
+
+
+@router.put("/{track_id}/visibility", response_model=TrackOut)
+def set_track_visibility(
+    body: VisibilityBody,
+    request: Request,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> TrackOut:
+    """Share a private track or make a shared one private. The answer has another id when the user already had
+    the same source on the other side: both become one track."""
+    track = get_visible_track(db, track_id, user.id)
+    if (track.private_to is not None) == body.private:
+        return track_out(db, track, user)
+    before = track.private_to
+    youtube_id = track.youtube_id
+    settings = _settings(request)
+    result = make_private(db, settings, track, user) if body.private else make_shared(db, settings, track)
+
+    bus: EventBus = request.app.state.events
+    player: PlayerHub = request.app.state.player
+    if result.id != track_id:
+        bus.publish(track_deleted_event(track_id, youtube_id, before))
+        player.track_deleted(track_id)
+    elif body.private:
+        bus.publish(track_deleted_event(track_id, youtube_id, skip_user=user.id))
+        player.track_deleted(track_id, keep_user=user.id)
+    bus.publish(track_event(result))
+    return track_out(db, result, user)
 
 
 @router.delete("/{track_id}", status_code=204)
@@ -442,9 +472,7 @@ def delete_track(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> None:
-    track = db.get(Track, track_id)
-    if track is None:
-        raise AppError(404, "track_not_found", "Track not found")
+    track = get_visible_track(db, track_id, user.id)
     if user.role != "admin" and track.added_by != user.id:
         raise AppError(403, "forbidden", "Only the importer or an admin can delete this track")
     if track.status in ("downloading", "processing"):
@@ -464,17 +492,12 @@ def delete_track(
             refresh_job(job)
 
     settings = _settings(request)
-    youtube_id = track.youtube_id
     deleted_id = track.id
+    deleted_event = track_deleted_event(track.id, track.youtube_id, track.private_to)
     catalog.delete_tracks(db, settings, [track])
     db.commit()
 
     bus: EventBus = request.app.state.events
-    bus.publish(
-        Event(
-            type="track",
-            data={"id": deleted_id, "youtube_id": youtube_id, "status": "deleted"},
-        )
-    )
+    bus.publish(deleted_event)
     player: PlayerHub = request.app.state.player
     player.track_deleted(deleted_id)

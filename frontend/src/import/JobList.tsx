@@ -6,6 +6,7 @@ import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import type { Job, JobDetail } from "../lib/types";
+import { PrivateMark } from "../tracks/PrivateMark";
 import { Button, IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
@@ -129,6 +130,7 @@ export function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold wrap-anywhere">{job.title}</span>
+              {job.private && <PrivateMark />}
               {!(scope === "mine" && status === "done") && (
                 <span className="rounded-full bg-surface-hover px-2.5 py-0.5 text-xs text-text-muted">
                   {jobStatusLabel(status, locale)}

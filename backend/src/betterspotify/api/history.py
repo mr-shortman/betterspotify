@@ -15,6 +15,7 @@ from betterspotify.events import publish_changed
 from betterspotify.models import PlayHistory, Track, User, utcnow
 from betterspotify.schemas import TrackOut, UtcDateTime, track_out
 from betterspotify.security import current_user
+from betterspotify.visibility import get_visible_track, visible_to
 
 router = APIRouter(prefix="/api/history", tags=["history"])
 MAX_ID = 2**63 - 1
@@ -64,7 +65,9 @@ def list_history(
     track_ids = [play.track_id for play in plays]
     tracks = {
         track.id: track
-        for track in db.scalars(select(Track).where(Track.id.in_(track_ids)).options(*_track_options())).all()
+        for track in db.scalars(
+            select(Track).where(Track.id.in_(track_ids), visible_to(user.id)).options(*_track_options())
+        )
     }
     return [
         HistoryEntryOut(track=track_out(db, tracks[play.track_id], user), played_at=play.played_at)
@@ -81,9 +84,7 @@ def create_history(
     user: User = Depends(current_user),
 ) -> None:
     """Record a play; the threshold is checked again on the server."""
-    track = db.get(Track, body.track_id)
-    if track is None:
-        raise AppError(404, "track_not_found", "Track not found")
+    track = get_visible_track(db, body.track_id, user.id)
     if body.played_ms < _play_threshold(track):
         raise AppError(400, "play_too_short", "Played time is below the counting threshold")
     db.add(PlayHistory(user_id=user.id, track_id=track.id, played_at=utcnow(), played_ms=body.played_ms))

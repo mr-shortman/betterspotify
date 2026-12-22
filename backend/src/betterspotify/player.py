@@ -30,6 +30,7 @@ from betterspotify.models import Device, PlayerState, Track, User, UserOutput, u
 from betterspotify.outputs import TARGET_TYPES, OutputHub
 from betterspotify.queue_rules import QueueState
 from betterspotify.schemas import utc_zulu
+from betterspotify.visibility import visible_to
 
 logger = logging.getLogger(__name__)
 
@@ -302,17 +303,18 @@ class PlayerHub:
         session.shuffle = bool(state.get("shuffle", False))
         session.repeat = state.get("repeat", "off")
         session.position_ms = state.get("position_ms", 0)
-        gone = self._missing(db, session.queue + (session.original_queue or []))
+        gone = self._missing(db, user_id, session.queue + (session.original_queue or []))
         if gone:
             self._remove_tracks(session, gone, now)
         self._load_duration(db, session)
         return session
 
-    def _missing(self, db: Session, track_ids: Iterable[int]) -> set[int]:
+    def _missing(self, db: Session, user_id: int, track_ids: Iterable[int]) -> set[int]:
+        """The tracks that are deleted, or private and of somebody else."""
         wanted = set(track_ids)
         if not wanted:
             return set()
-        return wanted - set(db.scalars(select(Track.id).where(Track.id.in_(wanted))))
+        return wanted - set(db.scalars(select(Track.id).where(Track.id.in_(wanted), visible_to(user_id))))
 
     def _remove_tracks(self, session: PlayerSession, gone: set[int], now: float) -> None:
         queue, index, outcome = without_tracks(session.queue, session.index, session.repeat, gone)
@@ -734,11 +736,11 @@ class PlayerHub:
         )
         match name:
             case "play_context":
-                ready = self._ready(db, values["track_ids"])
+                ready = self._ready(db, session.user_id, values["track_ids"])
                 changes = queue_rules.play_context(values["track_ids"], values["index"], ready)
                 return changes | {"context": values["context"]}
             case "play_next" | "add_to_queue":
-                ready = self._ready(db, values["track_ids"])
+                ready = self._ready(db, session.user_id, values["track_ids"])
                 track_ids = [track_id for track_id in values["track_ids"] if track_id in ready]
                 insert = queue_rules.play_next if name == "play_next" else queue_rules.add_to_queue
                 return insert(state, track_ids)
@@ -755,7 +757,11 @@ class PlayerHub:
             case "clear":
                 return queue_rules.clear_upcoming(state)
             case "next":
-                return queue_rules.next_track(state, self._ready(db, session.queue)) if session.queue else {}
+                return (
+                    queue_rules.next_track(state, self._ready(db, session.user_id, session.queue))
+                    if session.queue
+                    else {}
+                )
             case "previous":
                 return queue_rules.previous_track(state) if session.queue else {}
             case "ended":
@@ -801,7 +807,7 @@ class PlayerHub:
         if "is_playing" in changes:
             session.set_playing(changes["is_playing"] and session.track_id is not None, now)
         if "queue" in changes or "original_queue" in changes:
-            gone = self._missing(db, session.queue + (session.original_queue or []))
+            gone = self._missing(db, session.user_id, session.queue + (session.original_queue or []))
             if gone:
                 self._remove_tracks(session, gone, now)
                 self._load_duration(db, session)
@@ -1044,11 +1050,14 @@ class PlayerHub:
         ]
         return online + offline + self.outputs.devices(db, session)
 
-    def track_deleted(self, track_id: int) -> None:
-        """Drop the track from every loaded session; sessions not in memory do it when they are loaded."""
+    def track_deleted(self, track_id: int, keep_user: int | None = None) -> None:
+        """Drop the track from every loaded session; sessions not in memory do it when they are loaded.
+        `keep_user` still sees the track: it became private."""
         with self.lock, self.session_factory() as db:
             now = self.clock()
             for session in list(self.sessions.values()):
+                if session.user_id == keep_user:
+                    continue
                 if track_id not in session.queue and track_id not in (session.original_queue or []):
                     continue
                 self._remove_tracks(session, {track_id}, now)
@@ -1085,14 +1094,15 @@ class PlayerHub:
     def _next_index(self, db: Session, session: PlayerSession, repeat_one: bool) -> int | None:
         if repeat_one and session.repeat == "one":
             return session.index
-        ready = self._ready(db, session.queue)
+        ready = self._ready(db, session.user_id, session.queue)
         order = list(range(session.index + 1, len(session.queue)))
         if session.repeat == "all":
             order += range(session.index + 1)
         return next((index for index in order if session.queue[index] in ready), None)
 
-    def _ready(self, db: Session, track_ids: Iterable[int]) -> set[int]:
-        return set(db.scalars(select(Track.id).where(Track.id.in_(set(track_ids)), Track.status == "ready")))
+    def _ready(self, db: Session, user_id: int, track_ids: Iterable[int]) -> set[int]:
+        ready = Track.id.in_(set(track_ids)), Track.status == "ready", visible_to(user_id)
+        return set(db.scalars(select(Track.id).where(*ready)))
 
     def normalizes(self, db: Session, user_id: int) -> bool:
         user = db.get(User, user_id)

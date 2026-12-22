@@ -44,7 +44,7 @@ def shortcut_import(
         raise AppError(400, exc.code, str(exc)) from exc
     mode: Literal["video", "playlist"] = "playlist" if ref.kind == "playlist" else "video"
     job, tracks = create_import(db, downloader, cache, user, ImportRequest(url=url, mode=mode))
-    publish_import(request, job, tracks, user)
+    publish_import(request, job, tracks)
     already_in_library = job.type == "video" and len(job.items) == 1 and job.items[0].status == "reused"
     return ShortcutImportOut(
         title=job.title,

@@ -20,6 +20,7 @@ import { usePlayer } from "../player/store";
 import { trackStatusLabel } from "../import/statusLabels";
 import { useLikeTrack } from "./mutations";
 import { Cover } from "./Cover";
+import { PrivateMark } from "./PrivateMark";
 import { TrackMenu } from "./TrackMenu";
 import type { MenuItem } from "../ui/Menu";
 
@@ -234,6 +235,7 @@ function TrackRow({
               aria-label={t("downloaded")}
             />
           )}
+          {track.private && <PrivateMark />}
           <Link
             to={`/artists/${track.artist.id}`}
             className="truncate hover:underline"
