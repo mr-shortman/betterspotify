@@ -3,6 +3,7 @@ web client's JSON API (`/youtubei/v1`). Only catalog data is read here; the audi
 `downloader.py`. Unofficial: when YouTube changes the format, calls fail with `ytmusic_unavailable`."""
 
 import json
+import logging
 import re
 import threading
 import time
@@ -15,6 +16,8 @@ from typing import Any, Literal, Protocol, TypeVar, cast
 from betterspotify.spotify import HttpFetch, urllib_fetch
 from betterspotify.youtube_url import VIDEO_ID_RE
 
+logger = logging.getLogger(__name__)
+
 T = TypeVar("T")
 
 ReleaseKind = Literal["album", "ep", "single"]
@@ -24,6 +27,14 @@ CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
 MAX_RELEASES = 1000
 CACHE_TTL_S = 600
 CACHE_MAX_ENTRIES = 500
+# Limits of all catalog requests together. YouTube documents none, so these are cautious guesses.
+REQUEST_BURST = 60
+REQUESTS_PER_S = 4.0
+# Bulk requests (artist imports) leave this much of the burst to searches and album pages.
+BULK_RESERVE = 12
+# No requests for this long after YouTube blocked one; doubled each time the next try is blocked too.
+BLOCK_PAUSE_S = 300.0
+MAX_BLOCK_PAUSE_S = 3600.0
 
 _API_URL = "https://music.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false"
 _USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
@@ -41,7 +52,7 @@ _YEAR_RE = re.compile(r"^(?:19|20)\d{2}$")
 
 
 class YtMusicError(Exception):
-    """`code` is `ytmusic_unavailable` or `ytmusic_not_found` (SPEC appendix C)."""
+    """`code` is `ytmusic_unavailable`, `ytmusic_rate_limited` or `ytmusic_not_found` (SPEC appendix C)."""
 
     def __init__(self, code: str, detail: str) -> None:
         super().__init__(detail)
@@ -299,6 +310,55 @@ def _parsed[T](rows: Iterator[dict[str, Any]], parse: Callable[[dict[str, Any]],
     return tuple(item for row in rows if (item := parse(row)) is not None)
 
 
+class RequestThrottle:
+    """Keeps all catalog requests of the server below YouTube's limits (SPEC §3.9): a token bucket that
+    allows short bursts, and a pause for everybody once YouTube blocked a request."""
+
+    def __init__(self, clock: Callable[[], float], sleep: Callable[[float], None]) -> None:
+        self._clock = clock
+        self._sleep = sleep
+        self._lock = threading.Lock()
+        self._tokens = float(REQUEST_BURST)
+        self._refilled_at = clock()
+        self._blocked_until: float | None = None
+        self._pause_s = 0.0
+
+    def acquire(self, *, bulk: bool = False) -> None:
+        """Wait for a free request; raises `ytmusic_rate_limited` during a pause."""
+        needed = 1 + (BULK_RESERVE if bulk else 0)
+        while True:
+            with self._lock:
+                now = self._clock()
+                if self._blocked_until is not None and now < self._blocked_until:
+                    left = round(self._blocked_until - now)
+                    raise YtMusicError("ytmusic_rate_limited", f"YouTube Music is paused for {left} s")
+                refill = (now - self._refilled_at) * REQUESTS_PER_S
+                self._tokens = min(float(REQUEST_BURST), self._tokens + refill)
+                self._refilled_at = now
+                if self._tokens >= needed:
+                    self._tokens -= 1
+                    return
+                wait_s = (needed - self._tokens) / REQUESTS_PER_S
+            self._sleep(max(wait_s, 0.05))
+
+    def blocked(self) -> None:
+        """YouTube refused a request. Parallel requests that were refused as well count only once."""
+        with self._lock:
+            now = self._clock()
+            if self._blocked_until is not None and now < self._blocked_until:
+                return
+            self._pause_s = min(self._pause_s * 2, MAX_BLOCK_PAUSE_S) if self._pause_s else BLOCK_PAUSE_S
+            self._blocked_until = now + self._pause_s
+            logger.warning("YouTube Music blocks requests, pausing for %d s", self._pause_s)
+
+    def succeeded(self) -> None:
+        """A request went through. Answers that arrive during a pause were sent before it."""
+        with self._lock:
+            if self._blocked_until is not None and self._clock() >= self._blocked_until:
+                self._blocked_until = None
+                self._pause_s = 0.0
+
+
 class WebYtMusicClient:
     """Reads the public catalog without an account. Results are cached in memory for 10 minutes."""
 
@@ -314,6 +374,7 @@ class WebYtMusicClient:
         self._sleep = sleep
         self._lock = threading.Lock()
         self._cache: dict[tuple[str, str], tuple[float, Any]] = {}
+        self._throttle = RequestThrottle(clock, sleep)
 
     def search(self, query: str) -> YtmSearchResult:
         with ThreadPoolExecutor(max_workers=3) as pool:
@@ -327,18 +388,26 @@ class WebYtMusicClient:
 
     def album(self, browse_id: str) -> YtmAlbum:
         release = self._cached(("album", browse_id), lambda: self._fetch_release(browse_id))
-        return YtmAlbum(release=release, tracks=self.release_tracks(release))
+        return YtmAlbum(release=release, tracks=self._release_tracks(release, bulk=False))
 
     def release_tracks(self, release: YtmRelease) -> tuple[YtmTrack, ...]:
-        """The tracks in album order. They come from the album's playlist, not from the album page: the
-        page links the music video of a song when there is one, the playlist always the album recording."""
+        """The tracks in album order, for imports of many releases: searches and pages go first."""
+        return self._release_tracks(release, bulk=True)
+
+    def _release_tracks(self, release: YtmRelease, *, bulk: bool) -> tuple[YtmTrack, ...]:
+        """They come from the album's playlist, not from the album page: the page links the music video of
+        a song when there is one, the playlist always the album recording."""
         playlist_id = release.playlist_id
         if playlist_id is None:
-            full = self._cached(("album", release.browse_id), lambda: self._fetch_release(release.browse_id))
+            full = self._cached(
+                ("album", release.browse_id), lambda: self._fetch_release(release.browse_id, bulk=bulk)
+            )
             playlist_id = full.playlist_id
         if playlist_id is None:
             raise YtMusicError("ytmusic_not_found", f"Album {release.browse_id} has no playlist")
-        rows = self._cached(("playlist", playlist_id), lambda: self._fetch_playlist_rows(playlist_id))
+        rows = self._cached(
+            ("playlist", playlist_id), lambda: self._fetch_playlist_rows(playlist_id, bulk=bulk)
+        )
         tracks = [_parse_playlist_track(row, release) for row in rows]
         return tuple(track for track in tracks if track is not None)
 
@@ -356,8 +425,8 @@ class WebYtMusicClient:
 
         return self._cached((params, normalized.casefold()), load)
 
-    def _fetch_release(self, browse_id: str) -> YtmRelease:
-        payload = self._post("browse", {"browseId": browse_id})
+    def _fetch_release(self, browse_id: str, *, bulk: bool = False) -> YtmRelease:
+        payload = self._post("browse", {"browseId": browse_id}, bulk=bulk)
         header = next(_find(payload.get("contents"), "musicResponsiveHeaderRenderer"), None)
         if not isinstance(header, dict):
             raise YtMusicError("ytmusic_not_found", f"YouTube Music has no album {browse_id}")
@@ -373,8 +442,8 @@ class WebYtMusicClient:
             raise YtMusicError("ytmusic_not_found", f"YouTube Music has no album {browse_id}")
         return release
 
-    def _fetch_playlist_rows(self, playlist_id: str) -> list[dict[str, Any]]:
-        payload = self._post("browse", {"browseId": f"VL{playlist_id}"})
+    def _fetch_playlist_rows(self, playlist_id: str, *, bulk: bool) -> list[dict[str, Any]]:
+        payload = self._post("browse", {"browseId": f"VL{playlist_id}"}, bulk=bulk)
         shelf = next(_find(payload.get("contents"), "musicPlaylistShelfRenderer"), None)
         if not isinstance(shelf, dict):
             raise YtMusicError("ytmusic_not_found", f"YouTube Music has no playlist {playlist_id}")
@@ -385,7 +454,7 @@ class WebYtMusicClient:
             token = next((command.get("token") for command in _find(items, "continuationCommand")), None)
             if not isinstance(token, str):
                 break
-            page = self._post("browse", {"continuation": token}, visitor)
+            page = self._post("browse", {"continuation": token}, visitor, bulk=bulk)
             items = list(_find(page.get("onResponseReceivedActions"), "continuationItems"))
             rows.extend(_rows(items))
         return rows
@@ -441,9 +510,12 @@ class WebYtMusicClient:
             self._cache[key] = (now, value)
         return value
 
-    def _post(self, endpoint: str, body: dict[str, Any], visitor_data: str | None = None) -> dict[str, Any]:
-        """One API call; network errors, 429 and 5xx are retried twice. `hl` is fixed to English because
-        the parser reads words like "Album" and "Single"; the region stays that of the server."""
+    def _post(
+        self, endpoint: str, body: dict[str, Any], visitor_data: str | None = None, *, bulk: bool = False
+    ) -> dict[str, Any]:
+        """One API call; network errors and 5xx are retried twice, a block by YouTube never. `hl` is fixed
+        to English because the parser reads words like "Album" and "Single"; the region stays that of the
+        server."""
         client = {
             "clientName": "WEB_REMIX",
             "clientVersion": time.strftime("1.%Y%m%d.01.00", time.gmtime()),
@@ -461,21 +533,36 @@ class WebYtMusicClient:
         url = _API_URL.format(endpoint=endpoint)
         detail = ""
         for delay in (*_RETRY_DELAYS_S, None):
+            self._throttle.acquire(bulk=bulk)
             try:
                 status, response = self._fetch("POST", url, headers, data)
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 detail = f"YouTube Music request failed: {exc}"
             else:
+                if _is_block(status, response):
+                    self._throttle.blocked()
+                    raise YtMusicError(
+                        "ytmusic_rate_limited", f"YouTube Music blocks requests (HTTP {status})"
+                    )
                 if status == 200:
+                    self._throttle.succeeded()
                     return _json_object(response)
                 if status in (400, 404) and "browseId" in body:
                     raise YtMusicError("ytmusic_not_found", f"YouTube Music does not know {body['browseId']}")
                 detail = f"YouTube Music returned HTTP {status}"
-                if status != 429 and status < 500:
+                if status < 500:
                     break
             if delay is not None:
                 self._sleep(delay)
         raise YtMusicError("ytmusic_unavailable", detail)
+
+
+def _is_block(status: int, body: bytes) -> bool:
+    """HTTP 429, or Google's "unusual traffic" page (`/sorry/`), which may come with another status."""
+    if status == 429:
+        return True
+    is_page = not body.lstrip().startswith(b"{")
+    return is_page and (b"/sorry/" in body or b"unusual traffic" in body)
 
 
 def _visitor_data(payload: dict[str, Any]) -> str | None:

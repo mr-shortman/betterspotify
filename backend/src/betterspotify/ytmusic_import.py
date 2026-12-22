@@ -28,7 +28,7 @@ FETCH_WORKERS = 4
 SAME_SONG_TOLERANCE_S = 2
 UNKNOWN_ARTIST = "Unknown artist"
 
-_ERROR_STATUS = {"ytmusic_not_found": 404, "ytmusic_unavailable": 502}
+_ERROR_STATUS = {"ytmusic_not_found": 404, "ytmusic_unavailable": 502, "ytmusic_rate_limited": 503}
 _KIND_ORDER = {"album": 0, "ep": 1, "single": 2}
 _KIND_LABEL = {"album": "Album", "ep": "EP", "single": "Single"}
 

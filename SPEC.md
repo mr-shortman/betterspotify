@@ -198,7 +198,8 @@ Spotify link or CSV file
   duration); regular YouTube videos are never candidates, except as a pasted link. The channel of a result is
   `{first artist} - Topic`, as yt-dlp reports it for the same video.
 - Searches run one at a time in the background, at least `SEARCH_PAUSE_S` seconds apart (default 3, plus jitter). A
-  search error marks the track `failed` with the download code; the user can search again.
+  search error marks the track `failed` with the download code; the user can search again. While YouTube Music is paused
+  (§3.9) the tracks stay `pending`; only a search started by the user fails, with `ytmusic_rate_limited`.
 - **Known matches:** when a Spotify track id was confirmed before (`spotify_track_matches`) and that YouTube video is
   still a track in the library, no search runs: the library track is the only candidate, source `known`, score 100.
 - **Score 0–100** per candidate, shown with its breakdown:
@@ -251,7 +252,16 @@ Everything the app looks up by itself comes from YouTube Music; regular YouTube 
 
 **Reading the catalog** (`ytmusic.py`): the anonymous web client's JSON API (`https://music.youtube.com/youtubei/v1/search`
 and `/browse`, client `WEB_REMIX`, `hl: "en"`), no account and no key. It is unofficial: when YouTube changes it, calls
-answer `ytmusic_unavailable`. Network errors, 429 and 5xx are retried twice. Results are cached in memory for 10 minutes.
+answer `ytmusic_unavailable`. Network errors and 5xx are retried twice; the frontend does not retry `ytmusic_*` errors.
+Results are cached in memory for 10 minutes.
+
+**Rate limit:** YouTube documents no limit, and all users share the server's IP, so the server limits itself:
+
+- All catalog requests share one limit: bursts of 60, then 4 per second. Requests above it wait. Artist imports leave 12
+  requests of the burst to searches and album pages; 200 releases take about 40 s.
+- When YouTube blocks a request (429 or the "unusual traffic" page), it is not retried and nothing is requested for 5
+  minutes. If the next try is blocked again, the pause doubles, up to 1 hour. Meanwhile everything that is not cached
+  answers `ytmusic_rate_limited`; the background searches of Spotify imports wait and go on afterwards.
 
 - **Search:** songs, albums and artists, one filtered request each.
 - **Album** (`MPREb_…`): title, artists, year and cover from the album page; the tracks from the album's playlist
@@ -805,6 +815,7 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 61 | Search | One field for the library, YouTube Music and links |
 | 62 | "Import" in the navigation | Gone; downloads are a button with progress and a dot for open questions |
 | 63 | Logo | "Play-b", ink on honey yellow |
+| 64 | YouTube Music rate limit (2026-12-22) | One limit for all catalog requests of the server; after a block nothing is requested for 5 minutes or more instead of retrying (§3.9) |
 
 ---
 
@@ -1070,7 +1081,8 @@ status). Tracks are returned with candidates sorted by score desc.
 
 ### YouTube Music (`api/ytmusic.py`)
 
-All endpoints: auth. Unknown album or artist: 404 `ytmusic_not_found`; YouTube Music not readable: 502 `ytmusic_unavailable`.
+All endpoints: auth. Unknown album or artist: 404 `ytmusic_not_found`; YouTube Music not readable: 502 `ytmusic_unavailable`,
+paused after a block: 503 `ytmusic_rate_limited`.
 
 | Method & path | Body / query | Response |
 |---|---|---|
@@ -1310,6 +1322,7 @@ stats = {tracks: {total, ready, failed, pending}, users: int,
 | `spotify_unavailable` | 502 | Spotify could not be read (network, or the web player changed: update `SPOTIFY_PLAYLIST_QUERY_HASH`) |
 | `ytmusic_not_found` | 404 | YouTube Music does not know the album or artist |
 | `ytmusic_unavailable` | 502 | YouTube Music could not be read (network, or its web API changed) |
+| `ytmusic_rate_limited` | 503 | YouTube blocked the server's requests, it pauses for some minutes (§3.9) |
 | `invalid_csv` | 400 | CSV without a header row with title and artist columns, or not UTF-8 text |
 | `empty_playlist` | 422 | The playlist or CSV has no usable tracks |
 | `not_a_candidate` | 400 | The video is not a candidate of this track |

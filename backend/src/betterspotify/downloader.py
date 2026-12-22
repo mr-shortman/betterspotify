@@ -341,7 +341,8 @@ class YtDlpDownloader:
         try:
             songs = self._music.search_songs(query)
         except YtMusicError as exc:
-            raise DownloadError("network_error", exc.detail) from exc
+            code = exc.code if exc.code == "ytmusic_rate_limited" else "network_error"
+            raise DownloadError(code, exc.detail) from exc
         return [_song_info(song, song.youtube_id) for song in songs if song.youtube_id is not None][:limit]
 
     def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
