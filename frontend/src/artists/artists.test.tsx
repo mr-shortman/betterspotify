@@ -52,6 +52,7 @@ function artistDetail(id: number, name: string, overrides: Partial<ArtistDetail>
   return {
     ...artist(id, name, 2),
     albums: [album(id)],
+    appears_on: [],
     tracks: [track(id * 10 + 1), track(id * 10 + 2)],
     duration_s: 360,
     ...overrides,
@@ -110,6 +111,47 @@ describe("ArtistPage", () => {
     expect(state.context).toEqual({ type: "artist", id: 1 });
     expect(state.queue.map((item) => item.id)).toEqual([11, 12]);
     expect(state.isPlaying).toBe(true);
+  });
+
+  it("shows albums, singles and appearances above the tracks, newest first", async () => {
+    mockFetch({
+      "GET /api/artists/1": () =>
+        artistDetail(1, "Alpha", {
+          albums: [
+            album(1, { title: "Early", year: 1990, track_count: 12 }),
+            album(2, { title: "Undated", year: null, track_count: 3 }),
+            album(3, { title: "Late", year: 2020, track_count: 9 }),
+            album(4, { title: "One song", year: 2024, track_count: 1 }),
+          ],
+          appears_on: [album(5, { title: "Mixtape", year: 2010, artist: { id: 2, name: "Beta" } })],
+        }),
+    });
+    renderArtistPage();
+    await screen.findByRole("heading", { name: "Alpha" });
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      "Albums",
+      "Singles and single tracks",
+      "Appears on",
+      "Tracks",
+    ]);
+    const albumLinks = screen
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("href")?.startsWith("/albums/"))
+      .map((link) => link.textContent);
+    expect(albumLinks).toEqual([
+      "Late2020 · 9 tracks",
+      "Early1990 · 12 tracks",
+      "Undated3 tracks",
+      "One song2024",
+      "MixtapeBeta · 2010",
+    ]);
+  });
+
+  it("hides the rows without releases", async () => {
+    mockFetch({ "GET /api/artists/1": () => artistDetail(1, "Alpha", { albums: [] }) });
+    renderArtistPage();
+    await screen.findByRole("heading", { name: "Alpha" });
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Tracks"]);
   });
 
   it("toggles shuffle when the queue belongs to this artist and keeps the current track", async () => {

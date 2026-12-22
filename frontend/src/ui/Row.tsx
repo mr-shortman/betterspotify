@@ -1,8 +1,8 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link } from "react-router";
 import { defineMessages, useT } from "../i18n";
-import { IconButton } from "../ui/Button";
+import { IconButton } from "./Button";
 
 const messages = defineMessages({
   en: {
@@ -22,10 +22,25 @@ interface RowProps {
   all?: { to: string; label: string };
 }
 
-/** Home row: heading plus a horizontally scrolling, snapping card strip; scroll buttons on desktop only. */
+/** Size of a card in a row. */
+export const rowCardClass = "w-36.5 shrink-0 snap-start md:w-38";
+
+/** Heading plus a horizontally scrolling, snapping card strip; scroll buttons in wide windows when not all cards fit. */
 export function Row({ title, children, all }: RowProps) {
   const t = useT(messages);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [overflows, setOverflows] = useState(false);
+
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const measure = () => setOverflows(element.scrollWidth > element.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [children]);
 
   function scroll(direction: 1 | -1) {
     const element = scrollRef.current;
@@ -42,14 +57,16 @@ export function Row({ title, children, all }: RowProps) {
             {all.label}
           </Link>
         )}
-        <div className="hidden gap-1 md:flex">
-          <IconButton label={t("scrollBack")} size="sm" onClick={() => scroll(-1)}>
-            <ChevronLeft size={16} aria-hidden="true" />
-          </IconButton>
-          <IconButton label={t("scrollForward")} size="sm" onClick={() => scroll(1)}>
-            <ChevronRight size={16} aria-hidden="true" />
-          </IconButton>
-        </div>
+        {overflows && (
+          <div className="hidden gap-1 md:flex">
+            <IconButton label={t("scrollBack")} size="sm" onClick={() => scroll(-1)}>
+              <ChevronLeft size={16} aria-hidden="true" />
+            </IconButton>
+            <IconButton label={t("scrollForward")} size="sm" onClick={() => scroll(1)}>
+              <ChevronRight size={16} aria-hidden="true" />
+            </IconButton>
+          </div>
+        )}
       </div>
       <div ref={scrollRef} className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 md:-mx-6 md:scroll-px-6 md:gap-4 md:px-6">
         {children}

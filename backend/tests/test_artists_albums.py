@@ -122,6 +122,30 @@ def test_artist_detail_tracks_duration_and_albums(admin_client: TestClient, db: 
     assert missing.json()["error"]["code"] == "artist_not_found"
 
 
+def test_artist_detail_appears_on(admin_client: TestClient, db: Session) -> None:
+    settings = app_for(admin_client).state.settings
+    create_track(db, settings, yid(1), title="Own", artist="Guest", album="Own Album", with_file=False)
+    host = create_track(db, settings, yid(2), title="Host", artist="Host", album="Shared", with_file=False)
+    create_track(db, settings, yid(3), title="Other", artist="Host", album="Alone", with_file=False)
+    for number in (4, 5):
+        feature = create_track(
+            db, settings, yid(number), title=f"Feature {number}", artist="Guest", with_file=False
+        )
+        feature.album_id = host.album_id
+    db.commit()
+    guest = db.scalar(select(Artist).where(Artist.name == "Guest"))
+    assert guest is not None
+
+    body = admin_client.get(f"/api/artists/{guest.id}").json()
+    assert [album["title"] for album in body["albums"]] == ["Own Album"]
+    assert [
+        (album["title"], album["artist"]["name"], album["track_count"]) for album in body["appears_on"]
+    ] == [("Shared", "Host", 3)]
+
+    host_body = admin_client.get(f"/api/artists/{host.artist_id}").json()
+    assert host_body["appears_on"] == []
+
+
 def test_album_cover_uses_first_ready_cover_track(admin_client: TestClient, db: Session) -> None:
     settings = app_for(admin_client).state.settings
     now = utcnow()

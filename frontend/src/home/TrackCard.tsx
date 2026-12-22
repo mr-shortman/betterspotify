@@ -2,6 +2,7 @@ import type { Track } from "../lib/types";
 import { Cover } from "../tracks/Cover";
 import { TrackMenu } from "../tracks/TrackMenu";
 import { CoverButton } from "../ui/CoverCard";
+import { rowCardClass } from "../ui/Row";
 
 interface TrackCardProps {
   track: Track;
@@ -12,7 +13,7 @@ interface TrackCardProps {
 /** Track card for the home rows; with a mouse the menu appears on hover. */
 export function TrackCard({ track, onPlay }: TrackCardProps) {
   return (
-    <div className="group/card relative w-36.5 shrink-0 snap-start md:w-38">
+    <div className={`group/card relative ${rowCardClass}`}>
       <CoverButton
         onClick={onPlay}
         cover={

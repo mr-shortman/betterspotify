@@ -162,6 +162,7 @@ class AlbumOut(ApiModel):
 
 class ArtistDetailOut(ArtistOut):
     albums: list[AlbumOut]
+    appears_on: list[AlbumOut]
     tracks: list[TrackOut]
     duration_s: int
 
