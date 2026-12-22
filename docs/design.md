@@ -120,7 +120,7 @@ Android: the first row on phones, the second on tablets and unfolded foldables.
 
 An eighth note made of simple shapes: a circle, a stem and a quarter circle as its flag (`frontend/src/ui/Logo.tsx`, 64 × 64 grid,
 centered around (32, 32): scale it there and do not shift it). Inside the apps it takes the accent color. The app icon is fixed and
-the only place with colors of its own: note `#f4eeff` and flag `#ff8fa3` on violet `#32206b` (`assets/icon.svg`), the mark at 66 %,
+the only place with colors of its own: note `#17191c` and flag `#fffaf0` on honey yellow `#f9c737` (`assets/icon.svg`), the mark at 66 %,
 in the maskable icon at 54 %, in the adaptive icon of Android at 46 %. On Android the mark alone is the monochrome layer of the
 themed icon and the notification icon.
 
