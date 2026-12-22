@@ -19,7 +19,7 @@ from betterspotify.config import Settings
 from betterspotify.errors import AppError
 from betterspotify.importer import detach_items, refresh_job
 from betterspotify.matching import comparable_title, strip_featuring
-from betterspotify.models import Artist, ImportJob, ImportJobItem, Track, Upload, User, utcnow
+from betterspotify.models import Album, Artist, ImportJob, ImportJobItem, Track, Upload, User, utcnow
 
 # `import_jobs.url` of an import of own files.
 UPLOAD_JOB_URL = "upload:"
@@ -260,7 +260,12 @@ class LibrarySongs:
             for track in self._tracks.get((title, artist), ())
             if track.youtube_id != upload.source_id and difference(track) <= SAME_SONG_TOLERANCE_S
         }
-        return min(found.values(), key=lambda track: (difference(track), track.id), default=None)
+        # One without audio only counts when there is nothing better.
+        return min(
+            found.values(),
+            key=lambda track: (track.status == "failed", difference(track), track.id),
+            default=None,
+        )
 
 
 # --- import ---------------------------------------------------------------------------------------------
@@ -289,12 +294,36 @@ def _is_busy(db: Session, track: Track) -> bool:
     return db.scalar(queued.limit(1)) is not None
 
 
+def _album_of(db: Session, upload: Upload) -> Album | None:
+    if upload.album is None:
+        return None
+    owner = catalog.get_or_create_artist(db, upload.album_artist or upload.artist)
+    return catalog.get_or_create_album(db, owner, upload.album, upload.year)
+
+
+def _complete(db: Session, track: Track, upload: Upload) -> None:
+    """Fill what an existing track does not know about its album; everything else stays as it is."""
+    if track.album is None:
+        track.album = _album_of(db, upload)
+        if track.album is not None:
+            track.track_number = upload.track_number
+    elif track.track_number is None and catalog.normalize_name(track.album.title) == catalog.normalize_name(
+        upload.album or ""
+    ):
+        track.track_number = upload.track_number
+    if track.year is None:
+        track.year = upload.year
+
+
+def _reset(track: Track) -> None:
+    track.status = "pending"
+    track.error_code = None
+    track.error = None
+
+
 def _new_track(db: Session, user: User, upload: Upload) -> Track:
     artist = catalog.get_or_create_artist(db, upload.artist)
-    album = None
-    if upload.album is not None:
-        owner = catalog.get_or_create_artist(db, upload.album_artist) if upload.album_artist else artist
-        album = catalog.get_or_create_album(db, owner, upload.album, upload.year)
+    album = _album_of(db, upload)
     track = Track(
         youtube_id=upload.source_id,
         uploaded=True,
@@ -330,7 +359,8 @@ def import_uploads(
 ) -> UploadImport:
     """Import what waits for `user`. A file whose song is already in the library is only imported when its id
     is in `replace` (the track gets the file as its audio) and dropped when it is in `skip`; without a
-    decision it keeps waiting, and so does one whose track is busy. Commits."""
+    decision it keeps waiting, and so does one whose track is busy. A track whose download failed has no audio
+    to lose, so it gets the file without a decision. Commits."""
     uploads = waiting_uploads(db, user.id)
     dropped = [upload for upload in uploads if upload.id in skip]
     uploads = [upload for upload in uploads if upload.id not in skip]
@@ -343,6 +373,7 @@ def import_uploads(
     songs = LibrarySongs(db, uploads)
     created: list[Track] = []
     reset: list[Track] = []
+    completed: list[Track] = []
     taken: list[tuple[Upload, Track, str]] = []
     for upload in uploads:
         status = "queued"
@@ -351,9 +382,7 @@ def import_uploads(
             # Another user imported the same file meanwhile, or its first import failed.
             if track.status == "failed":
                 detach_items(db, track)
-                track.status = "pending"
-                track.error_code = None
-                track.error = None
+                _reset(track)
                 reset.append(track)
             else:
                 status = "reused"
@@ -363,10 +392,15 @@ def import_uploads(
                 track = _new_track(db, user, upload)
                 created.append(track)
                 songs.add(track)
-            elif upload.id not in replace or _is_busy(db, track):
+            elif (upload.id not in replace and track.status != "failed") or _is_busy(db, track):
                 continue
             else:
                 detach_items(db, track)
+                _complete(db, track, upload)
+                completed.append(track)
+                if track.status == "failed":
+                    _reset(track)
+                    reset.append(track)
         taken.append((upload, track, status))
         db.flush()
 
@@ -398,7 +432,7 @@ def import_uploads(
     gone = [*dropped, *(upload for upload, _, _ in taken)]
     for upload in gone:
         db.delete(upload)
-    catalog.reindex_tracks(db, [track.id for track in created])
+    catalog.reindex_tracks(db, [track.id for track in [*created, *completed]])
     db.commit()
     delete_unneeded(db, settings, [upload.source_id for upload in gone])
     return UploadImport(job=job, tracks=[*created, *reset], waiting=len(uploads) - len(taken))

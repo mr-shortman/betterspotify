@@ -462,6 +462,50 @@ def test_replacing_a_track_that_is_still_queued(
     assert (track.status, track.uploaded) == ("ready", True)
 
 
+def test_failed_download_takes_the_file_without_a_question(
+    admin_client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    with db_session(admin_client) as db:
+        failed = create_track(
+            db, settings, YOUTUBE_ID, title="Halo", artist="Beyoncé", status="failed", with_file=False
+        )
+        failed.duration_s = 3
+        failed.error_code = "bot_detected"
+        db.add(Like(user_id=1, track_id=failed.id, created_at=utcnow()))
+        db.commit()
+    tags: dict[str, Any] = {"title": "Halo ft. X", "artist": "Beyoncé", "album": "New", "track": "5"}
+    cover = make_image(tmp_path / "cover.png", 100, 100)
+    file = make_file(tmp_path / "a.mp3", cover=cover, date="2008", **tags)
+    assert upload(admin_client, file)["existing_track"] is None
+    result = start_import(admin_client)
+    assert (result["waiting"], result["job"]["total"]) == (0, 1)
+    assert admin_client.get(f"/api/tracks/{failed.id}").json()["status"] == "pending"
+    run_worker(admin_client)
+
+    track = track_by_title(admin_client, "Halo")
+    assert track.album is not None
+    assert (track.id, track.status, track.error_code, track.has_cover) == (failed.id, "ready", None, True)
+    assert (track.album.title, track.track_number, track.year) == ("New", 5, 2008)
+    assert admin_client.get(f"/api/tracks/{failed.id}").json()["liked"] is True
+    assert admin_client.get("/api/tracks", params={"query": "new"}).json()["items"][0]["id"] == failed.id
+    with db_session(admin_client) as db:
+        assert len(db.scalars(select(Track)).all()) == 1
+
+
+def test_asks_when_a_playable_track_exists_besides_a_failed_one(
+    admin_client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    with db_session(admin_client) as db:
+        failed = create_track(
+            db, settings, "failed00001", title="Halo", artist="Beyoncé", status="failed", with_file=False
+        )
+        failed.duration_s = 3
+        db.commit()
+    playable = existing_song(admin_client, settings, duration_s=5)
+    out = upload(admin_client, make_file(tmp_path / "a.mp3", title="Halo", artist="Beyoncé"))
+    assert out["existing_track"]["id"] == playable
+
+
 def test_busy_track_keeps_the_upload_waiting(
     admin_client: TestClient, settings: Settings, tmp_path: Path
 ) -> None:

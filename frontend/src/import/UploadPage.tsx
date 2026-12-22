@@ -36,6 +36,8 @@ const messages = defineMessages({
     import: "Import songs ({count})",
     skip: "Skip songs ({count})",
     started: "Import started",
+    undecided: "Import started. Songs that wait for your decision: {count}",
+    needDecision: "Choose “Overwrite” or “Skip” for these songs first.",
     stillBusy: "Songs that are being loaded right now cannot be overwritten yet. Try again in a moment.",
     discard: "Discard all",
     discardTitle: "Discard all uploaded files?",
@@ -57,6 +59,8 @@ const messages = defineMessages({
     import: "Songs importieren ({count})",
     skip: "Songs überspringen ({count})",
     started: "Import gestartet",
+    undecided: "Import gestartet. Songs, die auf deine Entscheidung warten: {count}",
+    needDecision: "Wähle für diese Songs zuerst „Überschreiben“ oder „Überspringen“.",
     stillBusy: "Songs, die gerade geladen werden, lassen sich noch nicht überschreiben. Versuch es gleich noch einmal.",
     discard: "Alle verwerfen",
     discardTitle: "Alle hochgeladenen Dateien verwerfen?",
@@ -99,7 +103,7 @@ export function UploadPage() {
       { replace, skip },
       {
         onSuccess: ({ job, waiting }) => {
-          if (job !== null) show(t("started"));
+          if (job !== null) show(waiting > 0 ? t("undecided", { count: waiting }) : t("started"));
           else if (count > 0) show(t("stillBusy"));
           if (job !== null && waiting === 0 && !useUploader.getState().active) navigate("/import");
         },
@@ -166,6 +170,9 @@ export function UploadPage() {
         <section className="space-y-3">
           <h2>{t("existing")}</h2>
           <p className="text-sm text-text-muted">{t("existingHint")}</p>
+          {replace.length + skip.length < existing.length && (
+            <p className="text-sm font-medium text-accent">{t("needDecision")}</p>
+          )}
           {existing.length > 1 && (
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={() => decideAll("replace")}>
