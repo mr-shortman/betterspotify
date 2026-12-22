@@ -14,6 +14,7 @@ import {
   User,
 } from "lucide-react";
 import { useNavigate } from "react-router";
+import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { usePlayer } from "../player/store";
@@ -177,7 +178,9 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-12 shrink-0" />
       <div className="min-w-0">
         <div className="truncate font-semibold">{track.title}</div>
-        <div className="truncate text-sm text-text-muted">{track.artist.name}</div>
+        <div className="truncate text-sm text-text-muted">
+          <ArtistLink artist={track.artist} />
+        </div>
       </div>
     </div>
   );

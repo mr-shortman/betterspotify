@@ -7,12 +7,15 @@ interface CoverCardProps {
   /** Fills its box: `h-full w-full`. */
   cover: ReactNode;
   title: string;
+  /** May contain links of its own (with `relative`), the rest of the card belongs to the cover. */
   subtitle: ReactNode;
   round?: boolean;
   className?: string;
 }
 
-function CardContent({ cover, title, subtitle, round = false, playable }: CoverCardProps & { playable: boolean }) {
+type CardContentProps = Pick<CoverCardProps, "cover" | "title" | "round"> & { playable: boolean };
+
+function CardContent({ cover, title, round = false, playable }: CardContentProps) {
   return (
     <>
       <span
@@ -29,25 +32,32 @@ function CardContent({ cover, title, subtitle, round = false, playable }: CoverC
         )}
       </span>
       <span className="mt-2 block truncate font-semibold">{title}</span>
-      <span className="block truncate text-sm text-text-muted">{subtitle}</span>
     </>
   );
 }
 
-const cardClass = "group block w-full min-w-0 rounded-2xl";
+const cardClass = "relative w-full min-w-0";
+const actionClass = "group stretched block w-full";
+const subtitleClass = "truncate text-sm text-text-muted";
 
-export function CoverLink({ to, className = "", ...content }: CoverCardProps & { to: string }) {
+export function CoverLink({ to, subtitle, className = "", ...content }: CoverCardProps & { to: string }) {
   return (
-    <Link to={to} className={`${cardClass} ${content.round ? "text-center" : "text-left"} ${className}`}>
-      <CardContent {...content} playable={false} />
-    </Link>
+    <div className={`${cardClass} ${content.round ? "text-center" : "text-left"} ${className}`}>
+      <Link to={to} className={actionClass}>
+        <CardContent {...content} playable={false} />
+      </Link>
+      <div className={subtitleClass}>{subtitle}</div>
+    </div>
   );
 }
 
-export function CoverButton({ onClick, className = "", ...content }: CoverCardProps & { onClick: () => void }) {
+export function CoverButton({ onClick, subtitle, className = "", ...content }: CoverCardProps & { onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className={`${cardClass} text-left ${className}`}>
-      <CardContent {...content} playable />
-    </button>
+    <div className={`${cardClass} text-left ${className}`}>
+      <button type="button" onClick={onClick} className={`${actionClass} text-left`}>
+        <CardContent {...content} playable />
+      </button>
+      <div className={subtitleClass}>{subtitle}</div>
+    </div>
   );
 }

@@ -10,6 +10,7 @@ import type { YtMusicAlbum } from "../lib/types";
 import { Button } from "../ui/Button";
 import { DetailHeader } from "../ui/DetailHeader";
 import { Spinner } from "../ui/Spinner";
+import { ArtistNames } from "./ArtistNames";
 import { messages } from "./messages";
 import { useImportAlbum } from "./mutations";
 import { SongList } from "./SongList";
@@ -70,7 +71,9 @@ export function YtMusicAlbumPage() {
           </Button>
         }
       >
-        <p>{album.artists.join(", ")}</p>
+        <p>
+          <ArtistNames of={album} />
+        </p>
         <p>
           {album.year !== null && `${album.year} · `}
           {t("trackCount", { count: album.tracks.length })} · {formatDuration(duration)}

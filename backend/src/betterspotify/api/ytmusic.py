@@ -46,6 +46,7 @@ class YtmTrackOut(ApiModel):
     youtube_id: str | None
     title: str
     artists: list[str]
+    artist_ids: list[str | None]
     album: str | None
     duration_s: int | None
     thumbnail_url: str | None
@@ -56,6 +57,7 @@ class YtmReleaseOut(ApiModel):
     browse_id: str
     title: str
     artists: list[str]
+    artist_ids: list[str | None]
     kind: Literal["album", "ep", "single"]
     year: int | None
     thumbnail_url: str | None
@@ -89,6 +91,10 @@ class ArtistImportRequest(BaseModel):
     album_ids: list[str] = Field(min_length=1, max_length=MAX_IMPORT_RELEASES)
 
 
+def _artist_ids(item: YtmTrack | YtmRelease) -> list[str | None]:
+    return list(item.artist_ids) or [None] * len(item.artists)
+
+
 def _track_outs(db: Session, tracks: Sequence[YtmTrack]) -> list[YtmTrackOut]:
     ids = [track.youtube_id for track in tracks if track.youtube_id is not None]
     rows = db.execute(select(Track.youtube_id, Track.id).where(Track.youtube_id.in_(ids))).all()
@@ -98,6 +104,7 @@ def _track_outs(db: Session, tracks: Sequence[YtmTrack]) -> list[YtmTrackOut]:
             youtube_id=track.youtube_id,
             title=track.title,
             artists=list(track.artists),
+            artist_ids=_artist_ids(track),
             album=track.album,
             duration_s=track.duration_s,
             thumbnail_url=track.thumbnail_url,
@@ -112,6 +119,7 @@ def _release_out(release: YtmRelease) -> YtmReleaseOut:
         browse_id=release.browse_id,
         title=release.title,
         artists=list(release.artists),
+        artist_ids=_artist_ids(release),
         kind=release.kind,
         year=release.year,
         thumbnail_url=release.thumbnail_url,

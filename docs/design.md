@@ -99,6 +99,8 @@ With "reduce motion" in the system nothing moves; colors change at once.
 5. **Menus and panels** stand next to their button in wide windows and come from the bottom edge on phones, with the cover and
    title of what they are about. A right-click opens the menu with its corner at the pointer.
 6. **Deleting asks first** and says what else is affected.
+7. **Artist names are links** (`ArtistLink`, `ArtistNames` for YouTube Music), also in rows and cards that do something else on
+   click: there the main button is `.stretched` over the row, never around the link.
 7. **Changes show at once** and are taken back when the server refuses them.
 
 ## 7. Layout by width

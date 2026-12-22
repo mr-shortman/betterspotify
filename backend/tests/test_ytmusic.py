@@ -185,6 +185,7 @@ def test_search_reads_songs_albums_and_artists() -> None:
     first, second = result.songs
     assert first.title == "Get Lucky (feat. Pharrell Williams)"
     assert first.artists == ("Daft Punk", "Pharrell Williams")
+    assert first.artist_ids == (ARTIST_ID, None)
     assert first.album == "Random Access Memories"
     assert first.duration_s == 370
     assert first.thumbnail_url == "https://img.test/120.jpg"
@@ -197,6 +198,7 @@ def test_search_reads_songs_albums_and_artists() -> None:
         "album",
         2013,
     )
+    assert release.artist_ids == (ARTIST_ID,)
     assert [(ref.channel_id, ref.name) for ref in result.artists] == [(ARTIST_ID, "Daft Punk")]
 
 
@@ -229,6 +231,8 @@ def test_album_takes_the_audio_tracks_of_the_playlist_not_the_music_videos() -> 
         ("UoF1dFWKsVk", "Contact", 384),
     ]
     assert album.tracks[2].artists == ("Daft Punk",)
+    assert album.release.artist_ids == (ARTIST_ID,)
+    assert [track.artist_ids for track in album.tracks] == [(None,), (None,), (ARTIST_ID,)]
     assert api.requests[-1][1]["context"]["client"]["visitorData"] == "visitor-2"
 
 

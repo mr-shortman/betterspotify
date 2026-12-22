@@ -134,11 +134,11 @@ describe("ArtistPage", () => {
       "Appears on",
       "Tracks",
     ]);
-    const albumLinks = screen
+    const albumCards = screen
       .getAllByRole("link")
       .filter((link) => link.getAttribute("href")?.startsWith("/albums/"))
-      .map((link) => link.textContent);
-    expect(albumLinks).toEqual([
+      .map((link) => link.parentElement?.textContent);
+    expect(albumCards).toEqual([
       "Late2020 · 9 tracks",
       "Early1990 · 12 tracks",
       "Undated3 tracks",

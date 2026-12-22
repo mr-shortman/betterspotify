@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import type { YtMusicSearchResult } from "../lib/types";
 import { CoverLink } from "../ui/CoverCard";
 import { Spinner } from "../ui/Spinner";
+import { ArtistNames } from "./ArtistNames";
 import { messages } from "./messages";
 import { SongList } from "./SongList";
 import { Thumbnail } from "./Thumbnail";
@@ -59,7 +60,14 @@ export function YtMusicResults({ query, filter = "all" }: { query: string; filte
               to={`/ytmusic/albums/${album.browse_id}`}
               cover={<Thumbnail url={album.thumbnail_url} className="h-full w-full" />}
               title={album.title}
-              subtitle={[t(`kind_${album.kind}`), album.artists.join(", "), album.year].filter(Boolean).join(" · ")}
+              subtitle={
+                <>
+                  {t(`kind_${album.kind}`)}
+                  {album.artists.length > 0 && " · "}
+                  <ArtistNames of={album} />
+                  {album.year !== null && ` · ${album.year}`}
+                </>
+              }
             />
           ))}
         </div>

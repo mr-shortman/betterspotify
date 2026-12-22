@@ -25,6 +25,7 @@ function song(n: number, overrides: Partial<YtMusicTrack> = {}): YtMusicTrack {
     youtube_id: `ytm0000000${n}`,
     title: `Song ${n}`,
     artists: ["Daft Punk", "Guest"],
+    artist_ids: [ARTIST_ID, null],
     album: "Discovery",
     duration_s: 200,
     thumbnail_url: null,
@@ -38,6 +39,7 @@ function release(n: number, kind: YtMusicKind = "album"): YtMusicRelease {
     browse_id: `MPREb_${n}`,
     title: `Release ${n}`,
     artists: ["Daft Punk"],
+    artist_ids: [ARTIST_ID],
     kind,
     year: 2001,
     thumbnail_url: "https://img.test/1.jpg",
@@ -128,9 +130,14 @@ describe("YouTube Music search", () => {
     await screen.findByText('Nothing in your library for "daft"');
     await screen.findByText("Song 1");
     expect(music).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("EP · Daft Punk · 2001")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Daft Punk" }).getAttribute("href")).toBe(`/ytmusic/artists/${ARTIST_ID}`);
-    expect(screen.getByRole("link", { name: /Release 1/ }).getAttribute("href")).toBe("/ytmusic/albums/MPREb_1");
+    const artistLinks = screen.getAllByRole("link", { name: "Daft Punk" });
+    expect(artistLinks.map((link) => link.getAttribute("href"))).toEqual(
+      // The artist itself, below the song and on the release.
+      Array(3).fill(`/ytmusic/artists/${ARTIST_ID}`),
+    );
+    const releaseLink = screen.getByRole("link", { name: /Release 1/ });
+    expect(releaseLink.getAttribute("href")).toBe("/ytmusic/albums/MPREb_1");
+    expect(releaseLink.parentElement?.textContent).toBe("Release 1EP · Daft Punk · 2001");
   });
 
   it("downloads one song by its YouTube Music link and then shows it as in the library", async () => {

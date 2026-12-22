@@ -153,6 +153,7 @@ def test_search_marks_library_tracks(admin_client: TestClient, settings: Setting
     body = admin_client.get("/api/ytmusic/search?q=daft").json()
     assert [item["existing_track_id"] for item in body["songs"]] == [None, track_id]
     assert body["albums"][0]["browse_id"] == album_id(1)
+    assert body["songs"][0]["artist_ids"] == body["albums"][0]["artist_ids"] == [None]
     assert body["artists"] == [{"channel_id": ARTIST_ID, "name": "Daft Punk", "thumbnail_url": None}]
 
 

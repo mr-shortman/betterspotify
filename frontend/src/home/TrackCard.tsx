@@ -1,3 +1,4 @@
+import { ArtistLink } from "../artists/ArtistLink";
 import type { Track } from "../lib/types";
 import { Cover } from "../tracks/Cover";
 import { TrackMenu } from "../tracks/TrackMenu";
@@ -25,7 +26,7 @@ export function TrackCard({ track, onPlay }: TrackCardProps) {
           />
         }
         title={track.title}
-        subtitle={track.artist.name}
+        subtitle={<ArtistLink artist={track.artist} />}
       />
       <div className="absolute top-1.5 right-1.5 rounded-full bg-canvas/75 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100 pointer-coarse:hidden">
         <TrackMenu track={track} />

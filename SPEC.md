@@ -630,6 +630,8 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
   with the active device and its volume, "This device", other browsers and apps and the user's speakers. Unreachable ones are
   greyed out ("Last online 5 minutes ago", speakers "Not reachable"). While another device is active the button has the
   accent color; it shows the name of the asked device while a transfer waits for its confirmation ("Connecting…").
+- **Artist names are links** to the artist page wherever the artist is known: track lists, cards, player, queue and menus; for
+  YouTube Music results to the artist there. Names in import reviews are plain text, the artist may not exist yet.
 - The seek slider seeks when it is released.
 - Brightness follows the system, color the current cover (§6.5); both can be fixed in the settings.
 - **Touch devices** (`hover: none`): one tap on a track row plays it (with a mouse: double click or the play button). Below
@@ -1279,9 +1281,10 @@ paused after a block: 503 `ytmusic_rate_limited`.
 | POST `/api/ytmusic/artists/{channel_id}/import` | `{album_ids: [browse_id]}` (1–200) | 201 `JobDetail`; ids that are not releases of the artist are ignored, 404 `ytmusic_not_found` if none is left; 422 `empty_playlist` |
 
 ```
-YtMusicTrack   {youtube_id: str|null (null = not available), title, artists: [str], album, duration_s, thumbnail_url,
-                existing_track_id: int|null}
-YtMusicRelease {browse_id, title, artists: [str], kind: "album"|"ep"|"single", year, thumbnail_url}
+YtMusicTrack   {youtube_id: str|null (null = not available), title, artists: [str], artist_ids: [str|null], album,
+                duration_s, thumbnail_url, existing_track_id: int|null}
+YtMusicRelease {browse_id, title, artists: [str], artist_ids: [str|null], kind: "album"|"ep"|"single", year, thumbnail_url}
+artist_ids: channel ids in the order of artists, null for an artist without a page on YouTube Music
 ```
 
 ### Events (`api/events.py`)

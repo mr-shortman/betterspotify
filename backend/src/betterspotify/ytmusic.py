@@ -68,6 +68,7 @@ class YtmTrack:
     album: str | None
     duration_s: int | None
     thumbnail_url: str | None
+    artist_ids: tuple[str | None, ...] = ()  # channel ids, in the order of `artists`
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,7 @@ class YtmRelease:
     kind: ReleaseKind
     year: int | None
     thumbnail_url: str | None
+    artist_ids: tuple[str | None, ...] = ()  # channel ids, in the order of `artists`
 
 
 @dataclass(frozen=True)
@@ -206,6 +208,16 @@ def _browse_id(item: dict[str, Any]) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _artist_ids(text: Any, names: tuple[str, ...]) -> tuple[str | None, ...]:
+    """The channel each of the names links to; None for a name without a link."""
+    ids = {
+        run["text"].strip(): channel_id
+        for run in _runs(text)
+        if CHANNEL_ID_RE.fullmatch(channel_id := _browse_id(run))
+    }
+    return tuple(ids.get(name) for name in names)
+
+
 def _columns(row: dict[str, Any], kind: str = "flex") -> list[Any]:
     renderer = f"musicResponsiveListItem{kind.capitalize()}ColumnRenderer"
     texts: list[Any] = []
@@ -242,13 +254,15 @@ def _parse_song(row: dict[str, Any]) -> YtmTrack | None:
     album = next(
         (run["text"].strip() for run in _runs(columns[1]) if ALBUM_ID_RE.fullmatch(_browse_id(run))), None
     )
+    artists = _names(segments[0])
     return YtmTrack(
         youtube_id=video_id,
         title=title,
-        artists=_names(segments[0]),
+        artists=artists,
         album=album,
         duration_s=_duration(segments[-1][0]),
         thumbnail_url=_thumbnail(row.get("thumbnail")),
+        artist_ids=_artist_ids(columns[1], artists),
     )
 
 
@@ -259,18 +273,25 @@ def _parse_playlist_track(row: dict[str, Any], release: YtmRelease) -> YtmTrack 
         return None
     segments = _segments(columns[1]) if len(columns) > 1 else []
     durations = [value for column in _columns(row, "fixed") if (value := _duration(_joined(column)))]
+    artists = _names(segments[0]) if segments else ()
     return YtmTrack(
         youtube_id=_row_video_id(row),
         title=title,
-        artists=(_names(segments[0]) if segments else ()) or release.artists,
+        artists=artists or release.artists,
         album=release.title,
         duration_s=durations[0] if durations else None,
         thumbnail_url=release.thumbnail_url,
+        artist_ids=_artist_ids(columns[1], artists) if artists else release.artist_ids,
     )
 
 
 def _release(
-    browse_id: str, node: dict[str, Any], title: str, segments: list[list[str]], artists: tuple[str, ...]
+    browse_id: str,
+    node: dict[str, Any],
+    title: str,
+    segments: list[list[str]],
+    artists: tuple[str, ...],
+    artist_ids: tuple[str | None, ...],
 ) -> YtmRelease | None:
     if not ALBUM_ID_RE.fullmatch(browse_id) or not title:
         return None
@@ -283,6 +304,7 @@ def _release(
         kind=kind,
         year=_year(segments),
         thumbnail_url=_thumbnail(node.get("thumbnail") or node.get("thumbnailRenderer")),
+        artist_ids=artist_ids,
     )
 
 
@@ -294,7 +316,8 @@ def _parse_album_row(row: dict[str, Any]) -> YtmRelease | None:
     segments = _segments(columns[1])
     middle = segments[1:-1] if _year(segments[-1:]) is not None else segments[1:]
     artists = _names(middle[0]) if middle else ()
-    return _release(_browse_id(row), row, _joined(columns[0]), segments, artists)
+    artist_ids = _artist_ids(columns[1], artists)
+    return _release(_browse_id(row), row, _joined(columns[0]), segments, artists, artist_ids)
 
 
 def _parse_artist_row(row: dict[str, Any]) -> YtmArtistRef | None:
@@ -430,13 +453,16 @@ class WebYtMusicClient:
         header = next(_find(payload.get("contents"), "musicResponsiveHeaderRenderer"), None)
         if not isinstance(header, dict):
             raise YtMusicError("ytmusic_not_found", f"YouTube Music has no album {browse_id}")
-        artist_segments = _segments(header.get("straplineTextOne"))
+        artist_text = header.get("straplineTextOne")
+        artist_segments = _segments(artist_text)
+        artists = _names(artist_segments[0]) if artist_segments else ()
         release = _release(
             browse_id,
             header,
             _joined(header.get("title")),
             _segments(header.get("subtitle")),
-            _names(artist_segments[0]) if artist_segments else (),
+            artists,
+            _artist_ids(artist_text, artists),
         )
         if release is None:
             raise YtMusicError("ytmusic_not_found", f"YouTube Music has no album {browse_id}")
@@ -477,6 +503,7 @@ class WebYtMusicClient:
                     _joined(item.get("title")),
                     _segments(item.get("subtitle")),
                     (name,),
+                    (channel_id,),
                 )
                 if release is not None:
                     releases.setdefault(release.browse_id, release)

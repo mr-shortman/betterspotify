@@ -11,12 +11,14 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useT } from "../i18n";
 import { restrictToVerticalAxis } from "../lib/dndModifiers";
 import type { Track } from "../lib/types";
 import { Cover } from "../tracks/Cover";
 import { IconButton } from "../ui/Button";
 import { useContextLabel } from "./contextLabel";
+import { usePanels } from "./panelStore";
 import { usePlayer } from "./store";
 
 const messages = defineMessages({
@@ -44,6 +46,12 @@ const messages = defineMessages({
   },
 });
 
+/** Uncovers the artist page: as a sheet or over the full-screen player the panel would hide it. */
+function closeCoveringPanel() {
+  const { fullOpen, setFullOpen } = usePanels.getState();
+  if (window.innerWidth < 768 || fullOpen) setFullOpen(false);
+}
+
 interface SortableQueueRowProps {
   track: Track;
   offset: number;
@@ -55,7 +63,7 @@ interface SortableQueueRowProps {
   onRemove: () => void;
 }
 
-/** One sortable upcoming row: drag handle, cover, title and a remove button. */
+/** One sortable upcoming row: cover, title, artist, a remove button and the drag handle. */
 function SortableQueueRow({
   track,
   offset,
@@ -74,18 +82,22 @@ function SortableQueueRow({
       style={style}
       className={`flex items-center rounded-2xl py-1 pl-2 hover:bg-surface-raised ${isDragging ? "relative z-10 bg-surface-raised opacity-80" : ""}`}
     >
-      <button
-        type="button"
-        aria-label={playLabel}
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left"
-        onClick={onPlay}
-      >
+      <div className="relative flex min-w-0 flex-1 items-center gap-3">
         <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-11 shrink-0" />
-        <span className="min-w-0">
-          <span className="block truncate font-medium">{track.title}</span>
-          <span className="block truncate text-sm text-text-muted">{track.artist.name}</span>
-        </span>
-      </button>
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            aria-label={playLabel}
+            className="stretched block w-full truncate text-left font-medium"
+            onClick={onPlay}
+          >
+            {track.title}
+          </button>
+          <div className="truncate text-sm text-text-muted">
+            <ArtistLink artist={track.artist} onClick={closeCoveringPanel} />
+          </div>
+        </div>
+      </div>
       <IconButton label={removeLabel} size="sm" className="text-text-muted" onClick={onRemove}>
         <X size={16} aria-hidden="true" />
       </IconButton>
@@ -137,7 +149,9 @@ export function QueuePanel() {
             />
             <div className="min-w-0">
               <div className="truncate font-semibold text-accent">{current.title}</div>
-              <div className="truncate text-sm text-text-muted">{current.artist.name}</div>
+              <div className="truncate text-sm text-text-muted">
+                <ArtistLink artist={current.artist} onClick={closeCoveringPanel} />
+              </div>
             </div>
           </div>
         </section>

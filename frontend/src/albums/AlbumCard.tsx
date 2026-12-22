@@ -1,3 +1,4 @@
+import { ArtistLink } from "../artists/ArtistLink";
 import type { Album } from "../lib/types";
 import { Cover } from "../tracks/Cover";
 import { CoverLink } from "../ui/CoverCard";
@@ -22,7 +23,14 @@ export function AlbumCard({ album, subtitle }: AlbumCardProps) {
         />
       }
       title={album.title}
-      subtitle={subtitle ?? (album.year === null ? album.artist.name : `${album.artist.name} · ${album.year}`)}
+      subtitle={
+        subtitle ?? (
+          <>
+            <ArtistLink artist={album.artist} />
+            {album.year !== null && ` · ${album.year}`}
+          </>
+        )
+      }
     />
   );
 }

@@ -84,6 +84,7 @@ const ytSong = {
   youtube_id: "ytm00000001",
   title: "From YouTube",
   artists: ["Someone"],
+  artist_ids: [null],
   album: null,
   duration_s: 200,
   thumbnail_url: null,
