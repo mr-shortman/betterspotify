@@ -240,3 +240,27 @@ describe("player store", () => {
     expect(usePlayer.getState().originalQueue).toBe(originalQueue);
   });
 });
+
+describe("queue limit", () => {
+  const many = Array.from({ length: 1500 }, (_, index) => track(index + 1));
+
+  it("keeps up to 100 tracks before the clicked one and at most 1000", () => {
+    usePlayer.getState().playContext(many, 700, ctx);
+    const state = usePlayer.getState();
+    expect(state.queue).toHaveLength(900);
+    expect(state.index).toBe(100);
+    expect(currentTrack(state)?.id).toBe(701);
+    usePlayer.getState().playContext(many, 20, ctx);
+    expect(usePlayer.getState().queue).toHaveLength(1000);
+    expect(currentTrack(usePlayer.getState())?.id).toBe(21);
+  });
+
+  it("holds when tracks are added", () => {
+    usePlayer.getState().playContext(many.slice(0, 1000), 500, ctx);
+    usePlayer.getState().playNext([track(9001)]);
+    const state = usePlayer.getState();
+    expect(state.queue.length).toBeLessThanOrEqual(1000);
+    expect(currentTrack(state)?.id).toBe(501);
+    expect(state.queue[state.index + 1]?.id).toBe(9001);
+  });
+});

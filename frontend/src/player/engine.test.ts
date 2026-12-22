@@ -579,3 +579,75 @@ describe("AudioEngine", () => {
     engine.stop();
   });
 });
+
+describe("AudioEngine with the loaded track", () => {
+  it("starts it from the beginning when it is played again", () => {
+    const { audios, engine } = setupEngine();
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    audios[0]!.currentTime = 25;
+    usePlayer.getState().setPosition(25000);
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    expect(audios[0]!.currentTime).toBe(0);
+    engine.stop();
+  });
+});
+
+describe("AudioEngine while another device plays", () => {
+  function playing(): ReturnType<typeof setupEngine> {
+    const setup = setupEngine();
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    return setup;
+  }
+
+  it("falls silent and ignores its element", () => {
+    const { audios, engine } = playing();
+    const audio = audios[0]!;
+    usePlayer.setState({ role: "remote" });
+    expect(audio.paused).toBe(true);
+    audio.dispatch("pause");
+    expect(usePlayer.getState().isPlaying).toBe(true);
+    usePlayer.setState({ positionMs: 50000 });
+    audio.currentTime = 3;
+    audio.dispatch("timeupdate");
+    audio.dispatch("ended");
+    expect(usePlayer.getState().positionMs).toBe(50000);
+    expect(usePlayer.getState().index).toBe(0);
+    engine.stop();
+  });
+
+  it("loads and plays nothing when tracks change or play is pressed", () => {
+    const { audios, engine } = playing();
+    const audio = audios[0]!;
+    usePlayer.setState({ role: "remote" });
+    const plays = audio.playCalls;
+    audio.srcHistory.length = 0;
+    usePlayer.getState().next();
+    usePlayer.getState().pause();
+    usePlayer.getState().play();
+    usePlayer.getState().seek(10000);
+    expect(audio.srcHistory).toEqual([]);
+    expect(audio.playCalls).toBe(plays);
+    expect(usePlayer.getState().seekRequest).toBeNull();
+    engine.stop();
+  });
+
+  it("continues at the position when the music comes here", () => {
+    const { audios, engine } = playing();
+    const audio = audios[0]!;
+    usePlayer.setState({ role: "remote", index: 1, positionMs: 60000 });
+    usePlayer.setState({ role: "local", seekRequest: 60000 });
+    expect(audio.src.endsWith("/api/tracks/2/stream?v=vid00000002")).toBe(true);
+    expect(audio.currentTime).toBe(60);
+    expect(audio.paused).toBe(false);
+    engine.stop();
+  });
+
+  it("asks for a tap when the browser refuses to start", async () => {
+    const { audios, engine } = setupEngine();
+    audios[0]!.playResult = () => Promise.reject(new DOMException("no", "NotAllowedError"));
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    await waitFor(() => expect(usePlayer.getState().isPlaying).toBe(false));
+    expect(usePlayer.getState().notice?.code).toBe("play_blocked");
+    engine.stop();
+  });
+});

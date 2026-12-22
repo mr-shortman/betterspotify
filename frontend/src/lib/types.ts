@@ -217,6 +217,7 @@ export interface PlayerContext {
   id: number | null;
 }
 
+/** The copy of the session in localStorage; `volume` is the one of this device. */
 export interface PlayerState {
   queue: number[];
   original_queue: number[] | null;
@@ -228,9 +229,82 @@ export interface PlayerState {
   volume: number;
 }
 
-export interface PlayerStateEnvelope {
-  state: PlayerState | null;
-  updated_at: string | null;
+export type DeviceType = "desktop" | "phone" | "tablet";
+export type OutputKind = "local" | "cast" | "sonos" | "dlna" | "snapcast";
+
+export interface Target {
+  kind: "client" | "output";
+  id: string;
+  device_id: string | null;
+  name: string;
+  type: DeviceType | "player" | "cast" | "sonos" | "dlna" | "snapcast";
+  volume: number | null;
+}
+
+export interface Device extends Target {
+  online: boolean;
+  active: boolean;
+  is_group: boolean;
+}
+
+export type PlayerNoticeCode = "target_lost" | "taken_over" | "play_blocked" | "tracks_failed";
+
+export interface PlayerSession {
+  revision: number;
+  queue_revision: number;
+  index: number;
+  track_id: number | null;
+  context: PlayerContext;
+  shuffle: boolean;
+  repeat: RepeatMode;
+  is_playing: boolean;
+  position_ms: number;
+  position_revision: number;
+  duration_ms: number | null;
+  active: Target | null;
+  notice: PlayerNoticeCode | null;
+  notice_name: string | null;
+}
+
+export interface PlayerQueue {
+  queue_revision: number;
+  queue: number[];
+  original_queue: number[] | null;
+}
+
+export interface PlayerChanges {
+  queue?: number[];
+  original_queue?: number[] | null;
+  index?: number;
+  context?: PlayerContext;
+  shuffle?: boolean;
+  repeat?: RepeatMode;
+  is_playing?: boolean;
+  position_ms?: number;
+}
+
+export interface Output {
+  id: number;
+  bridge: { id: number; name: string };
+  kind: OutputKind;
+  name: string;
+  model: string | null;
+  is_group: boolean;
+  online: boolean;
+  added: boolean;
+}
+
+export interface Bridge {
+  id: number;
+  name: string;
+  shared: boolean;
+  online: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+}
+
+export interface BridgeCreated extends Bridge {
+  token: string;
 }
 
 export interface SessionInfo {
@@ -356,5 +430,8 @@ export type ServerEvent =
   | { type: "job"; data: Job }
   | { type: "job_item"; data: { job_id: number; item: JobItem } }
   | { type: "track"; data: { id: number; youtube_id: string; status: TrackStatus | "deleted" } }
+  | { type: "player"; data: PlayerSession }
+  | { type: "player_volume"; data: { volume: number | null } }
+  | { type: "devices"; data: Record<string, never> }
   | { type: "spotify_import"; data: SpotifyImport }
   | { type: "spotify_import_track"; data: { import_id: number; track: SpotifyImportTrack } };

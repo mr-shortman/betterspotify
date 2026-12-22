@@ -13,6 +13,14 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # The shortcut endpoint ignores cookies and authenticates with an API token, so a foreign page cannot
 # send it as the user; the iOS shortcut sends no Origin header.
 _TOKEN_PATHS = frozenset({"/api/shortcut/import"})
+# Same for the bridge protocol: only the bridge token counts there.
+_TOKEN_PREFIX = "/api/bridge/"
+
+
+def _needs_origin(method: str, path: str) -> bool:
+    if method in _SAFE_METHODS or not path.startswith("/api/"):
+        return False
+    return path not in _TOKEN_PATHS and not path.startswith(_TOKEN_PREFIX)
 
 
 def origin_of(url: str) -> str:
@@ -33,16 +41,13 @@ class OriginCheckMiddleware:
         self.allowed_origin = allowed_origin
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
-            method = scope["method"]
-            path = scope["path"]
-            if path.startswith("/api/") and method not in _SAFE_METHODS and path not in _TOKEN_PATHS:
-                origin = Headers(scope=scope).get("origin")
-                if origin != self.allowed_origin:
-                    response = JSONResponse(
-                        error_body("bad_origin", "Cross-origin request refused"),
-                        status_code=403,
-                    )
-                    await response(scope, receive, send)
-                    return
+        if scope["type"] == "http" and _needs_origin(scope["method"], scope["path"]):
+            origin = Headers(scope=scope).get("origin")
+            if origin != self.allowed_origin:
+                response = JSONResponse(
+                    error_body("bad_origin", "Cross-origin request refused"),
+                    status_code=403,
+                )
+                await response(scope, receive, send)
+                return
         await self.app(scope, receive, send)

@@ -39,6 +39,29 @@ def test_user_event_reaches_owner_and_admins_not_others() -> None:
     assert drain(subscriber_3) == []
 
 
+def test_private_event_reaches_only_the_user() -> None:
+    bus = EventBus()
+    owner = bus.subscribe(1, is_admin=False, client_id="a")
+    other_page = bus.subscribe(1, is_admin=False, client_id="b")
+    admin = bus.subscribe(2, is_admin=True)
+
+    bus.publish(Event(type="player", data={}, user_id=1, private=True))
+    bus.publish(Event(type="player_volume", data={}, user_id=1, private=True, skip_client="a"))
+    bus.publish(Event(type="devices", data={}, user_id=1, private=True, only_client="a"))
+
+    assert [event.type for event in drain(owner)] == ["player", "devices"]
+    assert [event.type for event in drain(other_page)] == ["player", "player_volume"]
+    assert drain(admin) == []
+
+
+@pytest.mark.anyio
+async def test_close_streams_ends_the_stream() -> None:
+    bus = EventBus()
+    subscriber = bus.subscribe(1, is_admin=False)
+    bus.close_streams(1)
+    assert [sse async for sse in event_stream(bus, subscriber)] == []
+
+
 def test_broadcast_event_reaches_every_subscriber() -> None:
     bus = EventBus()
     subscribers = [bus.subscribe(user_id, is_admin=False) for user_id in (1, 2, 3)]

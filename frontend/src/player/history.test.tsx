@@ -163,3 +163,29 @@ describe("usePlayHistory", () => {
     expect(posts[1]).toEqual({ track_id: 1, played_ms: 30000 });
   });
 });
+
+describe("plays that move between devices", () => {
+  it("counts nothing while another device plays", async () => {
+    const posts: Play[] = [];
+    mockFetch({ "POST /api/history": (init) => posts.push(JSON.parse(String(init?.body)) as Play) });
+    renderWithProviders(<HistoryHarness />);
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    usePlayer.setState({ role: "remote" });
+    for (let ms = 1000; ms <= 60000; ms += 1000) usePlayer.getState().setPosition(ms);
+    await flush();
+    expect(posts).toEqual([]);
+  });
+
+  it("does not count a play again that the other device has counted", () => {
+    const tracker = new PlayTracker();
+    tracker.onTakeover(1, 200000, 40000);
+    expect(advance(tracker, 40000, 120000)).toBeNull();
+  });
+
+  it("adds the time heard on the other device before the threshold", () => {
+    const tracker = new PlayTracker();
+    tracker.onTakeover(1, 200000, 20000);
+    expect(advance(tracker, 20000, 29000)).toBeNull();
+    expect(advance(tracker, 29000, 30000)).toEqual({ track_id: 1, played_ms: 30000 });
+  });
+});

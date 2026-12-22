@@ -81,5 +81,12 @@ export function applyServerEvent(
     return;
   }
 
+  if (event.type === "devices") {
+    scheduleInvalidate([["devices"], ["outputs"], ["bridges"]]);
+    return;
+  }
+
+  // The player session is applied by `player/session.ts`, not through queries.
+  if (event.type !== "track") return;
   scheduleInvalidate(trackKeys(event.data.id));
 }

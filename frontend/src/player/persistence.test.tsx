@@ -1,13 +1,14 @@
-import { act, cleanup } from "@testing-library/react";
+import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readDeviceVolume } from "../lib/device";
 import type { PlayerContext, PlayerState, Track } from "../lib/types";
 import { mockFetch, renderWithProviders } from "../test/render";
 import {
-  chooseNewer,
   localKey,
   readLocal,
   restorePlayerState,
   toPlayerState,
+  updateLocalMeta,
   usePlayerPersistence,
   writeLocal,
   type StoredPlayerState,
@@ -90,30 +91,14 @@ describe("toPlayerState", () => {
   });
 });
 
-describe("chooseNewer", () => {
-  it("picks the newer updated_at", () => {
-    const older: StoredPlayerState = { state: playerState({ position_ms: 111 }), updated_at: "2026-01-01T00:00:00Z" };
-    const newer: StoredPlayerState = { state: playerState({ position_ms: 222 }), updated_at: "2026-01-02T00:00:00Z" };
-    expect(chooseNewer(newer, older)).toBe(newer);
-    expect(chooseNewer(older, newer)).toBe(newer);
-  });
-
-  it("handles either side being null", () => {
-    const stored: StoredPlayerState = { state: playerState(), updated_at: "2026-01-01T00:00:00Z" };
-    expect(chooseNewer(null, null)).toBeNull();
-    expect(chooseNewer(stored, null)).toBe(stored);
-    expect(chooseNewer(null, stored)).toBe(stored);
-    expect(chooseNewer({ state: playerState(), updated_at: null }, stored)).toBe(stored);
-    expect(chooseNewer(stored, { state: playerState(), updated_at: null })).toBe(stored);
-  });
-});
-
 describe("restorePlayerState", () => {
+  function store(overrides: Partial<PlayerState> = {}) {
+    writeLocal(7, { state: playerState(overrides), updated_at: "2026-01-03T00:00:00Z" });
+  }
+
   it("drops missing ids, adjusts the index and restores paused", async () => {
-    mockFetch({
-      "GET /api/player-state": () => ({ state: playerState(), updated_at: "2026-01-02T00:00:00Z" }),
-      "GET /api/tracks": () => ({ items: [track(3), track(4)], next_cursor: null }),
-    });
+    store();
+    mockFetch({ "GET /api/tracks": () => ({ items: [track(3), track(4)], next_cursor: null }) });
     await restorePlayerState(7);
     const state = usePlayer.getState();
     expect(state.queue.map((item) => item.id)).toEqual([3, 4]);
@@ -122,11 +107,8 @@ describe("restorePlayerState", () => {
   });
 
   it("restores the position, volume and modes", async () => {
+    store({ position_ms: 12345, volume: 0.8, repeat: "one", shuffle: true });
     mockFetch({
-      "GET /api/player-state": () => ({
-        state: playerState({ position_ms: 12345, volume: 0.8, repeat: "one", shuffle: true }),
-        updated_at: "2026-01-02T00:00:00Z",
-      }),
       "GET /api/tracks": () => ({ items: [track(3), track(9), track(4)], next_cursor: null }),
     });
     await restorePlayerState(7);
@@ -138,38 +120,9 @@ describe("restorePlayerState", () => {
     expect(state.isPlaying).toBe(false);
   });
 
-  it("prefers the newer of local and server", async () => {
-    writeLocal(7, {
-      state: playerState({ position_ms: 111 }),
-      updated_at: "2026-01-03T00:00:00Z",
-    });
-    mockFetch({
-      "GET /api/player-state": () => ({
-        state: playerState({ position_ms: 222 }),
-        updated_at: "2026-01-02T00:00:00Z",
-      }),
-      "GET /api/tracks": () => ({ items: [track(3), track(9), track(4)], next_cursor: null }),
-    });
-    await restorePlayerState(7);
-    expect(usePlayer.getState().positionMs).toBe(111);
-  });
-
-  it("falls back to the local copy when the server is unreachable", async () => {
-    writeLocal(7, {
-      state: playerState({ position_ms: 111 }),
-      updated_at: "2026-01-03T00:00:00Z",
-    });
-    mockFetch({
-      "GET /api/player-state": () => new Response(null, { status: 500 }),
-      "GET /api/tracks": () => ({ items: [track(3), track(9), track(4)], next_cursor: null }),
-    });
-    await restorePlayerState(7);
-    expect(usePlayer.getState().positionMs).toBe(111);
-  });
-
   it("does not overwrite playback that is already running", async () => {
+    store();
     mockFetch({
-      "GET /api/player-state": () => ({ state: playerState(), updated_at: "2026-01-02T00:00:00Z" }),
       "GET /api/tracks": () => ({ items: [track(3), track(9), track(4)], next_cursor: null }),
     });
     usePlayer.getState().playContext([track(5)], 0, ctx);
@@ -181,7 +134,6 @@ describe("restorePlayerState", () => {
 
 describe("usePlayerPersistence", () => {
   it("writes the local copy on every relevant change", () => {
-    mockFetch({ "GET /api/player-state": () => ({ state: null, updated_at: null }) });
     renderWithProviders(<PersistenceHarness userId={7} />);
     usePlayer.getState().playContext([track(3), track(9)], 1, ctx);
     const raw = localStorage.getItem(localKey(7));
@@ -192,10 +144,24 @@ describe("usePlayerPersistence", () => {
     expect(typeof stored.updated_at).toBe("string");
   });
 
+  it("stores the revision and whether the state changed offline", () => {
+    renderWithProviders(<PersistenceHarness userId={7} />);
+    usePlayer.getState().playContext([track(3)], 0, ctx);
+    updateLocalMeta(7, { revision: 5, changed_offline: true });
+    expect(readLocal(7)).toMatchObject({ revision: 5, changed_offline: true });
+    updateLocalMeta(7, { revision: null, changed_offline: false });
+  });
+
+  it("keeps the volume of the device apart from the session", () => {
+    renderWithProviders(<PersistenceHarness userId={7} />);
+    usePlayer.getState().setVolume(0.3);
+    expect(readDeviceVolume()).toBe(0.3);
+    expect(readLocal(7)).toBeNull();
+  });
+
   it("writes the position to localStorage at most every 5 s", () => {
     vi.useFakeTimers();
     const spy = vi.spyOn(Storage.prototype, "setItem");
-    mockFetch({ "GET /api/player-state": () => ({ state: null, updated_at: null }) });
     renderWithProviders(<PersistenceHarness userId={7} />);
     usePlayer.getState().playContext([track(1)], 0, ctx); // structural write
     spy.mockClear();
@@ -207,39 +173,7 @@ describe("usePlayerPersistence", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it("pushes every 15 s while playing and on pause", async () => {
-    vi.useFakeTimers();
-    const pushes: Array<{ state: PlayerState; updated_at: string }> = [];
-    mockFetch({
-      "GET /api/player-state": () => ({ state: null, updated_at: null }),
-      "PUT /api/player-state": (init) => {
-        pushes.push(JSON.parse(String(init?.body)));
-        return { state: null, updated_at: null };
-      },
-    });
-    renderWithProviders(<PersistenceHarness userId={7} />);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    usePlayer.getState().playContext([track(1)], 0, ctx);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1000);
-    });
-    expect(pushes).toHaveLength(1); // track change: debounced push
-    expect(pushes[0]?.state.queue).toEqual([1]);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(15000);
-    });
-    expect(pushes).toHaveLength(2); // 15 s interval while playing
-    usePlayer.getState().pause();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1000);
-    });
-    expect(pushes).toHaveLength(3); // pause: debounced push
-  });
-
   it("writes the current position to localStorage immediately on pagehide", () => {
-    mockFetch({ "GET /api/player-state": () => ({ state: null, updated_at: null }) });
     renderWithProviders(<PersistenceHarness userId={7} />);
     usePlayer.getState().playContext([track(1)], 0, ctx); // structural write at position 0
     usePlayer.getState().setPosition(4321); // throttled, not written yet
@@ -250,7 +184,6 @@ describe("usePlayerPersistence", () => {
 
   it("writes the current position to localStorage when the page becomes hidden", () => {
     vi.spyOn(Document.prototype, "visibilityState", "get").mockReturnValue("hidden");
-    mockFetch({ "GET /api/player-state": () => ({ state: null, updated_at: null }) });
     renderWithProviders(<PersistenceHarness userId={7} />);
     usePlayer.getState().playContext([track(1)], 0, ctx);
     usePlayer.getState().setPosition(4321);
@@ -259,10 +192,7 @@ describe("usePlayerPersistence", () => {
   });
 
   it("restores paused at the exact flushed position after a reload", async () => {
-    mockFetch({
-      "GET /api/player-state": () => ({ state: null, updated_at: null }),
-      "GET /api/tracks": () => ({ items: [track(3), track(9)], next_cursor: null }),
-    });
+    mockFetch({ "GET /api/tracks": () => ({ items: [track(3), track(9)], next_cursor: null }) });
     renderWithProviders(<PersistenceHarness userId={7} />);
     usePlayer.getState().playContext([track(3), track(9)], 1, ctx);
     usePlayer.getState().setPosition(4321);
@@ -272,23 +202,6 @@ describe("usePlayerPersistence", () => {
     await restorePlayerState(7);
     expect(usePlayer.getState().positionMs).toBe(4321);
     expect(usePlayer.getState().isPlaying).toBe(false); // playback never starts automatically
-  });
-
-  it("does not push while nothing plays", async () => {
-    vi.useFakeTimers();
-    const puts: unknown[] = [];
-    mockFetch({
-      "GET /api/player-state": () => ({ state: null, updated_at: null }),
-      "PUT /api/player-state": (init) => {
-        puts.push(init?.body);
-        return { state: null, updated_at: null };
-      },
-    });
-    renderWithProviders(<PersistenceHarness userId={7} />);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60000);
-    });
-    expect(puts).toHaveLength(0);
   });
 });
 

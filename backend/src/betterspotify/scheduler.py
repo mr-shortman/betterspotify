@@ -2,9 +2,9 @@
 
 One tick: the daily SQLite backup when the last one is missing or older than 24 h, the daily yt-dlp upgrade
 check (failures are logged, never raised, and still set the check time so the tick does not retry every hour;
-a changed version requests the self-restart), and deletion of expired sessions and old invites. `run()` ticks
-at startup and then every hour; exceptions are logged and the loop continues. Started in `lifespan` only when
-`settings.run_background_tasks` is on."""
+a changed version requests the self-restart), and deletion of expired sessions, old invites and unused
+outputs. `run()` ticks at startup and then every hour; exceptions are logged and the loop continues. Started
+in `lifespan` only when `settings.run_background_tasks` is on."""
 
 import asyncio
 import logging
@@ -16,6 +16,7 @@ from starlette.datastructures import State
 
 from betterspotify.backup import run_backup
 from betterspotify.models import Invite, UserSession, get_server_state, set_server_state, utcnow
+from betterspotify.player import PlayerHub
 from betterspotify.ytdlp_admin import RestartController, UpgradeResult, upgrade_ytdlp
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,8 @@ TICK_INTERVAL_S = 3600
 DAILY_INTERVAL = timedelta(hours=24)
 # Invites are deleted past this age, whether they expired or were used.
 INVITE_RETENTION = timedelta(days=7)
+# Outputs nobody added are deleted when no bridge has seen them for this long.
+OUTPUT_RETENTION = timedelta(days=30)
 
 
 class Scheduler:
@@ -35,12 +38,13 @@ class Scheduler:
         self._settings = app_state.settings
         self._engine = app_state.engine
         self._sessionmaker = app_state.sessionmaker
+        self._player: PlayerHub = app_state.player
         self._restart: RestartController = app_state.restart
         self.upgrader: Callable[[], UpgradeResult] = upgrade_ytdlp
         self.now: Callable[[], datetime] = utcnow
 
     async def tick(self, now: datetime) -> None:
-        """One tick: backup and yt-dlp check when due, then expired sessions and old invites are deleted."""
+        """One tick: backup and yt-dlp check when due, then outdated rows are deleted."""
         await self._maybe_backup(now)
         await self._maybe_check_ytdlp(now)
         self._cleanup(now)
@@ -95,8 +99,9 @@ class Scheduler:
                 delete(Invite).where(or_(Invite.expires_at < invite_cutoff, Invite.used_at < invite_cutoff))
             ).rowcount
             db.commit()
-        if sessions or invites:
-            logger.info("Cleanup removed %s sessions and %s invites", sessions, invites)
+            outputs = self._player.outputs.delete_unused(db, now - OUTPUT_RETENTION)
+        if sessions or invites or outputs:
+            logger.info("Cleanup removed %s sessions, %s invites and %s outputs", sessions, invites, outputs)
 
 
 def _is_older(value: str | None, now: datetime, interval: timedelta) -> bool:

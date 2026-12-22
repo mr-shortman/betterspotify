@@ -21,13 +21,18 @@ from fastapi.sse import ServerSentEvent
 logger = logging.getLogger(__name__)
 
 QUEUE_MAXSIZE = 1000
+# Internal event that ends the streams it is delivered to; never sent to a client.
+CLOSE_EVENT = "_close"
 
 
 @dataclass(frozen=True)
 class Event:
-    type: str  # "job" | "job_item" | "track"
+    type: str  # "job" | "job_item" | "track" | "player" | ...
     data: dict[str, Any]
     user_id: int | None = None  # None = everyone
+    private: bool = False  # only the user's own clients, admins do not get it
+    only_client: str | None = None
+    skip_client: str | None = None
 
 
 class EventPublisher(Protocol):
@@ -37,9 +42,10 @@ class EventPublisher(Protocol):
 
 
 class Subscriber:
-    def __init__(self, user_id: int, is_admin: bool) -> None:
+    def __init__(self, user_id: int, is_admin: bool, client_id: str | None = None) -> None:
         self.user_id = user_id
         self.is_admin = is_admin
+        self.client_id = client_id
         self.queue: asyncio.Queue[Event] = asyncio.Queue(maxsize=QUEUE_MAXSIZE)
 
 
@@ -52,8 +58,8 @@ class EventBus:
     def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
 
-    def subscribe(self, user_id: int, is_admin: bool) -> Subscriber:
-        subscriber = Subscriber(user_id, is_admin)
+    def subscribe(self, user_id: int, is_admin: bool, client_id: str | None = None) -> Subscriber:
+        subscriber = Subscriber(user_id, is_admin, client_id)
         with self._lock:
             self._subscribers.append(subscriber)
         return subscriber
@@ -69,7 +75,9 @@ class EventBus:
             return [
                 subscriber
                 for subscriber in self._subscribers
-                if subscriber.user_id == event.user_id or subscriber.is_admin
+                if (subscriber.user_id == event.user_id or (subscriber.is_admin and not event.private))
+                and (event.only_client is None or subscriber.client_id == event.only_client)
+                and (event.skip_client is None or subscriber.client_id != event.skip_client)
             ]
 
     def _deliver(self, event: Event) -> None:
@@ -97,11 +105,17 @@ class EventBus:
         except Exception:
             logger.exception("Failed to publish %s event", event.type)
 
+    def close_streams(self, user_id: int) -> None:
+        """End every open stream of `user_id`; the generator unsubscribes itself."""
+        self.publish(Event(type=CLOSE_EVENT, data={}, user_id=user_id, private=True))
+
 
 async def event_stream(bus: EventBus, subscriber: Subscriber) -> AsyncIterator[ServerSentEvent]:
     try:
         while True:
             event = await subscriber.queue.get()
+            if event.type == CLOSE_EVENT:
+                return
             yield ServerSentEvent(event=event.type, data=event.data)
     finally:
         bus.unsubscribe(subscriber)

@@ -1,13 +1,9 @@
-"""Likes, play history and player state API tests (task 030, SPEC §4, §5, appendix B)."""
-
-from collections.abc import Sequence
-from typing import Any
+"""Likes and play history API tests (task 030, SPEC §4, appendix B)."""
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from betterspotify.models import Like, PlayHistory, Track, User
-from betterspotify.models import PlayerState as PlayerStateRow
 from tests.helpers import create_track, db_session
 
 
@@ -172,121 +168,3 @@ def test_history_is_per_user(client_factory, client) -> None:
     response = bob.get("/api/history")
     assert response.status_code == 200
     assert response.json() == []
-
-
-def _state(queue: Sequence[int] = (1, 2)) -> dict[str, Any]:
-    return {
-        "queue": list(queue),
-        "original_queue": None,
-        "index": 0,
-        "position_ms": 0,
-        "context": {"type": "tracks", "id": None},
-        "shuffle": False,
-        "repeat": "off",
-        "volume": 1.0,
-    }
-
-
-def test_player_state_newest_wins(client_factory) -> None:
-    alice = client_factory("alice")
-
-    empty = alice.get("/api/player-state")
-    assert empty.status_code == 200
-    assert empty.json() == {"state": None, "updated_at": None}
-
-    t1 = "2026-12-20T10:00:00"
-    state1 = _state([1, 2, 3])
-    put1 = alice.put("/api/player-state", json={"state": state1, "updated_at": t1})
-    assert put1.status_code == 200
-    assert put1.json()["state"] == state1
-    assert put1.json()["updated_at"] == "2026-12-20T10:00:00Z"
-
-    t0 = "2026-12-20T09:00:00"
-    state0 = _state([9])
-    put0 = alice.put("/api/player-state", json={"state": state0, "updated_at": t0})
-    assert put0.status_code == 200
-    assert put0.json()["state"] == state1
-    assert put0.json()["updated_at"] == "2026-12-20T10:00:00Z"
-
-    t2 = "2026-12-20T11:00:00"
-    state2 = _state([4, 5])
-    put2 = alice.put("/api/player-state", json={"state": state2, "updated_at": t2})
-    assert put2.json()["state"] == state2
-    assert put2.json()["updated_at"] == "2026-12-20T11:00:00Z"
-
-    stored = alice.get("/api/player-state")
-    assert stored.json()["state"] == state2
-
-
-def test_player_state_updated_at_timezone_is_normalized(client_factory) -> None:
-    alice = client_factory("alice")
-
-    put = alice.put(
-        "/api/player-state",
-        json={"state": _state([1]), "updated_at": "2026-12-20T10:00:00+01:00"},
-    )
-    assert put.status_code == 200
-    assert put.json()["updated_at"] == "2026-12-20T09:00:00Z"
-
-    stored = alice.get("/api/player-state")
-    assert stored.json()["updated_at"] == "2026-12-20T09:00:00Z"
-
-
-def test_player_state_invalid_values_are_422(client_factory) -> None:
-    alice = client_factory("alice")
-    base = {"state": _state([1]), "updated_at": "2026-12-20T10:00:00"}
-
-    bad_repeat = {**base, "state": {**_state([1]), "repeat": "sometimes"}}
-    assert alice.put("/api/player-state", json=bad_repeat).status_code == 422
-
-    bad_volume = {**base, "state": {**_state([1]), "volume": 2}}
-    assert alice.put("/api/player-state", json=bad_volume).status_code == 422
-
-    big_queue = {**base, "state": {**_state(), "queue": list(range(1001))}}
-    assert alice.put("/api/player-state", json=big_queue).status_code == 422
-
-
-def test_player_state_body_too_large_is_413(client_factory) -> None:
-    alice = client_factory("alice")
-    body = {
-        "state": _state([1]),
-        "updated_at": "2026-12-20T10:00:00",
-        "padding": "x" * (256 * 1024),
-    }
-
-    response = alice.put("/api/player-state", json=body)
-    assert response.status_code == 413
-    assert response.json()["error"]["code"] == "too_large"
-
-
-def test_player_state_oversized_invalid_body_is_413_not_422(client_factory) -> None:
-    alice = client_factory("alice")
-    body = {
-        "state": {**_state([1]), "repeat": "sometimes"},
-        "updated_at": "2026-12-20T10:00:00",
-        "padding": "x" * (256 * 1024),
-    }
-
-    response = alice.put("/api/player-state", json=body)
-    assert response.status_code == 413
-    assert response.json()["error"]["code"] == "too_large"
-
-
-def test_player_state_is_per_user(client_factory) -> None:
-    alice = client_factory("alice")
-    bob = client_factory("bob")
-    alice.put("/api/player-state", json={"state": _state([1]), "updated_at": "2026-12-20T10:00:00"})
-
-    stored = bob.get("/api/player-state")
-    assert stored.json() == {"state": None, "updated_at": None}
-
-
-def test_player_state_row_is_stored(client_factory, client) -> None:
-    alice = client_factory("alice")
-    alice.put("/api/player-state", json={"state": _state([1, 2]), "updated_at": "2026-12-20T10:00:00"})
-
-    with db_session(client) as db:
-        row = db.get(PlayerStateRow, user_id(client, "alice"))
-    assert row is not None
-    assert row.state["queue"] == [1, 2]
-    assert row.state["volume"] == 1.0

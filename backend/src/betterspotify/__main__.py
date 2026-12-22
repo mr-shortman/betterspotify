@@ -2,6 +2,8 @@
 
 import uvicorn
 
+SHUTDOWN_TIMEOUT_S = 5
+
 
 def main() -> None:
     uvicorn.run(
@@ -12,6 +14,8 @@ def main() -> None:
         proxy_headers=True,
         forwarded_allow_ips="*",
         log_config=None,
+        # Event streams never end by themselves; without a limit a restart would wait for every open page.
+        timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_S,
     )
 
 

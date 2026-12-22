@@ -30,6 +30,7 @@ from betterspotify.models import (
     User,
     utcnow,
 )
+from betterspotify.player import PlayerHub
 from betterspotify.schemas import TrackOut, track_out, track_outs
 from betterspotify.security import current_user
 from betterspotify.worker import Worker
@@ -235,14 +236,8 @@ def get_track(
     return track_out(db, track, user)
 
 
-@router.get("/{track_id}/stream")
-def stream_track(
-    request: Request,
-    track_id: int = Path(..., ge=0, le=MAX_ID),
-    db: Session = Depends(get_db),
-    _user: User = Depends(current_user),
-) -> FileResponse:
-    """Stream a ready track with HTTP range support (SPEC §5); Starlette's FileResponse parses `Range`."""
+def stream_response(db: Session, settings: Settings, track_id: int) -> FileResponse:
+    """A ready track with HTTP range support (SPEC §5); Starlette's FileResponse parses `Range`."""
     track = db.get(Track, track_id)
     if track is None:
         raise AppError(404, "track_not_found", "Track not found")
@@ -251,11 +246,21 @@ def stream_track(
     if track.file_path is None:
         logger.error("Track %s is ready but has no file path", track_id)
         raise AppError(404, "track_not_found", "Track file not found")
-    file_path = paths.absolute(_settings(request), track.file_path)
+    file_path = paths.absolute(settings, track.file_path)
     if not file_path.is_file():
         logger.error("Track %s file is missing: %s", track_id, file_path)
         raise AppError(404, "track_not_found", "Track file not found")
     return FileResponse(file_path, media_type="audio/mp4", headers={"Cache-Control": STREAM_CACHE_CONTROL})
+
+
+@router.get("/{track_id}/stream")
+def stream_track(
+    request: Request,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    _user: User = Depends(current_user),
+) -> FileResponse:
+    return stream_response(db, _settings(request), track_id)
 
 
 @router.patch("/{track_id}", response_model=TrackOut)
@@ -480,3 +485,5 @@ def delete_track(
             data={"id": deleted_id, "youtube_id": youtube_id, "status": "deleted"},
         )
     )
+    player: PlayerHub = request.app.state.player
+    player.track_deleted(deleted_id)

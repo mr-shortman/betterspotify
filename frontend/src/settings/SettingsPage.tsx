@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { formatRelative } from "../lib/format";
 import { DownloadsSection } from "../offline/DownloadsSection";
 import type { Me, SessionInfo, Theme } from "../lib/types";
+import { DevicesSection } from "./DevicesSection";
 import { InstallSection } from "./InstallSection";
 import { ShortcutSection } from "./ShortcutSection";
 import { Button } from "../ui/Button";
@@ -213,6 +214,8 @@ export function SettingsPage() {
         </label>
         <p className="text-sm text-text-muted">{t("normalizeVolumeHint")}</p>
       </section>
+
+      <DevicesSection />
 
       <DownloadsSection />
 

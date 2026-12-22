@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Request
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
 from betterspotify.models import Track, User
+from betterspotify.player import PlayerHub
 from betterspotify.schemas import AdminUserOut, UserOut
 from betterspotify.security import require_admin
 
@@ -71,6 +72,7 @@ def patch_user(
 
 @router.delete("/{user_id}", status_code=204)
 def delete_user(
+    request: Request,
     user_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
@@ -85,3 +87,5 @@ def delete_user(
         raise AppError(409, "last_admin", "The last admin cannot be deleted")
     db.delete(user)
     db.commit()
+    player: PlayerHub = request.app.state.player
+    player.user_deleted(user_id)

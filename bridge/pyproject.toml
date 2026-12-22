@@ -1,0 +1,52 @@
+[project]
+name = "betterspotify-bridge"
+version = "0.1.0"
+description = "Plays betterspotify music on speakers in the home network"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "async-upnp-client>=0.44",
+    "httpx>=0.28",
+    "pychromecast>=14",
+    "soco>=0.30",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/betterspotify_bridge"]
+
+[tool.uv]
+# The same rule as in the backend: only versions that are at least two weeks old.
+exclude-newer = "2026-12-06T00:00:00Z"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src", "tests"]
+check_untyped_defs = true
+disallow_untyped_defs = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["soco", "soco.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[dependency-groups]
+dev = ["mypy>=2.4.1", "pytest>=9.2.0", "ruff>=0.17.6"]

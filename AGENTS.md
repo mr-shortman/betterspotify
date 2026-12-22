@@ -15,6 +15,7 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 | `backend/tests/` | pytest, no network |
 | `frontend/src/` | Frontend, structure in SPEC §7.2 |
 | `frontend/src/lib/types.ts` | API types, mirror of SPEC appendix B |
+| `bridge/` | Bridge for speakers in the home network, own package (SPEC §5.3); the only place for its dependencies |
 | `frontend/src/i18n/` | `defineMessages`/`useT`, `errors.ts` with all error codes |
 | `tasks/` | Task files and workflow scripts ([tasks/README.md](tasks/README.md)) |
 | `docker/`, `compose.yaml` | Image and deployment |
@@ -25,6 +26,7 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 |---|---|
 | `cd backend && uv run pytest -q` / `uv run mypy` / `uv run ruff check . && uv run ruff format .` | after every backend change |
 | `cd frontend && pnpm typecheck && pnpm test` | after every frontend change |
+| `cd bridge && uv run pytest -q` / `uv run mypy` / `uv run ruff check . && uv run ruff format .` | after every bridge change |
 | `scripts/check.sh` | before "done": everything (format check, lint, types, tests, frontend build) |
 | `cd backend && uv run pytest -m network` | **do not run**: hits YouTube |
 
@@ -35,7 +37,8 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 - Follow SPEC appendix A/B/C exactly: table and column names, paths, JSON field names, status values, error codes. If the
   spec is wrong or missing something, do the minimal sensible thing and report it in the task report.
 - No new dependencies: do not edit `backend/pyproject.toml` dependency lists, `backend/uv.lock`,
-  `frontend/package.json` dependencies or `frontend/pnpm-lock.yaml`.
+  `frontend/package.json` dependencies, `frontend/pnpm-lock.yaml`, `bridge/pyproject.toml` dependency lists or
+  `bridge/uv.lock`.
 - Only change the files the task names. If more is needed, explain why in the report.
 - Never delete or weaken existing tests to make them pass.
 - Tests never touch the network: YouTube is replaced by the fake downloader (`backend/tests/fakes.py`), audio by
@@ -49,9 +52,11 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 - Frontend: TanStack Query keys start with the resource name (`["tracks", params]`, `["track", id]`, `["jobs", scope]`,
   `["job", id]`, `["playlists", scope]`, `["playlist", id]`, `["artists"]`, `["artist", id]`, `["albums"]`,
   `["album", id]`, `["likes"]`, `["history"]`, `["home"]`, `["search", q]`, `["me"]`, `["admin", …]`,
-  `["spotify-imports"]`, `["spotify-import", id]`, `["tokens"]`), so server events
+  `["spotify-imports"]`, `["spotify-import", id]`, `["tokens"]`, `["devices"]`, `["outputs"]`, `["bridges"]`), so server events
   can invalidate by prefix. Reuse `src/ui/` components (dialog, menu, button) instead of new ones. No `alert`, `confirm`
   or `prompt`: use the dialog component. Component tests use `src/test/render.tsx`.
+- Player: components call store actions and `playerSync`; only `player/session.ts` talks to `/api/player`. Whatever makes
+  sound or counts plays checks `role === "local"` (SPEC §5.2).
 - Match the style of the surrounding file. No comments that only describe the change.
 
 ## Working with tasks

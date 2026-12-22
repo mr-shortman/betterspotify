@@ -54,6 +54,9 @@ EXPECTED_TABLES = {
     "likes",
     "play_history",
     "player_state",
+    "bridges",
+    "outputs",
+    "user_outputs",
     "import_jobs",
     "import_job_items",
     "spotify_imports",
@@ -403,7 +406,7 @@ def test_startup_creates_spotify_schema(client: TestClient) -> None:
     with app_for(client).state.engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         columns = {row[1] for row in connection.execute(text("PRAGMA table_info(playlists)"))}
-    assert version == "0005"
+    assert version == "0008"
     assert "source_spotify_playlist_id" in columns
 
 
@@ -480,7 +483,7 @@ def test_upgrade_from_0001_preserves_data(tmp_path: Any) -> None:
             is None
         )
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0005"
+    assert version == "0008"
     engine.dispose()
 
 
@@ -642,3 +645,32 @@ def test_startup_empties_tmp_dir(settings: Settings) -> None:
     assert settings.audio_dir.is_dir()
     assert settings.covers_dir.is_dir()
     assert settings.backups_dir.is_dir()
+
+
+def test_migrations_0006_and_0007_add_and_drop_sessions_and_bridges(tmp_path: Any) -> None:
+    engine = make_engine(tmp_path / "devices.db")
+    config = alembic_config(engine)
+    command.upgrade(config, "0005")
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO users (id, username, password_hash, role, created_at) "
+                "VALUES (1, 'ada', 'hash', 'admin', '2026-01-01 00:00:00')"
+            )
+        )
+        connection.execute(
+            text("INSERT INTO player_state (user_id, state, updated_at) VALUES (1, '{}', '2026-01-01')")
+        )
+    command.upgrade(config, "0007")
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT revision FROM player_state")).scalar_one() == 0
+        tables = {row[0] for row in connection.execute(text("SELECT name FROM sqlite_master"))}
+    assert {"bridges", "outputs", "user_outputs"} <= tables
+
+    command.downgrade(config, "0005")
+    with engine.connect() as connection:
+        tables = {row[0] for row in connection.execute(text("SELECT name FROM sqlite_master"))}
+        columns = {row[1] for row in connection.execute(text("PRAGMA table_info(player_state)"))}
+    assert not {"bridges", "outputs", "user_outputs"} & tables
+    assert "revision" not in columns
+    engine.dispose()
