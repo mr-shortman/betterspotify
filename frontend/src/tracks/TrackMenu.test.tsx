@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
 import { AppLayout } from "../layout/AppLayout";
-import type { Me, Playlist, Track } from "../lib/types";
+import type { Me, Playlist, Track, TrackPlaylist } from "../lib/types";
 import { resetPlayer, usePlayer } from "../player/store";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { ToastViewport, useToast } from "../ui/Toast";
@@ -344,81 +344,124 @@ describe("EditTrackDialog", () => {
 });
 
 describe("AddToPlaylistDialog", () => {
-  it("adds the track and shows a toast", async () => {
-    const bodies: unknown[] = [];
-    mockFetch({
-      "GET /api/playlists": () => [playlist()],
-      "POST /api/playlists/7/tracks": (init) => {
-        bodies.push(JSON.parse(String(init?.body)));
+  /** A server with the playlists `lists`; `members` are those that have the track. */
+  function stubServer(lists: Playlist[], members: TrackPlaylist[], extra: Parameters<typeof mockFetch>[0] = {}) {
+    const calls: string[] = [];
+    const handlers: Parameters<typeof mockFetch>[0] = {
+      "GET /api/playlists": () => lists,
+      "GET /api/tracks/1/playlists": () => members,
+    };
+    for (const { id } of lists) {
+      handlers[`POST /api/playlists/${id}/tracks`] = (init) => {
+        calls.push(`add ${id} ${String(init?.body)}`);
+        members = [...members, { playlist_id: id, can_remove: true }];
+        return { added: 1, skipped: 0 };
+      };
+      handlers[`DELETE /api/playlists/${id}/tracks`] = (init) => {
+        calls.push(`remove ${id} ${String(init?.body)}`);
+        members = members.filter((entry) => entry.playlist_id !== id);
+        return new Response(null, { status: 204 });
+      };
+    }
+    mockFetch({ ...handlers, ...extra });
+    return calls;
+  }
+
+  function openDialog() {
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to playlist" }));
+  }
+
+  const box = (name: RegExp) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+  const refused = () =>
+    new Response(JSON.stringify({ error: { code: "forbidden", message: "no" } }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  it("adds to several playlists and removes from others without closing", async () => {
+    const lists = [playlist({ id: 7 }), playlist({ id: 8, name: "Mix 2" }), playlist({ id: 9, name: "Mix 3" })];
+    const calls = stubServer(lists, [{ playlist_id: 9, can_remove: true }]);
+    renderWithProviders(<TrackMenu track={track()} />);
+    openDialog();
+    await screen.findByRole("checkbox", { name: /Mix 1/ });
+    expect([/Mix 1/, /Mix 2/, /Mix 3/].map((name) => box(name).checked)).toEqual([false, false, true]);
+
+    fireEvent.click(box(/Mix 1/));
+    fireEvent.click(box(/Mix 2/));
+    fireEvent.click(box(/Mix 3/));
+    expect([/Mix 1/, /Mix 2/, /Mix 3/].map((name) => box(name).checked)).toEqual([true, true, false]);
+    await waitFor(() => expect(calls).toHaveLength(3));
+    const body = '{"track_ids":[1]}';
+    expect([...calls].sort()).toEqual([`add 7 ${body}`, `add 8 ${body}`, `remove 9 ${body}`]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect([/Mix 1/, /Mix 2/, /Mix 3/].map((name) => box(name).checked)).toEqual([true, true, false]);
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps the order of the rows while the library sorts anew", async () => {
+    const lists = [playlist({ id: 7 }), playlist({ id: 8, name: "Mix 2" })];
+    stubServer(lists, []);
+    renderWithProviders(<TrackMenu track={track()} />);
+    openDialog();
+    await screen.findByRole("checkbox", { name: /Mix 2/ });
+    lists.reverse();
+    fireEvent.click(box(/Mix 2/));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getAllByRole("checkbox").map((item) => item.closest("label")!.textContent)).toEqual([
+      "Mix 12 tracks",
+      "Mix 22 tracks",
+    ]);
+  });
+
+  it("shows only playlists the user may change and locks tracks that others added", async () => {
+    const shared = { visibility: "collaborative", is_owner: false, followed: true } as const;
+    stubServer(
+      [playlist({ id: 7, name: "Together", ...shared }), playlist({ id: 8, name: "Only listening", can_add: false })],
+      [{ playlist_id: 7, can_remove: false }],
+    );
+    renderWithProviders(<TrackMenu track={track()} />);
+    openDialog();
+    await screen.findByText("Added by someone else");
+    expect([box(/Together/).checked, box(/Together/).disabled]).toEqual([true, true]);
+    expect(screen.queryByText("Only listening")).toBeNull();
+  });
+
+  it("creates a new playlist with the track and stays open", async () => {
+    const lists: Playlist[] = [];
+    const posted: string[] = [];
+    stubServer(lists, [], {
+      "POST /api/playlists": () => {
+        lists.push(playlist({ id: 9, name: "Fresh" }));
+        return lists[0];
+      },
+      "POST /api/playlists/9/tracks": (init) => {
+        posted.push(String(init?.body));
         return { added: 1, skipped: 0 };
       },
+      "GET /api/tracks/1/playlists": () => (posted.length > 0 ? [{ playlist_id: 9, can_remove: true }] : []),
     });
-    renderWithProviders(
-      <>
-        <TrackMenu track={track()} />
-        <ToastViewport />
-      </>,
-    );
-    openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add to playlist" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Mix 1/ }));
-    await screen.findByText("Added to Mix 1");
-    expect(bodies).toEqual([{ track_ids: [1] }]);
-  });
-
-  it("shows the already-in message when the track is skipped", async () => {
-    mockFetch({
-      "GET /api/playlists": () => [playlist()],
-      "POST /api/playlists/7/tracks": () => ({ added: 0, skipped: 1 }),
-    });
-    renderWithProviders(
-      <>
-        <TrackMenu track={track()} />
-        <ToastViewport />
-      </>,
-    );
-    openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add to playlist" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Mix 1/ }));
-    await screen.findByText("Already in Mix 1");
-  });
-
-  it("creates a new playlist and adds the track to it", async () => {
-    const bodies: unknown[] = [];
-    mockFetch({
-      "GET /api/playlists": () => [],
-      "POST /api/playlists": (init) => {
-        bodies.push(JSON.parse(String(init?.body)));
-        return playlist({ id: 9, name: "Fresh" });
-      },
-      "POST /api/playlists/9/tracks": () => ({ added: 1, skipped: 0 }),
-    });
-    renderWithProviders(
-      <>
-        <TrackMenu track={track()} />
-        <ToastViewport />
-      </>,
-    );
-    openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add to playlist" }));
-    fireEvent.change(await screen.findByLabelText("New playlist"), { target: { value: "Fresh" } });
+    renderWithProviders(<TrackMenu track={track()} />);
+    openDialog();
+    await screen.findByText("No playlists yet.");
+    fireEvent.change(screen.getByLabelText("New playlist"), { target: { value: "Fresh" } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
-    await screen.findByText("Added to Fresh");
-    expect(bodies).toEqual([{ name: "Fresh" }]);
+    await waitFor(() => expect(box(/Fresh/).checked).toBe(true));
+    expect(posted).toEqual(['{"track_ids":[1]}']);
+    expect((screen.getByLabelText("New playlist") as HTMLInputElement).value).toBe("");
   });
 
   it("sends only one create request when Enter is pressed twice while pending", async () => {
     let creates = 0;
-    mockFetch({
-      "GET /api/playlists": () => [],
+    stubServer([], [], {
       "POST /api/playlists": () => {
         creates += 1;
         return new Promise<Response>(() => {});
       },
     });
     renderWithProviders(<TrackMenu track={track()} />);
-    openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add to playlist" }));
+    openDialog();
     const input = await screen.findByLabelText("New playlist");
     fireEvent.change(input, { target: { value: "Fresh" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -428,25 +471,16 @@ describe("AddToPlaylistDialog", () => {
     expect(creates).toBe(1);
   });
 
-  it("clears a stale add error when reopened", async () => {
-    mockFetch({
-      "GET /api/playlists": () => [playlist()],
-      "POST /api/playlists/7/tracks": () =>
-        new Response(JSON.stringify({ error: { code: "forbidden", message: "no" } }), {
-          status: 403,
-          headers: { "Content-Type": "application/json" },
-        }),
-    });
+  it("takes a refused change back and forgets the error when it opens again", async () => {
+    stubServer([playlist()], [], { "POST /api/playlists/7/tracks": refused });
     renderWithProviders(<TrackMenu track={track()} />);
-    openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add to playlist" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Mix 1/ }));
+    openDialog();
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Mix 1/ }));
     await screen.findByText("You are not allowed to do that.");
+    expect(box(/Mix 1/).checked).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add to playlist" }));
-    await screen.findByRole("button", { name: /Mix 1/ });
+    openDialog();
+    await screen.findByRole("checkbox", { name: /Mix 1/ });
     expect(screen.queryByText("You are not allowed to do that.")).toBeNull();
   });
 });

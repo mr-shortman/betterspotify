@@ -10,14 +10,14 @@ from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 
 import sqlalchemy
-from sqlalchemy import select
+from sqlalchemy import insert, literal, or_, select
 from sqlalchemy.orm import Session
 
 from betterspotify import paths
 from betterspotify.config import Settings
 from betterspotify.fuzzy import FuzzyQuery, closest, levenshtein, normalize_name
-from betterspotify.models import Album, Artist, Track
-from betterspotify.visibility import visible_to
+from betterspotify.models import Album, AlbumFavorite, Artist, Track
+from betterspotify.visibility import ID_CHUNK, visible_to
 
 
 def _identity(name: str) -> str:
@@ -71,11 +71,14 @@ def _remove_fts_rows(db: Session, ids: Sequence[int]) -> None:
 
 def reindex_tracks(db: Session, track_ids: Iterable[int]) -> None:
     """Replace the FTS rows of these tracks with current values; deleted track ids just disappear."""
-    ids = list(track_ids)
+    all_ids = list(track_ids)
     db.flush()
+    for start in range(0, len(all_ids), ID_CHUNK):
+        _reindex(db, all_ids[start : start + ID_CHUNK])
+
+
+def _reindex(db: Session, ids: Sequence[int]) -> None:
     _remove_fts_rows(db, ids)
-    if not ids:
-        return
     params = _id_params(ids)
     db.execute(
         sqlalchemy.text(
@@ -118,17 +121,22 @@ def is_source_shared(db: Session, youtube_id: str, except_ids: Collection[int]) 
 
 
 def own_files(db: Session, settings: Settings, tracks: Sequence[Track]) -> list[Path]:
-    """The audio and cover files that nobody needs without these tracks."""
+    """The audio and cover files that nobody needs without these tracks. The whole audio of a cut track can
+    also belong to the uncut track and to other cuts."""
     ids = {track.id for track in tracks}
-    files: list[Path] = []
+    files: list[str] = []
     for track in tracks:
-        if is_source_shared(db, track.youtube_id, ids):
-            continue
-        if track.file_path is not None:
-            files.append(paths.absolute(settings, track.file_path))
-        for size in paths.COVER_SIZES:
-            files.append(paths.absolute(settings, paths.cover_rel_path(track.youtube_id, size)))
-    return files
+        if not is_source_shared(db, track.youtube_id, ids):
+            files += [paths.cover_rel_path(track.youtube_id, size) for size in paths.COVER_SIZES]
+            if track.source_id is not None and track.file_path is not None:
+                files.append(track.file_path)
+        whole = track.source_id or track.youtube_id
+        others = select(Track.id).where(
+            or_(Track.youtube_id == whole, Track.source_id == whole), Track.id.not_in(ids)
+        )
+        if db.scalar(others.limit(1)) is None:
+            files.append(paths.audio_rel_path(whole))
+    return [paths.absolute(settings, file) for file in files]
 
 
 def delete_tracks(db: Session, settings: Settings, tracks: Sequence[Track]) -> None:
@@ -159,6 +167,16 @@ def merge_artists(db: Session, source: Artist, target: Artist) -> list[int]:
             for track in db.scalars(select(Track).where(Track.album_id == album.id)):
                 track.album_id = target_album.id
                 track.album = target_album
+            db.execute(
+                insert(AlbumFavorite)
+                .prefix_with("OR IGNORE")
+                .from_select(
+                    ["user_id", "album_id", "created_at"],
+                    select(AlbumFavorite.user_id, literal(target_album.id), AlbumFavorite.created_at).where(
+                        AlbumFavorite.album_id == album.id
+                    ),
+                )
+            )
             db.delete(album)
         else:
             album.artist_id = target.id

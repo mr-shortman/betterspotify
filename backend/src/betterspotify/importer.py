@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from betterspotify.catalog import get_or_create_album, get_or_create_artist, reindex_tracks
+from betterspotify.cuts import Cut, checked_cut, cut_id, set_cut
 from betterspotify.downloader import (
     Downloader,
     DownloadError,
@@ -35,7 +36,7 @@ from betterspotify.models import (
 from betterspotify.playlists import add_tracks, can_add, get_visible_playlist
 from betterspotify.schemas import ApiModel, UserRefOut, UtcDateTime
 from betterspotify.soundcloud import SoundcloudRef, parse_soundcloud_url
-from betterspotify.visibility import existing_track_ids, usable_tracks, wants_private
+from betterspotify.visibility import existing_track_ids, usable_tracks, visible_to, wants_private
 from betterspotify.youtube_url import UrlError, YoutubeRef, parse_youtube_url, resolve_mode
 
 PLAYLIST_LIMIT = 500
@@ -163,7 +164,13 @@ PreviewOut = NeedsChoiceOut | VideoPreviewResponse | PlaylistPreviewResponse
 
 def _video_preview(db: Session, user: User, info: VideoInfo) -> VideoPreviewOut:
     metadata = extract_metadata(info.raw)
-    existing = existing_track_ids(db, user.id, [info.youtube_id]).get(info.youtube_id)
+    # A cut of the video does not count: whoever opens the link may want another part of it.
+    existing = db.scalar(
+        select(Track.id)
+        .where(Track.youtube_id == info.youtube_id, visible_to(user.id))
+        .order_by(Track.private_to.is_(None))
+        .limit(1)
+    )
     return VideoPreviewOut(
         youtube_id=info.youtube_id,
         title=metadata.title,
@@ -292,6 +299,8 @@ class ImportRequest(BaseModel):
     title: str | None = None
     artist: str | None = None
     private: bool | None = None  # None: the default of the user
+    # Only for a single video: the part of it that becomes the track.
+    cut: Cut | None = None
 
 
 def refresh_job(job: ImportJob) -> None:
@@ -449,6 +458,13 @@ def _create_soundcloud_import(
     )
 
 
+def _cut_duration(duration_s: int | None, cut: Cut | None) -> int | None:
+    if cut is None:
+        return duration_s
+    end_ms = cut.end_ms if cut.end_ms is not None else duration_s * 1000 if duration_s is not None else None
+    return round((end_ms - cut.start_ms) / 1000) if end_ms is not None else None
+
+
 def _create_single_track_import(
     db: Session,
     user: User,
@@ -459,23 +475,24 @@ def _create_single_track_import(
     job_url: str,
     soundcloud_url: str | None,
 ) -> tuple[ImportJob, list[Track]]:
-    video_id = info.youtube_id
+    cut = checked_cut(req.cut, info.duration_s * 1000 if info.duration_s is not None else None)
+    audio_id = cut_id(info.youtube_id, cut)
     metadata = extract_metadata(info.raw)
     private = wants_private(user, req.private)
-    track = usable_tracks(db, user.id, [video_id], private).get(video_id)
+    track = usable_tracks(db, user.id, [audio_id], private, cuts=False).get(audio_id)
     created_or_reset: list[Track] = []
     if track is None:
         title = _override(req.title) or metadata.title
         artist = get_or_create_artist(db, _override(req.artist) or metadata.artist)
         album = get_or_create_album(db, artist, metadata.album, metadata.year) if metadata.album else None
         track = Track(
-            youtube_id=video_id,
+            youtube_id=audio_id,
             soundcloud_url=soundcloud_url,
             title=title,
             artist=artist,
             album=album,
             year=metadata.year,
-            duration_s=info.duration_s,
+            duration_s=_cut_duration(info.duration_s, cut),
             status="pending",
             source_title=info.title,
             source_channel=info.channel,
@@ -483,6 +500,7 @@ def _create_single_track_import(
             added_at=utcnow(),
             private_to=user.id if private else None,
         )
+        set_cut(track, info.youtube_id, cut)
         db.add(track)
         db.flush()
         reindex_tracks(db, [track.id])
@@ -513,7 +531,7 @@ def _create_single_track_import(
         ImportJobItem(
             job_id=job.id,
             position=0,
-            youtube_id=video_id,
+            youtube_id=audio_id,
             title=track.title,
             track_id=track.id,
             status=item_status,

@@ -12,6 +12,22 @@ export function formatDuration(seconds: number | null): string {
   return `${minutes}:${String(secs).padStart(2, "0")}`;
 }
 
+/** Times that people type: `83`, `1:23`, `1:02:03`, each also with a fraction (`1:23.5`); null when it is none. */
+export function parseTime(text: string): number | null {
+  const match = /^(?:(?:(\d+):)?(\d{1,3}):)?(\d+(?:[.,]\d+)?)$/.exec(text.trim());
+  if (!match) return null;
+  const seconds = Number(match[3]!.replace(",", "."));
+  if (match[2] !== undefined && seconds >= 60) return null;
+  return Math.round((Number(match[1] ?? 0) * 3600 + Number(match[2] ?? 0) * 60 + seconds) * 1000);
+}
+
+/** The way back for a text field: `1:23`, or `1:23.5` when the time is not a full second. */
+export function formatTime(ms: number): string {
+  const fraction = Math.round((ms % 1000) / 10) / 100;
+  if (fraction >= 1) return formatDuration(ms / 1000 + 1);
+  return formatDuration(ms / 1000) + (fraction > 0 ? String(fraction).slice(1) : "");
+}
+
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
 
 /** Human-readable size, base 1024, one decimal above bytes (`0 B`, `1.5 KB`, `5.0 GB`). */

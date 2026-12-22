@@ -81,7 +81,7 @@ export function CookiesSection({ cookies }: CookiesSectionProps) {
           ref={fileInput}
           type="file"
           accept=".txt,text/plain"
-          className="text-sm"
+          className="w-full text-sm"
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (file) upload.mutate(file);

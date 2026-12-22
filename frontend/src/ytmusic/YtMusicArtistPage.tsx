@@ -118,7 +118,7 @@ function ArtistView({ id }: { id: string }) {
       {groups.map((group) => (
         <section key={group.label}>
           <h2 className="mb-2">{t(group.label)}</h2>
-          <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {group.releases.map((release) => (
               <ReleaseRow
                 key={release.browse_id}

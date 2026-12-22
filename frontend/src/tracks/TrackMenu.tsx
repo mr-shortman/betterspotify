@@ -10,6 +10,7 @@ import {
   MoreHorizontal,
   Pencil,
   Replace,
+  Scissors,
   SkipForward,
   Trash2,
   User,
@@ -20,6 +21,7 @@ import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { usePlayer } from "../player/store";
+import { youtubeWatchUrl } from "../lib/spotify";
 import type { Track } from "../lib/types";
 import { IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
@@ -28,6 +30,7 @@ import { useToast } from "../ui/Toast";
 import { Cover } from "./Cover";
 import { AddToPlaylistDialog } from "./AddToPlaylistDialog";
 import { EditTrackDialog } from "./EditTrackDialog";
+import { CutDialog } from "./CutDialog";
 import { ReplaceSourceDialog } from "./ReplaceSourceDialog";
 import { useDeleteTrack, useLikeTrack, useSetPrivate } from "./mutations";
 
@@ -41,6 +44,7 @@ const messages = defineMessages({
     unlike: "Remove from liked songs",
     editDetails: "Edit details",
     replaceSource: "Replace source",
+    cut: "Cut",
     goToArtist: "Go to artist",
     goToAlbum: "Go to album",
     openOnYoutube: "Open on YouTube",
@@ -66,6 +70,7 @@ const messages = defineMessages({
     unlike: "Aus den Lieblingssongs entfernen",
     editDetails: "Angaben bearbeiten",
     replaceSource: "Quelle ersetzen",
+    cut: "Schneiden",
     goToArtist: "Zum Künstler",
     goToAlbum: "Zum Album",
     openOnYoutube: "Auf YouTube öffnen",
@@ -107,6 +112,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
+  const [cutOpen, setCutOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deleting = useRef(false);
@@ -174,6 +180,12 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       onSelect: () => setReplaceOpen(true),
       disabled: track.status === "downloading" || track.status === "processing",
     },
+    {
+      label: t("cut"),
+      icon: <Scissors size={16} aria-hidden="true" />,
+      onSelect: () => setCutOpen(true),
+      disabled: !ready,
+    },
     ...(track.private || track.can_make_private
       ? [
           {
@@ -192,7 +204,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
             icon: <ExternalLink size={16} aria-hidden="true" />,
             onSelect: () =>
               window.open(
-                track.soundcloud_url ?? `https://www.youtube.com/watch?v=${track.youtube_id}`,
+                track.soundcloud_url ?? youtubeWatchUrl(track.cut?.source_id ?? track.youtube_id),
                 "_blank",
                 "noopener,noreferrer",
               ),
@@ -271,6 +283,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       <AddToPlaylistDialog open={addOpen} onClose={() => setAddOpen(false)} track={track} />
       <EditTrackDialog open={editOpen} onClose={() => setEditOpen(false)} track={track} />
       <ReplaceSourceDialog open={replaceOpen} onClose={() => setReplaceOpen(false)} track={track} />
+      <CutDialog open={cutOpen} onClose={() => setCutOpen(false)} track={track} />
       <ConfirmDialog
         open={shareOpen}
         title={t("shareTitle")}

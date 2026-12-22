@@ -30,6 +30,7 @@ from betterspotify.catalog import (
 )
 from betterspotify.config import Settings
 from betterspotify.cover_color import set_cover_color
+from betterspotify.cuts import copy_covers, set_cut
 from betterspotify.downloader import (
     TRANSIENT_CODES,
     Downloader,
@@ -241,10 +242,15 @@ class Worker:
 
                 audio_rel = paths.audio_rel_path(item.youtube_id)
                 audio_path = paths.absolute(self._settings, audio_rel)
-                if self._is_in_use(db, item, track) and audio_path.is_file():
+                if self._is_in_use(db, item, track, cuts=True) and audio_path.is_file():
                     pass  # The private track of somebody has this file; it may be playing right now.
                 elif result is None:
                     media.to_m4a(source, audio_path, UPLOAD_BITRATE_KBPS)
+                elif track is not None and track.source_id is not None:
+                    whole = paths.absolute(self._settings, paths.audio_rel_path(track.source_id))
+                    if not whole.is_file():
+                        media.to_m4a(source, whole)
+                    media.cut_audio(whole, audio_path, track.cut_start_ms or 0, track.cut_end_ms)
                 else:
                     media.to_m4a(source, audio_path)
                 info = media.probe_audio(audio_path)
@@ -313,7 +319,8 @@ class Worker:
         progress = self._progress_callback(item.id)
         if track is not None and track.soundcloud_url is not None:
             return downloader.download_url(track.soundcloud_url, work_dir, progress)
-        return downloader.download(item.youtube_id, work_dir, progress)
+        video_id = track.source_id if track is not None and track.source_id is not None else item.youtube_id
+        return downloader.download(video_id, work_dir, progress)
 
     def _open_upload(self, item: ImportJobItem, work_dir: Path) -> tuple[Path, Path | None]:
         """The uploaded file and its embedded cover."""
@@ -331,10 +338,15 @@ class Worker:
             return source, None
         return source, cover
 
-    def _is_in_use(self, db: Session, item: ImportJobItem, track: Track | None) -> bool:
-        """Another track plays from the file of this source. The source is loaded all the same: an import that
-        is done at once would tell that somebody else has the song."""
-        other = select(Track.id).where(Track.youtube_id == item.youtube_id, Track.status == "ready")
+    def _is_in_use(
+        self, db: Session, item: ImportJobItem, track: Track | None, *, cuts: bool = False
+    ) -> bool:
+        """Another track plays from the file of this source, with `cuts` also a part of it. The source is
+        loaded all the same: an import that is done at once would tell that somebody else has the song."""
+        same = Track.youtube_id == item.youtube_id
+        if cuts:
+            same = same | (Track.source_id == item.youtube_id)
+        other = select(Track.id).where(same, Track.status == "ready")
         if track is not None:
             other = other.where(Track.id != track.id)
         return db.scalar(other.limit(1)) is not None
@@ -342,18 +354,14 @@ class Worker:
     def _take_over(self, db: Session, item: ImportJobItem, track: Track) -> bool:
         """The own file of `item` becomes the source of an existing track. Metadata and cover stay; returns
         whether the track has a cover."""
-        has_cover = track.has_cover and not self._is_in_use(db, item, track)
-        for size in paths.COVER_SIZES:
-            old = paths.absolute(self._settings, paths.cover_rel_path(track.youtube_id, size))
-            if has_cover and old.is_file():
-                shutil.copyfile(
-                    old, paths.absolute(self._settings, paths.cover_rel_path(item.youtube_id, size))
-                )
-            else:
-                has_cover = False
+        has_cover = (
+            track.has_cover
+            and not self._is_in_use(db, item, track)
+            and copy_covers(self._settings, track.youtube_id, item.youtube_id)
+        )
         if track.private_to is None:
             move_spotify_matches(db, track.youtube_id, item.youtube_id)
-        track.youtube_id = item.youtube_id
+        set_cut(track, item.youtube_id, None)
         track.soundcloud_url = None
         track.uploaded = True
         track.needs_metadata = False

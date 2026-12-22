@@ -119,6 +119,11 @@ def similarity(a: str, b: str) -> float:
     return score
 
 
+def _same_name(a: str, b: str) -> bool:
+    """Normalized names that are equal, also when one is written in more words (`AnnenMayKantereit`)."""
+    return a.replace(" ", "") == b.replace(" ", "")
+
+
 def default_query(title: str, artists: Sequence[str]) -> str:
     stripped = strip_featuring(strip_version_suffix(title))
     if artists:
@@ -160,12 +165,14 @@ def score_candidate(
 
     duration_score = _duration_score(duration_ms, candidate.duration_s)
 
-    if candidate.channel.strip().endswith(" - Topic"):
-        channel_score = 10
-    elif channel_n in names:
-        channel_score = 8
-    else:
+    # Every song of YouTube Music comes from a "… - Topic" channel, so the channel only says something when it
+    # is the one of the artist.
+    if not any(_same_name(name, channel_n) for name in names):
         channel_score = 0
+    elif candidate.channel.strip().endswith(" - Topic"):
+        channel_score = 10
+    else:
+        channel_score = 8
 
     reference = normalize_text(title + " " + (album or ""))
     hits = tuple(

@@ -73,7 +73,8 @@ Times and counts use tabular figures. Sentence case everywhere, no capitals for 
 - **Corners:** 24 px content area, sheets, dialogs, heads; 16 px cards, rows, large covers; 12 px small covers; fully round
   buttons, chips and the search field. Artists are circles, everything else is square.
 - **Touch targets:** at least 44 × 44 px; in lists with a mouse 36 px are allowed.
-- **Page padding:** 24 px, phones 16 px. Horizontal rows run to the edge of the screen.
+- **Page padding:** 24 px, phones 16 px. Horizontal rows run to the edge of the screen. Nothing else is wider than the screen: a grid also
+  names its column on phones (`grid-cols-1`), otherwise the longest title sets the width.
 - **Depth:** areas differ by lightness, not by lines. Only what floats (player, tab bar, menus, dialogs) has a shadow.
   Menus also have a fine edge (`.menu`), because they open above rows of their own color.
 - **Icons:** Lucide, 2 px stroke; play, pause, next and previous are filled.
@@ -91,7 +92,8 @@ With "reduce motion" in the system nothing moves; colors change at once.
 
 ## 6. Interaction rules
 
-1. **One search.** A single field finds the library and YouTube Music and takes links. Results of the library come first.
+1. **One search.** A single field finds the library and YouTube Music and takes links. Results of the library come first. A switch above
+   the online results changes from YouTube Music to regular YouTube; the browser remembers it.
 2. **Where it plays is always visible.** The device name stands at the player; tapping it opens the devices.
 3. **Nothing technical in the navigation:** Home, (Search,) Library. Downloads are a button with the number of loading tracks and
    a dot when something needs the user.
@@ -101,7 +103,8 @@ With "reduce motion" in the system nothing moves; colors change at once.
 6. **Deleting asks first** and says what else is affected.
 7. **Artist names are links** (`ArtistLink`, `ArtistNames` for YouTube Music), also in rows and cards that do something else on
    click: there the main button is `.stretched` over the row, never around the link.
-8. **Changes show at once** and are taken back when the server refuses them.
+8. **Changes show at once** and are taken back when the server refuses them. The playlists of a track are checkboxes without a save
+   button for that reason.
 9. **Shuffle and repeat fill a circle with the accent color while they are on.** A colored icon alone is not enough: with gray
    covers the accent color is almost the text color. "Repeat one" also has a small 1 at the edge
    of the circle.

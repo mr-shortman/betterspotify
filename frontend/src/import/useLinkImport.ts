@@ -6,7 +6,8 @@ import { api } from "../lib/api";
 import { looksLikeSpotifyUrl } from "../lib/spotify";
 import type { JobDetail, Preview, SpotifyImport } from "../lib/types";
 import { splitLinks, youtubeMusicPath } from "../lib/youtube";
-import type { PreviewCardState } from "./PreviewCard";
+import { NO_CUT, isWhole, readCut } from "../tracks/CutFields";
+import { durationMs, type PreviewCardState } from "./PreviewCard";
 import { usePrivateImport } from "./PrivateSwitch";
 
 function cardFromPreview(id: string, url: string, preview: Preview): PreviewCardState {
@@ -29,6 +30,7 @@ function cardFromPreview(id: string, url: string, preview: Preview): PreviewCard
       title: preview.video.title,
       artist: preview.video.artist,
       playlistId: null,
+      cut: NO_CUT,
     };
   }
   return { id, url, kind: "playlist", preview: preview.playlist, checked: true };
@@ -136,6 +138,8 @@ export function useLinkImport(onImported: () => void) {
         body = { url: card.url, mode: "video", private: isPrivate };
         if (card.title !== card.preview.title) body.title = card.title;
         if (card.artist !== card.preview.artist) body.artist = card.artist;
+        const cut = readCut(card.cut, durationMs(card.preview));
+        if (cut !== null && !isWhole(cut)) body.cut = cut;
         if (card.playlistId !== null) body.playlist_id = card.playlistId;
       } else {
         body = { url: card.url, mode: "playlist", private: isPrivate };

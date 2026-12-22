@@ -42,6 +42,7 @@ function album(id: number, overrides: Partial<Album> = {}): Album {
     artist: { id: 1, name: "Alpha" },
     track_count: 1,
     cover_youtube_id: null,
+    favorite: false,
     ...overrides,
   };
 }

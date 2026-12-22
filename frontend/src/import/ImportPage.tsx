@@ -137,7 +137,7 @@ export function ImportPage() {
 
   return (
     <div className="page">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1>{t("title")}</h1>
         <div className="flex gap-2">
           <Link to="/import/archive" className="chip">

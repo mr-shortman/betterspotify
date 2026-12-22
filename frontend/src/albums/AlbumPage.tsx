@@ -14,6 +14,7 @@ import { DetailHeader } from "../ui/DetailHeader";
 import { Cover } from "../tracks/Cover";
 import { Spinner } from "../ui/Spinner";
 import { TrackTable } from "../tracks/TrackTable";
+import { FavoriteButton } from "./FavoriteButton";
 
 const messages = defineMessages({
   en: {
@@ -86,6 +87,7 @@ export function AlbumPage() {
         actions={
           <>
             <PlayActions tracks={tracks} context={{ type: "album", id: albumId }} />
+            <FavoriteButton album={detail} />
             <Link to={searchPath(`${detail.artist.name} ${detail.title}`)} className="chip">
               <Search size={18} aria-hidden="true" />
               {t("findMore")}

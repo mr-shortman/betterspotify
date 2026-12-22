@@ -14,6 +14,7 @@ from typing import Any, Protocol
 import yt_dlp
 
 from betterspotify.config import Settings
+from betterspotify.youtube_url import VIDEO_ID_RE
 from betterspotify.ytmusic import WebYtMusicClient, YtmTrack, YtMusicClient, YtMusicError
 
 logger = logging.getLogger(__name__)
@@ -139,6 +140,8 @@ class Downloader(Protocol):
 
     def search(self, query: str, limit: int = 8) -> list[VideoInfo]: ...
 
+    def search_videos(self, query: str, limit: int = 20) -> list[VideoInfo]: ...
+
 
 def classify_error(message: str) -> str:
     """Map a yt-dlp error message to a download code; first matching rule wins."""
@@ -168,6 +171,14 @@ def _entry_available(entry: Mapping[str, Any]) -> bool:
     if str(entry.get("title") or "") in _UNAVAILABLE_TITLES:
         return False
     return str(entry.get("availability") or "") not in _UNAVAILABLE_AVAILABILITY
+
+
+def _entry_thumbnail(entry: Mapping[str, Any]) -> str | None:
+    """The smallest image, which comes first: flat entries have a list instead of one `thumbnail`."""
+    for image in entry.get("thumbnails") or []:
+        if isinstance(image, dict) and str(image.get("url") or "").startswith("https://"):
+            return str(image["url"])
+    return None
 
 
 def _progress_hook(progress: ProgressCallback) -> Callable[[dict[str, Any]], None]:
@@ -344,6 +355,18 @@ class YtDlpDownloader:
             code = exc.code if exc.code == "ytmusic_rate_limited" else "network_error"
             raise DownloadError(code, exc.detail) from exc
         return [_song_info(song, song.youtube_id) for song in songs if song.youtube_id is not None][:limit]
+
+    def search_videos(self, query: str, limit: int = 20) -> list[VideoInfo]:
+        """Regular YouTube videos, without live streams, channels and playlists."""
+        info = self._extract(f"ytsearch{limit}:{query}", self.build_options(flat_playlist_limit=limit))
+        return [
+            _video_info("", {**entry, "thumbnail": _entry_thumbnail(entry)})
+            for entry in info.get("entries") or []
+            if isinstance(entry, dict)
+            and VIDEO_ID_RE.fullmatch(str(entry.get("id") or ""))
+            and _entry_available(entry)
+            and not _is_live(entry)
+        ]
 
     def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
         url = f"https://www.youtube.com/watch?v={video_id}"

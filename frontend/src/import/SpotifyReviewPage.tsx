@@ -12,6 +12,7 @@ import { Chips } from "../ui/Chips";
 import { DetailHeader } from "../ui/DetailHeader";
 import { ConfirmDialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
+import { useGrowingCount } from "../ui/useGrowingCount";
 import { PrivateSwitch, usePrivateImport } from "./PrivateSwitch";
 import { ProgressBar } from "./ProgressBar";
 import { SpotifyCandidatePanel } from "./SpotifyCandidatePanel";
@@ -25,7 +26,7 @@ const messages = defineMessages({
     readyForReview: "Ready for review",
     imported: "Imported",
     openPlaylist: "Open playlist",
-    truncated: "Only the first 500 tracks are used.",
+    truncated: "Only the first 500 tracks are used. A CSV file has no limit.",
     delete: "Delete",
     deleteTitle: "Delete this Spotify import?",
     deleteMessage: "Playlists and tracks that were already imported stay.",
@@ -42,7 +43,7 @@ const messages = defineMessages({
     readyForReview: "Bereit zur Prüfung",
     imported: "Importiert",
     openPlaylist: "Playlist öffnen",
-    truncated: "Nur die ersten 500 Titel werden verwendet.",
+    truncated: "Nur die ersten 500 Titel werden verwendet. Bei einer CSV-Datei gibt es keine Grenze.",
     delete: "Löschen",
     deleteTitle: "Diesen Spotify-Import löschen?",
     deleteMessage: "Bereits importierte Playlists und Titel bleiben erhalten.",
@@ -69,6 +70,8 @@ export function SpotifyReviewPage() {
     queryFn: () => api.get<SpotifyImportDetail>(`/api/spotify-imports/${id}`),
   });
 
+  // CSV files can have thousands of tracks.
+  const [shown, listEnd] = useGrowingCount(detailQuery.data?.tracks.length ?? 0);
   const isPrivate = usePrivateImport();
   const confirm = useMutation({
     mutationFn: () => api.post<JobDetail>(`/api/spotify-imports/${id}/confirm`, { private: isPrivate }),
@@ -111,7 +114,9 @@ export function SpotifyReviewPage() {
   let none = 0;
   for (const track of tracks) {
     const candidate = selectedCandidate(track);
-    if (!candidate) none += 1;
+    // Whether a track has a match is only known after its search.
+    if (track.search_status === "pending") check += 1;
+    else if (!candidate) none += 1;
     else if (scoreLevel(candidate.score) === "good") good += 1;
     else check += 1;
   }
@@ -203,7 +208,7 @@ export function SpotifyReviewPage() {
       </div>
 
       <div className="space-y-2">
-        {visibleTracks.map((track) => (
+        {visibleTracks.slice(0, shown).map((track) => (
           <SpotifyTrackRow key={track.id} track={track}>
             <SpotifyCandidatePanel
               importId={detail.id}
@@ -213,6 +218,8 @@ export function SpotifyReviewPage() {
           </SpotifyTrackRow>
         ))}
       </div>
+
+      <div ref={listEnd} />
 
       {/* Above the player: sticky elements stop at the padding of the scrolling area. */}
       {detail.status !== "imported" && (

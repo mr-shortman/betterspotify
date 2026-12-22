@@ -5,9 +5,10 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import type { Playlist } from "../lib/types";
+import { readCut } from "../tracks/CutFields";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
-import { PreviewCard } from "./PreviewCard";
+import { PreviewCard, durationMs } from "./PreviewCard";
 import { PrivateSwitch } from "./PrivateSwitch";
 import type { useLinkImport } from "./useLinkImport";
 
@@ -25,7 +26,10 @@ export function LinkCards({ links }: { links: ReturnType<typeof useLinkImport> }
     queryFn: () => api.get<Playlist[]>("/api/playlists?scope=library"),
     enabled: cards.length > 0,
   });
-  const importable = cards.some((card) => "checked" in card && card.checked);
+  const checked = cards.filter((card) => "checked" in card && card.checked);
+  const importable =
+    checked.length > 0 &&
+    checked.every((card) => card.kind !== "video" || readCut(card.cut, durationMs(card.preview)) !== null);
 
   return (
     <div className="space-y-3">

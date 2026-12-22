@@ -21,7 +21,7 @@ from betterspotify.models import (
     utcnow,
 )
 from betterspotify.schemas import ApiModel, TrackOut, UserRefOut, UtcDateTime, track_outs
-from betterspotify.visibility import is_visible, visible_to
+from betterspotify.visibility import ID_CHUNK, is_visible, visible_to
 
 
 def can_see(playlist: Playlist, user: User) -> bool:
@@ -86,7 +86,10 @@ def add_tracks(
         raise ValueError("added_at must have the same length as track_ids")
     deduped = list(dict.fromkeys(track_ids))
     if deduped:
-        found = set(db.scalars(select(Track.id).where(Track.id.in_(deduped), visible_to(user.id))))
+        found: set[int] = set()
+        for start in range(0, len(deduped), ID_CHUNK):
+            chunk = deduped[start : start + ID_CHUNK]
+            found.update(db.scalars(select(Track.id).where(Track.id.in_(chunk), visible_to(user.id))))
         missing = [track_id for track_id in deduped if track_id not in found]
         if missing:
             raise AppError(404, "track_not_found", "Track not found")

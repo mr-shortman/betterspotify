@@ -70,7 +70,7 @@ export function ArtistsTab() {
         <p className="text-text-muted">{filter === "" ? t("empty") : t("noMatches")}</p>
       )}
       {artists.length > 0 && (
-        <ul className="grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
           {artists.map((artist) => (
             <li key={artist.id}>
               <Link

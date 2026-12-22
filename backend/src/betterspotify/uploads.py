@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -162,7 +162,13 @@ def add_upload(db: Session, settings: Settings, user_id: int, file: Path, file_n
         raise AppError(400, "invalid_audio", "Not a readable audio file") from exc
     source_id = hash_file(file)
     track = db.scalar(
-        select(Track).where(Track.youtube_id == source_id, Track.status != "failed", visible_to(user_id))
+        select(Track)
+        .where(
+            or_(Track.youtube_id == source_id, Track.source_id == source_id),
+            Track.status != "failed",
+            visible_to(user_id),
+        )
+        .limit(1)
     )
     if track is not None:
         raise AppError(

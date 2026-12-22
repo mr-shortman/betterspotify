@@ -10,12 +10,14 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, field_validator, model_validator
-from sqlalchemy import asc, desc, nulls_last, select
+from sqlalchemy import asc, desc, nulls_last, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from betterspotify import catalog, paths
 from betterspotify.api.imports import get_downloader, get_preview_cache
 from betterspotify.config import Settings
+from betterspotify.cuts import Cut, set_cut
+from betterspotify.cutting import cut_track
 from betterspotify.db import get_db
 from betterspotify.downloader import Downloader, DownloadError
 from betterspotify.errors import AppError
@@ -33,11 +35,15 @@ from betterspotify.models import (
     Artist,
     ImportJob,
     ImportJobItem,
+    Playlist,
+    PlaylistFollow,
+    PlaylistTrack,
     Track,
     User,
     utcnow,
 )
 from betterspotify.player import PlayerHub
+from betterspotify.playlists import can_remove_entry
 from betterspotify.schemas import TrackOut, track_out, track_outs
 from betterspotify.security import current_user
 from betterspotify.sharing import make_private, make_shared
@@ -251,11 +257,40 @@ def get_track(
     return track_out(db, track, user)
 
 
+class TrackPlaylistOut(BaseModel):
+    playlist_id: int
+    can_remove: bool
+
+
+@router.get("/{track_id}/playlists", response_model=list[TrackPlaylistOut])
+def list_track_playlists(
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> list[TrackPlaylistOut]:
+    """The playlists in the library of the user that have the track."""
+    track = get_visible_track(db, track_id, user.id)
+    followed_ids = select(PlaylistFollow.playlist_id).where(PlaylistFollow.user_id == user.id)
+    rows = db.execute(
+        select(Playlist, PlaylistTrack)
+        .join(PlaylistTrack, PlaylistTrack.playlist_id == Playlist.id)
+        .where(
+            PlaylistTrack.track_id == track.id,
+            or_(Playlist.owner_id == user.id, Playlist.id.in_(followed_ids)),
+        )
+        .order_by(Playlist.id)
+    )
+    return [
+        TrackPlaylistOut(playlist_id=playlist.id, can_remove=can_remove_entry(playlist, entry, user))
+        for playlist, entry in rows
+    ]
+
+
 def stream_response(
-    db: Session, settings: Settings, track_id: int, user_ids: Collection[int]
+    db: Session, settings: Settings, track_id: int, user_ids: Collection[int], version: str | None = None
 ) -> FileResponse:
     """A ready track that one of the users sees, with HTTP range support; Starlette's FileResponse parses
-    `Range`."""
+    `Range`. With the id of the whole audio as `version` a cut track is played uncut."""
     track = db.get(Track, track_id)
     if track is None or not (track.private_to is None or track.private_to in user_ids):
         raise AppError(404, "track_not_found", "Track not found")
@@ -264,7 +299,10 @@ def stream_response(
     if track.file_path is None:
         logger.error("Track %s is ready but has no file path", track_id)
         raise AppError(404, "track_not_found", "Track file not found")
-    file_path = paths.absolute(settings, track.file_path)
+    whole = track.source_id is not None and version == track.source_id
+    file_path = paths.absolute(
+        settings, paths.audio_rel_path(version) if whole and version else track.file_path
+    )
     if not file_path.is_file():
         logger.error("Track %s file is missing: %s", track_id, file_path)
         raise AppError(404, "track_not_found", "Track file not found")
@@ -275,10 +313,11 @@ def stream_response(
 def stream_track(
     request: Request,
     track_id: int = Path(..., ge=0, le=MAX_ID),
+    v: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> FileResponse:
-    return stream_response(db, _settings(request), track_id, (user.id,))
+    return stream_response(db, _settings(request), track_id, (user.id,), v)
 
 
 @router.patch("/{track_id}", response_model=TrackOut)
@@ -326,6 +365,22 @@ def update_track(
     return track_out(db, track, user)
 
 
+@router.put("/{track_id}/cut", response_model=TrackOut)
+def set_track_cut(
+    body: Cut,
+    request: Request,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> TrackOut:
+    """The part of the audio that the track plays; everything from 0 without an end takes the cut back."""
+    track = get_visible_track(db, track_id, user.id)
+    cut_track(db, _settings(request), track, body)
+    bus: EventBus = request.app.state.events
+    bus.publish(track_event(track))
+    return track_out(db, track, user)
+
+
 @router.post("/{track_id}/source", response_model=TrackOut)
 def replace_track_source(
     body: SourceBody,
@@ -351,7 +406,7 @@ def replace_track_source(
     video_id = ref.video_id
     assert video_id is not None
 
-    if video_id == track.youtube_id:
+    if video_id in (track.youtube_id, track.source_id):
         raise AppError(400, "same_source", "The track already uses this video")
     # Each user and the shared library have every source once.
     other = db.scalar(
@@ -379,7 +434,7 @@ def replace_track_source(
     for file in catalog.own_files(db, settings, [track]):
         file.unlink(missing_ok=True)
 
-    track.youtube_id = video_id
+    set_cut(track, video_id, None)
     track.soundcloud_url = None
     track.uploaded = False
     track.status = "pending"

@@ -49,12 +49,24 @@ export interface CoverColor {
   saturation: number;
 }
 
+/** Times in the whole audio, which has the id `source_id`; without an end the rest is played. */
+export interface TrackCut {
+  source_id: string;
+  start_ms: number;
+  end_ms: number | null;
+}
+
+/** What a cut is asked for with; from 0 without an end is everything. */
+export type CutTimes = Pick<TrackCut, "start_ms" | "end_ms">;
+
 export interface Track {
   id: number;
   youtube_id: string;
   soundcloud_url: string | null;
   /** Made from a file of a user; `youtube_id` is then the id of the file. */
   uploaded: boolean;
+  /** Missing in tracks that a device stored before there were cuts. */
+  cut?: TrackCut | null;
   /** Nobody but the user sees it. */
   private: boolean;
   title: string;
@@ -101,6 +113,8 @@ export interface Album {
   artist: ArtistRef;
   track_count: number;
   cover_youtube_id: string | null;
+  /** Of this user. */
+  favorite: boolean;
 }
 
 export interface AlbumDetail extends Album {
@@ -131,6 +145,12 @@ export interface PlaylistEntry {
   position: number;
   added_by: UserRef | null;
   added_at: string;
+  can_remove: boolean;
+}
+
+/** A playlist of the library that has a certain track. */
+export interface TrackPlaylist {
+  playlist_id: number;
   can_remove: boolean;
 }
 
@@ -250,6 +270,17 @@ export interface ImportRequest {
   artist?: string;
   /** Without it the default of the user counts. */
   private?: boolean;
+  cut?: CutTimes;
+}
+
+/** A regular YouTube video in the search. */
+export interface YoutubeVideo {
+  youtube_id: string;
+  title: string;
+  channel: string;
+  duration_s: number | null;
+  thumbnail_url: string | null;
+  existing_track_id: number | null;
 }
 
 export interface YoutubeMatch {

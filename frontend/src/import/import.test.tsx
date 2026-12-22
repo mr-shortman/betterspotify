@@ -332,6 +332,33 @@ describe("ImportPage", () => {
     expect(bodies[0]).toEqual({ url });
   });
 
+  it("imports only the part between two times", async () => {
+    const importBodies: Record<string, unknown>[] = [];
+    mockFetch({
+      "GET /api/import/jobs": () => [],
+      "POST /api/import/preview": () => ({ kind: "video", video: video({ duration_s: 600 }) }),
+      "POST /api/import": (init) => {
+        importBodies.push(bodyOf(init));
+        return job(1);
+      },
+    });
+    renderWithProviders(<ImportPage />, { route: "/import?url=https%3A%2F%2Fyoutu.be%2Fa" });
+    const start = await screen.findByLabelText("Start");
+    const add = screen.getByRole("button", { name: "Add to library" }) as HTMLButtonElement;
+    fireEvent.change(start, { target: { value: "2:00" } });
+    fireEvent.change(screen.getByLabelText("End"), { target: { value: "1:59" } });
+    expect(add.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("End"), { target: { value: "5:30.5" } });
+    expect(add.disabled).toBe(false);
+    fireEvent.click(add);
+    await waitFor(() => expect(importBodies).toHaveLength(1));
+    expect(importBodies[0]).toEqual({
+      url: "https://youtu.be/a",
+      mode: "video",
+      cut: { start_ms: 120_000, end_ms: 330_500 },
+    });
+  });
+
   it("previews a Spotify link locally and only posts the YouTube link", async () => {
     const previewBodies: Record<string, unknown>[] = [];
     mockFetch({

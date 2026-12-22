@@ -251,7 +251,7 @@ def test_create_from_csv_name_and_url(admin_client: TestClient) -> None:
 def test_csv_errors(admin_client: TestClient) -> None:
     too_large = admin_client.post(
         "/api/spotify-imports/csv",
-        files={"file": ("big.csv", b"x" * (3 * 1024 * 1024), "text/csv")},
+        files={"file": ("big.csv", b"x" * (50 * 1024 * 1024 + 1), "text/csv")},
     )
     assert too_large.status_code == 413
     assert too_large.json()["error"]["code"] == "too_large"
@@ -341,17 +341,17 @@ def test_refresh_spotify_import(admin_client: TestClient) -> None:
         assert imp is not None
         imp.tracks[0].search_status = "done"
         imp.tracks[1].search_status = "failed"
-        refresh_spotify_import(imp)
+        refresh_spotify_import(db, imp)
         assert imp.status == "searching"
         assert imp.total == 3
         assert imp.searched == 2
         imp.tracks[2].search_status = "done"
-        refresh_spotify_import(imp)
+        refresh_spotify_import(db, imp)
         assert imp.status == "review"
         assert imp.searched == 3
         imp.status = "imported"
         imp.tracks[0].search_status = "pending"
-        refresh_spotify_import(imp)
+        refresh_spotify_import(db, imp)
         assert imp.status == "imported"
         db.commit()
 

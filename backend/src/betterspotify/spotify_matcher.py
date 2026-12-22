@@ -106,7 +106,7 @@ class SpotifyMatcher:
                 if row.error_code == "ytmusic_rate_limited":
                     db.rollback()
                     return False
-                refresh_spotify_import(imp)
+                refresh_spotify_import(db, imp)
                 db.commit()
             except Exception:
                 logger.exception("Spotify matcher failed while searching track %s", track_id)
@@ -119,7 +119,7 @@ class SpotifyMatcher:
                     return True
                 row.search_status = "failed"
                 row.error_code = "unknown_error"
-                refresh_spotify_import(imp)
+                refresh_spotify_import(db, imp)
                 db.commit()
             publish_spotify_events(self._events, db, imp, row)
             return True

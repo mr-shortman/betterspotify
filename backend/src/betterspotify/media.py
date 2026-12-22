@@ -187,6 +187,51 @@ def to_m4a(src: Path, dest: Path, bitrate_kbps: int = 160) -> None:
     os.replace(part, dest)
 
 
+def duration_ms(path: Path) -> int:
+    proc = _run(
+        "ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)], 60
+    )
+    try:
+        return round(float(proc.stdout) * 1000)
+    except ValueError as exc:
+        raise MediaError(f"ffprobe did not report a duration for {path}") from exc
+
+
+def cut_audio(src: Path, dest: Path, start_ms: int, end_ms: int | None) -> None:
+    """Make `dest` the part of the m4a `src` between the two times. The AAC packets are copied, so it does not
+    sound worse; the times are exact to one packet (about 20 ms)."""
+    if start_ms >= duration_ms(src):
+        raise MediaError(f"The cut starts after the end of {src}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(f"{dest.name}.{secrets.token_hex(4)}.part")
+    length = [] if end_ms is None else ["-t", f"{(end_ms - start_ms) / 1000:.3f}"]
+    try:
+        run_ffmpeg(
+            [
+                "-ss",
+                f"{start_ms / 1000:.3f}",
+                *length,
+                "-i",
+                str(src),
+                "-map",
+                "0:a:0",
+                "-c:a",
+                "copy",
+                "-avoid_negative_ts",
+                "make_zero",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "mp4",
+                str(part),
+            ]
+        )
+    except MediaError:
+        part.unlink(missing_ok=True)
+        raise
+    os.replace(part, dest)
+
+
 def measure_loudness(path: Path) -> float:
     """Integrated loudness (EBU R128, `input_i`) of `path` in LUFS; pure silence is -70.0."""
     proc = run_ffmpeg(["-i", str(path), "-af", "loudnorm=I=-14:print_format=json", "-f", "null", "-"])
