@@ -112,6 +112,7 @@ function placeholder(id: number): Track {
     id,
     youtube_id: "",
     soundcloud_url: null,
+    uploaded: false,
     title: "–",
     artist: { id: 0, name: "–" },
     album: null,

@@ -1,6 +1,6 @@
-/** "New": the three ways to more music besides the search (SPEC §6.2). */
+/** "New": the ways to more music besides the search (SPEC §6.2). */
 import { useRef, useState, type ReactNode } from "react";
-import { FileText, Link2, Plus, type LucideIcon } from "lucide-react";
+import { FileMusic, FileText, Link2, Plus, type LucideIcon } from "lucide-react";
 import { useNavigate } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -15,6 +15,8 @@ const messages = defineMessages({
     playlistHint: "Start with an empty one",
     link: "Paste links",
     linkHint: "YouTube, YouTube Music or a Spotify playlist",
+    files: "Upload own music",
+    filesHint: "Audio files or whole folders from this device",
     csv: "Upload Spotify CSV",
     csvHint: "For private playlists and Liked Songs, exported for example with Exportify",
   },
@@ -24,6 +26,8 @@ const messages = defineMessages({
     playlistHint: "Leer beginnen",
     link: "Links einfügen",
     linkHint: "YouTube, YouTube Music oder eine Spotify-Playlist",
+    files: "Eigene Musik hochladen",
+    filesHint: "Audiodateien oder ganze Ordner von diesem Gerät",
     csv: "Spotify-CSV hochladen",
     csvHint: "Für private Playlists und Lieblingssongs, exportiert zum Beispiel mit Exportify",
   },
@@ -82,6 +86,15 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
             onClick={() => {
               onClose();
               navigate("/import?add=1");
+            }}
+          />
+          <Choice
+            icon={FileMusic}
+            title={t("files")}
+            hint={t("filesHint")}
+            onClick={() => {
+              onClose();
+              navigate("/import/files");
             }}
           />
           <Choice

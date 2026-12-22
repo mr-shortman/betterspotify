@@ -75,7 +75,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tmp = paths.tmp_dir(settings)
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True, exist_ok=True)
-        for directory in (settings.audio_dir, settings.covers_dir, settings.backups_dir):
+        for directory in (
+            settings.audio_dir,
+            settings.covers_dir,
+            settings.uploads_dir,
+            settings.backups_dir,
+        ):
             directory.mkdir(parents=True, exist_ok=True)
         worker_task: asyncio.Task[None] | None = None
         matcher_task: asyncio.Task[None] | None = None

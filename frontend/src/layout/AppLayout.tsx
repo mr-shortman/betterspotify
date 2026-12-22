@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Outlet } from "react-router";
 import { useMe } from "../auth/useMe";
 import { useServerEvents } from "../events/useServerEvents";
+import { useDropImport } from "../import/useDropImport";
 import { usePasteImport } from "../import/usePasteImport";
 import { useConnection, useConnectionMonitor } from "../lib/connection";
 import { registrationQuery, useDeviceName } from "../lib/device";
@@ -50,6 +51,7 @@ export function AppLayout() {
   useMediaSession();
   useKeyboardShortcuts();
   usePasteImport();
+  useDropImport();
   usePlayerPersistence(me.data?.id ?? null);
   usePlayHistory();
   useOfflineSync(me.data?.id ?? null);

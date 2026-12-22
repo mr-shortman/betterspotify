@@ -1,0 +1,224 @@
+"""Own music files (SPEC §3.10, appendix B "Uploads"): upload, list of waiting files, import."""
+
+import errno
+import secrets
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+from starlette.requests import ClientDisconnect
+
+from betterspotify import paths
+from betterspotify.api.imports import publish_import
+from betterspotify.api.tracks import MAX_ID, TrackPatch
+from betterspotify.config import Settings
+from betterspotify.db import get_db
+from betterspotify.errors import AppError
+from betterspotify.events import publish_changed
+from betterspotify.importer import JobDetailOut, job_detail_out
+from betterspotify.models import Track, Upload, User
+from betterspotify.schemas import ApiModel, UtcDateTime
+from betterspotify.security import current_user
+from betterspotify.uploads import (
+    MAX_FILE_BYTES,
+    LibrarySongs,
+    add_upload,
+    delete_unneeded,
+    import_uploads,
+    waiting_uploads,
+)
+
+router = APIRouter(prefix="/api/uploads", tags=["uploads"])
+
+WRITE_SIZE = 1024 * 1024
+MAX_DECISIONS = 10_000
+
+
+class ExistingSongOut(BaseModel):
+    id: int
+    title: str
+    artist: str
+    album: str | None
+    duration_s: int | None
+    uploaded: bool
+
+
+class UploadOut(ApiModel):
+    id: int
+    file_name: str
+    file_size: int
+    title: str
+    artist: str
+    album: str | None
+    year: int | None
+    duration_s: int
+    created_at: UtcDateTime
+    existing_track: ExistingSongOut | None = None
+
+
+class UploadImportRequest(BaseModel):
+    replace: list[int] = Field(default_factory=list, max_length=MAX_DECISIONS)
+    skip: list[int] = Field(default_factory=list, max_length=MAX_DECISIONS)
+
+
+class UploadImportOut(BaseModel):
+    job: JobDetailOut | None
+    waiting: int
+
+
+def _settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+def _existing_out(track: Track) -> ExistingSongOut:
+    return ExistingSongOut(
+        id=track.id,
+        title=track.title,
+        artist=track.artist.name,
+        album=track.album.title if track.album is not None else None,
+        duration_s=track.duration_s,
+        uploaded=track.uploaded,
+    )
+
+
+def _upload_outs(db: Session, uploads: list[Upload]) -> list[UploadOut]:
+    songs = LibrarySongs(db, uploads)
+    result = []
+    for upload in uploads:
+        out = UploadOut.model_validate(upload)
+        track = songs.find(upload)
+        if track is not None:
+            out.existing_track = _existing_out(track)
+        result.append(out)
+    return result
+
+
+async def _receive(request: Request, target: Path) -> None:
+    """Write the request body to `target` piece by piece; it never lies in memory as a whole."""
+    too_large = AppError(413, "too_large", f"At most {MAX_FILE_BYTES} bytes per file")
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > MAX_FILE_BYTES:
+        raise too_large
+    received = 0
+    buffer = bytearray()
+    try:
+        with target.open("wb") as file:
+            async for chunk in request.stream():
+                received += len(chunk)
+                if received > MAX_FILE_BYTES:
+                    raise too_large
+                buffer += chunk
+                if len(buffer) >= WRITE_SIZE:
+                    await run_in_threadpool(file.write, bytes(buffer))
+                    buffer.clear()
+            await run_in_threadpool(file.write, bytes(buffer))
+    except ClientDisconnect as exc:
+        raise AppError(400, "bad_request", "The upload was cancelled") from exc
+    except OSError as exc:
+        if exc.errno == errno.ENOSPC:
+            raise AppError(507, "storage_full", "No space left on the server") from exc
+        raise
+
+
+@router.post("", response_model=UploadOut, status_code=201)
+async def upload_file(
+    request: Request,
+    file_name: Annotated[str, Query(min_length=1, max_length=255)],
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> UploadOut:
+    """The body is the file itself, without a form around it."""
+    settings = _settings(request)
+    user_id = user.id
+    # A large file takes minutes; it must not keep a database connection for that long.
+    db.close()
+    temporary = paths.tmp_dir(settings) / f"upload-{secrets.token_hex(8)}"
+
+    def store() -> UploadOut:
+        with request.app.state.sessionmaker() as session:
+            upload = add_upload(session, settings, user_id, temporary, file_name)
+            return _upload_outs(session, [upload])[0]
+
+    try:
+        await _receive(request, temporary)
+        out = await run_in_threadpool(store)
+    finally:
+        temporary.unlink(missing_ok=True)
+    publish_changed(request, "uploads", user_id)
+    return out
+
+
+@router.get("", response_model=list[UploadOut])
+def list_uploads(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[UploadOut]:
+    return _upload_outs(db, waiting_uploads(db, user.id))
+
+
+def _own_upload(
+    upload_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> Upload:
+    upload = db.get(Upload, upload_id) if 0 <= upload_id <= MAX_ID else None
+    if upload is None or upload.user_id != user.id:
+        raise AppError(404, "upload_not_found", "Upload not found")
+    return upload
+
+
+@router.patch("/{upload_id}", response_model=UploadOut)
+def update_upload(
+    body: TrackPatch,
+    request: Request,
+    upload: Upload = Depends(_own_upload),
+    db: Session = Depends(get_db),
+) -> UploadOut:
+    """Correct title, artist, album or year before the import; the library is compared again."""
+    for name in body.model_fields_set:
+        setattr(upload, name, getattr(body, name))
+    if upload.album_artist == upload.artist:
+        upload.album_artist = None
+    db.commit()
+    publish_changed(request, "uploads", upload.user_id)
+    return _upload_outs(db, [upload])[0]
+
+
+@router.delete("", status_code=204)
+def delete_uploads(
+    request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> None:
+    uploads = waiting_uploads(db, user.id)
+    for upload in uploads:
+        db.delete(upload)
+    db.commit()
+    delete_unneeded(db, _settings(request), [upload.source_id for upload in uploads])
+    publish_changed(request, "uploads", user.id)
+
+
+@router.delete("/{upload_id}", status_code=204)
+def delete_upload(
+    request: Request, upload: Upload = Depends(_own_upload), db: Session = Depends(get_db)
+) -> None:
+    user_id, source_id = upload.user_id, upload.source_id
+    db.delete(upload)
+    db.commit()
+    delete_unneeded(db, _settings(request), [source_id])
+    publish_changed(request, "uploads", user_id)
+
+
+@router.post("/import", response_model=UploadImportOut)
+def import_waiting(
+    body: UploadImportRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> UploadImportOut:
+    result = import_uploads(db, _settings(request), user, set(body.replace), set(body.skip))
+    if result.job is not None:
+        publish_import(request, result.job, result.tracks, user)
+    publish_changed(request, "uploads", user.id)
+    return UploadImportOut(
+        job=job_detail_out(result.job) if result.job is not None else None, waiting=result.waiting
+    )

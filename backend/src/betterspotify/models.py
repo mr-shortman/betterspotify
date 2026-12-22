@@ -174,6 +174,8 @@ class Track(Base):
     cover_hue: Mapped[int | None] = mapped_column(Integer)
     cover_saturation: Mapped[float | None] = mapped_column(Float)
     needs_metadata: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    # Made from a file of a user (SPEC §3.10); `youtube_id` is then the id of the file.
+    uploaded: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     source_title: Mapped[str] = mapped_column(String)
     source_channel: Mapped[str] = mapped_column(String)
     added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
@@ -289,6 +291,27 @@ class UserOutput(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     output_id: Mapped[int] = mapped_column(ForeignKey("outputs.id", ondelete="CASCADE"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Upload(Base):
+    """An own music file that waits for its import (SPEC §3.10)."""
+
+    __tablename__ = "uploads"
+    __table_args__ = (UniqueConstraint("user_id", "source_id", name="uq_uploads_user_source"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    source_id: Mapped[str] = mapped_column(String)
+    file_name: Mapped[str] = mapped_column(String)
+    file_size: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String)
+    artist: Mapped[str] = mapped_column(String)
+    album: Mapped[str | None] = mapped_column(String)
+    album_artist: Mapped[str | None] = mapped_column(String)
+    track_number: Mapped[int | None] = mapped_column(Integer)
+    year: Mapped[int | None] = mapped_column(Integer)
+    duration_s: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 

@@ -18,6 +18,7 @@ _DEFAULT_CODES = {
     413: "too_large",
     422: "validation_error",
     429: "rate_limited",
+    507: "storage_full",
 }
 
 

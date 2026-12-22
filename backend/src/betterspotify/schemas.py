@@ -74,6 +74,7 @@ class TrackOut(ApiModel):
     id: int
     youtube_id: str
     soundcloud_url: str | None
+    uploaded: bool
     title: str
     artist: ArtistRefOut
     album: AlbumRefOut | None
@@ -125,6 +126,7 @@ def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
         id=track.id,
         youtube_id=track.youtube_id,
         soundcloud_url=track.soundcloud_url,
+        uploaded=track.uploaded,
         title=track.title,
         artist=ArtistRefOut.model_validate(track.artist),
         album=AlbumRefOut.model_validate(album) if album is not None else None,

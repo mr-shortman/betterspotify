@@ -14,6 +14,7 @@ function track(overrides: Partial<Track> = {}): Track {
     id: 1,
     youtube_id: "vid00000001",
     soundcloud_url: null,
+    uploaded: false,
     title: "Song A",
     artist: { id: 3, name: "Artist A" },
     album: { id: 4, title: "Album A" },
@@ -104,6 +105,12 @@ describe("TrackMenu", () => {
     ]) {
       expect(screen.getByRole("menuitem", { name })).toBeTruthy();
     }
+  });
+
+  it("offers no link for an uploaded file", () => {
+    renderWithProviders(<TrackMenu track={track({ uploaded: true })} />);
+    openMenu();
+    expect(screen.queryByRole("menuitem", { name: /^Open on/ })).toBeNull();
   });
 
   it("hides Delete without can_delete and Go to album without an album", () => {

@@ -21,6 +21,11 @@ def playlist_cover_rel_path(playlist_id: int) -> str:
     return f"covers/playlist_{playlist_id}.jpg"
 
 
+def upload_rel_path(source_id: str) -> str:
+    """The original of an own music file until it is processed (SPEC §3.10)."""
+    return f"uploads/{source_id}"
+
+
 def absolute(settings: Settings, rel_path: str) -> Path:
     return settings.data_dir / rel_path
 

@@ -2,9 +2,10 @@
 
 One tick: the daily SQLite backup when the last one is missing or older than 24 h, the daily yt-dlp upgrade
 check (failures are logged, never raised, and still set the check time so the tick does not retry every hour;
-a changed version requests the self-restart), and deletion of expired sessions, old invites, devices
-and unused outputs. `run()` ticks at startup and then every hour; exceptions are logged and the loop
-continues. Started in `lifespan` only when `settings.run_background_tasks` is on."""
+a changed version requests the self-restart), and deletion of expired sessions, old invites, devices,
+unused outputs and own files that nobody imported. `run()` ticks at startup and then every hour;
+exceptions are logged and the loop continues. Started in `lifespan` only when
+`settings.run_background_tasks` is on."""
 
 import asyncio
 import logging
@@ -19,6 +20,7 @@ from betterspotify.cover_color import fill_missing_colors
 from betterspotify.events import EventBus, changed
 from betterspotify.models import Invite, UserSession, get_server_state, set_server_state, utcnow
 from betterspotify.player import PlayerHub
+from betterspotify.uploads import clean_up
 from betterspotify.ytdlp_admin import RestartController, UpgradeResult, upgrade_ytdlp
 
 logger = logging.getLogger(__name__)
@@ -33,6 +35,8 @@ INVITE_RETENTION = timedelta(days=7)
 DEVICE_RETENTION = timedelta(days=30)
 # Outputs nobody added are deleted when no bridge has seen them for this long.
 OUTPUT_RETENTION = timedelta(days=30)
+# Uploaded files wait this long for their import (SPEC §3.10).
+UPLOAD_RETENTION = timedelta(days=7)
 
 
 class Scheduler:
@@ -111,13 +115,17 @@ class Scheduler:
             self._events.close_sessions(expired)
             devices = self._player.delete_old_devices(db, now - DEVICE_RETENTION)
             outputs = self._player.outputs.delete_unused(db, now - OUTPUT_RETENTION)
-        if sessions or invites or devices or outputs:
+            uploads = clean_up(db, self._settings, now - UPLOAD_RETENTION)
+        if uploads:
+            self._events.publish(changed("uploads"))
+        if sessions or invites or devices or outputs or uploads:
             logger.info(
-                "Cleanup removed %s sessions, %s invites, %s devices and %s outputs",
+                "Cleanup removed %s sessions, %s invites, %s devices, %s outputs and %s uploads",
                 sessions,
                 invites,
                 devices,
                 outputs,
+                uploads,
             )
 
 

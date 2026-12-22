@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, ListMusic, RotateCcw, Video } from "lucide-react";
+import { ChevronDown, ChevronRight, FileMusic, ListMusic, RotateCcw, Video } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
@@ -8,6 +8,7 @@ import { formatDateTime } from "../lib/format";
 import type { Job, JobDetail } from "../lib/types";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
+import { UPLOAD_JOB_URL } from "./useUploads";
 import { ProgressBar } from "./ProgressBar";
 import { jobItemStatusLabel, jobStatusLabel } from "./statusLabels";
 
@@ -59,7 +60,7 @@ export function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
 
   const finished = job.status === "done" || job.status === "failed";
   const totalProgress = job.total > 0 ? (job.done + job.failed + job.skipped) / job.total : 0;
-  const TypeIcon = job.type === "playlist" ? ListMusic : Video;
+  const TypeIcon = job.url === UPLOAD_JOB_URL ? FileMusic : job.type === "playlist" ? ListMusic : Video;
 
   return (
     <div className="card">

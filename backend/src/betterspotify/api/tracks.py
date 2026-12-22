@@ -19,13 +19,19 @@ from betterspotify.db import get_db
 from betterspotify.downloader import Downloader, DownloadError
 from betterspotify.errors import AppError
 from betterspotify.events import Event, EventBus
-from betterspotify.importer import PreviewCache, get_video_info, job_out, refresh_job
+from betterspotify.importer import (
+    PreviewCache,
+    detach_items,
+    get_video_info,
+    job_out,
+    move_spotify_matches,
+    refresh_job,
+)
 from betterspotify.models import (
     Album,
     Artist,
     ImportJob,
     ImportJobItem,
-    SpotifyTrackMatch,
     Track,
     User,
     utcnow,
@@ -359,19 +365,7 @@ def replace_track_source(
         raise AppError(422, exc.code, exc.detail) from exc
 
     old_youtube_id = track.youtube_id
-    items = db.scalars(select(ImportJobItem).where(ImportJobItem.track_id == track.id)).all()
-    job_ids: set[int] = set()
-    for item in items:
-        if item.status == "queued":
-            item.status = "skipped"
-            job_ids.add(item.job_id)
-        elif item.status == "failed":
-            item.track_id = None
-    db.flush()
-    for job_id in job_ids:
-        old_job = db.get(ImportJob, job_id)
-        if old_job is not None:
-            refresh_job(old_job)
+    detach_items(db, track)
 
     settings = _settings(request)
     if track.file_path is not None:
@@ -381,6 +375,7 @@ def replace_track_source(
 
     track.youtube_id = video_id
     track.soundcloud_url = None
+    track.uploaded = False
     track.status = "pending"
     track.file_path = None
     track.file_size = None
@@ -398,12 +393,7 @@ def replace_track_source(
     track.source_channel = info.channel
     track.needs_metadata = False
 
-    now = utcnow()
-    for match in db.scalars(
-        select(SpotifyTrackMatch).where(SpotifyTrackMatch.youtube_id == old_youtube_id)
-    ).all():
-        match.youtube_id = video_id
-        match.updated_at = now
+    move_spotify_matches(db, old_youtube_id, video_id)
 
     job = ImportJob(
         user_id=user.id,

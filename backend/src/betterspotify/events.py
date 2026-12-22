@@ -32,7 +32,9 @@ PING_INTERVAL_S = 20
 CLOSE_EVENT = "_close"
 CLIENT_ID_HEADER = "x-client-id"
 
-Topic = Literal["library", "playlists", "likes", "history", "me", "devices", "jobs", "spotify_imports"]
+Topic = Literal[
+    "library", "playlists", "likes", "history", "me", "devices", "jobs", "spotify_imports", "uploads"
+]
 TOPICS: tuple[Topic, ...] = (
     "library",
     "playlists",
@@ -42,6 +44,7 @@ TOPICS: tuple[Topic, ...] = (
     "devices",
     "jobs",
     "spotify_imports",
+    "uploads",
 )
 # Events that carry the changed data themselves.
 _TOPIC_OF_TYPE: dict[str, Topic] = {

@@ -3,7 +3,7 @@
 # betterspotify
 
 Self-hosted Spotify-style music streaming for a household or circle of friends. Search YouTube Music and download songs,
-albums or whole artists, or paste a YouTube link: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone can stream it in the browser or the installable PWA.
+albums or whole artists, paste a YouTube link, or upload your own music files: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone can stream it in the browser or the installable PWA.
 What and why: [SPEC.md](SPEC.md). Rules for coding agents: [AGENTS.md](AGENTS.md). Task workflow:
 [tasks/README.md](tasks/README.md).
 
@@ -144,8 +144,8 @@ answers to the search (UDP, mDNS port 5353 and SSDP) are blocked. A speaker is f
 (`HTTP_PORT`), from which speakers load the audio, is blocked. With several networks on the host, `LAN_IP` sets the address the speakers use.
 `docker compose -f compose.bridge.yaml logs -f` shows what happens; `LOG_LEVEL=DEBUG` shows more.
 
-Database backups are written daily to `data/backups/` (the 7 newest are kept); audio files are not backed up because
-they can be downloaded again.
+Database backups are written daily to `data/backups/` (the 7 newest are kept); audio files are not backed up.
+Downloads can be loaded again, but keep your own copy of music files that you uploaded: the server only stores them as AAC.
 
 > Legal note: downloading YouTube content violates YouTube's terms of service and can be relevant under copyright law.
 > Run betterspotify exclusively for private use in a closed circle and never expose it publicly.
