@@ -25,6 +25,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     error_code: null,
     error: null,
     has_cover: false,
+    cover_color: null,
     gain_db: null,
     added_by: null,
     added_at: "2026-01-01T00:00:00Z",
@@ -141,10 +142,17 @@ describe("PlaylistPage header", () => {
     mockFetch({ "GET /api/playlists/1": () => detail(1, [entry(track(1))]) });
     renderPage();
     await screen.findByRole("heading", { name: "My playlist" });
-    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Follow" })).toBeNull();
     expect(screen.getByText("Playlist · Private")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Follow" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+
+  it("opens the visibility directly with Share", async () => {
+    mockFetch({ "GET /api/playlists/1": () => detail(1, [entry(track(1))]) });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: /Private/ }));
   });
 
   it("shows Follow instead of Edit and Delete for a non-owner and sends PUT on click", async () => {
@@ -182,10 +190,11 @@ describe("PlaylistPage header", () => {
       },
     });
     const { queryClient } = renderPage();
-    await screen.findByRole("button", { name: "Delete" });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     expect(queryClient.getQueryData(["playlist", 1])).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    const dialog = screen.getByRole("dialog");
+    const dialog = screen.getByRole("dialog", { name: "Delete playlist" });
+    expect(deleteCalls).toBe(0);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
       expect(deleteCalls).toBe(1);
@@ -261,9 +270,9 @@ describe("PlaylistPage header", () => {
     useLocale.setState({ locale: "de" });
     renderPage();
     await screen.findByRole("button", { name: "Bearbeiten" });
-    expect(screen.getByRole("button", { name: "Löschen" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Folgen" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Bearbeiten" }));
+    expect(screen.getByRole("button", { name: "Löschen" })).toBeTruthy();
     expect(screen.getByText("Nur du")).toBeTruthy();
     expect(screen.getByText("Andere können zusätzlich Titel hinzufügen")).toBeTruthy();
   });
@@ -459,14 +468,14 @@ describe("import target playlist", () => {
         return job(1);
       },
     });
-    renderWithProviders(<ImportPage />, { route: "/import" });
+    renderWithProviders(<ImportPage />, { route: "/import?add=1" });
     fireEvent.change(screen.getByLabelText("Links"), { target: { value: "https://youtu.be/a" } });
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     const select = (await screen.findByLabelText("Add to playlist")) as HTMLSelectElement;
     const options = Array.from(select.options).map((option) => option.textContent);
     expect(options).toEqual(["None", "Road trip"]);
     fireEvent.change(select, { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
     await waitFor(() => expect(importBodies).toHaveLength(1));
     expect(importBodies[0]).toEqual({ url: "https://youtu.be/a", mode: "video", playlist_id: 1 });
   });

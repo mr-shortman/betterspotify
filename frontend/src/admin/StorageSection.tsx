@@ -52,8 +52,8 @@ export function StorageSection({ storage, tracks }: StorageSectionProps) {
 
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold">{t("heading")}</h2>
-      <dl className="grid grid-cols-2 gap-2 rounded-lg border border-surface-hover bg-surface-raised p-4 text-sm">
+      <h2>{t("heading")}</h2>
+      <dl className="card grid gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
         {rows.map(([label, value]) => (
           <div key={label} className="flex justify-between gap-2">
             <dt className="text-text-muted">{label}</dt>
@@ -63,7 +63,7 @@ export function StorageSection({ storage, tracks }: StorageSectionProps) {
       </dl>
       <div>
         <div
-          className="h-2 w-full overflow-hidden rounded bg-surface-hover"
+          className="h-2 w-full overflow-hidden rounded-full bg-surface-hover"
           role="progressbar"
           aria-valuenow={Math.round(usedPercent)}
           aria-valuemin={0}

@@ -44,6 +44,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     error_code: null,
     error: null,
     has_cover: false,
+    cover_color: null,
     gain_db: null,
     added_by: null,
     added_at: "2026-01-01T00:00:00Z",
@@ -77,6 +78,7 @@ function me(overrides: Partial<Me> = {}): Me {
     created_at: "2026-01-01T00:00:00Z",
     locale: null,
     theme: "dark",
+    color: "cover",
     normalize_volume: true,
     ...overrides,
   };
@@ -133,11 +135,11 @@ describe("LibraryPage", () => {
     expect(screen.queryByRole("link", { name: /Chill/ })).toBeNull();
   });
 
-  it("switches the tab when a tab link is clicked", async () => {
+  it("opens the liked songs from their card in the grid", async () => {
     stubPlaylists([playlist(1, { name: "Chill" })], [], [track(1, { title: "Favorited" })]);
     renderLibrary("/library");
     await screen.findByRole("link", { name: /Chill/ });
-    fireEvent.click(screen.getByRole("link", { name: "Liked songs" }));
+    fireEvent.click(screen.getByRole("link", { name: /Liked songs/ }));
     await screen.findByText("Favorited");
     expect(screen.queryByRole("link", { name: /Chill/ })).toBeNull();
   });
@@ -184,9 +186,11 @@ describe("LibraryPage", () => {
     useLocale.setState({ locale: "de" });
     renderLibrary("/library");
     await screen.findByRole("link", { name: /Chill/ });
-    expect(screen.getByRole("link", { name: "Favoriten" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Alle Titel" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Neue Playlist" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Lieblingssongs/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Titel" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Neu" }));
+    fireEvent.click(screen.getByRole("button", { name: /Neue Playlist/ }));
+    expect(screen.getByRole("dialog", { name: "Neue Playlist" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Von anderen geteilt" })).toBeTruthy();
   });
 });
@@ -208,7 +212,7 @@ describe("ArtistsTab", () => {
   });
 });
 
-describe("LikedTab", () => {
+describe("LikedPage", () => {
   it("filters liked songs by title, artist and album", async () => {
     mockFetch({
       "GET /api/likes": () => [
@@ -227,14 +231,14 @@ describe("LikedTab", () => {
 describe("PlaylistCover", () => {
   it("renders a 2x2 collage of four images", () => {
     renderWithProviders(
-      <PlaylistCover playlist={playlist(1, { cover_youtube_ids: ["a", "b", "c", "d"] })} size={160} />,
+      <PlaylistCover playlist={playlist(1, { cover_youtube_ids: ["a", "b", "c", "d"] })} size={600} className="size-40" />,
     );
     expect(document.querySelectorAll("img")).toHaveLength(4);
     expect(document.querySelector("img")?.getAttribute("src")).toBe("/api/covers/a?size=120");
   });
 
   it("renders the first cover full size when there are fewer than four ids", () => {
-    renderWithProviders(<PlaylistCover playlist={playlist(1, { cover_youtube_ids: ["a"] })} size={160} />);
+    renderWithProviders(<PlaylistCover playlist={playlist(1, { cover_youtube_ids: ["a"] })} size={600} className="size-40" />);
     const images = document.querySelectorAll("img");
     expect(images).toHaveLength(1);
     expect(images[0]?.getAttribute("src")).toBe("/api/covers/a?size=600");
@@ -242,7 +246,7 @@ describe("PlaylistCover", () => {
 
   it("renders one image with the cover URL when there is a custom cover", () => {
     renderWithProviders(
-      <PlaylistCover playlist={playlist(1, { has_custom_cover: true, updated_at: "2026-03-04T05:06:07Z" })} size={160} />,
+      <PlaylistCover playlist={playlist(1, { has_custom_cover: true, updated_at: "2026-03-04T05:06:07Z" })} size={600} className="size-40" />,
     );
     const images = document.querySelectorAll("img");
     expect(images).toHaveLength(1);
@@ -250,7 +254,7 @@ describe("PlaylistCover", () => {
   });
 
   it("renders a placeholder without covers", () => {
-    renderWithProviders(<PlaylistCover playlist={playlist(1)} size={160} />);
+    renderWithProviders(<PlaylistCover playlist={playlist(1)} size={600} className="size-40" />);
     expect(document.querySelectorAll("img")).toHaveLength(0);
   });
 });

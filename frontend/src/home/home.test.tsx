@@ -22,6 +22,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     error_code: null,
     error: null,
     has_cover: false,
+    cover_color: null,
     gain_db: null,
     added_by: null,
     added_at: "2026-01-01T00:00:00Z",
@@ -60,6 +61,7 @@ function me(overrides: Partial<Me> = {}): Me {
     created_at: "2026-01-01T00:00:00Z",
     locale: null,
     theme: "dark",
+    color: "cover",
     normalize_volume: true,
     ...overrides,
   };
@@ -116,10 +118,10 @@ describe("HomePage", () => {
     vi.setSystemTime(new Date("2026-01-01T08:00:00"));
     mockHome(homeData());
     renderWithProviders(<HomePage />);
-    expect(await screen.findByText("Good morning, ada")).toBeTruthy();
+    expect(await screen.findByText("Good morning")).toBeTruthy();
   });
 
-  it("renders the four rows with their tracks and playlists", async () => {
+  it("renders the shortcuts and the three rows", async () => {
     mockHome(
       homeData({
         recently_played: [track(1)],
@@ -136,13 +138,13 @@ describe("HomePage", () => {
     expect(screen.getByText("Playlist 7")).toBeTruthy();
     expect(screen.getByText("Recently played")).toBeTruthy();
     expect(screen.getByText("Recently added")).toBeTruthy();
-    expect(screen.getByText("Your playlists")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Playlist 7" }).getAttribute("href")).toBe("/playlists/7");
+    expect(screen.getByRole("link", { name: "Liked songs" }).getAttribute("href")).toBe("/library/liked");
     expect(screen.getByText("Haven't heard in a while")).toBeTruthy();
     expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
-      "Recently played",
-      "Recently added",
-      "Your playlists",
       "Haven't heard in a while",
+      "Recently added",
+      "Recently played",
     ]);
   });
 
@@ -154,29 +156,29 @@ describe("HomePage", () => {
     expect(screen.queryByText("Recently played")).toBeNull();
     expect(screen.queryByText("Your playlists")).toBeNull();
     expect(screen.queryByText("Haven't heard in a while")).toBeNull();
-    expect(screen.queryByText("Welcome to BetterSpotify")).toBeNull();
+    expect(screen.queryByText("Nothing here yet")).toBeNull();
   });
 
   it("hides rows without items and shows a welcome card when everything is empty", async () => {
     mockHome(homeData());
     renderWithProviders(<HomePage />);
-    expect(await screen.findByText("Welcome to BetterSpotify")).toBeTruthy();
+    expect(await screen.findByText("Nothing here yet")).toBeTruthy();
     expect(screen.queryByText("Recently played")).toBeNull();
     expect(screen.queryByText("Recently added")).toBeNull();
     expect(screen.queryByText("Your playlists")).toBeNull();
     expect(screen.queryByText("Haven't heard in a while")).toBeNull();
   });
 
-  it("navigates to /import from the welcome card", async () => {
+  it("navigates to the search from the welcome card", async () => {
     mockHome(homeData());
     renderWithProviders(
       <Routes>
         <Route path="/" element={<HomePage />} />
-        <Route path="/import" element={<div>Import marker</div>} />
+        <Route path="/search" element={<div>Search marker</div>} />
       </Routes>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Import music" }));
-    expect(await screen.findByText("Import marker")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Find music" }));
+    expect(await screen.findByText("Search marker")).toBeTruthy();
   });
 
   it("plays the clicked row from the clicked card", async () => {
@@ -194,6 +196,19 @@ describe("HomePage", () => {
     expect(state.isPlaying).toBe(true);
   });
 
+  it("offers to go on with the loaded track and names where it comes from", async () => {
+    mockFetch({
+      "GET /api/home": () => homeData({ recently_added: [track(2)] }),
+      "GET /api/playlists": () => [playlist(7, { name: "Road trip" })],
+    });
+    usePlayer.setState({ queue: [track(9)], index: 0, context: { type: "playlist", id: 7 } });
+    renderWithProviders(<HomePage />);
+    expect(await screen.findByText("Continue in Road trip")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(usePlayer.getState().isPlaying).toBe(true);
+    expect(screen.getByText("Playing from Road trip")).toBeTruthy();
+  });
+
   it("uses German texts", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-01-01T08:00:00"));
@@ -205,8 +220,8 @@ describe("HomePage", () => {
       }),
     );
     renderWithProviders(<HomePage />);
-    expect(await screen.findByText("Guten Morgen, ada")).toBeTruthy();
-    expect(screen.getByText("Zuletzt gehört")).toBeTruthy();
-    expect(screen.getByText("Deine Playlists")).toBeTruthy();
+    expect(await screen.findByText("Guten Morgen")).toBeTruthy();
+    expect(await screen.findByText("Zuletzt gehört")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Lieblingssongs" })).toBeTruthy();
   });
 });

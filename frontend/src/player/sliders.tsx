@@ -1,8 +1,13 @@
 /** Seek and volume sliders of all players; they act on the active device (SPEC §5.2). */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { supportsVolume } from "../lib/device";
 import { playerSync } from "./session";
 import { usePlayer } from "./store";
+
+/** Colors the played part of the track, see `.slider` in index.css. */
+function fill(share: number): CSSProperties {
+  return { "--fill": `${Math.min(1, Math.max(0, share)) * 100}%` } as CSSProperties;
+}
 
 interface SeekSliderProps {
   label: string;
@@ -51,7 +56,8 @@ export function SeekSlider({ label, disabled = false, onPreview }: SeekSliderPro
       }}
       onChange={() => {}}
       disabled={disabled}
-      className="w-full accent-[var(--color-accent)]"
+      style={fill(Math.min(dragged ?? positionMs, maxMs) / maxMs)}
+      className="slider w-full"
     />
   );
 }
@@ -82,7 +88,8 @@ export function VolumeSlider({ label, disabled = false, className = "" }: Volume
       value={volume ?? 1}
       onChange={(event) => playerSync.setVolume(Number(event.target.value))}
       disabled={disabled || volume === null}
-      className={`accent-[var(--color-accent)] ${className}`}
+      style={fill(volume ?? 1)}
+      className={`slider ${className}`}
     />
   );
 }

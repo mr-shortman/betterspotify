@@ -19,8 +19,8 @@ const messages = defineMessages({
 
 const levelClasses = {
   good: "text-accent",
-  check: "text-amber-400",
-  poor: "text-red-400",
+  check: "text-warning",
+  poor: "text-danger",
 } as const;
 
 interface ScoreBadgeProps {
@@ -34,7 +34,7 @@ export function ScoreBadge({ score, source }: ScoreBadgeProps) {
   const label = source === "known" ? t("known") : t(level);
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded bg-surface-hover px-2 py-0.5 text-xs font-medium ${levelClasses[level]}`}
+      className={`inline-flex items-center gap-1 rounded-full bg-surface-hover px-2.5 py-0.5 text-xs font-medium ${levelClasses[level]}`}
     >
       <span>{score}</span>
       <span>{label}</span>

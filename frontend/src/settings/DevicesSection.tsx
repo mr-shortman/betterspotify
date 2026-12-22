@@ -1,14 +1,13 @@
 /** Settings → Devices (SPEC §6.2): name of this device, speakers of all bridges and the own bridges. */
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
-import { useLocation } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import { MAX_DEVICE_NAME, useDeviceName } from "../lib/device";
+import { deviceId, MAX_DEVICE_NAME, useDeviceName } from "../lib/device";
 import { formatRelative } from "../lib/format";
-import type { Bridge, BridgeCreated, Output, OutputKind } from "../lib/types";
+import type { Bridge, BridgeCreated, Device, Output, OutputKind } from "../lib/types";
 import { Button, IconButton } from "../ui/Button";
 import { ConfirmDialog, Dialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
@@ -19,6 +18,11 @@ const messages = defineMessages({
     deviceName: "Name of this device",
     save: "Save",
     saved: "Saved.",
+    known: "My devices",
+    knownIntro: "Browsers and apps with your account. One that was not used for 30 days disappears by itself.",
+    thisDevice: "This device",
+    lastOnline: "Last online {when}",
+    removeDevice: "Remove {name}",
     speakers: "Speakers",
     speakersIntro: "Added speakers appear in the device menu of the player.",
     noSpeakers: "No speakers found. A bridge in your home network finds them.",
@@ -66,6 +70,12 @@ const messages = defineMessages({
     deviceName: "Name dieses Geräts",
     save: "Speichern",
     saved: "Gespeichert.",
+    known: "Meine Geräte",
+    knownIntro:
+      "Browser und Apps mit deinem Konto. Was 30 Tage nicht benutzt wurde, verschwindet von selbst.",
+    thisDevice: "Dieses Gerät",
+    lastOnline: "Zuletzt online {when}",
+    removeDevice: "{name} entfernen",
     speakers: "Lautsprecher",
     speakersIntro: "Hinzugefügte Lautsprecher erscheinen im Gerätemenü des Players.",
     noSpeakers: "Keine Lautsprecher gefunden. Eine Bridge in deinem Heimnetz findet sie.",
@@ -121,7 +131,7 @@ const KIND_KEYS = {
   snapcast: "kind_snapcast",
 } as const satisfies Record<OutputKind, string>;
 
-const inputClass = "mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2";
+const inputClass = "field mt-1.5";
 
 export function composeFile(serverUrl: string, token: string): string {
   return `services:
@@ -147,17 +157,10 @@ export function composeFile(serverUrl: string, token: string): string {
 
 export function DevicesSection() {
   const t = useT(messages);
-  const { hash } = useLocation();
-  const section = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    if (hash === "#devices") section.current?.scrollIntoView?.();
-  }, [hash]);
-
   return (
-    <section id="devices" ref={section} className="space-y-6">
-      <h2 className="text-lg font-semibold">{t("heading")}</h2>
+    <section className="space-y-9" aria-label={t("heading")}>
       <DeviceNameForm />
+      <KnownDevices />
       <Speakers />
       <Bridges />
     </section>
@@ -198,11 +201,69 @@ function DeviceNameForm() {
         {t("save")}
       </Button>
       {saved && (
-        <p className="w-full text-sm text-green-400" role="status">
+        <p className="w-full text-sm text-accent" role="status">
           {t("saved")}
         </p>
       )}
     </form>
+  );
+}
+
+function KnownDevices() {
+  const t = useT(messages);
+  const locale = useLocale((state) => state.locale);
+  const queryClient = useQueryClient();
+  const devices = useQuery({
+    queryKey: ["devices"],
+    queryFn: () => api.get<Device[]>("/api/devices"),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api.delete<void>(`/api/devices/${encodeURIComponent(id)}`),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["devices"] }),
+  });
+  const clients = (devices.data ?? []).filter((device) => device.kind === "client");
+  if (clients.length === 0) return null;
+
+  return (
+    <div className="space-y-3">
+      <h2>{t("known")}</h2>
+      <p className="text-sm text-text-muted">{t("knownIntro")}</p>
+      {remove.isError && (
+        <p className="text-sm text-danger" role="alert">
+          {errorMessage(remove.error, locale)}
+        </p>
+      )}
+      <ul className="space-y-2">
+        {clients.map((device) => (
+          <li
+            key={device.id}
+            className="flex items-center justify-between gap-3 rounded-2xl bg-surface-raised px-4 py-3"
+          >
+            <div className={`min-w-0 ${device.online ? "" : "opacity-50"}`}>
+              <div className="truncate text-sm font-medium">{device.name}</div>
+              <div className="truncate text-xs text-text-muted">
+                {device.device_id === deviceId
+                  ? t("thisDevice")
+                  : device.last_seen_at === null
+                    ? t("online")
+                    : t("lastOnline", { when: formatRelative(device.last_seen_at, locale) })}
+              </div>
+            </div>
+            {!device.online && device.device_id !== deviceId && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={remove.isPending}
+                aria-label={t("removeDevice", { name: device.name })}
+                onClick={() => remove.mutate(device.id)}
+              >
+                {t("remove")}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -232,24 +293,24 @@ function Speakers() {
 
   return (
     <div className="space-y-3">
-      <h3 className="font-medium">{t("speakers")}</h3>
+      <h2>{t("speakers")}</h2>
       <p className="text-sm text-text-muted">{t("speakersIntro")}</p>
       {outputs.isPending && <Spinner />}
-      {outputs.isError && <p className="text-sm text-red-400">{errorMessage(outputs.error, locale)}</p>}
+      {outputs.isError && <p className="text-sm text-danger">{errorMessage(outputs.error, locale)}</p>}
       {setAdded.isError && (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {errorMessage(setAdded.error, locale)}
         </p>
       )}
       {outputs.data?.length === 0 && <p className="text-sm text-text-muted">{t("noSpeakers")}</p>}
       {[...byBridge].map(([id, group]) => (
         <div key={id}>
-          <h4 className="mb-1 text-xs uppercase tracking-wide text-text-muted">{group.name}</h4>
+          <h3 className="mb-2 text-sm text-text-muted">{group.name}</h3>
           <ul className="space-y-2">
             {group.outputs.map((output) => (
               <li
                 key={output.id}
-                className="flex items-center justify-between gap-3 rounded-lg bg-surface-raised px-4 py-3"
+                className="flex items-center justify-between gap-3 rounded-2xl bg-surface-raised px-4 py-3"
               >
                 <div className={`min-w-0 ${output.online ? "" : "opacity-50"}`}>
                   <div className="truncate text-sm font-medium">{output.name}</div>
@@ -324,17 +385,17 @@ function Bridges() {
 
   return (
     <div className="space-y-3">
-      <h3 className="font-medium">{t("bridges")}</h3>
+      <h2>{t("bridges")}</h2>
       <p className="text-sm text-text-muted">{t("bridgesIntro")}</p>
       {failed && (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {errorMessage(failed.error, locale)}
         </p>
       )}
-      {bridges.isError && <p className="text-sm text-red-400">{errorMessage(bridges.error, locale)}</p>}
+      {bridges.isError && <p className="text-sm text-danger">{errorMessage(bridges.error, locale)}</p>}
       <ul className="space-y-2">
         {(bridges.data ?? []).map((bridge) => (
-          <li key={bridge.id} className="rounded-lg bg-surface-raised px-4 py-3">
+          <li key={bridge.id} className="rounded-2xl bg-surface-raised px-4 py-3">
             <div className="flex items-center gap-2">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{bridge.name}</div>
@@ -361,9 +422,10 @@ function Bridges() {
                 <Trash2 size={16} aria-hidden="true" />
               </IconButton>
             </div>
-            <label className="mt-2 flex items-center gap-2 text-sm">
+            <label className="mt-3 flex flex-row-reverse items-center justify-between gap-4 text-sm">
               <input
                 type="checkbox"
+                className="switch"
                 checked={bridge.shared}
                 disabled={patchBridge.isPending}
                 onChange={(event) => patchBridge.mutate({ id: bridge.id, shared: event.target.checked })}
@@ -497,7 +559,7 @@ function BridgeSetup({ bridge }: { bridge: BridgeCreated }) {
   }
 
   return (
-    <div className="space-y-3 rounded-lg border border-surface-hover bg-surface-raised p-4">
+    <div className="space-y-3 card">
       <div>
         <label htmlFor="settings-bridge-token" className="block text-sm font-medium">
           {t("token")}
@@ -507,7 +569,7 @@ function BridgeSetup({ bridge }: { bridge: BridgeCreated }) {
             id="settings-bridge-token"
             ref={tokenInput}
             readOnly
-            className="min-w-0 flex-1 rounded border border-surface-hover bg-surface px-3 py-2 font-mono text-sm"
+            className="field min-w-0 flex-1 font-mono"
             value={bridge.token}
             onFocus={(event) => event.target.select()}
           />
@@ -538,12 +600,12 @@ function BridgeSetup({ bridge }: { bridge: BridgeCreated }) {
           ref={composeInput}
           readOnly
           rows={compose.split("\n").length}
-          className="mt-1 w-full resize-none overflow-x-auto whitespace-pre rounded border border-surface-hover bg-surface px-3 py-2 font-mono text-xs"
+          className="field mt-1.5 resize-none overflow-x-auto whitespace-pre font-mono text-xs"
           value={compose}
         />
       </div>
       {copied !== null && (
-        <p className="text-sm text-green-400" role="status">
+        <p className="text-sm text-accent" role="status">
           {t("copied")}
         </p>
       )}

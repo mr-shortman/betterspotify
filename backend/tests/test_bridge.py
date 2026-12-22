@@ -181,6 +181,7 @@ def test_speakers_are_only_devices_after_adding_them(
         "online": True,
         "active": False,
         "is_group": False,
+        "last_seen_at": None,
     }
     assert alice.get("/api/devices").json() == []
     assert bob.delete(f"/api/outputs/{kitchen['id']}/added").status_code == 204
@@ -552,6 +553,7 @@ def test_a_play_counts_once(client: TestClient, player: Player, bridge: FakeBrid
         player.clock.now += 5
         bridge.report(play_id, "playing", step * 5000)
     assert plays(client) == [(tracks[0], 30000)]
+    assert [e.data["topic"] for e in drain(a.events) if e.type == "changed"].count("history") == 1
     bridge.report(play_id, "ended")
     play_id = bridge.commands()[-1]["play_id"]
     bridge.report(play_id, "playing", 0)

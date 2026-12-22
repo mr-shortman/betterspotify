@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { useRoutes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +19,7 @@ function me(overrides: Partial<Me> = {}): Me {
     created_at: "2026-01-01T00:00:00Z",
     locale: null,
     theme: "dark",
+    color: "cover",
     normalize_volume: true,
     ...overrides,
   };
@@ -101,6 +102,21 @@ describe("pwaCaching", () => {
       const response = new Response(null, { status });
       await expect(fetchDidSucceed?.({ request, response })).resolves.toBe(response);
     }
+  });
+});
+
+describe("answers from the cache of the service worker", () => {
+  it("are marked, so that the app fetches them again", async () => {
+    type Plugin = {
+      cachedResponseWillBeUsed?: (options: { cachedResponse?: Response }) => Promise<Response | undefined>;
+    };
+    const plugin = (pwaCaching[2]?.options as { plugins?: Plugin[] }).plugins?.[0];
+    const stored = new Response("[1]", { headers: { "Content-Type": "application/json" } });
+    const used = await plugin?.cachedResponseWillBeUsed?.({ cachedResponse: stored });
+    expect(used?.headers.get("X-BS-Cached")).toBe("1");
+    expect(used?.headers.get("Content-Type")).toBe("application/json");
+    expect(await used?.json()).toEqual([1]);
+    expect(await plugin?.cachedResponseWillBeUsed?.({})).toBeUndefined();
   });
 });
 
@@ -193,9 +209,8 @@ describe("clearApiCache on logout and login", () => {
         return new Response(null, { status: 204 });
       },
     });
-    renderWithProviders(<AppWithProbe />, { route: "/" });
-    const sidebar = await screen.findByRole("complementary");
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Log out" }));
+    renderWithProviders(<AppWithProbe />, { route: "/settings/account" });
+    fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
 
     await waitFor(() => expect(deleteMock).toHaveBeenCalledWith("bs-api"));
     await screen.findByRole("heading", { name: "Log in" });
@@ -235,9 +250,8 @@ describe("clearApiCache on logout and login", () => {
         return me();
       },
     });
-    renderWithProviders(<AppWithProbe />, { route: "/" });
-    const sidebar = await screen.findByRole("complementary");
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Log out" }));
+    renderWithProviders(<AppWithProbe />, { route: "/settings/account" });
+    fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
     await screen.findByRole("heading", { name: "Log in" });
 
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "ada" } });

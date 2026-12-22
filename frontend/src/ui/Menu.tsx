@@ -1,5 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { Button, type ButtonVariant } from "./Button";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 
 export type MenuItem =
   | {
@@ -20,16 +26,39 @@ export interface MenuTriggerProps {
 export interface MenuProps {
   trigger: (props: MenuTriggerProps) => ReactNode;
   items: MenuItem[];
+  /** What the menu is about; shown on phones, where the sheet covers the trigger. */
+  header?: ReactNode;
 }
 
-export function Menu({ trigger, items }: MenuProps) {
+const EDGE = 8;
+
+/** Popover next to its trigger, on phones a sheet at the bottom edge (SPEC §6.1). */
+export function Menu({ trigger, items, header }: MenuProps) {
   const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({ left: EDGE, top: EDGE });
   const containerRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const triggerFocusRef = useRef<HTMLElement | null>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+
+  // Fixed to the window, so that no scrolling list cuts the menu off.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const container = containerRef.current;
+    if (!open || !menu || !container) return;
+    const anchor = container.getBoundingClientRect();
+    const { width, height } = menu.getBoundingClientRect();
+    const left = Math.max(EDGE, Math.min(anchor.right - width, window.innerWidth - width - EDGE));
+    const top = Math.max(EDGE, Math.min(anchor.bottom + 4, window.innerHeight - height - EDGE));
+    setPosition({ left, top });
+    function handleScroll(event: Event) {
+      if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    window.addEventListener("scroll", handleScroll, true);
+    return () => window.removeEventListener("scroll", handleScroll, true);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -108,30 +137,34 @@ export function Menu({ trigger, items }: MenuProps) {
     <div ref={containerRef} className="relative inline-block">
       {trigger({ onClick: openMenu, "aria-haspopup": "menu", "aria-expanded": open })}
       {open && (
-        <div
-          ref={menuRef}
-          role="menu"
-          onKeyDown={handleMenuKeyDown}
-          className="absolute right-0 z-50 mt-1 min-w-44 rounded-md border border-surface-hover bg-surface-raised py-1 shadow-lg"
-        >
+        <>
+          <div className="fixed inset-0 z-50 bg-black/55 md:hidden" aria-hidden="true" onClick={close} />
+          <div
+            ref={menuRef}
+            role="menu"
+            onKeyDown={handleMenuKeyDown}
+            style={position}
+            className="sheet-in fixed z-50 max-h-[85dvh] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-3xl bg-surface-raised p-2 text-left shadow-float max-md:inset-x-0! max-md:top-auto! max-md:bottom-0 max-md:w-full max-md:max-w-none! max-md:rounded-b-none max-md:bg-surface max-md:px-3 max-md:pt-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))]"
+          >
+          {header !== undefined && <div className="px-3 pb-3 md:hidden">{header}</div>}
           {items.map((item, index) => {
             if ("separator" in item) {
-              return <div key={`separator-${index}`} role="separator" className="my-1 h-px bg-surface-hover" />;
+              return <div key={`separator-${index}`} role="separator" className="mx-3 my-1.5 h-px bg-surface-hover" />;
             }
             itemIndex += 1;
             const position = itemIndex;
-            const variant: ButtonVariant = item.danger ? "danger" : "ghost";
             return (
-              <Button
+              <button
                 key={`item-${index}`}
                 ref={(node) => {
                   itemRefs.current[position] = node;
                 }}
                 role="menuitem"
-                variant={variant}
-                size="sm"
+                type="button"
                 disabled={item.disabled}
-                className="w-full justify-start rounded-none"
+                className={`flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-sm font-medium hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 max-md:min-h-12 max-md:text-base ${
+                  item.danger ? "text-danger" : ""
+                }`}
                 onClick={() => {
                   close();
                   item.onSelect();
@@ -139,10 +172,11 @@ export function Menu({ trigger, items }: MenuProps) {
               >
                 {item.icon}
                 <span>{item.label}</span>
-              </Button>
+              </button>
             );
           })}
-        </div>
+          </div>
+        </>
       )}
     </div>
   );

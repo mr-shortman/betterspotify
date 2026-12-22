@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Link } from "react-router";
 import { defineMessages, useT } from "../i18n";
 import { IconButton } from "../ui/Button";
 
@@ -17,10 +18,12 @@ const messages = defineMessages({
 interface RowProps {
   title: string;
   children: ReactNode;
+  /** Where all entries of this row are. */
+  all?: { to: string; label: string };
 }
 
 /** Home row: heading plus a horizontally scrolling, snapping card strip; scroll buttons on desktop only. */
-export function Row({ title, children }: RowProps) {
+export function Row({ title, children, all }: RowProps) {
   const t = useT(messages);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -31,9 +34,14 @@ export function Row({ title, children }: RowProps) {
   }
 
   return (
-    <section className="space-y-2">
+    <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xl font-bold">{title}</h2>
+        <h2 className="min-w-0 flex-1 truncate">{title}</h2>
+        {all && (
+          <Link to={all.to} className="rounded-full px-2 py-2 text-sm text-text-muted hover:text-text">
+            {all.label}
+          </Link>
+        )}
         <div className="hidden gap-1 md:flex">
           <IconButton label={t("scrollBack")} size="sm" onClick={() => scroll(-1)}>
             <ChevronLeft size={16} aria-hidden="true" />
@@ -43,7 +51,7 @@ export function Row({ title, children }: RowProps) {
           </IconButton>
         </div>
       </div>
-      <div ref={scrollRef} className="flex snap-x gap-3 overflow-x-auto pb-1">
+      <div ref={scrollRef} className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 md:-mx-6 md:scroll-px-6 md:gap-4 md:px-6">
         {children}
       </div>
     </section>

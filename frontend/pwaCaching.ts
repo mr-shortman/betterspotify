@@ -23,9 +23,22 @@ export const pwaCaching: RuntimeCaching = [
       expiration: { maxEntries: 200 },
       plugins: [
         {
+          // A request on a dead connection would occupy it for minutes, long after the cache has answered.
+          requestWillFetch: async ({ request }) => new Request(request, { signal: AbortSignal.timeout(20_000) }),
           fetchDidSucceed: async ({ response }) => {
             if ([502, 503, 504].includes(response.status)) throw new Error("server unavailable");
             return response;
+          },
+          // The network was too slow: the app fetches the data again later (lib/cachedAnswers.ts).
+          cachedResponseWillBeUsed: async ({ cachedResponse }) => {
+            if (!cachedResponse) return cachedResponse;
+            const headers = new Headers(cachedResponse.headers);
+            headers.set("X-BS-Cached", "1");
+            return new Response(cachedResponse.body, {
+              status: cachedResponse.status,
+              statusText: cachedResponse.statusText,
+              headers,
+            });
           },
         },
       ],

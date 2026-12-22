@@ -1,144 +1,104 @@
+/** Sidebar of wide windows (SPEC §6.1): Home, Library and the user's playlists; only icons and covers below 1024 px. */
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Download,
-  Home,
-  Library,
-  LogOut,
-  Search,
-  Settings as SettingsIcon,
-  Shield,
-  type LucideIcon,
-} from "lucide-react";
-import { NavLink, useNavigate } from "react-router";
-import { useMe } from "../auth/useMe";
+import { useQuery } from "@tanstack/react-query";
+import { Heart, Home, Library, Plus, type LucideIcon } from "lucide-react";
+import { NavLink } from "react-router";
 import { defineMessages, useT } from "../i18n";
 import { api } from "../lib/api";
-import { clearApiCache } from "../lib/apiCache";
-import { playerSync } from "../player/session";
 import type { Playlist } from "../lib/types";
+import { NewPlaylistDialog } from "../playlists/NewPlaylistDialog";
 import { PlaylistCover } from "../playlists/PlaylistCover";
+import { IconButton } from "../ui/Button";
+import { Logo } from "../ui/Logo";
 
 const messages = defineMessages({
   en: {
     appName: "betterspotify",
     home: "Home",
-    search: "Search",
     library: "Library",
-    import: "Import",
-    settings: "Settings",
-    admin: "Admin",
-    logout: "Log out",
     playlists: "Playlists",
+    newPlaylist: "New playlist",
+    liked: "Liked songs",
   },
   de: {
     appName: "betterspotify",
-    home: "Startseite",
-    search: "Suche",
+    home: "Start",
     library: "Bibliothek",
-    import: "Importieren",
-    settings: "Einstellungen",
-    admin: "Admin",
-    logout: "Abmelden",
     playlists: "Playlists",
+    newPlaylist: "Neue Playlist",
+    liked: "Lieblingssongs",
   },
 });
 
 interface NavItem {
   to: string;
-  label: "home" | "search" | "library" | "import";
+  label: "home" | "library";
   icon: LucideIcon;
   end?: boolean;
 }
 
 const mainNav: NavItem[] = [
   { to: "/", label: "home", icon: Home, end: true },
-  { to: "/search", label: "search", icon: Search },
   { to: "/library", label: "library", icon: Library },
-  { to: "/import", label: "import", icon: Download },
 ];
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
-  `flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
-    isActive ? "bg-surface-hover text-text" : "text-text-muted hover:bg-surface-hover hover:text-text"
+  `flex min-h-11.5 shrink-0 items-center gap-3 rounded-2xl px-3 font-medium transition-colors max-lg:justify-center max-lg:px-0 ${
+    isActive ? "bg-surface-raised text-text" : "text-text-muted hover:text-text"
+  }`;
+
+const playlistClass = ({ isActive }: { isActive: boolean }) =>
+  `flex min-h-12.5 items-center gap-3 rounded-2xl px-2.5 transition-colors hover:bg-surface-raised max-lg:justify-center max-lg:px-0 ${
+    isActive ? "bg-surface-raised" : ""
   }`;
 
 export function Sidebar() {
   const t = useT(messages);
-  const me = useMe();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [loggingOut, setLoggingOut] = useState(false);
-  const isAdmin = me.data?.role === "admin";
+  const [dialogOpen, setDialogOpen] = useState(false);
   const playlists = useQuery({
     queryKey: ["playlists", "library"],
     queryFn: () => api.get<Playlist[]>("/api/playlists?scope=library"),
   });
 
-  async function handleLogout() {
-    if (loggingOut) return;
-    setLoggingOut(true);
-    try {
-      playerSync.leave();
-      await api.post("/api/auth/logout");
-      await clearApiCache();
-      queryClient.clear();
-      navigate("/login", { replace: true });
-    } finally {
-      setLoggingOut(false);
-    }
-  }
-
   return (
-    <aside className="hidden w-60 shrink-0 flex-col border-r border-surface-hover bg-surface-raised p-4 md:flex">
-      <div className="mb-6 flex items-center gap-2 px-2">
-        <img src="/icon.svg" alt="" className="h-8 w-8" />
-        <span className="text-lg font-bold">{t("appName")}</span>
+    <aside className="hidden w-19 shrink-0 flex-col overflow-hidden px-3 pt-2 md:flex lg:w-58">
+      <div className="mb-4 flex items-center gap-2 px-2 max-lg:justify-center max-lg:px-0">
+        <Logo className="h-7 w-7 shrink-0 text-accent" />
+        <span className="truncate text-lg font-semibold tracking-tight max-lg:hidden">{t("appName")}</span>
       </div>
       <nav className="flex flex-col gap-1" aria-label={t("appName")}>
         {mainNav.map(({ to, label, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end} className={linkClass}>
-            <Icon size={18} aria-hidden="true" />
-            <span>{t(label)}</span>
+          <NavLink key={to} to={to} end={end} className={linkClass} title={t(label)}>
+            <Icon size={20} aria-hidden="true" className="shrink-0" />
+            <span className="max-lg:sr-only">{t(label)}</span>
           </NavLink>
         ))}
       </nav>
-      {playlists.data && playlists.data.length > 0 && (
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
-          <h2 className="px-3 pb-1 text-xs font-semibold uppercase text-text-muted">{t("playlists")}</h2>
-          <ul className="space-y-1">
-            {playlists.data.map((playlist) => (
-              <li key={playlist.id}>
-                <NavLink to={`/playlists/${playlist.id}`} className={linkClass}>
-                  <PlaylistCover playlist={playlist} size={24} />
-                  <span className="min-w-0 flex-1 truncate">{playlist.name}</span>
-                </NavLink>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <div className="mt-auto flex flex-col gap-1 border-t border-surface-hover pt-3">
-        <NavLink to="/settings" className={linkClass}>
-          <SettingsIcon size={18} aria-hidden="true" />
-          <span>{t("settings")}</span>
-        </NavLink>
-        {isAdmin && (
-          <NavLink to="/admin" className={linkClass}>
-            <Shield size={18} aria-hidden="true" />
-            <span>{t("admin")}</span>
-          </NavLink>
-        )}
-        <button
-          type="button"
-          className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-text-muted transition-colors hover:bg-surface-hover hover:text-text disabled:opacity-50"
-          onClick={handleLogout}
-          disabled={loggingOut}
-        >
-          <LogOut size={18} aria-hidden="true" />
-          <span>{t("logout")}</span>
-        </button>
+      <div className="mt-4 flex min-h-11 items-center justify-between pl-3 max-lg:justify-center max-lg:pl-0">
+        <h2 className="text-base! font-normal! text-text-muted max-lg:sr-only">{t("playlists")}</h2>
+        <IconButton label={t("newPlaylist")} onClick={() => setDialogOpen(true)}>
+          <Plus size={20} aria-hidden="true" />
+        </IconButton>
       </div>
+      <ul className="no-scrollbar min-h-0 flex-1 overflow-y-auto pb-3">
+        <li>
+          <NavLink to="/library/liked" className={playlistClass} title={t("liked")}>
+            <span className="hero flex size-9 shrink-0 items-center justify-center rounded-lg">
+              <Heart size={16} fill="currentColor" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1 truncate max-lg:sr-only">{t("liked")}</span>
+          </NavLink>
+        </li>
+        {(playlists.data ?? []).map((playlist) => (
+          <li key={playlist.id}>
+            <NavLink to={`/playlists/${playlist.id}`} className={playlistClass} title={playlist.name}>
+              <PlaylistCover playlist={playlist} size={120} className="size-9 shrink-0 rounded-lg" />
+              <span className="min-w-0 flex-1 truncate max-lg:sr-only">{playlist.name}</span>
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+      <NewPlaylistDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />
     </aside>
   );
 }

@@ -2,19 +2,21 @@
 
 One tick: the daily SQLite backup when the last one is missing or older than 24 h, the daily yt-dlp upgrade
 check (failures are logged, never raised, and still set the check time so the tick does not retry every hour;
-a changed version requests the self-restart), and deletion of expired sessions, old invites and unused
-outputs. `run()` ticks at startup and then every hour; exceptions are logged and the loop continues. Started
-in `lifespan` only when `settings.run_background_tasks` is on."""
+a changed version requests the self-restart), and deletion of expired sessions, old invites, devices
+and unused outputs. `run()` ticks at startup and then every hour; exceptions are logged and the loop
+continues. Started in `lifespan` only when `settings.run_background_tasks` is on."""
 
 import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, or_
+from sqlalchemy import delete, or_, select
 from starlette.datastructures import State
 
 from betterspotify.backup import run_backup
+from betterspotify.cover_color import fill_missing_colors
+from betterspotify.events import EventBus, changed
 from betterspotify.models import Invite, UserSession, get_server_state, set_server_state, utcnow
 from betterspotify.player import PlayerHub
 from betterspotify.ytdlp_admin import RestartController, UpgradeResult, upgrade_ytdlp
@@ -27,6 +29,8 @@ TICK_INTERVAL_S = 3600
 DAILY_INTERVAL = timedelta(hours=24)
 # Invites are deleted past this age, whether they expired or were used.
 INVITE_RETENTION = timedelta(days=7)
+# Browsers and apps are forgotten when they did not connect for this long.
+DEVICE_RETENTION = timedelta(days=30)
 # Outputs nobody added are deleted when no bridge has seen them for this long.
 OUTPUT_RETENTION = timedelta(days=30)
 
@@ -39,15 +43,19 @@ class Scheduler:
         self._engine = app_state.engine
         self._sessionmaker = app_state.sessionmaker
         self._player: PlayerHub = app_state.player
+        self._events: EventBus = app_state.events
         self._restart: RestartController = app_state.restart
         self.upgrader: Callable[[], UpgradeResult] = upgrade_ytdlp
         self.now: Callable[[], datetime] = utcnow
 
     async def tick(self, now: datetime) -> None:
-        """One tick: backup and yt-dlp check when due, then outdated rows are deleted."""
+        """One tick: backup and yt-dlp check when due, then outdated rows are deleted and covers without
+        a color are measured."""
         await self._maybe_backup(now)
         await self._maybe_check_ytdlp(now)
         self._cleanup(now)
+        if await asyncio.to_thread(fill_missing_colors, self._sessionmaker, self._settings):
+            self._events.publish(changed("library"))
 
     async def run(self) -> None:
         """Tick at startup, then every hour until cancelled; a failing tick is logged and the loop
@@ -94,14 +102,23 @@ class Scheduler:
     def _cleanup(self, now: datetime) -> None:
         invite_cutoff = now - INVITE_RETENTION
         with self._sessionmaker() as db:
-            sessions = db.execute(delete(UserSession).where(UserSession.expires_at < now)).rowcount
+            expired = set(db.scalars(select(UserSession.id).where(UserSession.expires_at < now)))
+            sessions = db.execute(delete(UserSession).where(UserSession.id.in_(expired))).rowcount
             invites = db.execute(
                 delete(Invite).where(or_(Invite.expires_at < invite_cutoff, Invite.used_at < invite_cutoff))
             ).rowcount
             db.commit()
+            self._events.close_sessions(expired)
+            devices = self._player.delete_old_devices(db, now - DEVICE_RETENTION)
             outputs = self._player.outputs.delete_unused(db, now - OUTPUT_RETENTION)
-        if sessions or invites or outputs:
-            logger.info("Cleanup removed %s sessions, %s invites and %s outputs", sessions, invites, outputs)
+        if sessions or invites or devices or outputs:
+            logger.info(
+                "Cleanup removed %s sessions, %s invites, %s devices and %s outputs",
+                sessions,
+                invites,
+                devices,
+                outputs,
+            )
 
 
 def _is_older(value: str | None, now: datetime, interval: timedelta) -> bool:

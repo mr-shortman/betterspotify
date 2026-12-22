@@ -98,13 +98,13 @@ export function MergeArtistDialog({ open, onClose, artist, onChanged }: MergeArt
           type="search"
           aria-label={t("filter")}
           placeholder={t("filter")}
-          className="w-full rounded border border-surface-hover bg-surface px-3 py-2 text-sm"
+          className="field"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
         {artistsQuery.isPending && <Spinner />}
         {artistsQuery.isError && (
-          <p className="text-sm text-red-400">{errorMessage(artistsQuery.error, locale)}</p>
+          <p className="text-sm text-danger">{errorMessage(artistsQuery.error, locale)}</p>
         )}
         {artistsQuery.data && others.length === 0 && (
           <p className="text-sm text-text-muted">{filter === "" ? t("noOthers") : t("noMatches")}</p>
@@ -134,7 +134,7 @@ export function MergeArtistDialog({ open, onClose, artist, onChanged }: MergeArt
           </p>
         )}
         {merge.error && (
-          <p role="alert" className="text-sm text-red-400">{errorMessage(merge.error, locale)}</p>
+          <p role="alert" className="text-sm text-danger">{errorMessage(merge.error, locale)}</p>
         )}
       </div>
     </Dialog>

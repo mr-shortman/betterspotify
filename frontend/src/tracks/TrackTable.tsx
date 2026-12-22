@@ -16,6 +16,7 @@ import { isTouchDevice } from "../lib/platform";
 import { usePlayable } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import type { Track } from "../lib/types";
+import { usePlayer } from "../player/store";
 import { trackStatusLabel } from "../import/statusLabels";
 import { useLikeTrack } from "./mutations";
 import { Cover } from "./Cover";
@@ -44,7 +45,7 @@ const messages = defineMessages({
     duration: "Dauer",
     play: "Abspielen",
     like: "Gefällt mir",
-    unlike: "Aus den Favoriten entfernen",
+    unlike: "Aus den Lieblingssongs entfernen",
     downloaded: "Heruntergeladen",
   },
 });
@@ -65,7 +66,11 @@ function LikeButton({ track }: { track: Track }) {
       aria-label={track.liked ? t("unlike") : t("like")}
       aria-pressed={track.liked}
       disabled={like.isPending}
-      className={`rounded-full p-1.5 ${track.liked ? "text-accent" : "text-text-muted hover:text-text"}`}
+      className={`flex size-9 items-center justify-center rounded-full transition-opacity ${
+        track.liked
+          ? "text-accent"
+          : "text-text-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-text focus-visible:opacity-100 pointer-coarse:opacity-100"
+      }`}
       onClick={(event) => {
         event.stopPropagation();
         like.mutate(track);
@@ -73,6 +78,17 @@ function LikeButton({ track }: { track: Track }) {
     >
       <Heart size={16} fill={track.liked ? "currentColor" : "none"} aria-hidden="true" />
     </button>
+  );
+}
+
+function Equalizer() {
+  const isPlaying = usePlayer((state) => state.isPlaying);
+  return (
+    <span className="equalizer" data-paused={!isPlaying} aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </span>
   );
 }
 
@@ -157,9 +173,9 @@ function TrackRow({
       ref={rowRef}
       style={rowStyle}
       tabIndex={0}
-      className={`group h-14 border-b border-surface-hover/60 outline-none focus-visible:bg-surface-hover ${
-        isCurrent ? "bg-accent/10" : ""
-      } ${playable ? "" : "opacity-50"} ${rowClassName ?? ""}`}
+      className={`group h-15 hover:bg-surface-raised focus-visible:bg-surface-raised [&>td:first-child]:rounded-l-2xl [&>td:last-child]:rounded-r-2xl ${
+        playable ? "" : "opacity-50"
+      } ${rowClassName ?? ""}`}
       onClick={(event) => {
         if (!isTouchDevice() || !playable || isInteractiveTarget(event.target)) return;
         onPlay(track, index);
@@ -179,33 +195,33 @@ function TrackRow({
         onOpenContextMenu(track.id, event.clientX, event.clientY);
       }}
     >
-      {dragHandle !== undefined && <td className="w-8 px-2 py-1 align-middle">{dragHandle}</td>}
-      <td className="hidden px-2 py-1 text-right text-text-muted md:table-cell">
+      {dragHandle !== undefined && <td className="w-8 align-middle">{dragHandle}</td>}
+      <td className="hidden w-11 py-1 pl-2 text-center text-text-muted tabular-nums md:table-cell">
         {playable ? (
           <>
-            <span className="group-hover:hidden">{number}</span>
+            <span className="group-hover:hidden">{isCurrent ? <Equalizer /> : number}</span>
             <button
               type="button"
               aria-label={t("play")}
-              className="hidden rounded-full bg-accent p-1.5 text-white group-hover:inline-flex"
+              className="hidden size-8 items-center justify-center rounded-full bg-accent text-on-accent group-hover:inline-flex"
               onClick={playFromButton}
             >
-              <Play size={12} aria-hidden="true" />
+              <Play size={14} fill="currentColor" aria-hidden="true" />
             </button>
           </>
         ) : (
           <span>{number}</span>
         )}
       </td>
-      <td className="px-2 py-1">
-        <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="h-10 w-10" />
+      <td className="w-14 py-1 pr-1 md:pl-2">
+        <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-11.5 max-w-none" />
       </td>
-      <td className="w-full max-w-0 px-2 py-1 md:w-auto md:max-w-none">
-        <div className="truncate font-medium">{track.title}</div>
-        <div className="flex items-center gap-1 text-xs text-text-muted">
+      <td className="w-full max-w-0 py-1 pr-2 pl-2 md:w-3/5">
+        <div className={`truncate font-semibold ${isCurrent ? "text-accent" : ""}`}>{track.title}</div>
+        <div className="flex items-center gap-1.5 text-sm text-text-muted">
           {downloaded && (
             <CircleArrowDown
-              size={12}
+              size={14}
               className="shrink-0 text-accent"
               role="img"
               aria-label={t("downloaded")}
@@ -221,7 +237,7 @@ function TrackRow({
         </div>
       </td>
       {showAlbum && (
-        <td className="hidden truncate px-2 py-1 text-text-muted md:table-cell">
+        <td className="hidden w-2/5 max-w-0 truncate px-2 py-1 text-text-muted md:table-cell">
           {track.album ? (
             <Link
               to={`/albums/${track.album.id}`}
@@ -236,19 +252,19 @@ function TrackRow({
         </td>
       )}
       {showAdded && (
-        <td className="hidden px-2 py-1 text-text-muted md:table-cell">
+        <td className="hidden px-2 py-1 text-sm whitespace-nowrap text-text-muted 2xl:table-cell">
           {formatRelative(track.added_at, locale)}
         </td>
       )}
-      <td className="hidden px-2 py-1 text-right md:table-cell">
+      <td className="hidden w-11 py-1 text-right md:table-cell">
         <LikeButton track={track} />
       </td>
-      <td className="hidden px-2 py-1 text-right text-text-muted md:table-cell">
+      <td className="px-1 py-1 text-right text-sm whitespace-nowrap text-text-muted tabular-nums md:px-2">
         {ready ? (
           formatDuration(track.duration_s)
         ) : (
           <span
-            className="rounded bg-surface-hover px-2 py-0.5 text-xs"
+            className="rounded-full bg-surface-hover px-2.5 py-0.5 text-xs"
             title={
               track.status === "failed" && track.error_code
                 ? errorMessage(track.error_code, locale)
@@ -259,7 +275,7 @@ function TrackRow({
           </span>
         )}
       </td>
-      <td className="px-2 py-1 text-right">
+      <td className="w-11 py-1 text-right">
         {renderActions(track, index, { contextPoint, onContextClose })}
       </td>
     </tr>
@@ -303,20 +319,18 @@ export function TrackTable({
     ));
 
   return (
-    <table className="w-full border-collapse text-left text-sm">
-      <thead>
-        <tr className="border-b border-surface-hover text-xs uppercase text-text-muted">
-          {dragColumn && <th className="w-8 px-2 py-2" />}
-          <th className="hidden w-10 px-2 py-2 text-right md:table-cell">{t("number")}</th>
-          <th className="w-12 px-2 py-2">{t("cover")}</th>
-          <th className="w-full max-w-0 px-2 py-2 md:w-auto md:max-w-none">{t("title")}</th>
-          {showAlbum && <th className="hidden px-2 py-2 md:table-cell">{t("album")}</th>}
-          {showAdded && <th className="hidden px-2 py-2 md:table-cell">{t("added")}</th>}
-          <th className="w-10 px-2 py-2">
-            <span className="sr-only">{t("like")}</span>
-          </th>
-          <th className="px-2 py-2 text-right">{t("duration")}</th>
-          <th className="w-12 px-2 py-2" />
+    <table className="w-full border-separate border-spacing-0 text-left">
+      <thead className="sr-only">
+        <tr>
+          {dragColumn && <th />}
+          <th className="hidden md:table-cell">{t("number")}</th>
+          <th>{t("cover")}</th>
+          <th>{t("title")}</th>
+          {showAlbum && <th className="hidden md:table-cell">{t("album")}</th>}
+          {showAdded && <th className="hidden 2xl:table-cell">{t("added")}</th>}
+          <th className="hidden md:table-cell">{t("like")}</th>
+          <th>{t("duration")}</th>
+          <th />
         </tr>
       </thead>
       <tbody>

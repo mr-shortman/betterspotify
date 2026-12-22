@@ -4,6 +4,7 @@ import { Navigate, Outlet, useLocation } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { Button } from "../ui/Button";
+import { useAppearance } from "../theme/appearance";
 import { useAuthStatus, useMe } from "./useMe";
 
 const messages = defineMessages({
@@ -17,13 +18,12 @@ export function AuthGate() {
   const location = useLocation();
   const status = useAuthStatus();
   const me = useMe();
+  useAppearance(me.data);
 
   useEffect(() => {
     const user = me.data;
     if (!user) return;
     if (user.locale !== null) useLocale.getState().setLocale(user.locale);
-    document.documentElement.classList.toggle("light", user.theme === "light");
-    document.documentElement.classList.toggle("dark", user.theme === "dark");
   }, [me.data]);
 
   if (status.isPending || me.isPending) {

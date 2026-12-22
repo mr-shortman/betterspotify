@@ -2,8 +2,11 @@
 import { create } from "zustand";
 import { defineMessages, translator, useLocale } from "../i18n";
 import { describeUserAgent } from "../settings/userAgent";
+import { clientId, randomId } from "./clientId";
 import { isIos } from "./platform";
 import type { DeviceType } from "./types";
+
+export { clientId };
 
 const DEVICE_ID_KEY = "bs.device.id";
 const DEVICE_NAME_KEY = "bs.device.name";
@@ -14,12 +17,6 @@ const messages = defineMessages({
   en: { name: "{browser} on {os}", unknown: "Web browser" },
   de: { name: "{browser} auf {os}", unknown: "Webbrowser" },
 });
-
-/** `crypto.randomUUID` only exists on secure origins; this also works on plain http in the LAN. */
-function randomId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
 
 function read(key: string): string | null {
   try {
@@ -37,9 +34,6 @@ function write(key: string, value: string | null): void {
     // storage unavailable: keep in memory only
   }
 }
-
-/** One per page load, kept in memory. */
-export const clientId = randomId();
 
 function loadDeviceId(): string {
   const stored = read(DEVICE_ID_KEY);

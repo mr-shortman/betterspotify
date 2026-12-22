@@ -142,7 +142,7 @@ export function ShortcutSection() {
 
   return (
     <section className="space-y-4">
-      <h2 className="text-lg font-semibold">{t("heading")}</h2>
+      <h2>{t("heading")}</h2>
       <p className="text-sm text-text-muted">{t("intro")}</p>
 
       <form className="flex max-w-sm items-end gap-2" onSubmit={handleSubmit}>
@@ -152,7 +152,7 @@ export function ShortcutSection() {
           </label>
           <input
             id="settings-token-name"
-            className="mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2"
+            className="field mt-1.5"
             value={name}
             onChange={(event) => setName(event.target.value)}
             maxLength={50}
@@ -165,13 +165,13 @@ export function ShortcutSection() {
         </Button>
       </form>
       {createToken.isError && (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {errorMessage(createToken.error, locale)}
         </p>
       )}
 
       {createdToken !== null && (
-        <div className="rounded-lg border border-surface-hover bg-surface-raised p-4">
+        <div className="card">
           <label htmlFor="settings-token-value" className="block text-sm font-medium">
             {t("tokenLabel")}
           </label>
@@ -180,7 +180,7 @@ export function ShortcutSection() {
               id="settings-token-value"
               ref={tokenInput}
               readOnly
-              className="min-w-0 flex-1 rounded border border-surface-hover bg-surface px-3 py-2 font-mono text-sm"
+              className="field min-w-0 flex-1 font-mono"
               value={createdToken.token}
               onFocus={(event) => event.target.select()}
             />
@@ -191,7 +191,7 @@ export function ShortcutSection() {
           </div>
           <p className="mt-1 text-sm text-text-muted">{t("tokenOnce")}</p>
           {copied === "token" && (
-            <p className="mt-1 text-sm text-green-400" role="status">
+            <p className="mt-1 text-sm text-accent" role="status">
               {t("copied")}
             </p>
           )}
@@ -212,7 +212,7 @@ export function ShortcutSection() {
             id="settings-shortcut-url"
             ref={addressInput}
             readOnly
-            className="min-w-0 flex-1 rounded border border-surface-hover bg-surface px-3 py-2 text-sm"
+            className="field min-w-0 flex-1"
             value={shortcutUrl}
             onFocus={(event) => event.target.select()}
           />
@@ -222,7 +222,7 @@ export function ShortcutSection() {
           </Button>
         </div>
         {copied === "address" && (
-          <p className="mt-1 text-sm text-green-400" role="status">
+          <p className="mt-1 text-sm text-accent" role="status">
             {t("copied")}
           </p>
         )}
@@ -235,13 +235,13 @@ export function ShortcutSection() {
 
       {tokens.isPending && <Spinner />}
       {tokens.isError && (
-        <p className="text-sm text-red-400">{errorMessage(tokens.error, locale)}</p>
+        <p className="text-sm text-danger">{errorMessage(tokens.error, locale)}</p>
       )}
       {tokens.data && tokens.data.length === 0 && (
         <p className="text-sm text-text-muted">{t("empty")}</p>
       )}
       {deleteToken.isError && (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {errorMessage(deleteToken.error, locale)}
         </p>
       )}
@@ -249,7 +249,7 @@ export function ShortcutSection() {
         {(tokens.data ?? []).map((token) => (
           <li
             key={token.id}
-            className="flex items-center justify-between gap-3 rounded-lg bg-surface-raised px-4 py-3"
+            className="flex items-center justify-between gap-3 rounded-2xl bg-surface-raised px-4 py-3"
           >
             <div className="min-w-0">
               <div className="truncate text-sm font-medium">{token.name}</div>
@@ -272,7 +272,7 @@ export function ShortcutSection() {
         ))}
       </ul>
 
-      <details className="rounded-lg border border-surface-hover bg-surface-raised p-4">
+      <details className="card">
         <summary className="cursor-pointer text-sm font-medium">{t("howTo")}</summary>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-text-muted">
           {STEP_KEYS.map((key) => (

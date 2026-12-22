@@ -219,6 +219,7 @@ def test_replace_source_updates_track_deletes_files_keeps_relations_and_creates_
     assert updated.error_code is None
     assert updated.error is None
     assert updated.has_cover is False
+    assert updated.cover_hue is None
     assert updated.duration_s == 7
     assert updated.source_title == "New Source Title"
     assert updated.source_channel == "New Channel"

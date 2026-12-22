@@ -66,7 +66,7 @@ export function NewPlaylistDialog({ open, onClose }: NewPlaylistDialogProps) {
         </label>
         <input
           id="new-playlist-name"
-          className="w-full rounded border border-surface-hover bg-surface px-2 py-1.5 text-sm"
+          className="field"
           value={name}
           onChange={(event) => setName(event.target.value)}
           onKeyDown={(event) => {
@@ -76,7 +76,7 @@ export function NewPlaylistDialog({ open, onClose }: NewPlaylistDialogProps) {
             }
           }}
         />
-        {create.error && <p className="text-sm text-red-400">{errorMessage(create.error, locale)}</p>}
+        {create.error && <p className="text-sm text-danger">{errorMessage(create.error, locale)}</p>}
       </div>
     </Dialog>
   );

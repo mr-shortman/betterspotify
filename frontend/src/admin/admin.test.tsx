@@ -13,6 +13,7 @@ function me(overrides: Partial<Me> = {}): Me {
     created_at: "2026-01-01T00:00:00Z",
     locale: null,
     theme: "dark",
+    color: "cover",
     normalize_volume: true,
     ...overrides,
   };
@@ -102,7 +103,7 @@ describe("AdminPage", () => {
   it("shows the admin headings and storage sizes in a human-readable form", async () => {
     mockFetch(baseHandlers);
     renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Admin" });
+    await screen.findByRole("heading", { name: "Users" });
     expect(await screen.findByText("Users")).toBeDefined();
     expect(await screen.findByText("Invites")).toBeDefined();
     expect(await screen.findByText("Storage")).toBeDefined();
@@ -117,7 +118,7 @@ describe("AdminPage", () => {
     useLocale.setState({ locale: "de" });
     mockFetch(baseHandlers);
     renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Administration" });
+    await screen.findByRole("heading", { name: "Nutzer" });
     expect(await screen.findByText("Nutzer")).toBeDefined();
     expect(await screen.findByText("Einladungen")).toBeDefined();
     expect(await screen.findByText("Speicher")).toBeDefined();
@@ -133,7 +134,7 @@ describe("AdminPage", () => {
       },
     });
     renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Admin" });
+    await screen.findByRole("heading", { name: "Users" });
     fireEvent.change(await screen.findByLabelText("Role: bob"), { target: { value: "admin" } });
     await waitFor(() => expect(patches).toEqual([{ role: "admin" }]));
   });
@@ -144,7 +145,7 @@ describe("AdminPage", () => {
       "PATCH /api/users/1": () => errorResponse(409, "last_admin", "The last admin cannot be demoted"),
     });
     renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Admin" });
+    await screen.findByRole("heading", { name: "Users" });
     fireEvent.change(await screen.findByLabelText("Role: ada"), { target: { value: "user" } });
     expect((await screen.findByRole("alert")).textContent).toContain("There must be at least one admin.");
   });
@@ -153,7 +154,7 @@ describe("AdminPage", () => {
     const remove = vi.fn(() => new Response(null, { status: 204 }));
     mockFetch({ ...baseHandlers, "DELETE /api/users/2": remove });
     renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Admin" });
+    await screen.findByRole("heading", { name: "Users" });
     expect(screen.queryAllByRole("button", { name: "Delete: ada" })).toHaveLength(0);
     fireEvent.click(await screen.findByRole("button", { name: "Delete: bob" }));
 
@@ -169,7 +170,7 @@ describe("AdminPage", () => {
     stubClipboard(writeText);
     mockFetch({ ...baseHandlers, "POST /api/invites": () => invite() });
     renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Admin" });
+    await screen.findByRole("heading", { name: "Users" });
     fireEvent.click(await screen.findByRole("button", { name: "Create invite" }));
 
     const input = (await screen.findByLabelText("Invite link")) as HTMLInputElement;
@@ -184,7 +185,7 @@ describe("AdminPage", () => {
     stubClipboard(writeText);
     mockFetch({ ...baseHandlers, "POST /api/invites": () => invite() });
     renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Admin" });
+    await screen.findByRole("heading", { name: "Users" });
     fireEvent.click(await screen.findByRole("button", { name: "Create invite" }));
     const input = (await screen.findByLabelText("Invite link")) as HTMLInputElement;
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
@@ -196,7 +197,7 @@ describe("AdminPage", () => {
     delete (navigator as { clipboard?: unknown }).clipboard;
     mockFetch({ ...baseHandlers, "POST /api/invites": () => invite() });
     renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Admin" });
+    await screen.findByRole("heading", { name: "Users" });
     fireEvent.click(await screen.findByRole("button", { name: "Create invite" }));
     const input = (await screen.findByLabelText("Invite link")) as HTMLInputElement;
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
@@ -211,7 +212,7 @@ describe("AdminPage", () => {
       "DELETE /api/invites/tok123": () => errorResponse(404, "invite_invalid", "The invite is invalid"),
     });
     renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Admin" });
+    await screen.findByRole("heading", { name: "Users" });
     fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
       "This invite link is invalid, used or expired.",
@@ -228,7 +229,7 @@ describe("AdminPage", () => {
       }),
     });
     renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Admin" });
+    await screen.findByRole("heading", { name: "Users" });
     expect(await screen.findByText("2024.01.01")).toBeDefined();
     fireEvent.click(await screen.findByRole("button", { name: "Update yt-dlp" }));
     expect(await screen.findByText("2024.01.01 → 2024.02.01")).toBeDefined();

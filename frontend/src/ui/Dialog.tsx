@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 import { defineMessages, useT } from "../i18n";
-import { Button } from "./Button";
+import { Button, IconButton } from "./Button";
 
 const messages = defineMessages({
   en: { close: "Close", cancel: "Cancel" },
@@ -53,7 +54,7 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps) 
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
       role="presentation"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -65,24 +66,18 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps) 
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="w-full max-w-md rounded-lg bg-surface-raised p-5 shadow-xl outline-none"
+        className="max-h-full w-full max-w-md overflow-y-auto rounded-3xl bg-surface p-6 shadow-float outline-none"
       >
         <div className="mb-4 flex items-center justify-between gap-4">
-          <h2 id={titleId} className="text-lg font-semibold">
+          <h2 id={titleId}>
             {title}
           </h2>
-          <button
-            type="button"
-            aria-label={t("close")}
-            title={t("close")}
-            className="rounded-full p-1 text-text-muted hover:bg-surface-hover hover:text-text"
-            onClick={onClose}
-          >
-            ×
-          </button>
+          <IconButton label={t("close")} size="sm" onClick={onClose}>
+            <X size={18} aria-hidden="true" />
+          </IconButton>
         </div>
         <div>{children}</div>
-        {footer && <div className="mt-5 flex justify-end gap-2">{footer}</div>}
+        {footer && <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div>}
       </div>
     </div>,
     document.body,
@@ -131,7 +126,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div className="text-sm text-text-muted">{message}</div>
+      <div className="text-text-muted">{message}</div>
     </Dialog>
   );
 }

@@ -1,4 +1,4 @@
-import { Check, Download } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { formatDuration } from "../lib/format";
@@ -19,27 +19,28 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
   const subtitle = [song.artists.join(", "), number === undefined ? song.album : null].filter(Boolean).join(" · ");
 
   return (
-    <li className={`rounded-md px-2 py-1.5 hover:bg-surface-raised ${youtubeId === null ? "opacity-50" : ""}`}>
+    <li className={`rounded-2xl py-1 pr-1 hover:bg-surface-raised md:pl-2 ${youtubeId === null ? "opacity-50" : ""}`}>
       <div className="flex items-center gap-3">
         {number === undefined ? (
-          <Thumbnail url={song.thumbnail_url} className="h-10 w-10 rounded" />
+          <Thumbnail url={song.thumbnail_url} className="size-11.5 rounded-xl" />
         ) : (
-          <span className="w-6 shrink-0 text-right text-sm text-text-muted">{number}</span>
+          <span className="w-7 shrink-0 text-center text-text-muted tabular-nums">{number}</span>
         )}
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{song.title}</div>
-          <div className="truncate text-xs text-text-muted">{subtitle}</div>
+          <div className="truncate font-semibold">{song.title}</div>
+          <div className="truncate text-sm text-text-muted">{subtitle}</div>
         </div>
-        <span className="shrink-0 text-xs text-text-muted">{formatDuration(song.duration_s)}</span>
-        <span className="flex w-9 shrink-0 justify-center">
+        <span className="shrink-0 text-sm text-text-muted tabular-nums">{formatDuration(song.duration_s)}</span>
+        <span className="flex size-11 shrink-0 items-center justify-center">
           {youtubeId === null ? (
             <span className="sr-only">{t("unavailable")}</span>
           ) : song.existing_track_id !== null ? (
-            <Check size={18} className="text-accent" role="img" aria-label={t("inLibrary")} />
+            <Check size={20} className="text-accent" role="img" aria-label={t("inLibrary")} />
           ) : importSong.isPending ? (
             <Spinner />
           ) : (
             <IconButton
+              variant="tonal"
               label={t("downloadNamed", { title: song.title })}
               onClick={() =>
                 importSong.mutate(youtubeId, {
@@ -47,13 +48,13 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
                 })
               }
             >
-              <Download size={18} aria-hidden="true" />
+              <Plus size={20} aria-hidden="true" />
             </IconButton>
           )}
         </span>
       </div>
       {importSong.isError && (
-        <p className="mt-1 text-xs text-red-400" role="alert">
+        <p className="mt-1 text-xs text-danger" role="alert">
           {errorMessage(importSong.error, locale)}
         </p>
       )}
@@ -64,7 +65,7 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
 /** YouTube Music songs, each with a download button; `numbered` shows album positions instead of covers. */
 export function SongList({ songs, numbered = false }: { songs: YtMusicTrack[]; numbered?: boolean }) {
   return (
-    <ul>
+    <ul className={numbered ? "" : "grid gap-x-6 xl:grid-cols-2"}>
       {songs.map((song, index) => (
         <SongRow key={song.youtube_id ?? `row-${index}`} song={song} number={numbered ? index + 1 : undefined} />
       ))}

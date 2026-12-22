@@ -391,6 +391,8 @@ def replace_track_source(
     track.error_code = None
     track.error = None
     track.has_cover = False
+    track.cover_hue = None
+    track.cover_saturation = None
     track.duration_s = info.duration_s
     track.source_title = info.title
     track.source_channel = info.channel

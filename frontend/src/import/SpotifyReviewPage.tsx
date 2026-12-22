@@ -1,15 +1,18 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
-import { Music } from "lucide-react";
+import { Music, Trash2 } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { GOOD_SCORE, scoreLevel } from "../lib/spotify";
 import type { JobDetail, SpotifyImportDetail } from "../lib/types";
 import { Button } from "../ui/Button";
+import { Chips } from "../ui/Chips";
+import { DetailHeader } from "../ui/DetailHeader";
 import { ConfirmDialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
+import { ProgressBar } from "./ProgressBar";
 import { SpotifyCandidatePanel } from "./SpotifyCandidatePanel";
 import { SpotifyTrackRow, selectedCandidate } from "./SpotifyTrackRow";
 
@@ -50,15 +53,6 @@ const messages = defineMessages({
   },
 });
 
-function ProgressBar({ value }: { value: number }) {
-  const percent = Math.max(0, Math.min(100, Math.round(value * 100)));
-  return (
-    <div className="h-1.5 w-full overflow-hidden rounded bg-surface-hover">
-      <div className="h-full bg-accent transition-all" style={{ width: `${percent}%` }} />
-    </div>
-  );
-}
-
 export function SpotifyReviewPage() {
   const { id: importId } = useParams<{ id: string }>();
   const id = Number(importId);
@@ -95,15 +89,15 @@ export function SpotifyReviewPage() {
 
   if (detailQuery.isPending) {
     return (
-      <div className="p-6">
+      <div className="page">
         <Spinner />
       </div>
     );
   }
   if (detailQuery.isError || !detailQuery.data) {
     return (
-      <div className="p-6">
-        <p className="text-sm text-red-400">{errorMessage(detailQuery.error, locale)}</p>
+      <div className="page">
+        <p className="text-sm text-danger">{errorMessage(detailQuery.error, locale)}</p>
       </div>
     );
   }
@@ -136,27 +130,21 @@ export function SpotifyReviewPage() {
     confirm.isPending;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-6">
-      <header className="flex flex-col gap-5 sm:flex-row sm:items-start">
-        {detail.cover_url ? (
-          <img
-            src={detail.cover_url}
-            alt=""
-            className="h-40 w-40 shrink-0 rounded object-cover"
-          />
-        ) : (
-          <div
-            className="flex h-40 w-40 shrink-0 items-center justify-center rounded bg-surface-hover text-text-muted"
-            aria-hidden="true"
-          >
-            <Music size={48} />
-          </div>
-        )}
-        <div className="min-w-0 flex-1 space-y-2">
-          <p className="text-xs uppercase tracking-wide text-text-muted">
-            {detail.source === "link" ? t("sourceLink") : t("sourceCsv")}
-          </p>
-          <h1 className="truncate text-3xl font-bold">{detail.name}</h1>
+    <div className="page max-w-5xl">
+      <DetailHeader
+        cover={
+          detail.cover_url ? (
+            <img src={detail.cover_url} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-surface-hover" aria-hidden="true">
+              <Music size={56} />
+            </div>
+          )
+        }
+        kind={detail.source === "link" ? t("sourceLink") : t("sourceCsv")}
+        title={detail.name}
+      >
+        <div className="space-y-2">
           {detail.status === "searching" && (
             <div className="max-w-md space-y-1.5">
               <p className="text-sm text-text-muted">
@@ -186,40 +174,30 @@ export function SpotifyReviewPage() {
           {detail.truncated && (
             <p className="text-xs text-text-muted">{t("truncated")}</p>
           )}
+          <p>{t("summary", { good, check, none })}</p>
         </div>
-        <Button variant="ghost" onClick={() => setDeleteOpen(true)}>
-          {t("delete")}
-        </Button>
-      </header>
+      </DetailHeader>
 
       {remove.error && (
-        <p role="alert" className="text-sm text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {errorMessage(remove.error, locale)}
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-text-muted">
-          {t("summary", { good, check, none })}
-        </p>
-        <div className="flex gap-1" role="group" aria-label={t("filter")}>
-          <Button
-            size="sm"
-            variant={filter === "all" ? "primary" : "secondary"}
-            aria-pressed={filter === "all"}
-            onClick={() => setFilter("all")}
-          >
-            {t("all")}
-          </Button>
-          <Button
-            size="sm"
-            variant={filter === "attention" ? "primary" : "secondary"}
-            aria-pressed={filter === "attention"}
-            onClick={() => setFilter("attention")}
-          >
-            {t("needsAttention")}
-          </Button>
-        </div>
+      <div className="flex items-center justify-between gap-2">
+        <Chips
+          label={t("filter")}
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: t("all") },
+            { value: "attention", label: t("needsAttention") },
+          ]}
+        />
+        <Button variant="ghost" onClick={() => setDeleteOpen(true)}>
+          <Trash2 size={18} aria-hidden="true" />
+          {t("delete")}
+        </Button>
       </div>
 
       <div className="space-y-2">
@@ -234,20 +212,25 @@ export function SpotifyReviewPage() {
         ))}
       </div>
 
-      <div className="sticky bottom-[calc(7rem+env(safe-area-inset-bottom))] z-20 flex flex-wrap items-center justify-end gap-3 border-t border-surface-hover bg-surface py-3 md:bottom-0">
-        {confirm.error && (
-          <p role="alert" className="mr-auto text-sm text-red-400">
-            {errorMessage(confirm.error, locale)}
-          </p>
-        )}
-        <Button
-          variant="primary"
-          disabled={importDisabled}
-          onClick={() => confirm.mutate()}
-        >
-          {t("importTracks", { count: selectedCount })}
-        </Button>
-      </div>
+      {/* Above the player: sticky elements stop at the padding of the scrolling area. */}
+      {detail.status !== "imported" && (
+        <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-end gap-3">
+          {confirm.error && (
+            <p role="alert" className="mr-auto text-sm text-danger">
+              {errorMessage(confirm.error, locale)}
+            </p>
+          )}
+          <Button
+            variant="primary"
+            size="lg"
+            className="shadow-float"
+            disabled={importDisabled}
+            onClick={() => confirm.mutate()}
+          >
+            {t("importTracks", { count: selectedCount })}
+          </Button>
+        </div>
+      )}
 
       <ConfirmDialog
         open={deleteOpen}

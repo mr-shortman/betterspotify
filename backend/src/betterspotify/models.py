@@ -28,6 +28,8 @@ def utcnow() -> datetime:
 
 ROLES = ("admin", "user")
 THEMES = ("dark", "light")
+BRIGHTNESSES = ("system", "dark", "light")
+COLORS = ("cover", "ocean", "honey", "coral", "fir", "lilac", "graphite")
 LOCALES = ("en", "de")
 TRACK_STATUSES = ("pending", "downloading", "processing", "ready", "failed")
 VISIBILITIES = ("private", "shared", "collaborative")
@@ -55,6 +57,8 @@ class User(Base):
         _in_check("role", ROLES, "ck_users_role"),
         _in_check("locale", LOCALES, "ck_users_locale"),
         _in_check("theme", THEMES, "ck_users_theme"),
+        _in_check("brightness", BRIGHTNESSES, "ck_users_brightness"),
+        _in_check("color", COLORS, "ck_users_color"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -62,7 +66,10 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String)
     role: Mapped[str] = mapped_column(String)
     locale: Mapped[str | None] = mapped_column(String)
+    # Unused since migration 0011, which explains why the column is still there.
     theme: Mapped[str] = mapped_column(String, default="dark", server_default=text("'dark'"))
+    brightness: Mapped[str] = mapped_column(String, default="system", server_default=text("'system'"))
+    color: Mapped[str] = mapped_column(String, default="cover", server_default=text("'cover'"))
     normalize_volume: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
@@ -99,6 +106,19 @@ class ApiToken(Base):
     token_hash: Mapped[str] = mapped_column(String, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class Device(Base):
+    """A browser or app the user has used as a playback device (SPEC §5.2)."""
+
+    __tablename__ = "devices"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    device_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(50))
+    type: Mapped[str] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class Artist(Base):
@@ -151,6 +171,8 @@ class Track(Base):
     loudness_lufs: Mapped[float | None] = mapped_column(Float)
     gain_db: Mapped[float | None] = mapped_column(Float)
     has_cover: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    cover_hue: Mapped[int | None] = mapped_column(Integer)
+    cover_saturation: Mapped[float | None] = mapped_column(Float)
     needs_metadata: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     source_title: Mapped[str] = mapped_column(String)
     source_channel: Mapped[str] = mapped_column(String)

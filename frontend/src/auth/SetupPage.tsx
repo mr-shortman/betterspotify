@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
+import { AuthLayout } from "./AuthLayout";
 import { api } from "../lib/api";
 import { clearApiCache } from "../lib/apiCache";
 import type { Me } from "../lib/types";
@@ -11,7 +12,6 @@ import { useAuthStatus } from "./useMe";
 
 const messages = defineMessages({
   en: {
-    appName: "betterspotify",
     title: "Create your account",
     subtitle: "This first account becomes the admin of the server.",
     username: "Username",
@@ -19,7 +19,6 @@ const messages = defineMessages({
     submit: "Create account",
   },
   de: {
-    appName: "betterspotify",
     title: "Konto erstellen",
     subtitle: "Dieses erste Konto wird der Admin des Servers.",
     username: "Benutzername",
@@ -59,14 +58,7 @@ export function SetupPage() {
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-lg bg-surface-raised p-8">
-        <div className="mb-6 flex items-center justify-center gap-2">
-          <img src="/icon.svg" alt="" className="h-8 w-8" />
-          <span className="text-lg font-bold">{t("appName")}</span>
-        </div>
-        <h1 className="text-xl font-bold">{t("title")}</h1>
-        <p className="mt-1 text-sm text-text-muted">{t("subtitle")}</p>
+    <AuthLayout title={t("title")} subtitle={t("subtitle")}>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <div>
             <label htmlFor="setup-username" className="block text-sm font-medium">
@@ -74,7 +66,7 @@ export function SetupPage() {
             </label>
             <input
               id="setup-username"
-              className="mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2"
+              className="field mt-1.5"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               autoComplete="username"
@@ -88,7 +80,7 @@ export function SetupPage() {
             <input
               id="setup-password"
               type="password"
-              className="mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2"
+              className="field mt-1.5"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               autoComplete="current-password"
@@ -97,18 +89,17 @@ export function SetupPage() {
           </div>
           <button
             type="submit"
-            className="w-full rounded bg-accent px-3 py-2 font-medium text-white disabled:opacity-50"
+            className="inline-flex h-12 w-full items-center justify-center rounded-full bg-accent font-semibold text-on-accent disabled:opacity-50"
             disabled={setup.isPending}
           >
             {t("submit")}
           </button>
         </form>
         {setup.isError && (
-          <p className="mt-4 text-sm text-red-400" role="alert">
+          <p className="mt-4 text-sm text-danger" role="alert">
             {errorMessage(setup.error, locale)}
           </p>
         )}
-      </div>
-    </main>
+    </AuthLayout>
   );
 }

@@ -33,13 +33,13 @@ const messages = defineMessages({
     syncing: "Wird heruntergeladen, noch {missing} Titel",
     paused: "Pausiert, keine Verbindung",
     full: "Das Gerät ist voll. Schaffe Platz oder entferne Downloads.",
-    liked: "Favoriten",
+    liked: "Lieblingssongs",
     progress: "{done}/{total}",
     remove: "Entfernen",
     removeTitle: "Download entfernen",
     removeMessage: "Die Titel werden von diesem Gerät gelöscht. Die Playlist bleibt.",
     removeConfirm: "Entfernen",
-    empty: "Nichts heruntergeladen. Nutze „Herunterladen“ bei einer Playlist oder deinen Favoriten.",
+    empty: "Nichts heruntergeladen. Nutze „Herunterladen“ bei einer Playlist oder deinen Lieblingssongs.",
     hint: "Downloads laufen nur, solange die App offen ist.",
     deleteAll: "Alle Downloads löschen",
     deleteAllMessage: "Alle heruntergeladenen Titel werden von diesem Gerät gelöscht.",
@@ -98,12 +98,12 @@ function DownloadsContent() {
 
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold">{t("title")}</h2>
+      <h2>{t("title")}</h2>
       <p className="text-sm text-text-muted">{usedLine}</p>
       {status === "syncing" && <p className="text-sm">{t("syncing", { missing })}</p>}
       {status === "paused" && <p className="text-sm">{t("paused")}</p>}
       {status === "full" && (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {t("full")}
         </p>
       )}
@@ -119,7 +119,7 @@ function DownloadsContent() {
             return (
               <li
                 key={source.key}
-                className="flex items-center justify-between gap-3 rounded-lg bg-surface-raised px-4 py-3"
+                className="flex items-center justify-between gap-3 rounded-2xl bg-surface-raised px-4 py-3"
               >
                 <span className="text-sm font-medium">{name}</span>
                 <span className="text-sm text-text-muted">

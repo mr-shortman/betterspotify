@@ -35,6 +35,19 @@ def test_patch_applies_only_present_fields(admin_client: TestClient) -> None:
     assert body["locale"] is None
 
 
+def test_patch_appearance(admin_client: TestClient) -> None:
+    me = admin_client.get("/api/auth/me").json()
+    assert (me["theme"], me["color"]) == ("system", "cover")
+
+    body = admin_client.patch("/api/me", json={"theme": "dark", "color": "honey"}).json()
+    assert (body["theme"], body["color"]) == ("dark", "honey")
+    me = admin_client.get("/api/auth/me").json()
+    assert (me["theme"], me["color"]) == ("dark", "honey")
+
+    for value in ("green", None):
+        assert admin_client.patch("/api/me", json={"color": value}).status_code == 422
+
+
 def test_patch_invalid_values(admin_client: TestClient) -> None:
     response = admin_client.patch("/api/me", json={"theme": "blue"})
     assert response.status_code == 422

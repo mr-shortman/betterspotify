@@ -3,7 +3,7 @@
 from typing import Any, cast
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
@@ -11,10 +11,13 @@ from sqlalchemy.orm import Session
 from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
+from betterspotify.events import CLIENT_ID_HEADER, EventBus
 from betterspotify.models import Invite, User, UserSession, utcnow
+from betterspotify.player import PlayerHub
 from betterspotify.ratelimit import login_rate_limit
 from betterspotify.schemas import MeOut, UtcDateTime
 from betterspotify.security import (
+    APP_TOKEN_PREFIX,
     clear_session_cookie,
     create_session,
     current_session,
@@ -34,6 +37,16 @@ _DUMMY_HASH = hash_password("dummy-password-not-used-for-login")
 class Credentials(BaseModel):
     username: str
     password: str
+
+
+class AppCredentials(Credentials):
+    device_name: str = Field(min_length=1, max_length=50)
+
+
+class AppLoginOut(BaseModel):
+    # Sent as `Authorization: Bearer`; readable only here.
+    token: str
+    user: MeOut
 
 
 class InviteInfo(BaseModel):
@@ -80,6 +93,15 @@ def setup(
     return MeOut.model_validate(user)
 
 
+def _check_credentials(db: Session, credentials: Credentials) -> User:
+    user = db.scalar(select(User).where(User.username == credentials.username.strip()))
+    password_hash = user.password_hash if user is not None else _DUMMY_HASH
+    valid = verify_password(password_hash, credentials.password)
+    if user is None or not valid:
+        raise AppError(401, "invalid_credentials", "Invalid username or password")
+    return user
+
+
 @router.post("/login", response_model=MeOut)
 def login(
     credentials: Credentials,
@@ -88,15 +110,24 @@ def login(
     db: Session = Depends(get_db),
     _rate_limit: None = Depends(login_rate_limit),
 ) -> MeOut:
-    username = credentials.username.strip()
-    user = db.scalar(select(User).where(User.username == username))
-    password_hash = user.password_hash if user is not None else _DUMMY_HASH
-    valid = verify_password(password_hash, credentials.password)
-    if user is None or not valid:
-        raise AppError(401, "invalid_credentials", "Invalid username or password")
+    user = _check_credentials(db, credentials)
     token = create_session(db, _settings(request), user, _user_agent(request))
     set_session_cookie(response, _settings(request), token)
     return MeOut.model_validate(user)
+
+
+@router.post("/app-login", response_model=AppLoginOut)
+def app_login(
+    credentials: AppCredentials,
+    request: Request,
+    db: Session = Depends(get_db),
+    _rate_limit: None = Depends(login_rate_limit),
+) -> AppLoginOut:
+    """Login of a native app: the same kind of session, but the token goes into the answer."""
+    user = _check_credentials(db, credentials)
+    name = f"betterspotify app ({credentials.device_name.strip()})"
+    token = create_session(db, _settings(request), user, name, prefix=APP_TOKEN_PREFIX)
+    return AppLoginOut(token=token, user=MeOut.model_validate(user))
 
 
 def _valid_invite(db: Session, token: str) -> Invite:
@@ -169,8 +200,15 @@ def logout(
     session: UserSession = Depends(current_session),
     db: Session = Depends(get_db),
 ) -> None:
+    user_id, session_id = session.user_id, session.id
     db.delete(session)
     db.commit()
+    player: PlayerHub = request.app.state.player
+    client_id = request.headers.get(CLIENT_ID_HEADER)
+    if client_id is not None:
+        player.logged_out(user_id, client_id)
+    bus: EventBus = request.app.state.events
+    bus.close_sessions({session_id})
     clear_session_cookie(response, _settings(request))
 
 

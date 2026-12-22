@@ -2,7 +2,8 @@
 
 **Status:** implemented · 2026-12-22 · Milestone M7. The manual checks of section 11 (iPhone, real speakers) are open.
 **Extends** [SPEC.md](../SPEC.md), which is up to date (§5.2, §5.3, appendices). Where this document and SPEC.md differ,
-SPEC.md counts; section 13 lists what was changed while building.
+SPEC.md counts; section 13 lists what was changed while building. Presence, the order of events and transfers were reworked in
+[realtime-sync.md](realtime-sync.md).
 
 ---
 

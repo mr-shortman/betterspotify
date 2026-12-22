@@ -139,7 +139,7 @@ describe("ImportPage", () => {
         return result;
       },
     });
-    renderWithProviders(<ImportPage />, { route: "/import" });
+    renderWithProviders(<ImportPage />, { route: "/import?add=1" });
     fireEvent.change(screen.getByLabelText("Links"), {
       target: { value: "https://youtu.be/a\nhttps://youtu.be/b" },
     });
@@ -166,7 +166,7 @@ describe("ImportPage", () => {
         return { kind: "needs_choice", video_id: "vid00000001", playlist_id: "PL1234567890" };
       },
     });
-    renderWithProviders(<ImportPage />, { route: "/import" });
+    renderWithProviders(<ImportPage />, { route: "/import?add=1" });
     fireEvent.change(screen.getByLabelText("Links"), {
       target: { value: "https://www.youtube.com/watch?v=vid00000001&list=PL1234567890" },
     });
@@ -202,7 +202,7 @@ describe("ImportPage", () => {
         return job(1);
       },
     });
-    renderWithProviders(<ImportPage />, { route: "/import" });
+    renderWithProviders(<ImportPage />, { route: "/import?add=1" });
     fireEvent.change(screen.getByLabelText("Links"), {
       target: { value: "https://youtu.be/a\nhttps://youtu.be/b" },
     });
@@ -212,7 +212,7 @@ describe("ImportPage", () => {
     fireEvent.change(titles[1]!, { target: { value: "Edited Title" } });
     fireEvent.change(artists[1]!, { target: { value: "Edited Artist" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
     await waitFor(() => expect(importBodies).toHaveLength(2));
     expect(importBodies[0]).toEqual({ url: "https://youtu.be/a", mode: "video" });
     expect(importBodies[1]).toEqual({
@@ -221,9 +221,8 @@ describe("ImportPage", () => {
       title: "Edited Title",
       artist: "Edited Artist",
     });
-    await waitFor(() =>
-      expect((screen.getByLabelText("Links") as HTMLTextAreaElement).value).toBe(""),
-    );
+    // The form closes, the downloads below stay.
+    await waitFor(() => expect(screen.queryByLabelText("Links")).toBeNull());
     expect(screen.queryByLabelText("Title")).toBeNull();
   });
 
@@ -276,8 +275,34 @@ describe("ImportPage", () => {
     await screen.findByText("The video is private.");
     expect(screen.getByText("Attempts: 3")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry failed" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(retryCalls).toBe(1));
+  });
+
+  it("sorts imports by what they need from the user", async () => {
+    const recent = new Date().toISOString();
+    const jobs = [
+      job(1, { title: "Finished", status: "done", total: 1, done: 1 }),
+      job(2, { title: "Just failed", status: "failed", total: 1, failed: 1, created_at: recent }),
+      job(3, { title: "Failed long ago", status: "failed", total: 1, failed: 1 }),
+      job(4, { title: "Still going", status: "running", total: 3, done: 1 }),
+    ];
+    mockFetch({
+      "GET /api/import/jobs": () => jobs,
+      "GET /api/spotify-imports": () => [spotifyImport({ id: 5, name: "To review", status: "review" })],
+    });
+    renderWithProviders(<ImportPage />, { route: "/import" });
+    const section = async (name: string) =>
+      (await screen.findByRole("heading", { name })).closest("section") as HTMLElement;
+    const attention = await section("Needs you");
+    expect(within(attention).getByText("Just failed")).toBeTruthy();
+    expect(within(attention).getByRole("link", { name: "Review" }).getAttribute("href")).toBe(
+      "/import/spotify/5",
+    );
+    expect(within(await section("Loading")).getByText("Still going")).toBeTruthy();
+    const done = await section("Done");
+    expect(within(done).getByText("Finished")).toBeTruthy();
+    expect(within(done).getByText("Failed long ago")).toBeTruthy();
   });
 
   it("starts the preview automatically from ?url=", async () => {
@@ -307,7 +332,7 @@ describe("ImportPage", () => {
         return { kind: "video", video: video() };
       },
     });
-    renderWithProviders(<ImportPage />, { route: "/import" });
+    renderWithProviders(<ImportPage />, { route: "/import?add=1" });
     const spotifyUrl = "https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe";
     fireEvent.change(screen.getByLabelText("Links"), {
       target: { value: `${spotifyUrl}\nhttps://youtu.be/a` },
@@ -357,11 +382,11 @@ describe("ImportPage", () => {
         return spotifyImport({ id: 9, url: spotifyUrl });
       },
     });
-    renderImportWithProbe();
+    renderImportWithProbe("/import?add=1");
     fireEvent.change(screen.getByLabelText("Links"), { target: { value: spotifyUrl } });
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     await screen.findByText("Spotify playlist");
-    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
 
     await waitFor(() => expect(importBodies).toEqual([{ url: spotifyUrl }]));
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/import/spotify/9"));
@@ -376,11 +401,11 @@ describe("ImportPage", () => {
       "POST /api/spotify-imports": () =>
         errorResponse(404, "spotify_playlist_not_found", "not found"),
     });
-    renderImportWithProbe();
+    renderImportWithProbe("/import?add=1");
     fireEvent.change(screen.getByLabelText("Links"), { target: { value: spotifyUrl } });
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     await screen.findByText("Spotify playlist");
-    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
 
     await screen.findByText("Spotify does not know this playlist or it is private.");
     expect(screen.getByTestId("location").textContent).toBe("/import");
@@ -398,7 +423,7 @@ describe("ImportPage", () => {
       },
     });
     renderImportWithProbe();
-    await screen.findByRole("heading", { name: "Import" });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
     const file = new File(["Title,Artist\nSong A,Artist A\n"], "playlist.csv", {
       type: "text/csv",
     });
@@ -425,6 +450,7 @@ describe("ImportPage", () => {
         errorResponse(400, "invalid_csv", "bad columns"),
     });
     renderImportWithProbe();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
     const file = new File(["foo,bar\n1,2\n"], "bad.csv", { type: "text/csv" });
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     Object.defineProperty(input, "files", { value: [file], configurable: true });
@@ -446,10 +472,10 @@ describe("ImportPage", () => {
       },
     });
     renderWithProviders(<ImportPage />, { route: "/import" });
-    await screen.findByText("Spotify imports");
+    await screen.findByRole("heading", { name: "Loading" });
     expect(screen.getByText("Road trip")).toBeTruthy();
-    expect(screen.getByText("Spotify link")).toBeTruthy();
-    expect(screen.getByText("Searching 3/10")).toBeTruthy();
+    expect(screen.getByText("Spotify link · Searching 3/10")).toBeTruthy();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("30");
     const open = screen.getByRole("link", { name: "Open" });
     expect(open.getAttribute("href")).toBe("/import/spotify/5");
 
@@ -471,18 +497,21 @@ describe("ImportPage", () => {
       "GET /api/playlists": () => [],
       "GET /api/spotify-imports": () => [spotifyImport({ id: 5, status: "searching" })],
     });
-    renderWithProviders(<ImportPage />, { route: "/import" });
+    renderWithProviders(<ImportPage />, { route: "/import?add=1" });
     expect(
       screen.getByPlaceholderText("Ein YouTube- oder Spotify-Playlist-Link pro Zeile"),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Spotify-CSV hochladen" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hinzufügen" }));
+    const add = screen.getByRole("dialog", { name: "Neu" });
+    expect(within(add).getByRole("button", { name: /Spotify-CSV hochladen/ })).toBeTruthy();
     expect(
-      screen.getByText(
-        "Private Playlists und Lieblingssongs: Exportiere sie als CSV (z. B. mit Exportify) und lade die Datei hoch.",
+      within(add).getByText(
+        "Für private Playlists und Lieblingssongs, exportiert zum Beispiel mit Exportify",
       ),
     ).toBeTruthy();
-    await screen.findByText("Spotify-Importe");
-    expect(screen.getByText("Suche 3/10")).toBeTruthy();
+    fireEvent.click(within(add).getByRole("button", { name: "Schließen" }));
+    await screen.findByRole("heading", { name: "Lädt gerade" });
+    expect(screen.getByText("Spotify-Link · Suche 3/10")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Öffnen" })).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Links"), { target: { value: spotifyUrl } });

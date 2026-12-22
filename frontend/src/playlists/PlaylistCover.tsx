@@ -11,23 +11,24 @@ export interface PlaylistCoverData {
 
 interface PlaylistCoverProps {
   playlist: PlaylistCoverData;
-  /** Display size in pixels. */
-  size: number;
+  /** Resolution of a single cover; the collage always uses small ones. */
+  size: 120 | 600;
+  /** Sets the box: width, height and corners. */
+  className: string;
 }
 
 /**
  * Playlist cover: custom image when uploaded, otherwise a 2×2 collage of the first four distinct covers;
  * with one to three covers the first one is shown full size, without any a placeholder (task 032).
  */
-export function PlaylistCover({ playlist, size }: PlaylistCoverProps) {
+export function PlaylistCover({ playlist, size, className }: PlaylistCoverProps) {
   if (playlist.has_custom_cover) {
     return (
       <img
         src={`/api/playlists/${playlist.id}/cover?v=${playlist.updated_at}`}
         alt=""
         loading="lazy"
-        className="rounded object-cover"
-        style={{ width: size, height: size }}
+        className={`object-cover ${className}`}
       />
     );
   }
@@ -36,32 +37,26 @@ export function PlaylistCover({ playlist, size }: PlaylistCoverProps) {
   if (ids.length === 0) {
     return (
       <div
-        className="flex items-center justify-center rounded bg-surface-hover text-text-muted"
-        style={{ width: size, height: size }}
+        className={`flex items-center justify-center bg-surface-hover text-text-muted ${className}`}
         aria-hidden="true"
       >
-        <ListMusic size={size < 32 ? 12 : 24} />
+        <ListMusic size={size === 120 ? 18 : 40} />
       </div>
     );
   }
 
   if (ids.length < 4) {
     const first = ids[0];
-    return (
-      <div style={{ width: size, height: size }}>
-        <Cover youtubeId={first ?? ""} hasCover size={600} className="h-full w-full" />
-      </div>
-    );
+    return <Cover youtubeId={first ?? ""} hasCover size={size} className={className} />;
   }
 
   return (
     <div
-      className="grid grid-cols-2 gap-1 overflow-hidden rounded"
-      style={{ width: size, height: size }}
+      className={`grid grid-cols-2 overflow-hidden ${className}`}
       aria-hidden="true"
     >
       {ids.map((youtubeId) => (
-        <Cover key={youtubeId} youtubeId={youtubeId} hasCover size={120} className="h-full w-full" />
+        <Cover key={youtubeId} youtubeId={youtubeId} hasCover size={120} className="h-full w-full rounded-none" />
       ))}
     </div>
   );

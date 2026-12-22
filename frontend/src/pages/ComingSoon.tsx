@@ -8,9 +8,9 @@ const messages = defineMessages({
 export function ComingSoon() {
   const t = useT(messages);
   return (
-    <div className="p-8">
-      <h1 className="text-2xl font-bold">{t("title")}</h1>
-      <p className="mt-2 text-text-muted">{t("body")}</p>
+    <div className="page">
+      <h1>{t("title")}</h1>
+      <p className="text-text-muted">{t("body")}</p>
     </div>
   );
 }

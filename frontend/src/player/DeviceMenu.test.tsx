@@ -6,18 +6,18 @@ import type { Device } from "../lib/types";
 import { clientTarget, fakeTrack } from "../test/fakePlayerServer";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { ToastViewport } from "../ui/Toast";
-import { DeviceMenu } from "./DeviceMenu";
-import { useDeviceMenu } from "./deviceMenuStore";
+import { usePanels } from "./panelStore";
 import { MiniPlayer } from "./MiniPlayer";
 import { PlayerBar } from "./PlayerBar";
 import { PlayerNotices } from "./PlayerNotices";
+import { SidePanel } from "./SidePanel";
 import { playerSync } from "./session";
 import { resetPlayer, usePlayer } from "./store";
 
 const pc = clientTarget("pc", { name: "Chrome on Linux", volume: 0.4 });
 
 function device(overrides: Partial<Device>): Device {
-  return { ...clientTarget("x"), online: true, active: false, is_group: false, ...overrides };
+  return { ...clientTarget("x"), online: true, active: false, is_group: false, last_seen_at: null, ...overrides };
 }
 
 function playOnPc() {
@@ -46,23 +46,23 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  useDeviceMenu.setState({ open: false });
+  usePanels.setState({ panel: null, fullOpen: false });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   resetPlayer();
 });
 
-describe("device menu", () => {
-  it("shows where the music plays and opens from that line", async () => {
+describe("devices panel", () => {
+  it("shows where the music plays and opens from that button", async () => {
     playOnPc();
     renderWithProviders(
       <>
         <PlayerBar />
-        <DeviceMenu />
+        <SidePanel />
       </>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Playing on Chrome on Linux" }));
-    const menu = await screen.findByRole("dialog", { name: "Devices" });
+    const menu = await screen.findByRole("complementary", { name: "Devices" });
     const active = within(menu).getByRole("region", { name: "Current device" });
     expect(within(active).getByText("Chrome on Linux")).toBeTruthy();
     const slider = within(active).getByRole("slider") as HTMLInputElement;
@@ -76,38 +76,73 @@ describe("device menu", () => {
     expect(within(kitchen).getByText("Not reachable")).toBeTruthy();
     expect(within(menu).getByRole("button", { name: /House/ }).textContent).toContain("Group");
     expect(within(menu).getByRole("link", { name: "Set up speakers" }).getAttribute("href")).toBe(
-      "/settings#devices",
+      "/settings/devices",
     );
   });
 
   it("moves the music to the chosen device", async () => {
     playOnPc();
     const transfer = vi.spyOn(playerSync, "transfer").mockResolvedValue();
-    renderWithProviders(<DeviceMenu />);
-    act(() => useDeviceMenu.setState({ open: true }));
+    renderWithProviders(<SidePanel />);
+    act(() => usePanels.setState({ panel: "devices" }));
     fireEvent.click(await screen.findByRole("button", { name: /House/ }));
     expect(transfer).toHaveBeenCalledWith({ kind: "output", id: "4" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-
-    act(() => useDeviceMenu.setState({ open: true }));
     fireEvent.click(screen.getByRole("button", { name: "This device" }));
     expect(transfer).toHaveBeenLastCalledWith({ kind: "client", id: clientId });
   });
 
   it("only has this device as the active one when nothing plays elsewhere", async () => {
-    renderWithProviders(<DeviceMenu />);
-    act(() => useDeviceMenu.setState({ open: true }));
+    renderWithProviders(<SidePanel />);
+    act(() => usePanels.setState({ panel: "devices" }));
     const active = screen.getByRole("region", { name: "Current device" });
     expect(within(active).getByText("This device")).toBeTruthy();
     await screen.findByRole("button", { name: "iPhone" });
     expect(screen.queryByRole("button", { name: "This device" })).toBeNull();
   });
 
+  it("shows when a device that is asleep was last online", async () => {
+    playOnPc();
+    usePlayer.setState({ target: { ...pc, device_id: "device-pc" } });
+    mockFetch({
+      "GET /api/devices": () => [
+        device({
+          id: "device-phone",
+          name: "iPhone",
+          online: false,
+          last_seen_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+        }),
+        // The active device lost its connection a moment ago; it is shown above.
+        device({ id: "device-pc", device_id: "device-pc", name: "Chrome on Linux", online: false }),
+      ],
+    });
+    renderWithProviders(<SidePanel />);
+    act(() => usePanels.setState({ panel: "devices" }));
+    const phone = (await screen.findByRole("button", { name: /iPhone/ })) as HTMLButtonElement;
+    expect(phone.disabled).toBe(true);
+    expect(phone.textContent).toContain("Last online 5 minutes ago");
+    expect(screen.queryByRole("button", { name: /Chrome on Linux/ })).toBeNull();
+  });
+
+  it("shows that the other device was asked and has not answered yet", async () => {
+    playOnPc();
+    usePlayer.setState({ pendingTarget: clientTarget("phone", { name: "iPhone" }) });
+    renderWithProviders(
+      <>
+        <PlayerBar />
+        <SidePanel />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Connecting to iPhone…" }));
+    expect((await screen.findByRole("button", { name: /iPhone.*Connecting/ })).textContent).toContain(
+      "Connecting…",
+    );
+  });
+
   it("closes with Escape", () => {
-    renderWithProviders(<DeviceMenu />);
-    act(() => useDeviceMenu.setState({ open: true }));
+    renderWithProviders(<SidePanel />);
+    act(() => usePanels.setState({ panel: "devices" }));
     fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("complementary")).toBeNull();
   });
 
   it("disables the volume of a device that cannot set it", () => {
@@ -124,7 +159,7 @@ describe("device menu", () => {
     renderWithProviders(<MiniPlayer onOpen={onOpen} />);
     fireEvent.click(screen.getByRole("button", { name: "Playing on Chrome on Linux" }));
     expect(onOpen).not.toHaveBeenCalled();
-    expect(useDeviceMenu.getState().open).toBe(true);
+    expect(usePanels.getState().panel).toBe("devices");
   });
 });
 

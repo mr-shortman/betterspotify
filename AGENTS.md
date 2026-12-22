@@ -16,6 +16,8 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 | `frontend/src/` | Frontend, structure in SPEC §7.2 |
 | `frontend/src/lib/types.ts` | API types, mirror of SPEC appendix B |
 | `bridge/` | Bridge for speakers in the home network, own package (SPEC §5.3); the only place for its dependencies |
+| `shared/queue-cases.json` | Queue rules as test cases for `player/store.ts` and `queue_rules.py`: change all three together |
+| `docs/design.md` | Design system of all apps: colors, type, shapes, interaction rules |
 | `frontend/src/i18n/` | `defineMessages`/`useT`, `errors.ts` with all error codes |
 | `tasks/` | Task files and workflow scripts ([tasks/README.md](tasks/README.md)) |
 | `docker/`, `compose.yaml` | Image and deployment |
@@ -55,8 +57,13 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
   `["spotify-imports"]`, `["spotify-import", id]`, `["ytmusic", kind, …]`, `["tokens"]`, `["devices"]`, `["outputs"]`,
   `["bridges"]`), so server events can invalidate by prefix. Reuse `src/ui/` components (dialog, menu, button) instead of
   new ones. No `alert`, `confirm` or `prompt`: use the dialog component. Component tests use `src/test/render.tsx`.
+- Look: follow [docs/design.md](docs/design.md). Only the color roles of `index.css` (`bg-surface`, `text-accent`, …), never fixed colors:
+  the whole app changes its hue with the cover. Reuse `.page`, `.card`, `.field`, `.chip` and `ui/`.
 - Player: components call store actions and `playerSync`; only `player/session.ts` talks to `/api/player`. Whatever makes
   sound or counts plays checks `role === "local"` (SPEC §5.2).
+- Live data (SPEC §5.4): every endpoint that changes something others can see calls `publish_changed` (or publishes `track`, `job`
+  …) after the commit. A new topic needs an entry in `events.TOPICS` and in `events/topics.ts`. Only `events/stream.ts` opens an
+  `EventSource`.
 - Match the style of the surrounding file. No comments that only describe the change.
 
 ## Working with tasks

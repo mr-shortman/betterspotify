@@ -89,16 +89,16 @@ export function InvitesSection() {
 
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold">{t("heading")}</h2>
+      <h2>{t("heading")}</h2>
       <Button variant="primary" onClick={() => createInvite.mutate()} disabled={createInvite.isPending}>
         <Plus size={14} aria-hidden="true" />
         {t("create")}
       </Button>
       {createInvite.isError && (
-        <p className="text-sm text-red-400">{errorMessage(createInvite.error, locale)}</p>
+        <p className="text-sm text-danger">{errorMessage(createInvite.error, locale)}</p>
       )}
       {newInvite !== null && (
-        <div className="rounded-lg border border-surface-hover bg-surface-raised p-4">
+        <div className="card">
           <label htmlFor="admin-invite-link" className="block text-sm font-medium">
             {t("inviteLink")}
           </label>
@@ -107,7 +107,7 @@ export function InvitesSection() {
               id="admin-invite-link"
               ref={linkInput}
               readOnly
-              className="min-w-0 flex-1 rounded border border-surface-hover bg-surface px-3 py-2 text-sm"
+              className="field min-w-0 flex-1"
               value={newInvite.url}
               onFocus={(event) => event.target.select()}
             />
@@ -117,7 +117,7 @@ export function InvitesSection() {
             </Button>
           </div>
           {copied && (
-            <p className="mt-1 text-sm text-green-400" role="status">
+            <p className="mt-1 text-sm text-accent" role="status">
               {t("copied")}
             </p>
           )}
@@ -130,13 +130,13 @@ export function InvitesSection() {
       )}
       {invites.isPending && <Spinner />}
       {invites.isError && (
-        <p className="text-sm text-red-400">{errorMessage(invites.error, locale)}</p>
+        <p className="text-sm text-danger">{errorMessage(invites.error, locale)}</p>
       )}
       {invites.data && invites.data.length === 0 && (
         <p className="text-sm text-text-muted">{t("empty")}</p>
       )}
       {revokeInvite.isError && (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {errorMessage(revokeInvite.error, locale)}
         </p>
       )}
@@ -144,7 +144,7 @@ export function InvitesSection() {
         {(invites.data ?? []).map((invite) => (
           <li
             key={invite.token}
-            className="flex items-center justify-between gap-3 rounded-lg bg-surface-raised px-4 py-3"
+            className="flex items-center justify-between gap-3 rounded-2xl bg-surface-raised px-4 py-3"
           >
             <div className="min-w-0">
               <div className="truncate font-mono text-xs text-text-muted">{invite.token}</div>

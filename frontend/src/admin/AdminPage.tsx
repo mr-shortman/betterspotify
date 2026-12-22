@@ -11,11 +11,11 @@ import { InvitesSection } from "./InvitesSection";
 import { StorageSection } from "./StorageSection";
 import { UsersSection } from "./UsersSection";
 import { YtdlpSection } from "./YtdlpSection";
+import { SettingsLayout } from "../settings/SettingsLayout";
 import { Spinner } from "../ui/Spinner";
 
 const messages = defineMessages({
   en: {
-    title: "Admin",
     jobs: "All imports",
     server: "Server",
     maxParallel: "Max parallel downloads",
@@ -23,7 +23,6 @@ const messages = defineMessages({
     lastBackup: "Last backup",
   },
   de: {
-    title: "Administration",
     jobs: "Alle Importe",
     server: "Server",
     maxParallel: "Maximale parallele Downloads",
@@ -41,11 +40,10 @@ export function AdminPage() {
   });
 
   return (
-    <div className="mx-auto max-w-3xl space-y-10 p-8">
-      <h1 className="text-2xl font-bold">{t("title")}</h1>
+    <SettingsLayout active="admin">
       {stats.isPending && <Spinner />}
       {stats.isError && (
-        <p className="text-sm text-red-400">{errorMessage(stats.error, locale)}</p>
+        <p className="text-sm text-danger">{errorMessage(stats.error, locale)}</p>
       )}
       {stats.data && (
         <>
@@ -55,12 +53,12 @@ export function AdminPage() {
           <YtdlpSection stats={stats.data} />
           <CookiesSection cookies={stats.data.cookies} />
           <section className="space-y-3">
-            <h2 className="text-lg font-semibold">{t("jobs")}</h2>
+            <h2>{t("jobs")}</h2>
             <JobList scope="all" />
           </section>
           <section className="space-y-3">
-            <h2 className="text-lg font-semibold">{t("server")}</h2>
-            <dl className="grid grid-cols-2 gap-2 rounded-lg border border-surface-hover bg-surface-raised p-4 text-sm">
+            <h2>{t("server")}</h2>
+            <dl className="card grid gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
               <div className="flex justify-between gap-2">
                 <dt className="text-text-muted">{t("maxParallel")}</dt>
                 <dd className="font-medium">{stats.data.config.max_parallel_downloads}</dd>
@@ -81,6 +79,6 @@ export function AdminPage() {
           </section>
         </>
       )}
-    </div>
+    </SettingsLayout>
   );
 }

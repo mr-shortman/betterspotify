@@ -19,6 +19,7 @@ function me(overrides: Partial<Me> = {}): Me {
     created_at: "2026-01-01T00:00:00Z",
     locale: null,
     theme: "dark",
+    color: "cover",
     normalize_volume: true,
     ...overrides,
   };
@@ -53,6 +54,7 @@ function track(id: number): Track {
     error_code: null,
     error: null,
     has_cover: false,
+    cover_color: null,
     gain_db: null,
     added_by: null,
     added_at: "2026-01-01T00:00:00Z",
@@ -84,15 +86,15 @@ describe("AppLayout and Sidebar", () => {
     // The sidebar (complementary) and the mobile tab bar both carry the main navigation.
     const sidebar = await screen.findByRole("complementary");
     await within(sidebar).findByRole("link", { name: "Home" });
-    expect(within(sidebar).getByRole("link", { name: "Search" })).toBeTruthy();
     expect(within(sidebar).getByRole("link", { name: "Library" })).toBeTruthy();
-    expect(within(sidebar).getByRole("link", { name: "Import" })).toBeTruthy();
-    expect(within(sidebar).getByRole("link", { name: "Settings" })).toBeTruthy();
-    expect(within(sidebar).getByRole("button", { name: "Log out" })).toBeTruthy();
-    expect(within(sidebar).queryByRole("link", { name: "Admin" })).toBeNull();
+    expect(within(sidebar).getByRole("link", { name: "Liked songs" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Search" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Downloads" }).getAttribute("href")).toBe("/import");
+    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
+    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
   });
 
-  it("shows Admin for an admin and translates labels to German", async () => {
+  it("translates labels to German", async () => {
     mockFetch({
       "GET /api/auth/status": () => ({ setup_required: false }),
       "GET /api/auth/me": () => me({ role: "admin" }),
@@ -100,13 +102,42 @@ describe("AppLayout and Sidebar", () => {
     useLocale.setState({ locale: "de" });
     renderWithProviders(<AppWithProbe />, { route: "/" });
     const sidebar = await screen.findByRole("complementary");
-    await within(sidebar).findByRole("link", { name: "Startseite" });
-    expect(within(sidebar).getByRole("link", { name: "Suche" })).toBeTruthy();
+    await within(sidebar).findByRole("link", { name: "Start" });
     expect(within(sidebar).getByRole("link", { name: "Bibliothek" })).toBeTruthy();
-    expect(within(sidebar).getByRole("link", { name: "Importieren" })).toBeTruthy();
-    expect(within(sidebar).getByRole("link", { name: "Einstellungen" })).toBeTruthy();
-    expect(within(sidebar).getByRole("link", { name: "Admin" })).toBeTruthy();
-    expect(within(sidebar).getByRole("button", { name: "Abmelden" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Suche" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Einstellungen" })).toBeTruthy();
+  });
+
+  it("shows how many tracks are loading and that something waits for the user", async () => {
+    const job = { id: 1, status: "running", total: 10, done: 3, failed: 1, skipped: 1, created_at: "2026-01-01T00:00:00Z" };
+    let spotify: unknown[] = [];
+    mockFetch({
+      "GET /api/auth/status": () => ({ setup_required: false }),
+      "GET /api/auth/me": () => me(),
+      "GET /api/import/jobs": () => [job, { ...job, id: 2, status: "done" }],
+      "GET /api/spotify-imports": () => spotify,
+    });
+    renderWithProviders(<AppWithProbe />, { route: "/" });
+    expect(await screen.findByRole("link", { name: "Downloads, 5 loading" })).toBeTruthy();
+    cleanup();
+    job.status = "done";
+    spotify = [{ id: 1, status: "review" }];
+    renderWithProviders(<AppWithProbe />, { route: "/" });
+    expect(await screen.findByRole("link", { name: "Downloads, needs your attention" })).toBeTruthy();
+  });
+
+  it("goes back, or home from the first page", async () => {
+    mockFetch({
+      "GET /api/auth/status": () => ({ setup_required: false }),
+      "GET /api/auth/me": () => me(),
+    });
+    renderWithProviders(<AppWithProbe />, { route: "/settings" });
+    fireEvent.click(await screen.findByRole("link", { name: "Playback" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/settings"));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/"));
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
 
   it("redirects a normal user from /admin to /", async () => {
@@ -136,7 +167,7 @@ describe("AppLayout and Sidebar", () => {
         return new Response(null, { status: 204 });
       },
     });
-    const { queryClient } = renderWithProviders(<AppWithProbe />, { route: "/" });
+    const { queryClient } = renderWithProviders(<AppWithProbe />, { route: "/settings/account" });
     const clearSpy = vi.spyOn(queryClient, "clear");
     await screen.findByRole("button", { name: "Log out" });
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
@@ -164,8 +195,9 @@ describe("AppLayout and Sidebar", () => {
     const main = container.querySelector("main") as HTMLElement;
     expect(main.className).toContain("safe-area-inset-bottom");
     const playerBar = container.querySelector("#player-bar") as HTMLElement;
-    expect(playerBar.className).toContain("h-[calc(5rem+env(safe-area-inset-bottom))]");
-    expect(playerBar.className).toContain("pb-[env(safe-area-inset-bottom)]");
+    expect(playerBar.className).toContain("bottom-[calc(1.5rem+env(safe-area-inset-bottom))]");
+    const tabBar = screen.getAllByRole("navigation", { name: "betterspotify" }).at(-1) as HTMLElement;
+    expect(tabBar.parentElement?.className).toContain("safe-area-inset-bottom");
   });
 
   it("shows the offline banner only while offline", async () => {

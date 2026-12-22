@@ -74,14 +74,14 @@ export function YtdlpSection({ stats }: YtdlpSectionProps) {
   return (
     <section className="space-y-3">
       <div className="flex items-center gap-2">
-        <h2 className="text-lg font-semibold">{t("heading")}</h2>
+        <h2>{t("heading")}</h2>
         {ytdlp.restart_pending && (
-          <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-400">
+          <span className="rounded-full bg-warning/20 px-2.5 py-0.5 text-xs text-warning">
             {t("restartPending")}
           </span>
         )}
       </div>
-      <dl className="grid grid-cols-2 gap-2 rounded-lg border border-surface-hover bg-surface-raised p-4 text-sm">
+      <dl className="card grid gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
         {rows.map(([label, value]) => (
           <div key={label} className="flex justify-between gap-2">
             <dt className="text-text-muted">{label}</dt>
@@ -93,7 +93,7 @@ export function YtdlpSection({ stats }: YtdlpSectionProps) {
         {t("update")}
       </Button>
       {update.isError && (
-        <p className="text-sm text-red-400" role="alert">
+        <p className="text-sm text-danger" role="alert">
           {errorMessage(update.error, locale)}
         </p>
       )}

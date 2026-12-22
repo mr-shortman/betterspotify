@@ -1,55 +1,303 @@
 @import "tailwindcss";
 
-/* Dark is the default; the light theme sets class "light" on <html> (settings task). */
+@font-face {
+  font-family: "Instrument Sans";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./fonts/instrument-sans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
+    U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Instrument Sans";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./fonts/instrument-sans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* The two inputs of the color system (SPEC §6.5): a hue and how much color it has. Everything else follows. Registered
+   as numbers, so that a new track fades the whole app to its color. */
+@property --hue {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 232;
+}
+@property --tint {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+/* Dark is the default; the light theme sets class "light" on <html> (theme/appearance.ts). */
 @custom-variant light (&:where(.light, .light *));
 
+/* The lightness of every color is fixed, only the hue moves: text stays readable with every cover. theme/oklch.test.ts
+   checks the contrast; change the values there as well. */
 @theme {
-  --color-surface: #121212;
-  --color-surface-raised: #1e1e1e;
-  --color-surface-hover: #2a2a2a;
-  --color-text: #f5f5f5;
-  --color-text-muted: #a3a3a3;
-  --color-accent: #1db954;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --color-canvas: oklch(0.17 calc(0.028 * var(--tint)) var(--hue));
+  --color-surface: oklch(0.215 calc(0.036 * var(--tint)) var(--hue));
+  --color-surface-raised: oklch(0.275 calc(0.046 * var(--tint)) var(--hue));
+  --color-surface-hover: oklch(0.33 calc(0.055 * var(--tint)) var(--hue));
+  --color-text: oklch(0.97 calc(0.008 * var(--tint)) var(--hue));
+  --color-text-muted: oklch(0.76 calc(0.03 * var(--tint)) var(--hue));
+  --color-accent: oklch(0.82 calc(0.13 * var(--tint)) var(--hue));
+  --color-on-accent: oklch(0.2 calc(0.05 * var(--tint)) var(--hue));
+  --color-hero: oklch(0.42 calc(0.115 * var(--tint)) var(--hue));
+  --color-hero-end: oklch(0.29 calc(0.07 * var(--tint)) var(--hue));
+  --color-status-bar: oklch(0.17 calc(0.028 * var(--tint)) var(--hue));
+  --color-danger: oklch(0.78 0.13 25);
+  --color-on-danger: oklch(0.2 0.05 25);
+  --color-warning: oklch(0.82 0.13 80);
+  --shadow-float: 0 14px 44px oklch(0 0 0 / 0.45);
+}
+
+:root {
+  color-scheme: dark;
+  transition:
+    --hue 0.7s ease,
+    --tint 0.7s ease;
 }
 
 html.light {
-  --color-surface: #ffffff;
-  --color-surface-raised: #f4f4f5;
-  --color-surface-hover: #e4e4e7;
-  --color-text: #18181b;
-  --color-text-muted: #52525b;
+  color-scheme: light;
+  --color-canvas: oklch(0.945 calc(0.022 * var(--tint)) var(--hue));
+  --color-surface: oklch(0.985 calc(0.008 * var(--tint)) var(--hue));
+  --color-surface-raised: oklch(0.915 calc(0.035 * var(--tint)) var(--hue));
+  --color-surface-hover: oklch(0.87 calc(0.045 * var(--tint)) var(--hue));
+  --color-text: oklch(0.22 calc(0.03 * var(--tint)) var(--hue));
+  --color-text-muted: oklch(0.45 calc(0.035 * var(--tint)) var(--hue));
+  --color-accent: oklch(0.48 calc(0.13 * var(--tint)) var(--hue));
+  --color-on-accent: oklch(1 0 0);
+  --color-hero: oklch(0.85 calc(0.085 * var(--tint)) var(--hue));
+  --color-hero-end: oklch(0.92 calc(0.045 * var(--tint)) var(--hue));
+  --color-danger: oklch(0.48 0.17 25);
+  --color-on-danger: oklch(1 0 0);
+  --color-warning: oklch(0.47 0.11 70);
+  --shadow-float: 0 12px 36px oklch(0.4 0.05 var(--hue) / 0.22);
 }
 
-body {
-  @apply bg-surface text-text antialiased;
+@layer base {
+  body {
+    @apply bg-canvas font-sans text-text antialiased;
+  }
+
+  html,
+  body {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-surface-hover) transparent;
+  }
+
+  h1 {
+    @apply text-3xl font-semibold text-balance md:text-4xl;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+  }
+
+  h2 {
+    @apply text-xl font-semibold;
+    letter-spacing: -0.012em;
+  }
+
+  button:not(:disabled),
+  select,
+  summary,
+  input[type="checkbox"],
+  input[type="radio"] {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  input[type="checkbox"]:not(.switch),
+  input[type="radio"] {
+    accent-color: var(--color-accent);
+  }
 }
 
-html,
-body {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-surface-hover) transparent;
+@layer components {
+  /* Padding of every page; the bars around it belong to the layout. */
+  .page {
+    @apply space-y-7 px-4 pt-1 pb-6 md:px-6;
+  }
+
+  /* Covers in a grid: two per row on phones, as many as fit elsewhere. */
+  .cover-grid {
+    @apply grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))];
+  }
+
+  /* Text fields, selects and text areas. */
+  .field {
+    @apply block w-full rounded-2xl bg-surface-raised px-4 py-2.5 text-text;
+  }
+
+  .field::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
+  }
+
+  /* On a raised ground the field has to go down instead of up. */
+  .card .field {
+    @apply bg-surface;
+  }
+
+  .card {
+    @apply rounded-2xl bg-surface-raised p-4;
+  }
+
+  /* Pill for filters, tabs and small actions; aria-pressed or aria-current marks the active one. */
+  .chip {
+    @apply inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-surface-raised px-4 text-sm font-medium whitespace-nowrap transition-colors hover:bg-surface-hover;
+  }
+
+  .chip[aria-pressed="true"],
+  .chip[aria-current="page"] {
+    @apply bg-text text-canvas;
+  }
+
+  .hero {
+    background: linear-gradient(100deg, var(--color-hero), var(--color-hero-end));
+  }
+
+  .hero .text-text-muted {
+    color: color-mix(in oklab, var(--color-text) 78%, transparent);
+  }
+
+  /* Ground of round buttons that also stand on colored areas. */
+  .tonal {
+    background: color-mix(in oklab, var(--color-text) 12%, transparent);
+  }
+
+  .tonal:hover {
+    background: color-mix(in oklab, var(--color-text) 20%, transparent);
+  }
+
+  .floating {
+    background: color-mix(in oklab, var(--color-surface-raised) 90%, transparent);
+    backdrop-filter: blur(22px);
+    box-shadow: var(--shadow-float);
+  }
+
+  .switch {
+    @apply relative h-7.5 w-12.5 shrink-0 appearance-none rounded-full bg-surface-hover transition-colors;
+  }
+
+  .switch::after {
+    content: "";
+    @apply absolute top-0.75 left-0.75 size-6 rounded-full bg-text transition-transform;
+  }
+
+  .switch:checked {
+    @apply bg-accent;
+  }
+
+  .switch:checked::after {
+    @apply translate-x-5 bg-on-accent;
+  }
+
+  .switch:disabled {
+    opacity: 0.5;
+  }
+
+  /* Seek and volume; --fill is the played part in percent. */
+  .slider {
+    @apply h-6 min-w-0 appearance-none bg-transparent disabled:opacity-50;
+    --track: linear-gradient(
+      to right,
+      var(--color-accent) var(--fill, 0%),
+      color-mix(in oklab, var(--color-text) 20%, transparent) var(--fill, 0%)
+    );
+  }
+
+  .slider::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 6px;
+    background: var(--track);
+  }
+
+  .slider::-moz-range-track {
+    height: 6px;
+    border-radius: 6px;
+    background: var(--track);
+  }
+
+  .slider::-webkit-slider-thumb {
+    @apply size-4 appearance-none rounded-full bg-accent;
+    margin-top: -5px;
+  }
+
+  .slider::-moz-range-thumb {
+    @apply size-4 rounded-full border-0 bg-accent;
+  }
+
+  /* With a mouse the thumb only shows up when it can be grabbed; fingers always see it in the big player. */
+  @media (hover: hover) {
+    .slider:not(:hover, :focus-visible)::-webkit-slider-thumb {
+      opacity: 0;
+    }
+
+    .slider:not(:hover, :focus-visible)::-moz-range-thumb {
+      opacity: 0;
+    }
+  }
+
+  /* Moving bars at the current track. */
+  .equalizer {
+    @apply inline-flex h-3.5 items-end gap-0.5;
+  }
+
+  .equalizer > i {
+    @apply w-0.75 rounded-full bg-accent;
+    height: 40%;
+    animation: equalizer 0.9s ease-in-out infinite alternate;
+  }
+
+  .equalizer > i:nth-child(2) {
+    animation-delay: -0.4s;
+  }
+
+  .equalizer > i:nth-child(3) {
+    animation-delay: -0.7s;
+  }
+
+  .equalizer[data-paused="true"] > i {
+    animation-play-state: paused;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 }
 
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+@keyframes equalizer {
+  to {
+    height: 100%;
+  }
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
+@keyframes sheet {
+  from {
+    transform: translateY(100%);
+  }
 }
 
-::-webkit-scrollbar-thumb {
-  background: var(--color-surface-hover);
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-surface-hover) 80%, var(--color-text));
-}
-
-::-webkit-scrollbar-corner {
-  background: transparent;
+@layer utilities {
+  /* Entrance of bottom sheets; only on phones, where they come from the edge. */
+  .sheet-in {
+    @media (width < 48rem) {
+      animation: sheet 0.22s ease-out;
+    }
+  }
 }
 
 /* iOS zooms into focused inputs with a font smaller than 16 px. */
@@ -58,5 +306,17 @@ body {
   select,
   textarea {
     font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  :root {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

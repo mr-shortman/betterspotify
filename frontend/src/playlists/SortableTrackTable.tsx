@@ -51,11 +51,11 @@ function SortableRow({ trackId, row, label, hint }: SortableRowProps) {
         type="button"
         aria-label={label}
         title={hint}
-        className="cursor-grab touch-none rounded p-1 text-text-muted hover:text-text"
+        className="flex h-11 w-8 cursor-grab touch-none items-center justify-center rounded-full text-text-muted hover:text-text"
         {...attributes}
         {...listeners}
       >
-        <GripVertical size={14} aria-hidden="true" />
+        <GripVertical size={16} aria-hidden="true" />
       </button>
     ),
   });

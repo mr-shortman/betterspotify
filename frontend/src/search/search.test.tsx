@@ -1,10 +1,12 @@
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Routes, useLocation } from "react-router";
 import { useLocale } from "../i18n";
 import type { Album, Artist, Playlist, SearchResult, Track } from "../lib/types";
 import { resetPlayer, usePlayer } from "../player/store";
-import { renderWithProviders } from "../test/render";
+import { mockFetch, renderWithProviders } from "../test/render";
+import { useRecentSearches } from "./recentSearches";
+import { SearchField } from "./SearchField";
 import { SearchPage } from "./SearchPage";
 
 function track(id: number, overrides: Partial<Track> = {}): Track {
@@ -21,6 +23,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     error_code: null,
     error: null,
     has_cover: false,
+    cover_color: null,
     gain_db: null,
     added_by: null,
     added_at: "2026-01-01T00:00:00Z",
@@ -76,11 +79,22 @@ function jsonResponse(value: unknown) {
   });
 }
 
-/** Stubs fetch and records the requested URLs; returns the list. */
+const ytSong = {
+  youtube_id: "ytm00000001",
+  title: "From YouTube",
+  artists: ["Someone"],
+  album: null,
+  duration_s: 200,
+  thumbnail_url: null,
+  existing_track_id: null,
+};
+
+/** Stubs fetch and records the requested library searches; YouTube Music answers with one song. */
 function stubSearchFetch(respond: (url: URL) => unknown): string[] {
   const urls: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith("/api/ytmusic/")) return jsonResponse({ songs: [ytSong], albums: [], artists: [] });
     urls.push(url);
     const result = respond(new URL(url, "http://localhost"));
     return result instanceof Response ? result : jsonResponse(result);
@@ -96,7 +110,15 @@ function LocationProbe() {
 function renderSearch(initialEntry: string) {
   return renderWithProviders(
     <Routes>
-      <Route path="/search" element={<SearchPage />} />
+      <Route
+        path="/search"
+        element={
+          <>
+            <SearchField />
+            <SearchPage />
+          </>
+        }
+      />
       <Route path="/import" element={<LocationProbe />} />
     </Routes>,
     { route: initialEntry },
@@ -104,6 +126,7 @@ function renderSearch(initialEntry: string) {
 }
 
 beforeEach(() => {
+  useRecentSearches.getState().clear();
   useLocale.setState({ locale: "en" });
   resetPlayer();
 });
@@ -164,7 +187,7 @@ describe("SearchPage", () => {
 
     fireEvent.change(input, { target: { value: "" } });
     await waitFor(() => expect(screen.queryByText("Song 1")).toBeNull());
-    expect(screen.queryByText("Tracks")).toBeNull();
+    expect(screen.queryByRole("region", { name: "In your library" })).toBeNull();
   });
 
   it("plays track results with context {type: \"search\", id: null}", async () => {
@@ -193,37 +216,87 @@ describe("SearchPage", () => {
     expect(screen.getByText("Playlist 1")).toBeTruthy();
   });
 
-  it("hides sections without results", async () => {
-    stubSearchFetch(() => emptyResult({ tracks: [track(1)] }));
+  it("shows only what the filter asks for", async () => {
+    stubSearchFetch(() => emptyResult({ tracks: [track(1)], albums: [album(1)], playlists: [playlist(1)] }));
     renderSearch("/search?q=hal");
-
     await screen.findByText("Song 1");
-    expect(screen.queryByText("Artists")).toBeNull();
-    expect(screen.queryByText("Albums")).toBeNull();
-    expect(screen.queryByText("Playlists")).toBeNull();
-    expect(screen.queryByText(/No results/)).toBeNull();
+    await screen.findByText("From YouTube");
+
+    fireEvent.click(screen.getByRole("button", { name: "Albums" }));
+    expect(screen.getByText("Album 1")).toBeTruthy();
+    expect(screen.queryByText("Song 1")).toBeNull();
+    expect(screen.queryByText("Playlist 1")).toBeNull();
+    expect(screen.queryByText("From YouTube")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Playlists" }));
+    expect(screen.getByText("Playlist 1")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "On YouTube Music" })).toBeNull();
   });
 
-  it("shows a YouTube import card for a link query and navigates on Import", async () => {
-    stubSearchFetch(() =>
-      emptyResult({ youtube: { kind: "video", video_id: "dQw4w9WgXcQ", playlist_id: null } }),
-    );
-    renderSearch("/search?q=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ");
-
-    await screen.findByText("YouTube link detected");
-    expect(screen.getByText("Video")).toBeTruthy();
-    fireEvent.click(screen.getByText("Import"));
-    await waitFor(() => {
-      expect(screen.getByTestId("location").textContent).toBe(
-        "/import?url=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ",
-      );
-    });
-  });
-
-  it("shows the no-results text with the query", async () => {
+  it("shows YouTube Music below the library, also when the library has nothing", async () => {
     stubSearchFetch(() => emptyResult());
     renderSearch("/search?q=zzz");
+    await screen.findByText('Nothing in your library for "zzz"');
+    const music = screen.getByRole("region", { name: "On YouTube Music" });
+    expect(await within(music).findByText("From YouTube")).toBeTruthy();
+  });
 
-    await screen.findByText('No results for "zzz"');
+  it("previews a pasted link and adds it to the downloads", async () => {
+    const imported: unknown[] = [];
+    mockFetch({
+      "POST /api/import/preview": () => ({
+        kind: "video",
+        video: {
+          youtube_id: "dQw4w9WgXcQ",
+          title: "Linked song",
+          artist: "Someone",
+          album: null,
+          year: null,
+          duration_s: 200,
+          thumbnail_url: null,
+          source_title: "x",
+          source_channel: "y",
+          existing_track_id: null,
+        },
+      }),
+      "POST /api/import": (init) => {
+        imported.push(JSON.parse(String(init?.body)));
+        return {};
+      },
+    });
+    renderSearch("/search?q=https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ");
+    await screen.findByText("Link detected");
+    await screen.findByDisplayValue("Linked song");
+    fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/import"));
+    expect(imported).toEqual([{ url: "https://youtu.be/dQw4w9WgXcQ", mode: "video" }]);
+  });
+
+  it("offers the last searches while the field is empty", async () => {
+    useRecentSearches.getState().add("losing my");
+    useRecentSearches.getState().add("losing my religion");
+    useRecentSearches.getState().add("enya");
+    expect(useRecentSearches.getState().entries).toEqual(["enya", "losing my religion"]);
+    stubSearchFetch(() => emptyResult({ tracks: [track(1)] }));
+    renderSearch("/search");
+    fireEvent.click(screen.getByRole("button", { name: "enya" }));
+    await screen.findByText("Song 1");
+    expect((screen.getByLabelText("Search") as HTMLInputElement).value).toBe("enya");
+  });
+
+  it("opens the search from another page while typing", async () => {
+    stubSearchFetch(() => emptyResult({ tracks: [track(1)] }));
+    renderWithProviders(
+      <>
+        <SearchField />
+        <Routes>
+          <Route path="/search" element={<SearchPage />} />
+          <Route path="*" element={<LocationProbe />} />
+        </Routes>
+      </>,
+      { route: "/library" },
+    );
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "hal" } });
+    await screen.findByText("Song 1");
   });
 });

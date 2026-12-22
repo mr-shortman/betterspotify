@@ -1,146 +1,126 @@
-import { useEffect, useState } from "react";
-import { useQueryClient, type QueryKey } from "@tanstack/react-query";
-import { checkConnection } from "../lib/connection";
-import type { PlayerSession, ServerEvent } from "../lib/types";
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "../lib/api";
+import { takeCachedAnswer } from "../lib/cachedAnswers";
+import { useConnection } from "../lib/connection";
+import type { ChangedEvent, PlayerSession, ServerEvent, SyncEvent } from "../lib/types";
+import { useOffline } from "../offline/store";
+import { syncOffline } from "../offline/sync";
 import { playerSync } from "../player/session";
 import { usePlayer } from "../player/store";
 import { applyServerEvent } from "./applyServerEvent";
+import { Refetcher } from "./refetch";
+import { ServerStream, type StreamEventType } from "./stream";
+import { KnownVersions, TOPIC_KEYS } from "./topics";
 
-const BATCH_MS = 500;
-
-function matchesPrefix(queryKey: QueryKey, prefix: QueryKey): boolean {
-  return prefix.every((part, index) => queryKey[index] === part);
+/** Downloaded lists follow their list on the server, no matter which page is open. */
+function syncDownloads(): void {
+  if (useOffline.getState().sources.length > 0) void syncOffline();
 }
 
-const EVENT_SOURCE_CLOSED = 2;
-const REOPEN_MS = 5000;
-
 /** `query` registers this page as a playback device; the stream is opened again when it changes. */
-export function useServerEvents(query = "") {
-  const [generation, setGeneration] = useState(0);
+export function useServerEvents(query = "", enabled = true) {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (typeof EventSource === "undefined") return;
-    const source = new EventSource(`/api/events${query}`);
-    let reopen: ReturnType<typeof setTimeout> | null = null;
-    let errorCount = 0;
-    let pending = new Map<string, QueryKey>();
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (!enabled || typeof EventSource === "undefined") return;
+    const versions = new KnownVersions();
+    const refetcher = new Refetcher(queryClient);
 
-    function scheduleInvalidate(keys: QueryKey[]) {
-      for (const key of keys) pending.set(JSON.stringify(key), key);
-      if (timer !== null) return;
-      timer = setTimeout(() => {
-        const keysToInvalidate = [...pending.values()];
-        pending = new Map();
-        timer = null;
-        void queryClient.invalidateQueries({
-          predicate: (query) =>
-            keysToInvalidate.some((prefix) => matchesPrefix(query.queryKey, prefix)),
-          refetchType: "active",
-        });
-      }, BATCH_MS);
+    /** Fetch again what an interruption spoiled: the event had arrived, but not the new data. */
+    function repair() {
+      // A slow answer of the service worker may have been older than what the server has.
+      if (takeCachedAnswer()) refetcher.schedule([["playlists"], ["playlist"], ["likes"], ["me"]]);
+      void queryClient.refetchQueries({
+        type: "active",
+        predicate: ({ state }) =>
+          state.fetchStatus === "idle" &&
+          state.error instanceof ApiError &&
+          (state.error.status === 0 || state.error.status >= 500),
+      });
     }
 
-    function listener(type: ServerEvent["type"]) {
-      return (message: Event) => {
-        errorCount = 0;
-        if (!(message instanceof MessageEvent)) return;
-        let data: unknown;
-        try {
-          data = JSON.parse(String(message.data));
-        } catch {
+    function onSync(sync: SyncEvent) {
+      const topics = versions.sync(sync);
+      queryClient.setQueryData(["devices"], sync.devices);
+      playerSync.receive(sync.player);
+      useConnection.setState({ online: true });
+      if (topics === null) void queryClient.invalidateQueries();
+      else refetcher.schedule(topics.filter((topic) => topic !== "devices").flatMap((topic) => TOPIC_KEYS[topic]));
+      if (topics !== null) repair();
+      if (topics === null || topics.includes("playlists") || topics.includes("likes")) syncDownloads();
+    }
+
+    function onTrack(track: { id: number; status: string; youtube_id: string }) {
+      if (track.status === "deleted") usePlayer.getState().removeTrackEverywhere(track.id);
+      else if (track.status === "ready") usePlayer.getState().updateSource(track.id, track.youtube_id);
+    }
+
+    function onEvent(type: StreamEventType, data: unknown, id: string) {
+      versions.see(id);
+      switch (type) {
+        case "sync":
+          onSync(data as SyncEvent);
+          return;
+        case "ping":
+          repair();
+          return;
+        case "player":
+          playerSync.receive(data as PlayerSession);
+          return;
+        case "player_volume": {
+          const { volume, seq } = data as { volume: number | null; seq: number };
+          playerSync.receiveVolume(volume, seq);
           return;
         }
-        applyServerEvent(queryClient, { type, data } as ServerEvent, scheduleInvalidate);
-      };
+        case "transfer_request":
+          void playerSync.acceptTransfer((data as { transfer_id: string }).transfer_id);
+          return;
+        case "track":
+          onTrack(data as { id: number; status: string; youtube_id: string });
+          break;
+        case "changed": {
+          const { topic } = data as ChangedEvent;
+          if (topic === "playlists" || topic === "likes") syncDownloads();
+          break;
+        }
+      }
+      applyServerEvent(queryClient, { type, data } as ServerEvent, refetcher.schedule);
     }
 
-    const onJob = listener("job");
-    const onJobItem = listener("job_item");
-    const onSpotifyImport = listener("spotify_import");
-    const onSpotifyImportTrack = listener("spotify_import_track");
-    const onDevices = listener("devices");
+    const stream = new ServerStream(`/api/events${query}`, {
+      onEvent,
+      isCurrent: (answer) => versions.isCurrent(answer) && playerSync.isCurrent(answer),
+      onLoginDoubt: () => void queryClient.invalidateQueries({ queryKey: ["me"] }),
+    });
 
-    function onPlayer(message: Event) {
-      errorCount = 0;
-      if (!(message instanceof MessageEvent)) return;
-      playerSync.receive(JSON.parse(String(message.data)) as PlayerSession);
+    function onVisibilityChange() {
+      if (document.visibilityState === "visible") stream.wake();
     }
-
-    function onPlayerVolume(message: Event) {
-      errorCount = 0;
-      if (!(message instanceof MessageEvent)) return;
-      const data = JSON.parse(String(message.data)) as { volume: number | null };
-      playerSync.receiveVolume(data.volume);
+    function onWake() {
+      stream.wake();
     }
-
-    // A page restored from the back/forward cache has said goodbye to the server.
     function onPageShow(event: PageTransitionEvent) {
-      if (event.persisted) setGeneration((value) => value + 1);
+      // A page restored from the back/forward cache has said goodbye to the server.
+      if (event.persisted) stream.open();
     }
-
-    function onTrack(message: Event) {
-      errorCount = 0;
-      if (!(message instanceof MessageEvent)) return;
-      let data: unknown;
-      try {
-        data = JSON.parse(String(message.data));
-      } catch {
-        return;
-      }
-      applyServerEvent(queryClient, { type: "track", data } as ServerEvent, scheduleInvalidate);
-      const track = data as { id?: unknown; status?: unknown; youtube_id?: unknown };
-      if (track.status === "deleted" && typeof track.id === "number") {
-        usePlayer.getState().removeTrackEverywhere(track.id);
-      } else if (
-        track.status === "ready" &&
-        typeof track.id === "number" &&
-        typeof track.youtube_id === "string"
-      ) {
-        usePlayer.getState().updateSource(track.id, track.youtube_id);
-      }
-    }
-
-    function onError() {
-      void checkConnection();
-      // After an error page (a proxy while the server restarts) the browser gives up; try again.
-      if (source.readyState === EVENT_SOURCE_CLOSED && reopen === null) {
-        reopen = setTimeout(() => setGeneration((value) => value + 1), REOPEN_MS);
-      }
-      errorCount += 1;
-      if (errorCount >= 3) {
-        errorCount = 0;
-        void queryClient.invalidateQueries({ queryKey: ["me"] });
-      }
-    }
-
-    source.addEventListener("job", onJob);
-    source.addEventListener("job_item", onJobItem);
-    source.addEventListener("spotify_import", onSpotifyImport);
-    source.addEventListener("spotify_import_track", onSpotifyImportTrack);
-    source.addEventListener("track", onTrack);
-    source.addEventListener("devices", onDevices);
-    source.addEventListener("player", onPlayer);
-    source.addEventListener("player_volume", onPlayerVolume);
-    source.addEventListener("error", onError);
+    const unsubscribe = useConnection.subscribe((state, previous) => {
+      if (state.online && !previous.online) stream.wake();
+    });
+    stream.start();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", onWake);
+    window.addEventListener("online", onWake);
     window.addEventListener("pageshow", onPageShow);
 
     return () => {
-      source.removeEventListener("job", onJob);
-      source.removeEventListener("job_item", onJobItem);
-      source.removeEventListener("spotify_import", onSpotifyImport);
-      source.removeEventListener("spotify_import_track", onSpotifyImportTrack);
-      source.removeEventListener("track", onTrack);
-      source.removeEventListener("devices", onDevices);
-      source.removeEventListener("player", onPlayer);
-      source.removeEventListener("player_volume", onPlayerVolume);
-      source.removeEventListener("error", onError);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onWake);
+      window.removeEventListener("online", onWake);
       window.removeEventListener("pageshow", onPageShow);
-      source.close();
-      if (reopen !== null) clearTimeout(reopen);
-      if (timer !== null) clearTimeout(timer);
+      unsubscribe();
+      stream.stop();
+      refetcher.stop();
     };
-  }, [queryClient, query, generation]);
+  }, [queryClient, query, enabled]);
 }

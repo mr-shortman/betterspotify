@@ -133,7 +133,7 @@ export function SpotifyCandidatePanel({
           {track.candidates.map((candidate) => (
             <div
               key={candidate.youtube_id}
-              className="flex items-start gap-3 rounded border border-surface-hover p-2"
+              className="flex items-start gap-3 rounded-2xl bg-surface p-2"
             >
               <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
                 <input
@@ -148,7 +148,7 @@ export function SpotifyCandidatePanel({
                   src={youtubeThumbnail(candidate)}
                   alt=""
                   loading="lazy"
-                  className="h-14 w-24 shrink-0 rounded object-cover"
+                  className="h-14 w-24 shrink-0 rounded-xl object-cover"
                 />
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="truncate text-sm font-medium">{candidate.title}</p>
@@ -160,12 +160,12 @@ export function SpotifyCandidatePanel({
                   <div className="flex flex-wrap items-center gap-2">
                     <ScoreBadge score={candidate.score} source={candidate.source} />
                     {candidate.source === "link" && (
-                      <span className="rounded bg-surface-hover px-2 py-0.5 text-xs text-text-muted">
+                      <span className="rounded-full bg-surface-hover px-2.5 py-0.5 text-xs text-text-muted">
                         {t("yourLink")}
                       </span>
                     )}
                     {candidate.existing_track_id !== null && (
-                      <span className="rounded bg-surface-hover px-2 py-0.5 text-xs text-text-muted">
+                      <span className="rounded-full bg-surface-hover px-2.5 py-0.5 text-xs text-text-muted">
                         {t("inLibrary")}
                       </span>
                     )}
@@ -195,7 +195,7 @@ export function SpotifyCandidatePanel({
               </label>
             </div>
           ))}
-          <label className="flex items-center gap-3 rounded border border-surface-hover p-2">
+          <label className="flex items-center gap-3 rounded-2xl bg-surface p-2">
             <input
               type="radio"
               name={`spotify-candidate-${track.id}`}
@@ -208,7 +208,7 @@ export function SpotifyCandidatePanel({
         </div>
       )}
       {pick.error && (
-        <p role="alert" className="text-sm text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {errorMessage(pick.error, locale)}
         </p>
       )}
@@ -222,7 +222,7 @@ export function SpotifyCandidatePanel({
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("queryPlaceholder")}
             disabled={panelDisabled}
-            className="mt-1 w-full rounded border border-surface-hover bg-surface px-2 py-1.5 disabled:opacity-50"
+            className="field mt-1.5 disabled:opacity-50"
           />
         </label>
         <Button type="submit" disabled={panelDisabled}>
@@ -231,7 +231,7 @@ export function SpotifyCandidatePanel({
         </Button>
       </form>
       {search.error && (
-        <p role="alert" className="text-sm text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {errorMessage(search.error, locale)}
         </p>
       )}
@@ -245,7 +245,7 @@ export function SpotifyCandidatePanel({
             onChange={(event) => setLinkUrl(event.target.value)}
             placeholder="https://www.youtube.com/watch?v=…"
             disabled={panelDisabled}
-            className="mt-1 w-full rounded border border-surface-hover bg-surface px-2 py-1.5 disabled:opacity-50"
+            className="field mt-1.5 disabled:opacity-50"
           />
         </label>
         <Button type="submit" disabled={panelDisabled}>
@@ -253,7 +253,7 @@ export function SpotifyCandidatePanel({
         </Button>
       </form>
       {link.error && (
-        <p role="alert" className="text-sm text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {errorMessage(link.error, locale)}
         </p>
       )}

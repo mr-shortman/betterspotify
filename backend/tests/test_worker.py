@@ -74,6 +74,8 @@ def test_worker_marks_track_ready(admin_client: TestClient, settings: Settings) 
         assert track.loudness_lufs is not None
         assert track.gain_db is not None
         assert track.has_cover is True
+        assert track.cover_hue is not None
+        assert track.cover_saturation is not None
         assert track.error_code is None
         assert track.error is None
         item = db.scalar(select(ImportJobItem).where(ImportJobItem.job_id == job["id"]))

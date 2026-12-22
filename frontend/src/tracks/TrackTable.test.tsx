@@ -20,6 +20,7 @@ function track(overrides: Partial<Track> = {}): Track {
     error_code: null,
     error: null,
     has_cover: true,
+    cover_color: null,
     gain_db: null,
     added_by: null,
     added_at: "2026-01-01T00:00:00Z",
@@ -172,31 +173,31 @@ describe("TrackTable on touch devices", () => {
     expect(onPlay).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the number, album, added, like, and duration columns only from md up and truncates titles", () => {
+  it("hides number, album and like below md, added below 2xl, and truncates titles", () => {
     renderWithProviders(<TrackTable tracks={[track()]} onPlay={vi.fn()} />);
-    for (const name of ["#", "Album", "Added"]) {
+    for (const [name, breakpoint] of [
+      ["#", "md:table-cell"],
+      ["Album", "md:table-cell"],
+      ["Added", "2xl:table-cell"],
+    ] as const) {
       expect(screen.getByText(name).className).toContain("hidden");
-      expect(screen.getByText(name).className).toContain("md:table-cell");
+      expect(screen.getByText(name).className).toContain(breakpoint);
     }
     const row = screen.getByText("Song A").closest("tr")!;
     const cells = row.querySelectorAll("td");
-    const hiddenCells = Array.from(cells).filter((cell) => cell.className.includes("md:table-cell"));
-    expect(hiddenCells).toHaveLength(5);
-    for (const cell of hiddenCells) expect(cell.className).toContain("hidden");
+    const hiddenCells = Array.from(cells).filter((cell) => /\bhidden\b/.test(cell.className));
+    expect(hiddenCells).toHaveLength(4);
+    for (const cell of hiddenCells) expect(cell.className).toMatch(/\b(md|2xl):table-cell/);
     const likeCell = screen.getByRole("button", { name: "Like" }).closest("td")!;
     expect(likeCell.className).toContain("hidden");
     expect(likeCell.className).toContain("md:table-cell");
     const durationCell = screen.getByText("3:05").closest("td")!;
-    expect(durationCell.className).toContain("hidden");
-    expect(durationCell.className).toContain("md:table-cell");
+    expect(durationCell.className).not.toContain("hidden");
     const actionsCell = cells[cells.length - 1]!;
     expect(actionsCell.contains(within(row).getByRole("button", { name: "Track options" }))).toBe(true);
     expect(actionsCell.className).not.toContain("hidden");
-    expect(actionsCell.className).not.toContain("md:table-cell");
     const titleCell = screen.getByText("Song A").closest("td")!;
     expect(titleCell.className).toContain("w-full");
     expect(titleCell.className).toContain("max-w-0");
-    expect(titleCell.className).toContain("md:w-auto");
-    expect(titleCell.className).toContain("md:max-w-none");
   });
 });

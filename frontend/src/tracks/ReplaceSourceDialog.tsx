@@ -103,7 +103,7 @@ export function ReplaceSourceDialog({ open, onClose, track }: ReplaceSourceDialo
             ref={inputRef}
             id="replace-source-url"
             autoFocus
-            className="mt-1 w-full rounded border border-surface-hover bg-surface px-3 py-2 text-sm"
+            className="field mt-1.5"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             onKeyDown={(event) => {
@@ -114,7 +114,7 @@ export function ReplaceSourceDialog({ open, onClose, track }: ReplaceSourceDialo
             }}
           />
         </div>
-        {replace.isError && <p className="text-sm text-red-400">{errorMessage(replace.error, locale)}</p>}
+        {replace.isError && <p className="text-sm text-danger">{errorMessage(replace.error, locale)}</p>}
       </div>
     </Dialog>
   );
