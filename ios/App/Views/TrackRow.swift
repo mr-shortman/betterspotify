@@ -47,7 +47,7 @@ struct TrackRow: View {
                                 Image(systemName: "arrow.down.circle.fill").imageScale(.small)
                                     .accessibilityLabel("Downloaded")
                             }
-                            Text(track.isReady ? track.artist.name : statusText)
+                            track.isReady ? Text(verbatim: track.artist.name) : Text(statusText)
                         }
                         .style(.second)
                         .foregroundStyle(palette(.muted))
