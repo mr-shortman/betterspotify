@@ -70,7 +70,7 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
 /** YouTube Music songs, each with a download button; `numbered` shows album positions instead of covers. */
 export function SongList({ songs, numbered = false }: { songs: YtMusicTrack[]; numbered?: boolean }) {
   return (
-    <ul className={numbered ? "" : "grid gap-x-6 xl:grid-cols-2"}>
+    <ul className={numbered ? "" : "grid grid-cols-1 gap-x-6 xl:grid-cols-2"}>
       {songs.map((song, index) => (
         <SongRow key={song.youtube_id ?? `row-${index}`} song={song} number={numbered ? index + 1 : undefined} />
       ))}

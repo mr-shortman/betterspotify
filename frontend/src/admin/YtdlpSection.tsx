@@ -81,7 +81,7 @@ export function YtdlpSection({ stats }: YtdlpSectionProps) {
           </span>
         )}
       </div>
-      <dl className="card grid gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
+      <dl className="card grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
         {rows.map(([label, value]) => (
           <div key={label} className="flex justify-between gap-2">
             <dt className="text-text-muted">{label}</dt>

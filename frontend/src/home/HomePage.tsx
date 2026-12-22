@@ -200,7 +200,7 @@ export function HomePage() {
           {data.recently_played.length > 0 && (
             <section>
               <h2 className="mb-2">{t("recentlyPlayed")}</h2>
-              <ul className="grid gap-x-6 xl:grid-cols-2">
+              <ul className="grid grid-cols-1 gap-x-6 xl:grid-cols-2">
                 {data.recently_played.slice(0, RECENT_LINES).map((item, index) => (
                   <TrackLine
                     key={item.id}

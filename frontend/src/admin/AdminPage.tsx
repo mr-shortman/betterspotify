@@ -58,7 +58,7 @@ export function AdminPage() {
           </section>
           <section className="space-y-3">
             <h2>{t("server")}</h2>
-            <dl className="card grid gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
+            <dl className="card grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
               <div className="flex justify-between gap-2">
                 <dt className="text-text-muted">{t("maxParallel")}</dt>
                 <dd className="font-medium">{stats.data.config.max_parallel_downloads}</dd>
