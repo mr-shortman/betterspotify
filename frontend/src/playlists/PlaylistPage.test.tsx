@@ -241,7 +241,7 @@ describe("PlaylistPage header", () => {
     expect(state.index).toBe(1);
     expect(state.queue[state.index]?.id).toBe(2);
     expect(shuffleButton.getAttribute("aria-pressed")).toBe("true");
-    expect(shuffleButton.className).toContain("text-accent");
+    expect(shuffleButton.className).toContain("bg-accent");
 
     fireEvent.click(shuffleButton);
     state = usePlayer.getState();

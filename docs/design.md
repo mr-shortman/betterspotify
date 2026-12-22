@@ -102,6 +102,9 @@ With "reduce motion" in the system nothing moves; colors change at once.
 7. **Artist names are links** (`ArtistLink`, `ArtistNames` for YouTube Music), also in rows and cards that do something else on
    click: there the main button is `.stretched` over the row, never around the link.
 7. **Changes show at once** and are taken back when the server refuses them.
+9. **Shuffle and repeat fill a circle with the accent color while they are on.** A colored icon alone is not enough: with gray
+   covers the accent color is almost the text color. "Repeat one" also has a small 1 at the edge
+   of the circle.
 
 ## 7. Layout by width
 

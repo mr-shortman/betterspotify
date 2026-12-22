@@ -71,20 +71,27 @@ describe("PlayerBar shuffle and repeat", () => {
     expect(usePlayer.getState().shuffle).toBe(false);
   });
 
-  it("cycles the repeat modes and shows the Repeat1 icon for one", () => {
+  it("cycles the repeat modes and marks repeat one with a 1", () => {
     usePlayer.getState().playContext([track(1)], 0, ctx);
-    const { container } = renderWithProviders(<PlayerBar />, { route: "/" });
+    renderWithProviders(<PlayerBar />, { route: "/" });
+    const button = screen.getByRole("button", { name: "Repeat" });
+    expect(button.getAttribute("aria-pressed")).toBe("false");
 
-    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+    fireEvent.click(button);
     expect(usePlayer.getState().repeat).toBe("all");
-    expect(container.querySelector(".lucide-repeat")).toBeTruthy();
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(button.querySelector(".lucide-repeat")).toBeTruthy();
+    expect(button.textContent).toBe("");
 
     fireEvent.click(screen.getByRole("button", { name: "Repeat all" }));
     expect(usePlayer.getState().repeat).toBe("one");
-    expect(container.querySelector(".lucide-repeat-1")).toBeTruthy();
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(button.textContent).toBe("1");
 
     fireEvent.click(screen.getByRole("button", { name: "Repeat one" }));
     expect(usePlayer.getState().repeat).toBe("off");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(button.textContent).toBe("");
   });
 });
 

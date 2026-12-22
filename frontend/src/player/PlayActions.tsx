@@ -48,9 +48,8 @@ export function PlayActions({ tracks, context }: { tracks: Track[]; context: Pla
       </Button>
       <IconButton
         label={t("shuffle")}
-        variant="tonal"
+        variant={active ? "primary" : "tonal"}
         aria-pressed={active}
-        className={active ? "text-accent" : ""}
         disabled={playable.length === 0}
         onClick={handleShuffle}
       >
