@@ -325,8 +325,9 @@ export function TrackTable({
       />
     ));
 
+  // `relative` holds the invisible, absolutely positioned head: without it a table below the fold makes the window scroll.
   return (
-    <table className="w-full border-separate border-spacing-0 text-left">
+    <table className="relative w-full border-separate border-spacing-0 text-left">
       <thead className="sr-only">
         <tr>
           {dragColumn && <th />}

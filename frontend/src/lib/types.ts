@@ -81,6 +81,8 @@ export interface Artist {
 
 export interface ArtistDetail extends Artist {
   albums: Album[];
+  /** Albums of other artists with at least one track of this artist. */
+  appears_on: Album[];
   tracks: Track[];
   duration_s: number;
 }

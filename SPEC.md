@@ -640,7 +640,7 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
 | **YouTube Music artist** (`/ytmusic/artists/:id`) | All albums, EPs and singles with checkboxes (preselected), "Download selection" |
 | **Library** | Tabs: Playlists (with Liked songs first and a filter "On this device") · Tracks · Albums · Artists; "New" (playlist, links, own files, Spotify CSV); Liked songs (`/library/liked`) looks like a playlist; sortable and filterable (text filter on the loaded list; Tracks: server-side sort, "Added by me" filter, status filter) |
 | **Playlist view** | Cover (2×2 collage of the first 4 distinct covers, or custom image), play, shuffle, follow (for others' shared playlists), reorder tracks by drag & drop, sharing settings, edit name/description/cover |
-| **Artist / album** | Tracks, total duration, play, shuffle, search for more on YouTube Music; artist: albums, rename, merge |
+| **Artist / album** | Tracks, total duration, play, shuffle, search for more on YouTube Music; artist: above the tracks one row each for albums, singles (releases with one track in the library) and albums of other artists the artist appears on, newest first, empty rows hidden; rename, merge |
 | **Downloads** (`/import`) | "Needs you" (uploaded files and Spotify imports to review, imports with missing songs and their reasons: try again, archive, delete), "Loading" (live progress, stop), "Done" (last 24 h, "Archive all"), link to the archive (§3.11); "Add" (playlist, links, own files, Spotify CSV). With `?add=1` or `?url=` a form for YouTube **and Spotify playlist** links with preview (also: Ctrl+V anywhere in the app outside text fields) |
 | **Archive** (`/import/archive`) | Archived imports, newest first, with details, try again and delete; "Clear archive" |
 | **Own music** (`/import/files`) | Choose files or a folder, progress of the upload with cancel and "Try again"; "Already in the library" with "Overwrite" / "Skip" per song and for all; "New songs"; every file can be corrected or removed; "Import songs" |
@@ -1303,7 +1303,7 @@ the track's artist after the edit); `album: null` removes the album.
 | Method & path | Access | Body / query | Response |
 |---|---|---|---|
 | GET `/api/artists` | auth | `sort=name\|track_count` | `[Artist]` |
-| GET `/api/artists/{id}` | auth | | `Artist + {albums: [Album], tracks: [Track], duration_s}`; 404 `artist_not_found` |
+| GET `/api/artists/{id}` | auth | | `Artist + {albums: [Album], appears_on: [Album], tracks: [Track], duration_s}`; `appears_on`: albums of other artists with a track of this one; 404 `artist_not_found` |
 | PATCH `/api/artists/{id}` | auth | `{name}` | `Artist`; 409 `artist_exists` + `"other_id"` in the error object |
 | POST `/api/artists/{id}/merge` | auth | `{into_id}` | `Artist` (target); 400 `merge_into_self` |
 | GET `/api/albums` | auth | `sort=title\|year\|artist` | `[Album]` |

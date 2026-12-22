@@ -93,6 +93,16 @@ def get_artist(
             .order_by(nulls_last(Album.year.asc()), Album.title.collate("NOCASE"), Album.id)
         )
     )
+    appears_on = list(
+        db.scalars(
+            select(Album)
+            .where(
+                Album.artist_id != artist.id,
+                Album.id.in_(select(Track.album_id).where(Track.artist_id == artist.id)),
+            )
+            .order_by(nulls_last(Album.year.asc()), Album.title.collate("NOCASE"), Album.id)
+        )
+    )
     duration = db.scalar(
         select(func.coalesce(func.sum(Track.duration_s), 0)).where(
             Track.artist_id == artist.id, Track.status == "ready"
@@ -103,6 +113,7 @@ def get_artist(
     return ArtistDetailOut(
         **artist_out.model_dump(),
         albums=album_outs_list,
+        appears_on=album_outs(db, appears_on),
         tracks=track_outs(db, tracks, user),
         duration_s=int(duration or 0),
     )
