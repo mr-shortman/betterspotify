@@ -11,6 +11,8 @@ export const PROTOCOLS: readonly number[] = [1];
 
 export interface AppConfig {
   protocols: number[];
+  /** What the app can do beyond the protocol; missing in older versions. */
+  features?: string[];
   appVersion: string;
   /** One per process of the app, so that it stays the same device when the page loads again. */
   clientId: string;
@@ -56,6 +58,8 @@ export interface Handover {
   shuffle: boolean;
   clean: boolean;
   actionAgeMs: number;
+  /** This device is a speaker of a party, and the app follows that instead of the session. */
+  party?: boolean;
 }
 
 export type PageMessage =
@@ -76,6 +80,8 @@ export type PageMessage =
       /** 0 is off. An app that does not know this field changes tracks without a crossfade. */
       crossfadeMs: number;
       takeover: boolean;
+      /** The queue is the one of a party: the server counts its plays. */
+      party?: boolean;
     }
   | { type: "release"; seq: number }
   | { type: "handover"; session: Handover }
@@ -121,7 +127,7 @@ export interface AppEvents {
   resume: TakeBack;
   /** The window is hidden: the app keeps the session with the server from now on. */
   suspend: object;
-  player: Acknowledged & { cause: "page" | "session" | "user" | "auto"; jumped: boolean; failed: boolean };
+  player: Acknowledged & { cause: "page" | "session" | "user" | "auto"; jumped: boolean; failed: boolean; interruption?: "short" | "lost" | null };
   tick: Acknowledged;
   back: object;
   offline_saved: { youtubeId: string; bytes: number };

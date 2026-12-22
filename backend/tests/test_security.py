@@ -1,10 +1,13 @@
 """Security middleware, login rate limit and startup safety tests."""
 
+import asyncio
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from betterspotify.config import Settings
 from betterspotify.main import create_app
@@ -88,3 +91,30 @@ def test_https_with_custom_secret_starts(tmp_path: Path) -> None:
         )
     )
     assert app.title == "betterspotify"
+
+
+@pytest.mark.parametrize(
+    "peer,forwarded,client",
+    [
+        # Behind a proxy that appends the real address to what the client claims.
+        ("172.18.0.1", "6.6.6.6, 203.0.113.9", "203.0.113.9"),
+        ("127.0.0.1", "100.101.102.103", "100.101.102.103"),
+        # Not from a proxy: the header is a claim of the client.
+        ("203.0.113.9", "6.6.6.6", "203.0.113.9"),
+    ],
+)
+def test_clients_cannot_invent_their_address(peer: str, forwarded: str, client: str) -> None:
+    seen: list[str] = []
+
+    async def app(scope: Any, _receive: Any, _send: Any) -> None:
+        seen.append(scope["client"][0])
+
+    middleware = ProxyHeadersMiddleware(app, trusted_hosts=Settings().trusted_proxies)
+    scope: Any = {
+        "type": "http",
+        "scheme": "http",
+        "client": (peer, 1),
+        "headers": [(b"x-forwarded-for", forwarded.encode())],
+    }
+    asyncio.run(middleware(scope, None, None))  # type: ignore[arg-type]
+    assert seen == [client]

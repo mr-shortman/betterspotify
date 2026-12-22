@@ -5,8 +5,10 @@ why. Names, fields and limits are in the code; when this document and the code d
 
 ## 1. Product decisions
 
-- **Private use only.** Downloading from YouTube violates its terms of service, so the app must never be reachable publicly. Access is
-  Tailscale; no reverse proxy setup is shipped.
+- **For a closed circle.** Downloading from YouTube violates its terms of service, so nobody gets in without an invite and audio is only
+  served to logged-in users. The server may be reachable without a VPN (decided 2026-12-23), behind a reverse proxy with HTTPS that the
+  owner sets up. The only thing for people without an account is the guest page of a public party (§5): no audio, no private tracks, no
+  imports.
 - **One shared library, plus private tracks.** Everybody sees every shared track and may edit its metadata or replace its source.
   Deleting is for the importer and admins. Playlists, likes, favorite albums, history, queue and settings are per user.
 - **A private track exists only for its user,** also admins get "not found" (only totals like the used storage include it). Every
@@ -135,7 +137,35 @@ One session per user, one device that makes the sound, all others control it, li
   user logging in deletes it. The sync runs only while the app is open; only the Android app goes on when it is closed.
 - Plays without a connection are not counted.
 
-## 5. Bridge (`bridge/`)
+## 5. Parties
+
+Several users share one queue, and any of their devices can play it at the same time. `party.py` holds the party, `frontend/src/party/`
+shows it.
+
+- **A party is not a session of a user.** Joining pauses the own session, which is there again unchanged after leaving. `PlayerHub` is
+  keyed by user throughout, so `PartyHub` stands next to it and shares its lock. A user is in one party at most.
+- **The server is the clock.** It says at which moment position 0 of the track is heard (`start_at_ms`), and changes the tracks. No
+  device is in charge: any phone may go to sleep or leave. Without a speaker the music pauses.
+- **Speakers follow, they never report.** A page measures the clock of the server (`clock.ts`) and corrects itself with small changes of
+  the speed or, further away, a jump (`follower.ts`). Speakers of a bridge and the Android app only jump from 0.7 s on, so they
+  are less exact. The delay behind the browser (Bluetooth) cannot be measured, hence the slider per device.
+- **`currentTime` of Firefox moves in steps of about 30 ms,** so the upper end of many samples counts, not their average. In a test
+  with two browsers on one computer the sound was usually less than 20 ms apart, and up to 65 ms right after a start.
+- **In the web app the player store shows the party** (`role: "party"`), so every part of the player works unchanged. The actions of the
+  store become commands. They name the entry they mean: two people who skip at once skip one song, and nobody overwrites the queue
+  of the others.
+- **Tapping a song adds it** behind what others added and before the queue the host started with. It never replaces the queue. There is
+  no shuffle, repeat or crossfade.
+- **Everybody may do everything with the queue and the playback.** Only the host removes people, opens the party for guests and ends it.
+  When the host leaves, whoever has been there longest takes over. After 12 hours without music the party ends.
+- **Internal or public.** Only invited users see a party; everybody in it may invite. The host can add a link with a QR code. Whoever has it
+  gets a small page without an account, also without a name, to add songs: at most 5 waiting ones, only the own ones can be removed.
+- **Private songs cannot be in a party,** not even for the user they belong to.
+- **A play counts for all users in the party,** also when their own device is silent; the server counts.
+- **A party survives a restart of the server.** Pages play on meanwhile and stay speakers when they come back within 45 s.
+- **The iOS app does not know parties.** It goes on controlling the own session. iPhones take part in the browser.
+
+## 6. Bridge (`bridge/`)
 
 The server cannot reach the speakers, and the speakers know neither the login nor Tailscale. The bridge runs at home, connects
 **outwards** and passes the audio on under secret, expiring addresses.
@@ -149,13 +179,13 @@ The server cannot reach the speakers, and the speakers know neither the login no
 - **Snapcast:** every playing speaker gets its own stream, so different people hear different music. ffmpeg decodes and the bridge sets the
   pace, because snapserver reads far ahead when it can.
 
-## 6. Desktop app (`desktop/`)
+## 7. Desktop app (`desktop/`)
 
 An Electron window around the web app of the server, which knows nothing about it except `window.betterspotifyDesktop`. That interface exists
 only on pages of the server, and the main process checks the sender of every message. Closing the window only hides it, so the computer stays
 a device; quitting gives the device up at once.
 
-## 7. Android app (`android/`)
+## 8. Android app (`android/`)
 
 A WebView with the web app, and Media3 for everything that has to work while the page sleeps: Android slows hidden pages down or stops
 them.
@@ -164,11 +194,15 @@ them.
   `BackgroundSession.kt` while it is hidden. `suspend` and `resume` hand over the state.
 - The page sends the **whole queue**, so the app can go on alone. What reorders the queue stays in `player/store.ts`.
 - Every `player` message has a number that comes back as `ack`; the page drops events that do not know its last message yet.
-- The page and the app agree on a protocol version. Without a common one the page plays like in a browser.
+- The page and the app agree on a protocol version. Without a common one the page plays like in a browser. `features` names what an app can
+  do beyond that; without `party` it only controls a party.
+- **In a party** the app plays the shared queue like its own, and `BackgroundParty.kt` does what `nativeEngine.ts` does while the page is
+  visible. During a call it stays a speaker and catches up; when another app plays music it stops being one.
 - The app uses the session cookie of the page and sends it only to that server; no redirects are followed.
 
-## 8. Not yet tried on real devices
+## 9. Not yet tried on real devices
 
 - iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.
 - Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app.
 - Android phone: everything beyond the emulator, especially crossfade and switching between Wi-Fi and mobile data.
+- Parties: two real devices in one room, Bluetooth, an iPhone as a speaker, a phone with the screen locked, speakers of a bridge.

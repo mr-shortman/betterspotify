@@ -38,8 +38,13 @@ export interface PlayerStoreState {
   repeat: RepeatMode;
   seekRequest: number | null;
   waitingForNetwork: boolean;
-  /** `remote`: another device makes the sound and this one only controls it. */
-  role: "local" | "remote";
+  /**
+   * `remote`: another device makes the sound and this one only controls it. `party`: the store shows the party
+   * (`party/sync.ts`), and the actions go to it instead of the own session.
+   */
+  role: "local" | "remote" | "party";
+  /** Only in a party: this page is one of its speakers. */
+  speaking: boolean;
   /** The active device of the session, also when it is this one. */
   target: Target | null;
   /** The device that was asked to take over the music. */
@@ -94,6 +99,7 @@ const initialState: PlayerStoreState = {
   seekRequest: null,
   waitingForNetwork: false,
   role: "local",
+  speaking: false,
   target: null,
   pendingTarget: null,
   notice: null,
@@ -109,6 +115,34 @@ export interface SessionAction {
 let recorder: ((action: SessionAction) => void) | null = null;
 let automatic = false;
 
+type SharedAction =
+  | "playContext"
+  | "playNext"
+  | "addToQueue"
+  | "toggleShuffle"
+  | "cycleRepeat"
+  | "moveInQueue"
+  | "removeFromQueue"
+  | "clearUpcoming"
+  | "playFromQueue"
+  | "play"
+  | "pause"
+  | "toggle"
+  | "next"
+  | "previous"
+  | "ended"
+  | "seek"
+  | "follow";
+
+/** What the actions of the store do in a party. */
+export type PartyActions = Pick<PlayerStore, SharedAction>;
+
+let party: PartyActions | null = null;
+
+export function setPartyActions(next: PartyActions | null): void {
+  party = next;
+}
+
 /** The recorder gets every action instead of the store and has to `run` it. */
 export function setActionRecorder(next: ((action: SessionAction) => void) | null): void {
   recorder = next;
@@ -123,10 +157,12 @@ export function automatically(run: () => void): void {
   }
 }
 
-function shared<A extends unknown[]>(action: (...args: A) => void): (...args: A) => void {
+function shared<K extends SharedAction>(name: K, action: PlayerStore[K]): (...args: Parameters<PlayerStore[K]>) => void {
+  const run = action as (...args: Parameters<PlayerStore[K]>) => void;
   return (...args) => {
-    if (recorder === null) action(...args);
-    else recorder({ run: () => action(...args), automatic });
+    if (party !== null) (party[name] as typeof run)(...args);
+    else if (recorder === null) run(...args);
+    else recorder({ run: () => run(...args), automatic });
   };
 }
 
@@ -150,7 +186,7 @@ function enqueue(state: PlayerStoreState, at: number, tracks: Track[]): Partial<
 export const usePlayer = create<PlayerStore>()((set, get) => ({
   ...initialState,
 
-  playContext: shared((tracks: Track[], startIndex: number, context: PlayerContext) => {
+  playContext: shared("playContext", (tracks: Track[], startIndex: number, context: PlayerContext) => {
     const clicked = tracks[startIndex];
     const playable = tracks.filter(isPlayable).map((track) => withQueued(track, false));
     if (playable.length === 0 && !useConnection.getState().online) return;
@@ -181,11 +217,11 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     });
   }),
 
-  playNext: shared((tracks: Track[]) => set(enqueue(get(), get().index + 1, tracks))),
+  playNext: shared("playNext", (tracks: Track[]) => set(enqueue(get(), get().index + 1, tracks))),
 
-  addToQueue: shared((tracks: Track[]) => set(enqueue(get(), queuedEnd(get().queue, get().index), tracks))),
+  addToQueue: shared("addToQueue", (tracks: Track[]) => set(enqueue(get(), queuedEnd(get().queue, get().index), tracks))),
 
-  toggleShuffle: shared(() => {
+  toggleShuffle: shared("toggleShuffle", () => {
     const state = get();
     // Only the context is shuffled, what is queued keeps its order and place.
     const end = queuedEnd(state.queue, state.index);
@@ -206,13 +242,13 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     });
   }),
 
-  cycleRepeat: shared(() => {
+  cycleRepeat: shared("cycleRepeat", () => {
     const order: RepeatMode[] = ["off", "all", "one"];
     const state = get();
     set({ repeat: order[(order.indexOf(state.repeat) + 1) % order.length] });
   }),
 
-  moveInQueue: shared((from: number, to: number) => {
+  moveInQueue: shared("moveInQueue", (from: number, to: number) => {
     const state = get();
     if (from === to || from < 0 || to < 0 || from >= state.queue.length || to >= state.queue.length) return;
     if (state.index >= 0 && (from <= state.index || to <= state.index)) return;
@@ -230,7 +266,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     set({ queue, originalQueue });
   }),
 
-  removeFromQueue: shared((index: number) => {
+  removeFromQueue: shared("removeFromQueue", (index: number) => {
     const state = get();
     if (index < 0 || index >= state.queue.length || index === state.index) return;
     const removed = state.queue[index];
@@ -244,7 +280,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     });
   }),
 
-  clearUpcoming: shared((part: "all" | "queued" | "context" = "all") => {
+  clearUpcoming: shared("clearUpcoming", (part: "all" | "queued" | "context" = "all") => {
     const state = get();
     const end = queuedEnd(state.queue, state.index);
     const queue = [
@@ -260,7 +296,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     set({ queue, originalQueue: state.originalQueue?.filter((track) => kept.has(track.id)) ?? null });
   }),
 
-  playFromQueue: shared((index: number) => {
+  playFromQueue: shared("playFromQueue", (index: number) => {
     const state = get();
     const track = state.queue[index];
     if (!track) return;
@@ -367,19 +403,19 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     set({ queue: update(state.queue), originalQueue: state.originalQueue ? update(state.originalQueue) : null });
   },
 
-  play: shared(() => {
+  play: shared("play", () => {
     if (currentTrack(get())) set({ isPlaying: true });
   }),
 
-  pause: shared(() => set({ isPlaying: false })),
+  pause: shared("pause", () => set({ isPlaying: false })),
 
-  toggle: shared(() => {
+  toggle: shared("toggle", () => {
     const state = get();
     if (!currentTrack(state)) return;
     set({ isPlaying: !state.isPlaying });
   }),
 
-  next: shared(() => {
+  next: shared("next", () => {
     const state = get();
     let next = nextPlayable(state);
     if (next === null) {
@@ -398,7 +434,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     });
   }),
 
-  previous: shared(() => {
+  previous: shared("previous", () => {
     const state = get();
     if (state.positionMs > 3000) {
       set({ positionMs: 0, seekRequest: 0 });
@@ -413,7 +449,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
 
   ended: () =>
     automatically(
-      shared(() => {
+      shared("ended", () => {
         const state = get();
         if (state.repeat === "one") {
           set({ positionMs: 0, seekRequest: 0, isPlaying: true });
@@ -428,12 +464,12 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       }),
     ),
 
-  seek: shared((ms: number) => {
+  seek: shared("seek", (ms: number) => {
     const value = Math.max(0, ms);
     set({ seekRequest: value, positionMs: value });
   }),
 
-  follow: shared((change: FollowChange, trackEnded = false) => {
+  follow: shared("follow", (change: FollowChange, trackEnded = false) => {
     const state = get();
     const { index } = change;
     if (index === undefined) {
@@ -459,6 +495,11 @@ function withoutFirst(tracks: Track[], id: number): Track[] {
 export function currentTrack(state: Pick<PlayerStoreState, "queue" | "index">): QueueTrack | null {
   if (state.index < 0) return null;
   return state.queue[state.index] ?? null;
+}
+
+/** Whether the sound comes from this page, alone or together with others. */
+export function makesSound({ role, speaking }: Pick<PlayerStoreState, "role" | "speaking">): boolean {
+  return role === "local" || (role === "party" && speaking);
 }
 
 export function resetPlayer(): void {

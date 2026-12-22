@@ -24,6 +24,7 @@ from betterspotify.importer import PreviewCache
 from betterspotify.logging_setup import setup_logging
 from betterspotify.middleware import OriginCheckMiddleware, origin_of
 from betterspotify.migrate import upgrade_to_head
+from betterspotify.party import measured_ms
 from betterspotify.player import PlayerHub
 from betterspotify.ratelimit import RateLimiter
 from betterspotify.scheduler import Scheduler
@@ -86,12 +87,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         matcher_task: asyncio.Task[None] | None = None
         scheduler_task: asyncio.Task[None] | None = None
         player_task: asyncio.Task[None] | None = None
+        party_task: asyncio.Task[None] | None = None
         if settings.run_background_tasks:
             worker: Worker = app.state.worker
             worker_task = asyncio.create_task(worker.run())
             matcher_task = asyncio.create_task(app.state.matcher.run())
             scheduler_task = asyncio.create_task(app.state.scheduler.run())
             player_task = asyncio.create_task(app.state.player.run())
+            party_task = asyncio.create_task(app.state.player.party.run())
         yield
         if worker_task is not None:
             worker_task.cancel()
@@ -109,6 +112,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             player_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await player_task
+        if party_task is not None:
+            party_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await party_task
         app.state.engine.dispose()
 
     app = FastAPI(title="betterspotify", lifespan=lifespan)
@@ -120,6 +127,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Commands for bridges; here a "user id" is the id of a bridge.
     app.state.bridge_events = EventBus()
     app.state.player = PlayerHub(app.state.sessionmaker, app.state.events, app.state.bridge_events)
+    app.state.player.party.measure = lambda track: measured_ms(settings, track)
+    # High: the guests of a party share the address of its Wi-Fi, and the links cannot be guessed.
+    app.state.party_limiter = RateLimiter(limit=300)
+    app.state.party_search_limiter = RateLimiter(limit=60)
     app.state.ytmusic = WebYtMusicClient()
     app.state.downloader = YtDlpDownloader(settings, app.state.ytmusic)
     app.state.spotify_client = WebPlayerSpotifyClient(settings)

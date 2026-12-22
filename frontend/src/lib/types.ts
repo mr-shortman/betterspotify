@@ -388,6 +388,8 @@ export interface Device extends Target {
   is_group: boolean;
   /** Only for a browser or app that is not reachable; its `id` is the `device_id`. */
   last_seen_at: string | null;
+  /** Whether it can be a speaker of a party. */
+  party: boolean;
 }
 
 export type PlayerNoticeCode =
@@ -584,6 +586,101 @@ export interface SpotifyImportDetail extends SpotifyImport {
   tracks: SpotifyImportTrack[];
 }
 
+export interface PartyAddedBy {
+  kind: "user" | "guest";
+  id: number;
+  /** Null for an anonymous guest. */
+  name: string | null;
+}
+
+export interface PartySpeaker {
+  kind: Target["kind"];
+  id: string;
+  /** Who switched it on. */
+  user_id: number;
+  name: string;
+  type: Target["type"];
+  volume: number | null;
+}
+
+export interface Party {
+  id: string;
+  host: UserRef;
+  /** Last part of the address for guests; null: the party is internal. */
+  link: string | null;
+  members: UserRef[];
+  invited: UserRef[];
+  guests: { id: number; name: string | null }[];
+  queue_revision: number;
+  entry_id: number | null;
+  track_id: number | null;
+  next_entry_id: number | null;
+  is_playing: boolean;
+  position_ms: number;
+  /** When position 0 of the track is heard, on the clock of `GET /api/time`; null while paused. */
+  start_at_ms: number | null;
+  /** The same clock when this was sent. */
+  now_ms: number;
+  duration_ms: number | null;
+  speakers: PartySpeaker[];
+}
+
+export interface PartyInvitation {
+  party_id: string;
+  host: UserRef;
+  member_count: number;
+}
+
+/** `GET /api/party`, the event `party` and the answer to every change. */
+export interface PartyView {
+  epoch: string;
+  seq: number;
+  party: Party | null;
+  invitations: PartyInvitation[];
+}
+
+export interface PartyQueue {
+  queue_revision: number;
+  entries: { id: number; track: Track; added_by: PartyAddedBy | null }[];
+}
+
+export type PartyCommand =
+  | { type: "add"; track_ids: number[]; at_front?: boolean }
+  | { type: "next" | "previous" | "jump" | "remove"; entry_id: number }
+  | { type: "move"; entry_id: number; to_entry_id: number }
+  | { type: "seek"; entry_id: number; position_ms: number }
+  | { type: "clear"; part: "all" | "queued" | "context" }
+  | { type: "play" | "pause" };
+
+export interface GuestTrack {
+  id: number;
+  youtube_id: string;
+  title: string;
+  artist: string;
+  has_cover: boolean;
+  duration_s: number | null;
+}
+
+export interface GuestEntry {
+  id: number;
+  track: GuestTrack;
+  added_by: PartyAddedBy | null;
+  mine: boolean;
+}
+
+/** `GET /api/party-guest`: what people without an account see. */
+export interface GuestView {
+  party_id: string;
+  host_name: string;
+  name: string | null;
+  is_playing: boolean;
+  position_ms: number;
+  duration_ms: number;
+  songs_left: number;
+  current: GuestEntry | null;
+  upcoming: GuestEntry[];
+}
+
 export type Topic =
   | "library"
   | "playlists"
@@ -604,6 +701,7 @@ export interface SyncEvent {
   stream_id: string;
   player: PlayerSession;
   devices: Device[];
+  party: PartyView;
   versions: Versions;
 }
 
@@ -611,6 +709,7 @@ export interface SyncEvent {
 export interface AliveAnswer {
   epoch: string;
   seq: number;
+  party_seq: number;
   versions: Versions;
 }
 
@@ -625,6 +724,7 @@ export type ServerEvent =
   | { type: "job_item"; data: { job_id: number; item: JobItem } }
   | { type: "track"; data: { id: number; youtube_id: string; status: TrackStatus | "deleted" } }
   | { type: "player"; data: PlayerSession }
+  | { type: "party"; data: PartyView }
   | { type: "player_volume"; data: { volume: number | null; seq: number } }
   | { type: "changed"; data: ChangedEvent }
   | { type: "spotify_import"; data: SpotifyImport }

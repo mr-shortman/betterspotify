@@ -33,6 +33,7 @@ const EVENT_TYPES = [
   "player",
   "player_volume",
   "transfer_request",
+  "party",
 ] as const;
 
 export type StreamEventType = (typeof EVENT_TYPES)[number];

@@ -27,8 +27,8 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 - Tracks can be private: every query for a user goes through `visibility.py`, every track event through `events.track_event`.
 - Every endpoint that changes something others can see calls `publish_changed` (or publishes `track`, `job`, …) after the commit.
 - TanStack Query keys start with the resource name, because server events invalidate by prefix (`events/topics.ts`).
-- Only `player/session.ts` talks to `/api/player`, only `events/stream.ts` opens an `EventSource`. Whatever makes sound or counts
-  plays checks `role === "local"`.
+- Only `player/session.ts` talks to `/api/player`, only `party/sync.ts` changes a party, only `events/stream.ts` opens an `EventSource`.
+  Whatever makes sound or counts plays checks `role === "local"`; in a party that is `party/follower.ts` and the server.
 
 ## Change together
 
@@ -40,6 +40,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Typo rules: `fuzzy.py`, `frontend/src/lib/fuzzy.ts` | `shared/search-cases.json` |
 | Messages page ↔ Android app: `native/app.ts`, `web/Protocol.kt` | `shared/app-messages.json` |
 | `player/session.ts` | `BackgroundSession.kt` (same job while the Android page sleeps) and `PlayerSync.swift`, and the other way round |
+| Party in the Android app: `syncParty` in `player/nativeEngine.ts` | `BackgroundParty.kt` (same job while the page sleeps) |
 | Crossfade: `player/crossfade.ts` | `Crossfade.kt` |
 | `desktop/src/preload.cts` | `frontend/src/desktop/shell.ts` (only extend: shell and server are updated separately) |
 | Topics: `events.TOPICS` | `frontend/src/events/topics.ts` |

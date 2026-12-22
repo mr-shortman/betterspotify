@@ -275,6 +275,16 @@ class PlayerState(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class Party(Base):
+    """Copy of a running party (`party.py` holds the real one), so that it survives a restart."""
+
+    __tablename__ = "parties"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    state: Mapped[dict[str, Any]] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class Bridge(Base):
     __tablename__ = "bridges"
     __table_args__ = (Index("ix_bridges_owner_id", "owner_id"),)

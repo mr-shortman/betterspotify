@@ -3,10 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../lib/api";
 import { takeCachedAnswer } from "../lib/cachedAnswers";
 import { useConnection } from "../lib/connection";
-import type { ChangedEvent, PlayerSession, ServerEvent, SyncEvent } from "../lib/types";
+import type { ChangedEvent, PartyView, PlayerSession, ServerEvent, SyncEvent } from "../lib/types";
 import { nativeApp } from "../native/app";
 import { useOffline } from "../offline/store";
 import { syncOffline } from "../offline/sync";
+import { partySync } from "../party/sync";
 import { playerSync } from "../player/session";
 import { usePlayer } from "../player/store";
 import { applyServerEvent } from "./applyServerEvent";
@@ -44,6 +45,8 @@ export function useServerEvents(query = "", enabled = true) {
     function onSync(sync: SyncEvent) {
       const topics = versions.sync(sync);
       queryClient.setQueryData(["devices"], sync.devices);
+      // First the party: in one the own session waits.
+      partySync.receive(sync.party);
       playerSync.receive(sync.player);
       useConnection.setState({ online: true });
       if (topics === null) void queryClient.invalidateQueries();
@@ -69,6 +72,9 @@ export function useServerEvents(query = "", enabled = true) {
         case "player":
           playerSync.receive(data as PlayerSession);
           return;
+        case "party":
+          partySync.receive(data as PartyView);
+          return;
         case "player_volume": {
           const { volume, seq } = data as { volume: number | null; seq: number };
           playerSync.receiveVolume(volume, seq);
@@ -91,7 +97,7 @@ export function useServerEvents(query = "", enabled = true) {
 
     const stream = new ServerStream(`/api/events${query}`, {
       onEvent,
-      isCurrent: (answer) => versions.isCurrent(answer) && playerSync.isCurrent(answer),
+      isCurrent: (answer) => versions.isCurrent(answer) && playerSync.isCurrent(answer) && partySync.isCurrent(answer),
       onLoginDoubt: () => void queryClient.invalidateQueries({ queryKey: ["me"] }),
     });
 

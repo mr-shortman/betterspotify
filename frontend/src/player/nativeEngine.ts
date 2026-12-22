@@ -7,12 +7,19 @@
 import { nativeApp, toAppTrack, type AppEvents, type AppPlayerState, type NativeApp, type TakeBack } from "../native/app";
 import type { RepeatMode, Track } from "../lib/types";
 import { useCrossfade } from "./crossfade";
+import { partySync } from "../party/sync";
+import { clientId } from "../lib/clientId";
 import { useNormalization } from "./normalization";
 import { playerSync } from "./session";
 import { automatically, currentTrack, usePlayer, type FollowChange, type PlayerStoreState } from "./store";
 
 /** After a start or in the foreground again, the position of the server is this much off without meaning a jump. */
 const TOLERANCE_MS = 3000;
+
+/** In a party: smaller differences to the timeline are not worth an audible jump. */
+const PARTY_TOLERANCE_MS = 700;
+/** The app needs a moment to follow, only then it is worth looking again. */
+const PARTY_SETTLE_MS = 3000;
 
 type Shown = Pick<AppPlayerState, "index" | "trackId" | "playing" | "positionMs">;
 
@@ -51,6 +58,10 @@ export class NativeEngine {
   private released = false;
   private remoteTrackId: number | null = null;
   private cleanups: Array<() => unknown> = [];
+  /** In a party: when the app was at `shown.positionMs`, when it was last told a position, and the common start. */
+  private shownAt = 0;
+  private toldAt = -Infinity;
+  private startTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly app: NativeApp) {}
 
@@ -89,7 +100,8 @@ export class NativeEngine {
 
   private suspend(): void {
     this.attached = false;
-    this.app.send({ type: "handover", session: playerSync.suspend() });
+    const { role, speaking } = usePlayer.getState();
+    this.app.send({ type: "handover", session: { ...playerSync.suspend(), party: role === "party" && speaking } });
   }
 
   private async resume(event: TakeBack): Promise<void> {
@@ -97,6 +109,14 @@ export class NativeEngine {
     this.settling = true;
     playerSync.wake(event.unsent);
     const state = usePlayer.getState();
+    if (state.role === "party") {
+      this.sentQueue = null;
+      this.attached = true;
+      this.settling = false;
+      await partySync.load();
+      this.sync(usePlayer.getState());
+      return;
+    }
     if (event.trackId === null) {
       // The app let go after a long pause; the next "play" sends the queue again.
       this.sentQueue = null;
@@ -128,7 +148,11 @@ export class NativeEngine {
   private sync(state: PlayerStoreState): void {
     if (!this.attached || this.busy) return;
     const track = currentTrack(state);
-    if (state.role === "remote") {
+    if (state.role === "party" && state.speaking) {
+      this.syncParty(state);
+      return;
+    }
+    if (state.role !== "local") {
       this.remoteTrackId = track?.id ?? null;
       if (!this.released) this.release();
       if (state.seekRequest !== null) usePlayer.getState().consumeSeek();
@@ -192,7 +216,88 @@ export class NativeEngine {
     if (state.seekRequest !== null) usePlayer.getState().consumeSeek();
   }
 
+  /** The app plays the queue of the party by itself; it only hears of what is different or too far away. */
+  private syncParty(state: PlayerStoreState): void {
+    const track = currentTrack(state);
+    if (track === null) {
+      if (!this.released) this.release();
+      return;
+    }
+    if (this.startTimer !== null) clearTimeout(this.startTimer);
+    this.startTimer = null;
+    const wanted = partySync.rawPosition();
+    // Everybody starts at the same moment.
+    const early = state.isPlaying && wanted < 0;
+    if (early) this.startTimer = setTimeout(() => this.sync(usePlayer.getState()), -wanted);
+    const playing = state.isPlaying && !early;
+
+    const now = performance.now();
+    const queue = this.sentQueue === null || !sameForApp(this.sentQueue, state.queue) ? state.queue : null;
+    const entered = track.id !== this.shown.trackId || (queue === null && state.index !== this.shown.index);
+    const at = this.shown.positionMs + (this.shown.playing ? now - this.shownAt : 0);
+    const far = Math.abs(Math.max(0, wanted) - at) > PARTY_TOLERANCE_MS && now - this.toldAt > PARTY_SETTLE_MS;
+    const started = playing !== this.shown.playing;
+    const settings = {
+      repeat: "off" as const,
+      volume: state.volume,
+      normalize: useNormalization.getState().enabled,
+      crossfadeMs: 0,
+    };
+    const { sent } = this;
+    const same =
+      queue === null &&
+      !entered &&
+      !far &&
+      !started &&
+      sent?.repeat === settings.repeat &&
+      sent.crossfadeMs === settings.crossfadeMs &&
+      sent.volume === settings.volume &&
+      sent.normalize === settings.normalize;
+    if (same) return;
+    this.sentQueue = state.queue;
+    const move = entered || far || started;
+    const positionMs = Math.round(Math.max(0, wanted));
+    this.seq += 1;
+    this.app.send({
+      type: "player",
+      seq: this.seq,
+      ...(queue !== null ? { queue: queue.map(toAppTrack) } : {}),
+      index: state.index,
+      playing,
+      ...(move ? { positionMs } : {}),
+      ...settings,
+      takeover: false,
+      party: true,
+    });
+    this.sent = settings;
+    this.released = false;
+    this.settling = false;
+    this.remoteTrackId = null;
+    this.shown = { index: state.index, trackId: track.id, playing, positionMs: move ? positionMs : at };
+    this.shownAt = now;
+    if (move) this.toldAt = now;
+  }
+
+  /** What the app did by itself, or the user at the notification. */
+  private onPartyPlayer(event: AppEvents["player"]): void {
+    const before = this.shown;
+    this.shown = event;
+    this.shownAt = performance.now();
+    if (event.cause !== "user") return;
+    const { play, pause, next, playFromQueue, seek, isPlaying } = usePlayer.getState();
+    if (event.interruption) {
+      // The party goes on. After a call the app catches up, otherwise it is no speaker any more.
+      if (event.interruption === "lost" && isPlaying) void partySync.setSpeaker("client", clientId, false).catch(() => {});
+    } else if (event.index !== before.index) {
+      if (event.index > before.index + 1 || event.index === before.index - 1) playFromQueue(event.index);
+      else next();
+    } else if (event.jumped) seek(event.positionMs);
+    else if (event.playing !== isPlaying) (event.playing ? play : pause)();
+  }
+
   private release(): void {
+    if (this.startTimer !== null) clearTimeout(this.startTimer);
+    this.startTimer = null;
     this.seq += 1;
     this.released = true;
     this.shown = NOTHING;
@@ -219,12 +324,17 @@ export class NativeEngine {
   // --- from the app ---------------------------------------------------------------------------------------
 
   private isOld(event: { ack: number }): boolean {
-    return !this.attached || event.ack !== this.seq || usePlayer.getState().role === "remote";
+    const { role, speaking } = usePlayer.getState();
+    return !this.attached || event.ack !== this.seq || !(role === "local" || (role === "party" && speaking));
   }
 
   private onPlayer(event: AppEvents["player"]): void {
     if (this.isOld(event) || event.trackId === null) return;
     const state = usePlayer.getState();
+    if (state.role === "party") {
+      this.onPartyPlayer(event);
+      return;
+    }
     if (state.queue[event.index]?.id !== event.trackId) return;
     this.shown = event;
     this.busy = true;
@@ -255,6 +365,11 @@ export class NativeEngine {
     if (this.isOld(event) || event.trackId !== this.shown.trackId) return;
     const state = usePlayer.getState();
     if (!state.isPlaying) return;
+    this.shownAt = performance.now();
+    if (state.role === "party") {
+      this.shown = { ...this.shown, positionMs: event.positionMs };
+      return;
+    }
     this.shown = { ...this.shown, positionMs: event.positionMs };
     state.setPosition(event.positionMs);
     if (event.durationMs > 0 && event.durationMs !== state.durationMs) state.setDuration(event.durationMs);

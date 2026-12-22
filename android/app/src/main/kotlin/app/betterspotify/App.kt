@@ -12,6 +12,7 @@ import app.betterspotify.offline.OfflineFiles
 import app.betterspotify.player.PlayerCore
 import app.betterspotify.player.ServiceLink
 import app.betterspotify.player.SessionPlayer
+import app.betterspotify.session.BackgroundParty
 import app.betterspotify.session.BackgroundSession
 import app.betterspotify.session.HttpSessionApi
 import java.io.File
@@ -53,10 +54,14 @@ class App : Application() {
     val background: BackgroundSession by lazy {
         BackgroundSession(core, HttpSessionApi(api, clientId), scope, SystemClock::elapsedRealtime, ::letGo)
     }
+    val backgroundParty: BackgroundParty by lazy {
+        BackgroundParty(core, HttpSessionApi(api, clientId), scope, SystemClock::elapsedRealtime, ::letGo)
+    }
 
     /** Nothing to play any more: no notification, no service, no session. */
     fun letGo() {
         background.stop()
+        backgroundParty.stop()
         core.clear()
         service.release()
     }

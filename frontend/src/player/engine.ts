@@ -114,7 +114,7 @@ export class AudioEngine {
     if (!this.started || this.syncing) return;
     this.syncing = true;
     try {
-      if (state.role === "remote") {
+      if (state.role !== "local") {
         this.beSilent(state);
         return;
       }
@@ -188,7 +188,7 @@ export class AudioEngine {
 
   /** Events of the spare element, and of any element while another device plays, mean nothing. */
   private ignores(event: Event): boolean {
-    return event.currentTarget !== this.current || usePlayer.getState().role === "remote";
+    return event.currentTarget !== this.current || usePlayer.getState().role !== "local";
   }
 
   /** Set `audio.volume` to the normalized volume; reacts to volume, track and setting changes. */
@@ -261,7 +261,7 @@ export class AudioEngine {
             ? (error as { name?: unknown }).name
             : null;
         if (name === "AbortError" || name === "NotSupportedError") return;
-        if (usePlayer.getState().role === "remote") return;
+        if (usePlayer.getState().role !== "local") return;
         if (name === "NotAllowedError") void playerSync.playBlocked();
         else usePlayer.getState().pause();
       });
@@ -282,7 +282,7 @@ export class AudioEngine {
 
   private handleOnline(): void {
     const state = usePlayer.getState();
-    if (!state.isPlaying || state.role === "remote") return;
+    if (!state.isPlaying || state.role !== "local") return;
     if (this.needsReload || this.current.readyState < 3) this.reload();
   }
 
@@ -394,7 +394,7 @@ export class AudioEngine {
 
   private handleError = (event: Event): void => {
     if (event.currentTarget !== this.current) return;
-    if (usePlayer.getState().role === "remote") {
+    if (usePlayer.getState().role !== "local") {
       this.needsReload = true;
       return;
     }
@@ -410,7 +410,7 @@ export class AudioEngine {
     this.needsReload = true;
     if (!state.isPlaying) return;
     void checkConnection().then((online) => {
-      if (usePlayer.getState().role === "remote") return;
+      if (usePlayer.getState().role !== "local") return;
       if (!this.started || this.lastTrackId !== trackId || usePlayer.getState().index !== index) return;
       if (online) {
         this.errorCount += 1;

@@ -19,6 +19,8 @@ import { MiniPlayer } from "../player/MiniPlayer";
 import { useNormalization } from "../player/normalization";
 import { usePlayerPersistence } from "../player/persistence";
 import { usePanels } from "../player/panelStore";
+import { PartyInvitations } from "../party/PartyInvitations";
+import { usePartySync } from "../party/sync";
 import { PlayerBar } from "../player/PlayerBar";
 import { PlayerNotices } from "../player/PlayerNotices";
 import { usePlayerSync } from "../player/session";
@@ -47,6 +49,7 @@ export function AppLayout() {
     [deviceName],
   );
   usePlayerSync(me.data?.id ?? null);
+  usePartySync(me.data?.id ?? null);
   useServerEvents(registration, Boolean(me.data));
   useConnectionMonitor();
   useAudioEngine();
@@ -84,6 +87,7 @@ export function AppLayout() {
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden md:rounded-3xl md:bg-surface">
           <TopBar />
           <OfflineBanner />
+          <PartyInvitations />
           <main
             ref={content}
             className={`min-h-0 flex-1 overflow-y-auto md:pb-32 ${

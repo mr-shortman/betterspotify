@@ -39,7 +39,14 @@ export class FakeEventSource {
   }
 
   sync(player: PlayerSession, versions: Versions = {}, streamId = "s1") {
-    const data: SyncEvent = { epoch: player.epoch, stream_id: streamId, player: { ...player }, devices: [], versions };
+    const data: SyncEvent = {
+      epoch: player.epoch,
+      stream_id: streamId,
+      player: { ...player },
+      devices: [],
+      party: { epoch: player.epoch, seq: 0, party: null, invitations: [] },
+      versions,
+    };
     this.emit("sync", data);
   }
 }

@@ -2,6 +2,8 @@
 
 import uvicorn
 
+from betterspotify.config import get_settings
+
 SHUTDOWN_TIMEOUT_S = 5
 
 
@@ -12,7 +14,7 @@ def main() -> None:
         host="0.0.0.0",
         port=8000,
         proxy_headers=True,
-        forwarded_allow_ips="*",
+        forwarded_allow_ips=get_settings().trusted_proxies,
         log_config=None,
         # Event streams never end by themselves; without a limit a restart would wait for every open page.
         timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_S,

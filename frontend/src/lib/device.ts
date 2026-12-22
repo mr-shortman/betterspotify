@@ -68,6 +68,11 @@ export function supportsVolume(): boolean {
   return !isIos();
 }
 
+/** Older versions of the Android app only play the own queue. */
+export function canSpeakInParty(): boolean {
+  return nativeApp === null || (nativeApp.config.features?.includes("party") ?? false);
+}
+
 /** The volume belongs to the device, not to the session. */
 export function readDeviceVolume(): number | null {
   const stored = read(DEVICE_VOLUME_KEY);
@@ -103,5 +108,6 @@ export function registrationQuery(name: string, volume: number): string {
     type: deviceType(),
   });
   if (supportsVolume()) params.set("volume", String(volume));
+  if (canSpeakInParty()) params.set("party", "true");
   return `?${params.toString()}`;
 }

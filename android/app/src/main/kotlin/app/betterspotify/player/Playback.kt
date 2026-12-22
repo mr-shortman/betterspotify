@@ -53,6 +53,14 @@ enum class Cause {
     AUTO,
 }
 
+enum class Interruption {
+    /** Another app has the sound for a moment, a call for example, or has given it back. */
+    SHORT,
+
+    /** Another app plays music, or the headphones were unplugged: the music does not come back by itself. */
+    LOST,
+}
+
 data class Change(
     val cause: Cause,
     val state: PlayerState,
@@ -62,6 +70,8 @@ data class Change(
     val jumped: Boolean = false,
     /** Stopped, because several tracks in a row could not be played. */
     val failed: Boolean = false,
+    /** Set when it was not a button but the system. */
+    val interruption: Interruption? = null,
 )
 
 /** What `BackgroundSession` needs of the player. Main thread only. */

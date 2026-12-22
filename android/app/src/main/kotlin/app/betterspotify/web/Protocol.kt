@@ -20,6 +20,9 @@ import kotlinx.serialization.json.put
  */
 val PROTOCOLS = listOf(1)
 
+/** What the page may ask for beyond the protocol: this app can be a speaker of a party. */
+val FEATURES = listOf("party")
+
 /** What the page sends. */
 @Serializable
 sealed interface PageMessage {
@@ -47,6 +50,8 @@ sealed interface PageMessage {
         /** 0 is off, also for a page that does not know it. */
         val crossfadeMs: Long = 0,
         val takeover: Boolean = false,
+        /** The queue is the one of a party. */
+        val party: Boolean = false,
     ) : PageMessage
 
     /** This device does not make the sound any more. */

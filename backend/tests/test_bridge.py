@@ -182,6 +182,7 @@ def test_speakers_are_only_devices_after_adding_them(
         "active": False,
         "is_group": False,
         "last_seen_at": None,
+        "party": True,
     }
     assert alice.get("/api/devices").json() == []
     assert bob.delete(f"/api/outputs/{kitchen['id']}/added").status_code == 204

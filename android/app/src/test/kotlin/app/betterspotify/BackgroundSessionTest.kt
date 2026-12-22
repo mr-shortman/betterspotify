@@ -6,6 +6,7 @@ import app.betterspotify.net.StreamEvent
 import app.betterspotify.player.Cause
 import app.betterspotify.player.Change
 import app.betterspotify.player.Entry
+import app.betterspotify.player.Interruption
 import app.betterspotify.player.MusicPlayer
 import app.betterspotify.player.PlayerState
 import app.betterspotify.player.Repeat
@@ -40,7 +41,7 @@ private const val ME = "me"
 
 private fun entry(id: Long) = Entry(id, "vid$id", "Song $id", "Artist", durationMs = 180_000)
 
-private class FakePlayer : MusicPlayer {
+class FakePlayer : MusicPlayer {
     override var state = PlayerState(0, 1, true, 10_000, 180_000)
     override var entries = listOf(entry(1), entry(2), entry(3))
     override var repeat = Repeat.OFF
@@ -58,9 +59,15 @@ private class FakePlayer : MusicPlayer {
         listeners -= listener
     }
 
-    fun tell(cause: Cause, next: PlayerState, entered: Boolean = false, jumped: Boolean = false) {
+    fun tell(
+        cause: Cause,
+        next: PlayerState,
+        entered: Boolean = false,
+        jumped: Boolean = false,
+        interruption: Interruption? = null,
+    ) {
         state = next
-        listeners.toList().forEach { it(Change(cause, next, entered, jumped)) }
+        listeners.toList().forEach { it(Change(cause, next, entered, jumped, interruption = interruption)) }
     }
 
     override fun setQueue(entries: List<Entry>, index: Int, positionMs: Long?, cause: Cause) {

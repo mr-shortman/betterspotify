@@ -48,10 +48,10 @@ data class Queue(
 )
 
 @Serializable
-data class Alive(val epoch: String, val seq: Long)
+data class Alive(val epoch: String, val seq: Long, @SerialName("party_seq") val partySeq: Long = 0)
 
 @Serializable
-data class SyncData(@SerialName("stream_id") val streamId: String, val player: Session)
+data class SyncData(@SerialName("stream_id") val streamId: String, val player: Session, val party: PartyView? = null)
 
 @Serializable
 data class VolumeData(val volume: Float? = null, val seq: Long = 0)
@@ -60,10 +60,10 @@ data class VolumeData(val volume: Float? = null, val seq: Long = 0)
 data class TransferData(@SerialName("transfer_id") val transferId: String)
 
 @Serializable
-private data class Named(val name: String = "", val title: String = "")
+internal data class Named(val name: String = "", val title: String = "")
 
 @Serializable
-private data class TrackData(
+internal data class TrackData(
     val id: Long,
     @SerialName("youtube_id") val youtubeId: String,
     val title: String,
@@ -73,7 +73,19 @@ private data class TrackData(
     @SerialName("gain_db") val gainDb: Double? = null,
     @SerialName("has_cover") val hasCover: Boolean = false,
     val status: String,
-)
+) {
+    fun entry() = Entry(
+        id = id,
+        youtubeId = youtubeId,
+        title = title,
+        artist = artist.name,
+        album = album?.title,
+        durationMs = (durationS ?: 0) * 1000,
+        gainDb = gainDb,
+        hasCover = hasCover,
+        ready = status == "ready",
+    )
+}
 
 @Serializable
 private data class TrackPage(val items: List<TrackData>)
@@ -96,7 +108,7 @@ interface SessionApi {
     fun events(registration: String): Flow<StreamEvent>
 }
 
-class HttpSessionApi(private val api: Api, override val clientId: String) : SessionApi {
+class HttpSessionApi(private val api: Api, override val clientId: String) : SessionApi, PartyApi {
     private suspend inline fun <reified T> call(method: String, path: String, body: JsonObject? = null): T =
         AppJson.decodeFromString(api.send(method, path, body))
 
@@ -111,19 +123,7 @@ class HttpSessionApi(private val api: Api, override val clientId: String) : Sess
 
     override suspend fun tracks(ids: List<Long>): List<Entry> {
         val page: TrackPage = call("GET", "/api/tracks?ids=${ids.joinToString(",")}")
-        return page.items.map {
-            Entry(
-                id = it.id,
-                youtubeId = it.youtubeId,
-                title = it.title,
-                artist = it.artist.name,
-                album = it.album?.title,
-                durationMs = (it.durationS ?: 0) * 1000,
-                gainDb = it.gainDb,
-                hasCover = it.hasCover,
-                ready = it.status == "ready",
-            )
-        }
+        return page.items.map(TrackData::entry)
     }
 
     override suspend fun patch(baseRevision: Long, automatic: Boolean, changes: JsonObject): Session =
@@ -161,4 +161,17 @@ class HttpSessionApi(private val api: Api, override val clientId: String) : Sess
         call("POST", "/api/events/alive", buildJsonObject { put("stream_id", streamId) })
 
     override fun events(registration: String): Flow<StreamEvent> = api.events("/api/events$registration")
+
+    override suspend fun party(): PartyView = call("GET", "/api/party")
+
+    override suspend fun partyQueue(): PartyQueue = call("GET", "/api/party/queue")
+
+    override suspend fun partyCommand(command: JsonObject): PartyView =
+        call("POST", "/api/party/command", buildJsonObject { put("command", command) })
+
+    override suspend fun leaveSpeakers(): PartyView = call("PUT", "/api/party/speakers", buildJsonObject {
+        put("kind", "client")
+        put("id", clientId)
+        put("on", false)
+    })
 }

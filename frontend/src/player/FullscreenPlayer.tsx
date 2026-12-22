@@ -71,6 +71,7 @@ function LikeButton({ track }: { track: Track }) {
 function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
   const t = useT(messages);
   const contextLabel = useContextLabel();
+  const party = usePlayer((state) => state.role === "party");
   const { pathname } = useLocation();
   const openedOn = useRef(pathname);
   const togglePanel = usePanels((state) => state.togglePanel);
@@ -181,7 +182,7 @@ function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
             <div className="mt-5">
               <SeekLine />
             </div>
-            <div className="mt-3 flex items-center justify-between">
+            <div className={`mt-3 flex items-center ${party ? "justify-center gap-6" : "justify-between"}`}>
               <TransportControls large />
             </div>
             <div className="mt-6 flex items-center justify-between gap-3">

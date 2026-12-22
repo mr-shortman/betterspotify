@@ -37,6 +37,8 @@ data class Handover(
     val clean: Boolean = false,
     /** Age of the last thing the user did. */
     val actionAgeMs: Long = 0,
+    /** The music is the one of a party: `BackgroundParty` takes over instead. */
+    val party: Boolean = false,
 )
 
 /**
@@ -147,27 +149,8 @@ class BackgroundSession(
         }
     }
 
-    private suspend fun listen(registration: String) {
-        var failures = 0
-        while (true) {
-            var streamId: String? = null
-            try {
-                api.events(registration).collect { event ->
-                    failures = 0
-                    if (event.type == "sync") streamId = AppJson.decodeFromString<SyncData>(event.data).streamId
-                    val id = streamId
-                    if (event.type == "ping" && id != null) scope.launch { answer(id) }
-                    onEvent(event)
-                }
-            } catch (_: IOException) {
-                // Connect again below.
-            } catch (_: IllegalArgumentException) {
-                // An event of a newer server.
-            }
-            delay(RECONNECT_MS[minOf(failures, RECONNECT_MS.lastIndex)])
-            failures += 1
-        }
-    }
+    private suspend fun listen(registration: String) =
+        followEvents({ api.events(registration) }, { id -> scope.launch { answer(id) } }, ::onEvent)
 
     private fun onEvent(event: StreamEvent) {
         when (event.type) {
@@ -458,6 +441,5 @@ class BackgroundSession(
         /** Smaller differences are not worth an audible jump. */
         private const val MIN_JUMP_MS = 1000L
         private const val MAX_IDS = 500
-        private val RECONNECT_MS = longArrayOf(1000, 2000, 5000, 10_000, 15_000)
     }
 }

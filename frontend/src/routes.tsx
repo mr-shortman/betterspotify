@@ -16,6 +16,7 @@ import { UploadPage } from "./import/UploadPage";
 import { LibraryPage } from "./library/LibraryPage";
 import { HomePage } from "./home/HomePage";
 import { ComingSoon } from "./pages/ComingSoon";
+import { GuestPage } from "./party/GuestPage";
 import { PlaylistPage } from "./playlists/PlaylistPage";
 import { SearchPage } from "./search/SearchPage";
 import { SharePage } from "./share/SharePage";
@@ -33,6 +34,7 @@ export const routes: RouteObject[] = [
   { path: "/setup", element: <SetupPage /> },
   { path: "/login", element: <LoginPage /> },
   { path: "/register", element: <RegisterPage /> },
+  { path: "/party/:link", element: <GuestPage /> },
   {
     element: <AuthGate />,
     children: [
