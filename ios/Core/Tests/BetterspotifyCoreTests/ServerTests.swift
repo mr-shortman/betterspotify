@@ -155,9 +155,10 @@ struct ServerTests {
         two.sync.setShuffle(false)
         await one.waitUntil("shuffle off") { !one.model.shuffle }
         #expect(one.model.queue.map(\.id) == songs.map(\.id))
-        two.sync.seek(toMs: 20000)
         let seeks = one.model.seeks
-        await one.waitUntil("seek") { one.model.positionMs == 20000 && one.model.seeks > seeks }
+        two.sync.seek(toMs: 20000)
+        // The server adds the time that went by until its answer.
+        await one.waitUntil("seek") { (20000..<25000).contains(one.model.positionMs) && one.model.seeks > seeks }
 
         try await two.sync.transferHere()
         await one.waitUntil("the music moved") { one.model.role == .remote }

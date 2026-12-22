@@ -73,6 +73,8 @@ jobs:
           SERVER=http://localhost:8000 swift test > core.log 2>&1 || { python3 ../ci/report.py core.log; exit 1; }
           tail -3 core.log
       - name: UI tests
+        # Also when the core fails, so that one run shows everything.
+        if: success() || failure()
         working-directory: ios
         run: |
           xcodegen generate --quiet
@@ -90,6 +92,7 @@ jobs:
       - name: Save screenshots on the branch
         if: always() && github.ref_name != 'develop'
         run: |
+          test -d ios/screenshots || exit 0
           git add ios/screenshots
           git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
