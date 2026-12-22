@@ -37,6 +37,10 @@ class Settings(BaseSettings):
         return self.data_dir / "covers"
 
     @property
+    def uploads_dir(self) -> Path:
+        return self.data_dir / "uploads"
+
+    @property
     def backups_dir(self) -> Path:
         return self.data_dir / "backups"
 

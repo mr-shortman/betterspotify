@@ -13,6 +13,7 @@ const messages = defineMessages({
     heading: "Replace source",
     hint: "Paste a YouTube link to the right video. The audio is downloaded again; title, likes and playlists stay.",
     currentVideo: "Current video:",
+    ownFile: "Currently an uploaded file. It is deleted from the server when you replace it.",
     urlLabel: "YouTube link",
     cancel: "Cancel",
     replace: "Replace",
@@ -22,6 +23,7 @@ const messages = defineMessages({
     heading: "Quelle ersetzen",
     hint: "Füge einen YouTube-Link zum richtigen Video ein. Die Tonspur wird neu geladen; Titel, Likes und Playlists bleiben.",
     currentVideo: "Aktuelles Video:",
+    ownFile: "Aktuell eine hochgeladene Datei. Sie wird beim Ersetzen vom Server gelöscht.",
     urlLabel: "YouTube-Link",
     cancel: "Abbrechen",
     replace: "Ersetzen",
@@ -84,17 +86,21 @@ export function ReplaceSourceDialog({ open, onClose, track }: ReplaceSourceDialo
     >
       <div className="space-y-3">
         <p className="text-sm text-text-muted">{t("hint")}</p>
-        <p className="text-sm text-text-muted">
-          {t("currentVideo")}{" "}
-          <a
-            href={`https://www.youtube.com/watch?v=${track.youtube_id}`}
-            target="_blank"
-            rel="noreferrer"
-            className="text-accent underline"
-          >
-            https://www.youtube.com/watch?v={track.youtube_id}
-          </a>
-        </p>
+        {track.uploaded ? (
+          <p className="text-sm text-text-muted">{t("ownFile")}</p>
+        ) : (
+          <p className="text-sm text-text-muted">
+            {t("currentVideo")}{" "}
+            <a
+              href={`https://www.youtube.com/watch?v=${track.youtube_id}`}
+              target="_blank"
+              rel="noreferrer"
+              className="text-accent underline"
+            >
+              https://www.youtube.com/watch?v={track.youtube_id}
+            </a>
+          </p>
+        )}
         <div>
           <label htmlFor="replace-source-url" className="block text-sm font-medium">
             {t("urlLabel")}

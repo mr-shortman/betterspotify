@@ -49,6 +49,8 @@ export interface Track {
   id: number;
   youtube_id: string;
   soundcloud_url: string | null;
+  /** Made from a file of a user (SPEC §3.10); `youtube_id` is then the id of the file. */
+  uploaded: boolean;
   title: string;
   artist: ArtistRef;
   album: AlbumRef | null;
@@ -158,6 +160,33 @@ export interface Job {
 
 export interface JobDetail extends Job {
   items: JobItem[];
+}
+
+/** An own music file that waits for its import. */
+export interface Upload {
+  id: number;
+  file_name: string;
+  file_size: number;
+  title: string;
+  artist: string;
+  album: string | null;
+  year: number | null;
+  duration_s: number;
+  created_at: string;
+  /** The song as the library already has it. */
+  existing_track: {
+    id: number;
+    title: string;
+    artist: string;
+    album: string | null;
+    duration_s: number | null;
+    uploaded: boolean;
+  } | null;
+}
+
+export interface UploadImportResult {
+  job: JobDetail | null;
+  waiting: number;
 }
 
 export interface VideoPreview {
@@ -502,7 +531,8 @@ export type Topic =
   | "me"
   | "devices"
   | "jobs"
-  | "spotify_imports";
+  | "spotify_imports"
+  | "uploads";
 
 /** How often each topic changed since the server started. */
 export type Versions = Partial<Record<Topic, number>>;

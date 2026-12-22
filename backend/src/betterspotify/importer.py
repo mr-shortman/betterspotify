@@ -22,7 +22,15 @@ from betterspotify.downloader import (
 )
 from betterspotify.errors import AppError
 from betterspotify.metadata import extract_metadata
-from betterspotify.models import ImportJob, ImportJobItem, Playlist, Track, User, utcnow
+from betterspotify.models import (
+    ImportJob,
+    ImportJobItem,
+    Playlist,
+    SpotifyTrackMatch,
+    Track,
+    User,
+    utcnow,
+)
 from betterspotify.playlists import add_tracks, can_add, get_visible_playlist
 from betterspotify.schemas import ApiModel, UserRefOut, UtcDateTime
 from betterspotify.soundcloud import SoundcloudRef, parse_soundcloud_url
@@ -303,6 +311,31 @@ def refresh_job(job: ImportJob) -> None:
     if job.status != ended:
         job.finished_at = utcnow()
     job.status = ended
+
+
+def detach_items(db: Session, track: Track) -> None:
+    """The track gets another source (SPEC §3.7): its queued items are skipped and its failed ones forget it,
+    so that neither loads the old source again."""
+    job_ids: set[int] = set()
+    for item in db.scalars(select(ImportJobItem).where(ImportJobItem.track_id == track.id)):
+        if item.status == "queued":
+            item.status = "skipped"
+            job_ids.add(item.job_id)
+        elif item.status == "failed":
+            item.track_id = None
+    db.flush()
+    for job_id in job_ids:
+        job = db.get(ImportJob, job_id)
+        if job is not None:
+            refresh_job(job)
+
+
+def move_spotify_matches(db: Session, old_id: str, new_id: str) -> None:
+    """Remembered Spotify matches follow a track to its new source (SPEC §3.7)."""
+    now = utcnow()
+    for match in db.scalars(select(SpotifyTrackMatch).where(SpotifyTrackMatch.youtube_id == old_id)).all():
+        match.youtube_id = new_id
+        match.updated_at = now
 
 
 def _override(value: str | None) -> str | None:

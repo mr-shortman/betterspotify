@@ -11,7 +11,7 @@ conflict in the task report.
 ## 1. Goal
 
 A self-hosted, Spotify-style music app that runs on a home server. Music enters the system when someone picks it in the
-YouTube Music search (§3.9) or pastes a YouTube link. The server downloads the audio track, stores it permanently and makes it available to every user of the household
+YouTube Music search (§3.9), pastes a YouTube link or uploads own files (§3.10). The server downloads the audio track, stores it permanently and makes it available to every user of the household
 or circle of friends: in the desktop browser and as an installable web app (PWA) on phones.
 
 ### Non-goals (for now)
@@ -21,7 +21,6 @@ or circle of friends: in the desktop browser and as an installable web app (PWA)
 - No native app for iOS (decision 31), no Subsonic API
 - No recommendations or algorithms (the "Haven't heard in a while" row in §6.2 is a fixed rule, not an algorithm)
 - No video, audio only
-- No import of local files
 - No subscriptions to channels or playlists, no splitting long mixes by chapters
 
 ---
@@ -31,7 +30,7 @@ or circle of friends: in the desktop browser and as an installable web app (PWA)
 | Role | May |
 |---|---|
 | **admin** | Everything a user may, plus: invite and manage users (change role, delete), delete any track, see the server overview (storage, all jobs, config), update yt-dlp, upload cookies.txt |
-| **user** | Import links, download songs, albums and artists from YouTube Music, import Spotify playlists, listen to everything, own playlists, likes, history, edit metadata and replace the YouTube source of **any** track, rename and merge artists |
+| **user** | Import links, download songs, albums and artists from YouTube Music, import Spotify playlists, upload own music files, listen to everything, own playlists, likes, history, edit metadata and replace the YouTube source of **any** track, rename and merge artists |
 
 - The **first** account is created in the setup flow and is admin.
 - Further accounts only via **invite link** (single use, expires after 7 days). An invite always creates a `user`; the admin
@@ -284,6 +283,38 @@ Results are cached in memory for 10 minutes.
 - **Equal titles:** the library has one album per artist and title. A second release with the same title adds only its new
   songs, numbered after the first one's. A single or EP named like a selected album becomes `Title (Single)` / `Title (EP)`.
 
+### 3.10 Own music files
+
+Every user can upload music from a device: single files, whole folders, or dropped anywhere on the app.
+
+```
+Choose or drop files
+  → upload, three at a time, each file as its own request                          POST /api/uploads
+  → the server reads the tags; the file waits (up to 7 days) for its import         data/uploads/
+  → page with all waiting files: correct details, decide about songs that the
+    library already has ("overwrite" or "skip", also for all at once)               /import/files
+  → import: one job with an item per file                                           POST /api/uploads/import
+  → worker: convert → loudness → cover → track is "ready"
+```
+
+- **Formats:** everything ffmpeg reads from a real audio container (`media.UPLOAD_FORMATS`), at most 1 GiB per file. The
+  container is recognized by the content. Playlist formats (HLS, concat) are refused, because they could make ffmpeg read other
+  files of the server.
+- **Audio:** AAC stays as it is (remuxed like §3.3), everything else becomes AAC with 256 kbit/s, at most stereo and 48 kHz. The
+  uploaded original is deleted once the track is ready; after a failure it stays for "Try again".
+- **Metadata** from the tags: title, first artist, album, album artist (or "Various Artists" for a compilation), year, track
+  and disc number. Without tags the file name is read as `01 - Artist - Title`. The embedded picture becomes the cover.
+- **Same file:** `youtube_id` of such a track is made from the SHA-256 of the file (11 characters, because covers, bridges and
+  apps expect the form of a YouTube id) and `uploaded` is true. A file that is already in the library is refused with
+  `already_in_library`.
+- **Same song:** title (compared like in §3.6) and artist (the whole name or the first of several) are equal and the length
+  differs by at most 5 s. Such a file is never imported without a decision; until then it keeps waiting. The same holds for the
+  second of two waiting files with the same new song, and for a file whose track is being loaded right now.
+- **Overwrite:** the existing track gets the file as its audio. Id, metadata, cover, likes, history and playlists stay; the cover
+  of the file is only used when the track has none. Until the new audio is ready the old one stays, also when the
+  conversion fails. Queued downloads of the track are skipped and remembered Spotify matches follow, as in §3.7.
+- Imported songs belong to the shared library like all others. Only the waiting files are private.
+
 ---
 
 ## 4. Library and data model
@@ -312,6 +343,7 @@ Database: **SQLite** (WAL mode, foreign keys on) with **FTS5** for search. The e
   covers/{youtube_id}_600.jpg
   covers/{youtube_id}_120.jpg
   covers/playlist_{id}.jpg     (custom playlist cover, 600 px square)
+  uploads/{youtube_id}         (own files until they are processed, §3.10)
   cookies.txt                  (optional)
   backups/betterspotify-YYYY-MM-DD.db
   tmp/                         (download scratch space, emptied on startup)
@@ -471,7 +503,7 @@ acceptance criteria: [docs/realtime-sync.md](docs/realtime-sync.md).
 
 - **One event stream per app** (SSE, appendix B "Events"), requests for everything else. Its first event `sync` is the complete
   state: session, devices and a version per topic. Everything after it is a change.
-- **Topics** (`library`, `playlists`, `likes`, `history`, `me`, `devices`, `jobs`, `spotify_imports`) have a counter per user in
+- **Topics** (`library`, `playlists`, `likes`, `history`, `me`, `devices`, `jobs`, `spotify_imports`, `uploads`) have a counter per user in
   memory. After a gap the client fetches only the topics whose version changed; after a restart of the server everything.
 - **No event is lost silently:** when the queue of a stream is full, the server ends it, and the next `sync` repairs the rest.
 - **Ping:** every 20 s. The client answers with `POST /api/events/alive`. That proves that the app runs (§5.2) and tells it
@@ -502,7 +534,7 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
   up opens the full-screen player (large cover, like, seek bar, controls, shuffle/repeat, device, queue); swiping down, the
   close button or following a link closes it. The bar on top shows the app name or "back", downloads and the account; the search
   field stands only on the search page.
-- **Downloads button:** the number of tracks that are still loading, and a dot while a Spotify import waits for its review or an
+- **Downloads button:** the number of tracks that are still loading, and a dot while a Spotify import or uploaded files wait for a review or an
   import of the last 7 days has failed tracks.
 - **Panel** next to the content (bottom sheet below 768 px) with two tabs. **Next up:** current track, then the queue: play,
   reorder, remove, clear. **Devices**, see below. Escape closes the panel before the full-screen player.
@@ -527,10 +559,11 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
 | **Search** | One field for everything (`/search?q=`; on other pages typing opens the search). Library first (debounced 200 ms): tracks (FTS5: title, artist, album), artists, albums and playlists the user can see; below it YouTube Music (300 ms later, §3.9): songs with a download button, artists, albums. Filter: all, tracks, albums, artists, playlists. **Links** (YouTube, Spotify playlist) show their preview and can be imported right there; a YouTube Music artist or album link opens its page. Empty field: the last 8 searches of this browser |
 | **YouTube Music album** (`/ytmusic/albums/:id`) | Cover, artists, year, track list with a download button per song, "Download album"; tracks in the library are marked |
 | **YouTube Music artist** (`/ytmusic/artists/:id`) | All albums, EPs and singles with checkboxes (preselected), "Download selection" |
-| **Library** | Tabs: Playlists (with Liked songs first and a filter "On this device") · Tracks · Albums · Artists; "New" (playlist, links, Spotify CSV); Liked songs (`/library/liked`) looks like a playlist; sortable and filterable (text filter on the loaded list; Tracks: server-side sort, "Added by me" filter, status filter) |
+| **Library** | Tabs: Playlists (with Liked songs first and a filter "On this device") · Tracks · Albums · Artists; "New" (playlist, links, own files, Spotify CSV); Liked songs (`/library/liked`) looks like a playlist; sortable and filterable (text filter on the loaded list; Tracks: server-side sort, "Added by me" filter, status filter) |
 | **Playlist view** | Cover (2×2 collage of the first 4 distinct covers, or custom image), play, shuffle, follow (for others' shared playlists), reorder tracks by drag & drop, sharing settings, edit name/description/cover |
 | **Artist / album** | Tracks, total duration, play, shuffle, search for more on YouTube Music; artist: albums, rename, merge |
-| **Downloads** (`/import`) | "Needs you" (Spotify imports to review, recently failed imports with retry), "Loading" (live progress), "Done" (history); "Add" (playlist, links, Spotify CSV). With `?add=1` or `?url=` a form for YouTube **and Spotify playlist** links with preview (also: Ctrl+V anywhere in the app outside text fields) |
+| **Downloads** (`/import`) | "Needs you" (uploaded files and Spotify imports to review, recently failed imports with retry), "Loading" (live progress), "Done" (history); "Add" (playlist, links, own files, Spotify CSV). With `?add=1` or `?url=` a form for YouTube **and Spotify playlist** links with preview (also: Ctrl+V anywhere in the app outside text fields) |
+| **Own music** (`/import/files`) | Choose files or a folder, progress of the upload with cancel and "Try again"; "Already in the library" with "Overwrite" / "Skip" per song and for all; "New songs"; every file can be corrected or removed; "Import songs" |
 | **Spotify review** (`/import/spotify/:id`) | Header with cover, name, search progress, truncation hint; filter "All" / "Needs attention" (no selection or score < 80); per Spotify track: title, artists, album, duration, the selected candidate with score label; expand to see all candidates with score breakdown, open on YouTube, pick one or "Don't import", search again with an editable query, paste a YouTube link; "Import N tracks" button (disabled while searching, gone once imported), delete |
 | **Track context menu** | Play next, add to queue, add to playlist, like/unlike, edit metadata, replace source (§3.7), go to artist/album, open on YouTube, delete (if allowed) |
 | **Settings** (`/settings/:section`) | Appearance (brightness, color, language), playback (volume normalization), devices (name of this device, own devices with remove, speakers, bridges; §5.3), offline (downloads on this device §5.1, installing the app), account (log out, password, active sessions, API tokens and the iOS shortcut §3.8); admins also have the tab Admin |
@@ -611,6 +644,7 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `importer.py` | Preview, job creation, preview cache |
 | `ytmusic.py` | YouTube Music catalog client (§3.9): search, albums, artists |
 | `ytmusic_import.py` | Album and artist imports: which tracks, job creation |
+| `uploads.py` | Own music files (§3.10): tags, songs that are already there, job creation, cleanup |
 | `spotify.py` | Spotify link parser, web-player client (`SpotifyClient` protocol), CSV parser (§3.6) |
 | `matching.py` | Text normalization, search query and candidate score (§3.6), pure functions |
 | `spotify_import.py` | Spotify imports: creation, output models, candidate search, review actions, confirm |
@@ -623,7 +657,7 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `queue_rules.py` | Queue commands of native apps (§5.4), pure functions |
 | `playlists.py` | Playlist permission rules and track ordering |
 | `ytdlp_admin.py`, `scheduler.py`, `backup.py`, `home.py` | yt-dlp update/restart, daily background loops, backups, home rows |
-| `api/*.py` | One router per area (auth, imports, spotify_imports, ytmusic, events, tracks, covers, artists, albums, search, playlists, likes, history, player, devices, bridge, me, tokens, shortcut, invites, users, admin, home) |
+| `api/*.py` | One router per area (auth, imports, uploads, spotify_imports, ytmusic, events, tracks, covers, artists, albums, search, playlists, likes, history, player, devices, bridge, me, tokens, shortcut, invites, users, admin, home) |
 
 The bridge is an own package in `bridge/` (`src/betterspotify_bridge/`): `bridge.py` (connection to the server),
 `channel.py` (commands and reports of one output), `audio.py` (HTTP server for the speakers), `discovery.py`,
@@ -649,7 +683,7 @@ The bridge is an own package in `bridge/` (`src/betterspotify_bridge/`): `bridge
 | `routes.tsx` | Route table |
 
 Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, `albums`, `tracks`), `/playlists/:id`,
-`/artists/:id`, `/albums/:id`, `/ytmusic/albums/:id`, `/ytmusic/artists/:id`, `/import`, `/import/spotify/:id`, `/settings/:section?`, `/admin`, `/setup`, `/login`,
+`/artists/:id`, `/albums/:id`, `/ytmusic/albums/:id`, `/ytmusic/artists/:id`, `/import`, `/import/files`, `/import/spotify/:id`, `/settings/:section?`, `/admin`, `/setup`, `/login`,
 `/register?token=…`, `/share`.
 
 ---
@@ -695,9 +729,9 @@ Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, 
 - All API, stream and cover endpoints require login, except `GET /api/health`, `GET /api/auth/status`,
   `POST /api/auth/setup`, `POST /api/auth/login`, `GET /api/auth/invite/{token}`, `POST /api/auth/register`.
 - **Backup:** daily SQLite snapshot (`VACUUM INTO`) to `/data/backups/betterspotify-YYYY-MM-DD.db`; the 7 newest are kept.
-  Audio files can be downloaded again if needed and are not backed up.
+  Audio files are not backed up: downloads can be loaded again, own files (§3.10) only from the user's own copy.
 - **Background loops** (`scheduler.py`, only when `run_background_tasks` is on): worker; Spotify matcher; hourly tick that runs the backup
-  and the yt-dlp check when the last one is older than 24 h; expired sessions, invites and outputs that nobody added and no bridge has seen for 30 days are deleted in the
+  and the yt-dlp check when the last one is older than 24 h; expired sessions, invites and outputs that nobody added and no bridge has seen for 30 days and uploaded files that nobody imported for 7 days are deleted in the
   same tick; the player check every 5 s (§5.2 "lost" and "released").
 - **Logs:** structured JSON on stdout.
 
@@ -816,6 +850,9 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 62 | "Import" in the navigation | Gone; downloads are a button with progress and a dot for open questions |
 | 63 | Logo | "Play-b", ink on honey yellow |
 | 64 | YouTube Music rate limit (2026-12-22) | One limit for all catalog requests of the server; after a block nothing is requested for 5 minutes or more instead of retrying (§3.9) |
+| 65 | Own music (2026-12-22) | Upload in the app by every user, no folder on the server |
+| 66 | Quality of own files | AAC unchanged, everything else AAC 256 kbit/s; the original is not kept |
+| 67 | Own file of a song that the library has | The user is asked: overwrite the audio or skip |
 
 ---
 
@@ -848,7 +885,7 @@ null · `album_id` int FK → albums (set null) null · `track_number` int null 
 the album changes) · `year` int null · `duration_s` int null · `status` text not null
 (`pending`|`downloading`|`processing`|`ready`|`failed`) · `error_code` text null · `error` text null · `file_path` text
 null · `file_size` int null · `codec` text null · `bitrate` int null (kbit/s) · `loudness_lufs` float null · `gain_db`
-float null · `has_cover` bool not null default false · `cover_hue` int null (0-359) · `cover_saturation` float null (0-1) · `needs_metadata` bool not null default false · `source_title` text not null · `source_channel` text not null ·
+float null · `has_cover` bool not null default false · `cover_hue` int null (0-359) · `cover_saturation` float null (0-1) · `needs_metadata` bool not null default false · `uploaded` bool not null default false (migration 0012, §3.10) · `source_title` text not null · `source_channel` text not null ·
 `added_by` int FK → users (set null) null · `added_at` datetime not null · index on `added_at`, `artist_id`, `album_id`
 
 **playlists**: `id` int PK · `owner_id` int FK → users (cascade) not null · `name` text not null (1–100 chars) ·
@@ -886,7 +923,12 @@ not null
 **devices** (migration 0010): PK (`user_id` int FK → users (cascade), `device_id` text) · `name` text not null (1–50) · `type` text
 not null (`desktop`|`phone`|`tablet`) · `created_at` datetime not null · `last_seen_at` datetime not null
 
-**import_jobs**: `id` int PK · `user_id` FK → users (cascade) not null · `url` text not null · `type` text not null
+**uploads** (migration 0012): `id` int PK · `user_id` int FK → users (cascade) not null · `source_id` text not null (id of the
+file, later `tracks.youtube_id`) · `file_name` text not null · `file_size` int not null · `title` text not null · `artist` text not
+null · `album` text null · `album_artist` text null (only when it is not `artist`) · `track_number` int null (later discs count
+from 1001, 2001, …) · `year` int null · `duration_s` int not null · `created_at` datetime not null · unique (`user_id`, `source_id`)
+
+**import_jobs**: `id` int PK · `user_id` FK → users (cascade) not null · `url` text not null (`upload:` for own files) · `type` text not null
 (`video`|`playlist`) · `title` text not null · `status` text not null (`queued`|`running`|`done`|`failed`) · `total` int ·
 `done` int · `failed` int · `skipped` int (all default 0) · `playlist_id` int FK → playlists (set null) null · `created_at`
 · `finished_at` datetime null
@@ -949,7 +991,7 @@ Me           User + {locale: "en"|"de"|null, theme: "system"|"dark"|"light", col
 ArtistRef    {id, name}
 AlbumRef     {id, title}
 Track        {id, youtube_id, title, artist: ArtistRef, album: AlbumRef|null, year, duration_s, status, error_code,
-              error, has_cover, cover_color: {hue: 0..359, saturation: 0..1}|null, gain_db, added_by: UserRef|null, added_at, liked: bool, can_delete: bool}
+              error, has_cover, uploaded: bool, cover_color: {hue: 0..359, saturation: 0..1}|null, gain_db, added_by: UserRef|null, added_at, liked: bool, can_delete: bool}
 Artist       {id, name, track_count}
 Album        {id, title, year, artist: ArtistRef, track_count, cover_youtube_id: str|null}
 Playlist     {id, name, description, visibility, owner: UserRef, track_count, duration_s,
@@ -968,6 +1010,8 @@ SpotifyImportTrack {id, position, spotify_track_id, title, artists: [str], album
               search_status: "pending"|"done"|"failed", error_code, query, candidates: [SpotifyCandidate],
               selected_youtube_id}
 SpotifyImportDetail SpotifyImport + {tracks: [SpotifyImportTrack]}
+Upload       {id, file_name, file_size, title, artist, album, year, duration_s, created_at,
+              existing_track: {id, title, artist: str, album: str|null, duration_s, uploaded}|null (same song, §3.10)}
 PlayerContext {type: "playlist"|"album"|"artist"|"liked"|"tracks"|"search"|null, id: int|null}
 PlayerSession {epoch: str, seq, revision, queue_revision, index, track_id: int|null, context: PlayerContext, shuffle: bool,
               repeat: "off"|"all"|"one", is_playing, position_ms, position_revision, duration_ms: int|null,
@@ -1059,6 +1103,18 @@ named like the YouTube playlist, with `source_youtube_playlist_id` set, containi
 new tracks; new tracks appear there greyed out until ready; skipped entries are not added; tracks that fail later stay in
 the playlist greyed out).
 
+### Own files (`api/uploads.py`)
+
+All endpoints: auth, and only the owner sees or changes an upload (others get 404 `upload_not_found`).
+
+| Method & path | Body / query | Response |
+|---|---|---|
+| POST `/api/uploads?file_name=` | the file itself as the body, no form | 201 `Upload` (the waiting one when the same file is sent again); 400 `invalid_audio`; 409 `already_in_library` with `other_id`; 413 `too_large` (> 1 GiB); 507 `storage_full` |
+| GET `/api/uploads` | | `[Upload]` by album artist, album and track number |
+| PATCH `/api/uploads/{id}` | `{title?, artist?, album?: str\|null, year?: int\|null}` | `Upload`, compared with the library again; rules as for tracks |
+| DELETE `/api/uploads/{id}` / `/api/uploads` | | 204; one / all own |
+| POST `/api/uploads/import` | `{replace: [id], skip: [id]}` | `{job: JobDetail\|null, waiting: int}`: imports everything that needs no decision and `replace`, deletes `skip`; `waiting` files are left |
+
 ### Spotify imports (`api/spotify_imports.py`)
 
 All endpoints: auth, and only the owner sees or changes an import (others get 404 `spotify_import_not_found`, admins
@@ -1108,7 +1164,7 @@ YtMusicRelease {browse_id, title, artists: [str], kind: "album"|"ep"|"single", y
 |---|---|---|---|
 | `sync` | `{epoch, stream_id, player: PlayerSession, devices: [Device], versions: {topic: int}}`, first event of every stream | | the new stream |
 | `ping` | `{}` every 20 s | | everyone |
-| `changed` | `{topic, by: client_id\|null, …}`; `playlists`: `playlist_id`; `likes`: `track_id`, `liked` | as named | `likes`, `history`, `me`, `devices`, `spotify_imports`: the user (`devices` of outputs and bridges: everyone); `playlists`: everyone who may or could see it; `library`: everyone |
+| `changed` | `{topic, by: client_id\|null, …}`; `playlists`: `playlist_id`; `likes`: `track_id`, `liked` | as named | `likes`, `history`, `me`, `devices`, `spotify_imports`, `uploads`: the user (`devices` of outputs and bridges: everyone); `playlists`: everyone who may or could see it; `library`: everyone |
 | `track` | `{id, youtube_id, status}` (status `deleted` on deletion) | `library` | everyone |
 | `job` | `Job` | `jobs` | job owner and admins |
 | `job_item` | `{job_id, item: JobItem}` | `jobs` | job owner and admins |
@@ -1296,6 +1352,10 @@ stats = {tracks: {total, ready, failed, pending}, users: int,
 | `not_found` | 404 | Generic |
 | `rate_limited` | 429 | Too many attempts |
 | `too_large` | 413 | Upload too large |
+| `storage_full` | 507 | No space left on the server |
+| `invalid_audio` | 400 | Not a readable audio file |
+| `already_in_library` | 409 | Exactly this file is already in the library (`other_id` in the error) |
+| `upload_not_found` | 404 | |
 | `setup_done` | 409 | Setup already happened |
 | `invalid_username` | 422 | Username rules |
 | `password_too_short` | 422 | Password rules |

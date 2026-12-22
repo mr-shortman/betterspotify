@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { Job, SpotifyImport } from "../lib/types";
+import { useUploads } from "./useUploads";
 
 /** Failed downloads ask for attention this long; later they are history. */
 const ATTENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -31,10 +32,14 @@ export function useSpotifyImports() {
 export function useImportActivity(): { loading: number; attention: boolean } {
   const jobs = useMyJobs().data ?? [];
   const spotify = useSpotifyImports().data ?? [];
+  const uploads = useUploads().data ?? [];
   return {
     loading: jobs
       .filter(isActive)
       .reduce((sum, job) => sum + Math.max(0, job.total - job.done - job.failed - job.skipped), 0),
-    attention: spotify.some((item) => item.status === "review") || jobs.some((job) => needsAttention(job)),
+    attention:
+      uploads.length > 0 ||
+      spotify.some((item) => item.status === "review") ||
+      jobs.some((job) => needsAttention(job)),
   };
 }

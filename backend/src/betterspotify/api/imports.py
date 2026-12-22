@@ -26,6 +26,7 @@ from betterspotify.importer import (
 )
 from betterspotify.models import ImportJob, Playlist, Track, User
 from betterspotify.security import current_user
+from betterspotify.uploads import UPLOAD_JOB_URL
 from betterspotify.worker import Worker
 
 router = APIRouter(prefix="/api/import", tags=["import"])
@@ -136,10 +137,13 @@ def retry_import_job(
         track = db.get(Track, item.track_id) if item.track_id is not None else None
         if track is None:
             continue  # the track was deleted: the item stays failed
-        if track.status == "failed":
-            track.status = "pending"
-            track.error_code = None
-            track.error = None
+        # A track that an own file should take over is not failed itself: it still has its old audio.
+        replacement = job.url == UPLOAD_JOB_URL and item.youtube_id != track.youtube_id
+        if track.status == "failed" or replacement:
+            if track.status == "failed":
+                track.status = "pending"
+                track.error_code = None
+                track.error = None
             item.status = "queued"
             item.attempts = 0
             item.next_attempt_at = None

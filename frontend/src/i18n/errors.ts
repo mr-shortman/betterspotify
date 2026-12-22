@@ -80,6 +80,10 @@ export const errorMessages = defineMessages({
     ytmusic_unavailable: "YouTube Music could not be reached. Try again later.",
     ytmusic_rate_limited: "YouTube Music is limiting requests right now. Try again in a few minutes.",
     ytmusic_not_found: "YouTube Music does not know this album or artist.",
+    invalid_audio: "This is not a readable audio file.",
+    already_in_library: "This file is already in the library.",
+    upload_not_found: "The file is no longer there.",
+    storage_full: "The server has no space left.",
   },
   de: {
     bad_request: "Die Anfrage war ungültig.",
@@ -158,6 +162,10 @@ export const errorMessages = defineMessages({
     ytmusic_unavailable: "YouTube Music ist nicht erreichbar. Versuch es später noch einmal.",
     ytmusic_rate_limited: "YouTube Music begrenzt gerade die Anfragen. Versuch es in ein paar Minuten noch einmal.",
     ytmusic_not_found: "YouTube Music kennt dieses Album oder diesen Künstler nicht.",
+    invalid_audio: "Das ist keine lesbare Audiodatei.",
+    already_in_library: "Diese Datei ist schon in der Bibliothek.",
+    upload_not_found: "Die Datei ist nicht mehr da.",
+    storage_full: "Auf dem Server ist kein Platz mehr.",
   },
 });
 

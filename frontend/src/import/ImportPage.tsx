@@ -1,7 +1,7 @@
 /** Downloads (`/import`, SPEC §6.2): add links, then what needs the user, what is loading and what is done. */
 import { useEffect, useRef, useState } from "react";
-import { Plus } from "lucide-react";
-import { useSearchParams } from "react-router";
+import { FileMusic, Plus } from "lucide-react";
+import { Link, useSearchParams } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { Button } from "../ui/Button";
@@ -13,6 +13,7 @@ import { LinkCards } from "./LinkCards";
 import { SpotifyImportRow } from "./SpotifyImportRow";
 import { isActive, needsAttention, useMyJobs, useSpotifyImports } from "./useImportActivity";
 import { useLinkImport } from "./useLinkImport";
+import { useUploads } from "./useUploads";
 
 const messages = defineMessages({
   en: {
@@ -26,6 +27,9 @@ const messages = defineMessages({
     done: "Done",
     empty: "No downloads yet. Search for music or add a link.",
     started: "Added to the downloads",
+    ownMusic: "Own music",
+    uploaded: "Songs uploaded, not imported yet: {count}",
+    review: "Review",
   },
   de: {
     title: "Downloads",
@@ -38,6 +42,9 @@ const messages = defineMessages({
     done: "Fertig",
     empty: "Noch keine Downloads. Such nach Musik oder füge einen Link hinzu.",
     started: "Zu den Downloads hinzugefügt",
+    ownMusic: "Eigene Musik",
+    uploaded: "Songs hochgeladen, noch nicht importiert: {count}",
+    review: "Prüfen",
   },
 });
 
@@ -79,6 +86,23 @@ function LinkForm({ initial, onDone }: { initial: string; onDone: () => void }) 
   );
 }
 
+/** Uploaded files that wait on their own page (SPEC §3.10). */
+function UploadsRow({ count }: { count: number }) {
+  const t = useT(messages);
+  return (
+    <div className="card flex items-center gap-3">
+      <FileMusic size={20} aria-hidden="true" className="shrink-0" />
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-semibold">{t("ownMusic")}</div>
+        <div className="text-sm text-text-muted">{t("uploaded", { count })}</div>
+      </div>
+      <Link to="/import/files" className="chip bg-accent! font-semibold text-on-accent!">
+        {t("review")}
+      </Link>
+    </div>
+  );
+}
+
 export function ImportPage() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
@@ -88,6 +112,7 @@ export function ImportPage() {
   const [addOpen, setAddOpen] = useState(false);
   const jobsQuery = useMyJobs();
   const spotifyQuery = useSpotifyImports();
+  const uploads = useUploads().data?.length ?? 0;
 
   const jobs = newestFirst(jobsQuery.data ?? []);
   const spotify = spotifyQuery.data ?? [];
@@ -98,9 +123,9 @@ export function ImportPage() {
   const active = jobs.filter(isActive);
   const done = jobs.filter((job) => !isActive(job) && !needsAttention(job));
   const groups = [
-    { key: "attention", spotify: review, jobs: failed },
-    { key: "active", spotify: searching, jobs: active },
-    { key: "done", spotify: imported, jobs: done },
+    { key: "attention", uploads, spotify: review, jobs: failed },
+    { key: "active", uploads: 0, spotify: searching, jobs: active },
+    { key: "done", uploads: 0, spotify: imported, jobs: done },
   ] as const;
   const pending = jobsQuery.isPending || spotifyQuery.isPending;
 
@@ -125,14 +150,15 @@ export function ImportPage() {
             </p>
           ),
       )}
-      {!pending && !formOpen && jobs.length + spotify.length === 0 && (
+      {!pending && !formOpen && jobs.length + spotify.length + uploads === 0 && (
         <p className="text-text-muted">{t("empty")}</p>
       )}
       {groups.map(
         (group) =>
-          group.spotify.length + group.jobs.length > 0 && (
+          group.uploads + group.spotify.length + group.jobs.length > 0 && (
             <section key={group.key} className="space-y-3">
               <h2>{t(group.key)}</h2>
+              {group.uploads > 0 && <UploadsRow count={group.uploads} />}
               {group.spotify.map((item) => (
                 <SpotifyImportRow key={item.id} item={item} />
               ))}

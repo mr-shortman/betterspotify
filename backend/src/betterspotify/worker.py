@@ -32,17 +32,25 @@ from betterspotify.downloader import (
     ProgressCallback,
 )
 from betterspotify.events import Event, EventPublisher
-from betterspotify.importer import JobItemOut, job_out, refresh_job
+from betterspotify.importer import JobItemOut, job_out, move_spotify_matches, refresh_job
 from betterspotify.metadata import extract_metadata
 from betterspotify.models import ImportJob, ImportJobItem, Track, set_server_state, utcnow
+from betterspotify.uploads import UPLOAD_JOB_URL, delete_unneeded
 from betterspotify.ytdlp_admin import RestartController
 
 logger = logging.getLogger(__name__)
 
 # Appendix B "Events": progress updates of an item are sent at most once per second per item.
 PROGRESS_PUBLISH_INTERVAL_S = 1.0
+# Own music files that are not AAC (SPEC §3.10).
+UPLOAD_BITRATE_KBPS = 256
 # SPEC §3.3: transient errors are retried up to 3 attempts in total.
 MAX_ATTEMPTS = 3
+
+
+def _is_replacement(item: ImportJobItem, track: Track) -> bool:
+    """An own file that takes over a track (SPEC §3.10). The track keeps its old audio until that worked."""
+    return item.youtube_id != track.youtube_id and track.file_path is not None
 
 
 class Worker:
@@ -137,7 +145,7 @@ class Worker:
                 if item.track_id is not None:
                     track = db.get(Track, item.track_id)
                     if track is not None:
-                        track.status = "pending"
+                        track.status = "ready" if _is_replacement(item, track) else "pending"
                 job = db.get(ImportJob, item.job_id)
                 if job is not None:
                     refresh_job(job)
@@ -188,8 +196,9 @@ class Worker:
             return item_id
 
     def process_item(self, item_id: int) -> None:
-        """Download and process one claimed item (SPEC §3.3): m4a, loudness, covers, track `ready`.
-        Always deletes the work directory; transient errors re-queue the item with a backoff."""
+        """Download and process one claimed item (SPEC §3.3): m4a, loudness, covers, track `ready`. Items
+        of own files (SPEC §3.10) take the uploaded file instead of a download. Always deletes
+        the work directory; transient errors re-queue the item with a backoff."""
         work_dir = paths.tmp_dir(self._settings) / str(item_id)
         with self._sessionmaker() as db:
             item = db.get(ImportJobItem, item_id)
@@ -199,12 +208,12 @@ class Worker:
             track = db.get(Track, item.track_id) if item.track_id is not None else None
             try:
                 work_dir.mkdir(parents=True, exist_ok=True)
-                downloader = self._get_downloader()
-                progress = self._progress_callback(item_id)
-                if track is not None and track.soundcloud_url is not None:
-                    result = downloader.download_url(track.soundcloud_url, work_dir, progress)
+                result: DownloadResult | None = None
+                if job.url == UPLOAD_JOB_URL:
+                    source, thumbnail = self._open_upload(item, work_dir)
                 else:
-                    result = downloader.download(item.youtube_id, work_dir, progress)
+                    result = self._download(item, track, work_dir)
+                    source, thumbnail = result.audio_path, result.thumbnail_path
                 item.status = "processing"
                 if track is not None:
                     track.status = "processing"
@@ -215,10 +224,18 @@ class Worker:
 
                 audio_rel = paths.audio_rel_path(item.youtube_id)
                 audio_path = paths.absolute(self._settings, audio_rel)
-                media.to_m4a(result.audio_path, audio_path)
+                if result is None:
+                    media.to_m4a(source, audio_path, UPLOAD_BITRATE_KBPS)
+                else:
+                    media.to_m4a(source, audio_path)
                 info = media.probe_audio(audio_path)
                 loudness = media.measure_loudness(audio_path)
-                has_cover = self._make_covers(item.youtube_id, result.thumbnail_path)
+                old_files: list[Path] = []
+                has_cover = False
+                if track is not None and track.youtube_id != item.youtube_id:
+                    old_files = self._files_of(track)
+                    has_cover = self._take_over(db, item, track)
+                has_cover = has_cover or self._make_covers(item.youtube_id, thumbnail)
                 if track is not None:
                     track.status = "ready"
                     track.file_path = audio_rel
@@ -232,15 +249,20 @@ class Worker:
                     set_cover_color(self._settings, track)
                     track.error_code = None
                     track.error = None
-                    if track.needs_metadata:
+                    if track.needs_metadata and result is not None:
                         self._apply_full_metadata(db, track, result)
                 item.status = "done"
                 item.progress = 1.0
                 item.error_code = None
                 item.error = None
-                set_server_state(db, "last_download_success_at", utcnow().isoformat())
+                if result is not None:
+                    set_server_state(db, "last_download_success_at", utcnow().isoformat())
                 refresh_job(job)
                 db.commit()
+                for path in old_files:
+                    path.unlink(missing_ok=True)
+                if result is None:
+                    delete_unneeded(db, self._settings, [item.youtube_id])
                 if track is not None:
                     self._publish_track(track)
                 self._publish_item(job, item)
@@ -254,6 +276,54 @@ class Worker:
                 self._fail(db, item, track, job, "unknown_error", "Unexpected worker error")
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
+
+    def _download(self, item: ImportJobItem, track: Track | None, work_dir: Path) -> DownloadResult:
+        downloader = self._get_downloader()
+        progress = self._progress_callback(item.id)
+        if track is not None and track.soundcloud_url is not None:
+            return downloader.download_url(track.soundcloud_url, work_dir, progress)
+        return downloader.download(item.youtube_id, work_dir, progress)
+
+    def _open_upload(self, item: ImportJobItem, work_dir: Path) -> tuple[Path, Path | None]:
+        """The uploaded file and its embedded cover."""
+        source = paths.absolute(self._settings, paths.upload_rel_path(item.youtube_id))
+        if not source.is_file():
+            raise media.MediaError("The uploaded file no longer exists")
+        stream = media.probe_upload(source).cover_stream
+        if stream is None:
+            return source, None
+        cover = work_dir / "cover.png"
+        try:
+            media.extract_cover(source, stream, cover)
+        except media.MediaError:
+            logger.warning("Unreadable cover in the file of item %s", item.id, exc_info=True)
+            return source, None
+        return source, cover
+
+    def _files_of(self, track: Track) -> list[Path]:
+        covers = [paths.cover_rel_path(track.youtube_id, size) for size in paths.COVER_SIZES]
+        files = [*covers, track.file_path] if track.file_path is not None else covers
+        return [paths.absolute(self._settings, file) for file in files]
+
+    def _take_over(self, db: Session, item: ImportJobItem, track: Track) -> bool:
+        """The own file of `item` becomes the source of an existing track. Metadata and cover stay; returns
+        whether the track has a cover."""
+        has_cover = track.has_cover
+        for size in paths.COVER_SIZES:
+            old = paths.absolute(self._settings, paths.cover_rel_path(track.youtube_id, size))
+            if has_cover and old.is_file():
+                shutil.copyfile(
+                    old, paths.absolute(self._settings, paths.cover_rel_path(item.youtube_id, size))
+                )
+            else:
+                has_cover = False
+        move_spotify_matches(db, track.youtube_id, item.youtube_id)
+        track.youtube_id = item.youtube_id
+        track.soundcloud_url = None
+        track.uploaded = True
+        track.needs_metadata = False
+        track.source_title = item.title
+        return has_cover
 
     def _maybe_exit(self, active_items: int) -> None:
         """Exit gracefully once a requested restart is pending and nothing is running (SPEC §3.5)."""
@@ -337,7 +407,9 @@ class Worker:
         item.status = "failed"
         item.error_code = code
         item.error = message
-        if track is not None:
+        if track is not None and _is_replacement(item, track):
+            track.status = "ready"
+        elif track is not None:
             track.status = "failed"
             track.error_code = code
             track.error = message
@@ -364,7 +436,7 @@ class Worker:
         item.error_code = code
         item.error = message
         if track is not None:
-            track.status = "pending"
+            track.status = "ready" if _is_replacement(item, track) else "pending"
         db.commit()
         self._publish_item(job, item)
         if track is not None:

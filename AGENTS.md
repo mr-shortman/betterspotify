@@ -55,7 +55,7 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
   `["job", id]`, `["playlists", scope]`, `["playlist", id]`, `["artists"]`, `["artist", id]`, `["albums"]`,
   `["album", id]`, `["likes"]`, `["history"]`, `["home"]`, `["search", q]`, `["me"]`, `["admin", …]`,
   `["spotify-imports"]`, `["spotify-import", id]`, `["ytmusic", kind, …]`, `["tokens"]`, `["devices"]`, `["outputs"]`,
-  `["bridges"]`), so server events can invalidate by prefix. Reuse `src/ui/` components (dialog, menu, button) instead of
+  `["bridges"]`, `["uploads"]`), so server events can invalidate by prefix. Reuse `src/ui/` components (dialog, menu, button) instead of
   new ones. No `alert`, `confirm` or `prompt`: use the dialog component. Component tests use `src/test/render.tsx`.
 - Look: follow [docs/design.md](docs/design.md). Only the color roles of `index.css` (`bg-surface`, `text-accent`, …), never fixed colors:
   the whole app changes its hue with the cover. Reuse `.page`, `.card`, `.field`, `.chip` and `ui/`.

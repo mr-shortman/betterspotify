@@ -174,16 +174,20 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       onSelect: () => setReplaceOpen(true),
       disabled: track.status === "downloading" || track.status === "processing",
     },
-    {
-      label: track.soundcloud_url ? t("openOnSoundcloud") : t("openOnYoutube"),
-      icon: <ExternalLink size={16} aria-hidden="true" />,
-      onSelect: () =>
-        window.open(
-          track.soundcloud_url ?? `https://www.youtube.com/watch?v=${track.youtube_id}`,
-          "_blank",
-          "noopener,noreferrer",
-        ),
-    },
+    ...(track.uploaded
+      ? []
+      : [
+          {
+            label: track.soundcloud_url ? t("openOnSoundcloud") : t("openOnYoutube"),
+            icon: <ExternalLink size={16} aria-hidden="true" />,
+            onSelect: () =>
+              window.open(
+                track.soundcloud_url ?? `https://www.youtube.com/watch?v=${track.youtube_id}`,
+                "_blank",
+                "noopener,noreferrer",
+              ),
+          },
+        ]),
     ...(extraItems ?? []),
     ...(track.can_delete
       ? ([

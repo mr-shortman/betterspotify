@@ -84,14 +84,85 @@ def probe_audio(path: Path) -> AudioInfo:
     )
 
 
-def to_m4a(src: Path, dest: Path) -> None:
+# ffmpeg recognizes files by their content. Playlist formats (HLS, concat, …) would let an uploaded text file
+# read other files of the server, so only real audio containers are opened.
+UPLOAD_FORMATS = "mp3,flac,ogg,wav,w64,aiff,aac,mov,matroska,asf,ape,wv,mpc,mpc8,tta,dsf,caf"
+
+
+@dataclass(frozen=True)
+class UploadInfo:
+    duration_s: int
+    tags: dict[str, str]
+    cover_stream: int | None
+
+
+def probe_upload(path: Path) -> UploadInfo:
+    """Duration, tags (lower-case names) and embedded cover of a file that a user uploaded."""
+    proc = _run(
+        "ffprobe",
+        [
+            "-v",
+            "error",
+            "-format_whitelist",
+            UPLOAD_FORMATS,
+            "-show_entries",
+            "stream=index,codec_type:stream_disposition=attached_pic:stream_tags:format=duration:format_tags",
+            "-of",
+            "json",
+            str(path),
+        ],
+        60,
+    )
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise MediaError(f"ffprobe returned no JSON for {path}") from exc
+    streams = data.get("streams") or []
+    audio = next((stream for stream in streams if stream.get("codec_type") == "audio"), None)
+    if audio is None:
+        raise MediaError(f"ffprobe found no audio stream in {path}")
+    container = data.get("format", {})
+    try:
+        duration = float(container.get("duration"))
+    except (TypeError, ValueError) as exc:
+        raise MediaError(f"ffprobe did not report a duration for {path}") from exc
+    # Ogg files keep their tags at the stream, all others at the container.
+    tags = {**audio.get("tags", {}), **container.get("tags", {})}
+    cover = next(
+        (stream["index"] for stream in streams if stream.get("disposition", {}).get("attached_pic")), None
+    )
+    return UploadInfo(
+        duration_s=round(duration),
+        tags={name.lower(): value for name, value in tags.items()},
+        cover_stream=cover,
+    )
+
+
+def extract_cover(src: Path, stream: int, dest: Path) -> None:
+    """Write the embedded cover of `src` to `dest` (.png)."""
+    run_ffmpeg(["-i", str(src), "-map", f"0:{stream}", "-frames:v", "1", "-update", "1", str(dest)], 60)
+
+
+def to_m4a(src: Path, dest: Path, bitrate_kbps: int = 160) -> None:
     """Make `dest` a fast-start AAC m4a of `src`: copy AAC sources, transcode everything else to
-    160 kbit/s. The output goes to a `.part` file next to `dest` and is moved into place, so a
-    failure never leaves a half file at the final path."""
+    `bitrate_kbps`, at most stereo and 48 kHz because iOS plays no more. The output goes
+    to a `.part` file next to `dest` and is moved into place, so a failure never leaves a half file at the
+    final path."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     info = probe_audio(src)
     part = dest.with_name(dest.name + ".part")
-    codec_args = ["-c:a", "copy"] if info.codec == "aac" else ["-c:a", "aac", "-b:a", "160k"]
+    codec_args = (
+        ["-c:a", "copy"]
+        if info.codec == "aac"
+        else [
+            "-c:a",
+            "aac",
+            "-b:a",
+            f"{bitrate_kbps}k",
+            "-af",
+            "aformat=sample_rates=44100|48000:channel_layouts=stereo|mono",
+        ]
+    )
     try:
         run_ffmpeg(
             [
