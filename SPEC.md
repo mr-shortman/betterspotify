@@ -302,6 +302,8 @@ Choose or drop files
   files of the server.
 - **Audio:** AAC stays as it is (remuxed like §3.3), everything else becomes AAC with 256 kbit/s, at most stereo and 48 kHz. The
   uploaded original is deleted once the track is ready; after a failure it stays for "Try again".
+- **Parallelism:** 2 files are converted at the same time by default (`MAX_PARALLEL_UPLOADS`). They have their own slots, so own
+  files and downloads (§3.3) never wait for each other.
 - **Metadata** from the tags: title, first artist, album, album artist (or "Various Artists" for a compilation), year, track
   and disc number. Without tags the file name is read as `01 - Artist - Title`. The embedded picture becomes the cover.
 - **Same file:** `youtube_id` of such a track is made from the SHA-256 of the file (11 characters, because covers, bridges and
@@ -816,6 +818,7 @@ Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, 
   |---|---|---|
   | `DATA_DIR` | `./data` (image: `/data`) | Database, audio, covers, backups |
   | `MAX_PARALLEL_DOWNLOADS` | `2` | Parallel download items |
+  | `MAX_PARALLEL_UPLOADS` | `2` | Own files (§3.10) converted at the same time, besides the downloads |
   | `DOWNLOAD_PAUSE_S` | `10` | Minimum seconds between two download starts, `0` = no pause |
   | `SEARCH_PAUSE_S` | `3` | Minimum seconds between two YouTube searches of the Spotify matcher, `0` = no pause |
   | `SPOTIFY_PLAYLIST_QUERY_HASH` | current web-player hash (in `config.py`) | Persisted query hash of the web player's `fetchPlaylist` operation (§3.6); update it when Spotify imports fail with `spotify_unavailable` |
