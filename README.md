@@ -32,8 +32,8 @@ Origin check refuses requests.
 Checks (must be green before a task is done):
 
 ```sh
-scripts/check.sh            # backend and bridge: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build
-scripts/check.sh backend    # or only one part: backend, frontend, bridge
+scripts/check.sh            # backend and bridge: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build · desktop: tsc, vitest
+scripts/check.sh backend    # or only one part: backend, frontend, bridge, desktop
 ```
 
 ## Repository layout
@@ -42,6 +42,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge
 |---|---|
 | `backend/` | FastAPI app (`src/betterspotify`), Alembic migrations, pytest tests |
 | `frontend/` | React + Vite SPA, PWA |
+| `desktop/` | Desktop app for Linux: Electron around the web app |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
 | `tasks/` | Task files and the Qwen/DeepSeek workflow scripts |
 | `scripts/check.sh` | All checks |
@@ -96,6 +97,21 @@ Update to a newer version:
 ```sh
 git pull && docker compose up -d --build
 ```
+
+### Desktop app (Linux)
+
+An own window with tray, media keys and autostart. It loads the web app from the server, so update the server first.
+
+```sh
+cd desktop && pnpm install && pnpm run package    # AppImage and pacman package in desktop/release/
+sudo pacman -U release/betterspotify-*.pacman     # Arch; elsewhere make the AppImage executable and start it
+```
+
+The first start asks for the address of the server (`PUBLIC_URL`). Closing the window keeps the music playing; "Quit" is in
+the tray menu, or Ctrl+Q. Autostart is under Settings → Devices. GNOME shows tray icons only with the extension
+"AppIndicator and KStatusNotifierItem Support"; without it, start the app again to get the window back.
+
+For development, `pnpm start` runs it from the source.
 
 ### Speakers at home (bridge)
 

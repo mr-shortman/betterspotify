@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet } from "react-router";
 import { useMe } from "../auth/useMe";
+import { useDesktopShell } from "../desktop/shell";
 import { useServerEvents } from "../events/useServerEvents";
 import { useDropImport } from "../import/useDropImport";
 import { usePasteImport } from "../import/usePasteImport";
@@ -49,6 +50,7 @@ export function AppLayout() {
   useConnectionMonitor();
   useAudioEngine();
   useMediaSession();
+  useDesktopShell();
   useKeyboardShortcuts();
   usePasteImport();
   useDropImport();

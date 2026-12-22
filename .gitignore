@@ -21,3 +21,7 @@ backend/data/
 .DS_Store
 .idea/
 .vscode/
+
+# Desktop app
+desktop/dist/
+desktop/release/

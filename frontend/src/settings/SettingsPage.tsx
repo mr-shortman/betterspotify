@@ -11,7 +11,9 @@ import { api } from "../lib/api";
 import { formatRelative } from "../lib/format";
 import { DownloadsSection } from "../offline/DownloadsSection";
 import type { Me, SessionInfo } from "../lib/types";
+import { desktopShell } from "../desktop/shell";
 import { AppearanceSection } from "./AppearanceSection";
+import { DesktopSection } from "./DesktopSection";
 import { DevicesSection } from "./DevicesSection";
 import { InstallSection } from "./InstallSection";
 import { SETTINGS_SECTIONS, SettingsLayout, type SettingsSection } from "./SettingsLayout";
@@ -155,11 +157,16 @@ export function SettingsPage() {
           )}
         </>
       )}
-      {section === "devices" && <DevicesSection />}
+      {section === "devices" && (
+        <>
+          <DesktopSection />
+          <DevicesSection />
+        </>
+      )}
       {section === "offline" && (
         <>
           <DownloadsSection />
-          <InstallSection />
+          {!desktopShell() && <InstallSection />}
         </>
       )}
       {section === "account" && (

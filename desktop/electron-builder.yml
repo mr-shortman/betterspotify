@@ -1,0 +1,33 @@
+appId: io.github.mr-shortman.betterspotify
+artifactName: ${productName}-${version}-${arch}.${ext}
+directories:
+  output: release
+files:
+  - dist
+electronLanguages:
+  - en
+  - de
+toolsets:
+  # The older runtime needs libfuse2, which current distributions no longer install.
+  appimage: 1.0.3
+linux:
+  target:
+    - AppImage
+    - pacman
+  executableName: betterspotify
+  icon: ../frontend/public/icons/icon-512.png
+  category: AudioVideo
+  maintainer: betterspotify
+  desktop:
+    entry:
+      StartupWMClass: betterspotify
+      Keywords: music;player;
+pacman:
+  # The defaults name packages that Arch no longer has.
+  depends:
+    - alsa-lib
+    - gtk3
+    - libnotify
+    - mesa
+    - nss
+    - xdg-utils

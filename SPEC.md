@@ -517,7 +517,28 @@ acceptance criteria: [docs/realtime-sync.md](docs/realtime-sync.md).
 - **Streams end with their login:** logout, removed session, changed password, deleted user, changed role.
 - **Native apps** log in with `POST /api/auth/app-login` and send the token as `Authorization: Bearer`. They change the queue with
   `POST /api/player/command`. `shared/queue-cases.json` describes the rules; `player/store.ts`, `queue_rules.py` and later the
-  Android app run the same cases. A desktop shell loads the web app from the server and needs nothing special.
+  Android app run the same cases. The desktop app loads the web app from the server and needs nothing special (§5.5).
+
+### 5.5 Desktop app
+
+`desktop/` is an Electron shell for Linux around the web app of the server. Player, login and sync are those of the web app;
+`player/engine.ts` and `player/mediaSession.ts` know nothing about the shell.
+
+- **Server:** the first start asks for the address (without a protocol first `https`, then `http`) and checks `/api/health`.
+  When the server does not answer, or a proxy in front of it answers with 5xx, a page of the shell says so and tries again
+  every 5 s. Pages with a service worker start offline instead.
+- **Media keys, GNOME and KDE controls:** Chromium passes the media session on to MPRIS.
+- **Closing the window** only hides it; the music goes on and the computer stays selectable as a device (§5.2). The app ends
+  with "Quit" in the tray or Ctrl+Q and then gives up its device at once.
+- **Tray:** current track, play/pause, next, previous, open, quit. It controls the active device, like the player bar.
+- **One instance:** starting the app again shows the window of the running one.
+- **Autostart:** off by default, an entry in `~/.config/autostart` that starts the app without a window. Music may start without
+  a click before (`autoplayPolicy`), so another device can hand it over right after the login.
+- **Interface to the web app:** `window.betterspotifyDesktop` (`desktop/src/preload.cts`, mirrored in
+  `frontend/src/desktop/shell.ts`). It exists only on pages of the server, and the main process checks the sender of every
+  message. Server and shell are updated separately, so it is only ever extended.
+- Links to other sites open in the browser. Of the permissions a page can ask for, only writing to the clipboard, full
+  screen and persistent storage are granted.
 
 ---
 
@@ -566,7 +587,7 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
 | **Own music** (`/import/files`) | Choose files or a folder, progress of the upload with cancel and "Try again"; "Already in the library" with "Overwrite" / "Skip" per song and for all; "New songs"; every file can be corrected or removed; "Import songs" |
 | **Spotify review** (`/import/spotify/:id`) | Header with cover, name, search progress, truncation hint; filter "All" / "Needs attention" (no selection or score < 80); per Spotify track: title, artists, album, duration, the selected candidate with score label; expand to see all candidates with score breakdown, open on YouTube, pick one or "Don't import", search again with an editable query, paste a YouTube link; "Import N tracks" button (disabled while searching, gone once imported), delete |
 | **Track context menu** | Play next, add to queue, add to playlist, like/unlike, edit metadata, replace source (§3.7), go to artist/album, open on YouTube, delete (if allowed) |
-| **Settings** (`/settings/:section`) | Appearance (brightness, color, language), playback (volume normalization), devices (name of this device, own devices with remove, speakers, bridges; §5.3), offline (downloads on this device §5.1, installing the app), account (log out, password, active sessions, API tokens and the iOS shortcut §3.8); admins also have the tab Admin |
+| **Settings** (`/settings/:section`) | Appearance (brightness, color, language), playback (volume normalization), devices (in the desktop app autostart and server, §5.5; name of this device, own devices with remove, speakers, bridges; §5.3), offline (downloads on this device §5.1, installing the app), account (log out, password, active sessions, API tokens and the iOS shortcut §3.8); admins also have the tab Admin |
 | **Admin** (`/admin`) | Users (role, delete) and invites (create, copy link, revoke), storage usage, jobs of all users, yt-dlp version and update, cookies.txt, server config (read only), last backup |
 
 **"Haven't heard in a while"** (per user): tracks the user played at least 3 times or liked, whose last play by that user
@@ -664,6 +685,9 @@ The bridge is an own package in `bridge/` (`src/betterspotify_bridge/`): `bridge
 `outputs/` (one driver per kind). Its dependencies (`httpx`, `PyChromecast`, `soco`, `async-upnp-client`; system: `mpv`,
 `ffmpeg`) belong only there.
 
+The desktop app is an own package in `desktop/` (§5.5): `src/main.ts` (window, instance, messages), `server.ts`, `tray.ts`,
+`menu.ts`, `autostart.ts`, `settings.ts`, `preload.cts`, and `pages/` for the page that asks for the server.
+
 ### 7.2 Frontend structure (`frontend/src/`)
 
 | Path | Content |
@@ -676,6 +700,7 @@ The bridge is an own package in `bridge/` (`src/betterspotify_bridge/`): `bridge
 | `layout/` | App layout, sidebar, top bar, mobile tab bar |
 | `ui/` | Shared components: buttons, chips, cover cards, page heads, dialog, menu, toast, logo |
 | `player/` | Zustand store, audio engine, player bar, mini and full-screen player, side panel (queue, devices), media session, shortcuts, persistence; `session.ts` (connection to the player session, §5.2) |
+| `desktop/` | Connection to the desktop app (§5.5) |
 | `events/` | `stream.ts` (keeps the event stream alive, §5.4), `topics.ts` (versions, queries of a topic), `refetch.ts`, `useServerEvents` |
 | `offline/` | Downloads on the device: files, store, sync, download switch, settings section (§5.1) |
 | `lib/connection.ts`, `lib/platform.ts`, `lib/device.ts` | Is the server reachable (probe `/api/health`); iOS and touch detection; client id, device id and name |
@@ -774,7 +799,7 @@ likes, history and settings; login and queue commands for native apps.
 ## 10. Later (out of scope)
 
 True gapless and crossfade · volume normalization on iOS (needs a second, quieter file per loud track) · counting plays
-made offline · downloading single tracks and albums · native Android app and desktop shell (the server is ready for them, §5.4) ·
+made offline · downloading single tracks and albums · native Android app (the server is ready for it, §5.4) · desktop app for Windows and macOS ·
 lyrics (LRCLIB) · splitting long mixes by chapters · subscribing to YouTube playlists ·
 MusicBrainz enrichment · per-user statistics · Subsonic API.
 
@@ -853,6 +878,7 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 65 | Own music (2026-12-22) | Upload in the app by every user, no folder on the server |
 | 66 | Quality of own files | AAC unchanged, everything else AAC 256 kbit/s; the original is not kept |
 | 67 | Own file of a song that the library has | The user is asked: overwrite the audio or skip |
+| 68 | Desktop app (2026-12-22) | Electron, for Linux as AppImage and pacman package; player unchanged, new are tray, running on with the window closed, one instance, autostart |
 
 ---
 
