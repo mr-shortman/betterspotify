@@ -105,10 +105,11 @@ def report(
 def bridge_stream(
     request: Request,
     track_id: int = Path(..., ge=0, le=MAX_ID),
-    _bridge: Bridge = Depends(token_bridge),
+    bridge: Bridge = Depends(token_bridge),
     db: Session = Depends(get_db),
+    player: PlayerHub = Depends(get_player),
 ) -> FileResponse:
-    return stream_response(db, request.app.state.settings, track_id)
+    return stream_response(db, request.app.state.settings, track_id, player.outputs.listeners(bridge.id))
 
 
 @router.get("/covers/{youtube_id}")
@@ -116,6 +117,9 @@ def bridge_cover(
     youtube_id: str,
     request: Request,
     size: int = 600,
-    _bridge: Bridge = Depends(token_bridge),
+    bridge: Bridge = Depends(token_bridge),
+    db: Session = Depends(get_db),
+    player: PlayerHub = Depends(get_player),
 ) -> FileResponse:
-    return cover_response(request.app.state.settings, youtube_id, size)
+    listeners = player.outputs.listeners(bridge.id)
+    return cover_response(db, request.app.state.settings, youtube_id, size, listeners)

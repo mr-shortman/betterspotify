@@ -3,6 +3,7 @@ info, measure loudness and make square JPEG covers. ffmpeg only, no audio librar
 
 import json
 import os
+import secrets
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -150,7 +151,8 @@ def to_m4a(src: Path, dest: Path, bitrate_kbps: int = 160) -> None:
     final path."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     info = probe_audio(src)
-    part = dest.with_name(dest.name + ".part")
+    # A name of its own: two users may load the same source at the same time.
+    part = dest.with_name(f"{dest.name}.{secrets.token_hex(4)}.part")
     codec_args = (
         ["-c:a", "copy"]
         if info.codec == "aac"

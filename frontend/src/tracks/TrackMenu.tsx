@@ -6,12 +6,14 @@ import {
   Heart,
   ListEnd,
   ListPlus,
+  Lock,
   MoreHorizontal,
   Pencil,
   Replace,
   SkipForward,
   Trash2,
   User,
+  Users,
 } from "lucide-react";
 import { useNavigate } from "react-router";
 import { ArtistLink } from "../artists/ArtistLink";
@@ -22,11 +24,12 @@ import type { Track } from "../lib/types";
 import { IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import { ContextMenu, Menu, type MenuItem } from "../ui/Menu";
+import { useToast } from "../ui/Toast";
 import { Cover } from "./Cover";
 import { AddToPlaylistDialog } from "./AddToPlaylistDialog";
 import { EditTrackDialog } from "./EditTrackDialog";
 import { ReplaceSourceDialog } from "./ReplaceSourceDialog";
-import { useDeleteTrack, useLikeTrack } from "./mutations";
+import { useDeleteTrack, useLikeTrack, useSetPrivate } from "./mutations";
 
 const messages = defineMessages({
   en: {
@@ -42,6 +45,14 @@ const messages = defineMessages({
     goToAlbum: "Go to album",
     openOnYoutube: "Open on YouTube",
     openOnSoundcloud: "Open on SoundCloud",
+    makePrivate: "Make private",
+    madePrivate: "Only you see and hear “{title}” now.",
+    share: "Share with everyone",
+    shareTitle: "Share with everyone?",
+    shareMessage:
+      "Everyone on this server will see and hear “{title}”. You can only take that back while nobody else has it in their liked songs or playlists.",
+    shareConfirm: "Share",
+    shared: "Everyone on this server sees “{title}” now.",
     delete: "Delete",
     deleteTitle: "Delete track",
     deleteMessage: "Really delete “{title}”?",
@@ -59,6 +70,14 @@ const messages = defineMessages({
     goToAlbum: "Zum Album",
     openOnYoutube: "Auf YouTube öffnen",
     openOnSoundcloud: "Auf SoundCloud öffnen",
+    makePrivate: "Privat machen",
+    madePrivate: "„{title}“ siehst und hörst jetzt nur noch du.",
+    share: "Für alle freigeben",
+    shareTitle: "Für alle freigeben?",
+    shareMessage:
+      "Alle auf diesem Server sehen und hören dann „{title}“. Zurücknehmen kannst du das nur, solange niemand sonst den Titel in Lieblingssongs oder Playlists hat.",
+    shareConfirm: "Freigeben",
+    shared: "„{title}“ sehen jetzt alle auf diesem Server.",
     delete: "Löschen",
     deleteTitle: "Titel löschen",
     deleteMessage: "„{title}“ wirklich löschen?",
@@ -82,6 +101,9 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   const addToQueue = usePlayer((state) => state.addToQueue);
   const like = useLikeTrack();
   const remove = useDeleteTrack();
+  const setPrivate = useSetPrivate();
+  const toast = useToast((state) => state.show);
+  const [shareOpen, setShareOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
@@ -91,6 +113,16 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
 
   const ready = track.status === "ready";
   const album = track.album;
+
+  function changeVisibility(value: boolean) {
+    setPrivate.mutate(
+      { trackId: track.id, value },
+      {
+        onSuccess: () => toast(t(value ? "madePrivate" : "shared", { title: track.title })),
+        onError: (error) => toast(errorMessage(error, locale)),
+      },
+    );
+  }
 
   const items: MenuItem[] = [
     {
@@ -142,6 +174,16 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       onSelect: () => setReplaceOpen(true),
       disabled: track.status === "downloading" || track.status === "processing",
     },
+    ...(track.private || track.can_make_private
+      ? [
+          {
+            label: track.private ? t("share") : t("makePrivate"),
+            icon: track.private ? <Users size={16} aria-hidden="true" /> : <Lock size={16} aria-hidden="true" />,
+            onSelect: () => (track.private ? setShareOpen(true) : changeVisibility(true)),
+            disabled: (!ready && track.status !== "failed") || setPrivate.isPending,
+          },
+        ]
+      : []),
     ...(track.uploaded
       ? []
       : [
@@ -229,6 +271,14 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       <AddToPlaylistDialog open={addOpen} onClose={() => setAddOpen(false)} track={track} />
       <EditTrackDialog open={editOpen} onClose={() => setEditOpen(false)} track={track} />
       <ReplaceSourceDialog open={replaceOpen} onClose={() => setReplaceOpen(false)} track={track} />
+      <ConfirmDialog
+        open={shareOpen}
+        title={t("shareTitle")}
+        message={t("shareMessage", { title: track.title })}
+        confirmLabel={t("shareConfirm")}
+        onConfirm={() => changeVisibility(false)}
+        onClose={() => setShareOpen(false)}
+      />
       <ConfirmDialog
         open={confirmOpen}
         title={t("deleteTitle")}

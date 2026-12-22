@@ -17,6 +17,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     youtube_id: `vid0000000${id}`,
     soundcloud_url: null,
     uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -32,6 +33,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -95,6 +97,7 @@ function job(id: number): JobDetail {
     cancelled: 0,
     unresolved: 0,
     archived_at: null,
+    private: false,
     playlist_id: null,
     created_at: "2026-01-01T10:00:00Z",
     finished_at: null,

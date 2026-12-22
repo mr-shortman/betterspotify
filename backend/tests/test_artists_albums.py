@@ -200,8 +200,8 @@ def test_rename_artist_own_normalized_name_and_conflict(admin_client: TestClient
     error = conflict.json()["error"]
     assert error["code"] == "artist_exists"
     assert error["other_id"] == adele.id
-    assert track.id in catalog.search_track_ids(db, "Beyoncé", 10)
-    assert other.id in catalog.search_track_ids(db, "Adele", 10)
+    assert track.id in catalog.search_track_ids(db, 1, "Beyoncé", 10)
+    assert other.id in catalog.search_track_ids(db, 1, "Adele", 10)
 
 
 def test_merge_artists_moves_albums_tracks_events_and_reindexes(
@@ -268,9 +268,9 @@ def test_merge_artists_moves_albums_tracks_events_and_reindexes(
     assert albums[source_help_id]["title"] == "Help!"
     assert albums[source_help_id]["track_count"] == 1
     assert db.scalar(select(func.count(Track.id)).where(Track.artist_id == target_id)) == 4
-    fts_ids = set(catalog.search_track_ids(db, "Beatles", 10))
+    fts_ids = set(catalog.search_track_ids(db, 1, "Beatles", 10))
     assert {target_track.id, *moved_ids}.issubset(fts_ids)
-    assert not set(moved_ids) & set(catalog.search_track_ids(db, "The", 10))
+    assert not set(moved_ids) & set(catalog.search_track_ids(db, 1, "The", 10))
     assert sorted(moved_ids) == sorted(event.data["id"] for event in recorder.events if event.type == "track")
     assert all(event.data["status"] == "ready" for event in recorder.events)
 

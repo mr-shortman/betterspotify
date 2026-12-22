@@ -101,7 +101,7 @@ def test_new_video_creates_queued_job_and_pending_track(admin_client: TestClient
         assert track.source_title == "Fake Artist - Fake Song (Official Video)"
         assert track.source_channel == "FakeArtistVEVO"
         assert track.added_by == job["user"]["id"]
-        assert search_track_ids(db, "fake song", 10) == [track.id]
+        assert search_track_ids(db, 1, "fake song", 10) == [track.id]
 
 
 def test_overrides_apply_to_new_track(admin_client: TestClient) -> None:

@@ -8,6 +8,7 @@ import type { Playlist } from "../lib/types";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { PreviewCard } from "./PreviewCard";
+import { PrivateSwitch } from "./PrivateSwitch";
 import type { useLinkImport } from "./useLinkImport";
 
 const messages = defineMessages({
@@ -50,15 +51,18 @@ export function LinkCards({ links }: { links: ReturnType<typeof useLinkImport> }
         </p>
       )}
       {cards.some((card) => "checked" in card) && (
-        <Button
-          variant="primary"
-          size="lg"
-          disabled={links.importing || !importable}
-          onClick={() => void links.importChecked()}
-        >
-          <ArrowDownToLine size={20} aria-hidden="true" />
-          {t("import")}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={links.importing || !importable}
+            onClick={() => void links.importChecked()}
+          >
+            <ArrowDownToLine size={20} aria-hidden="true" />
+            {t("import")}
+          </Button>
+          <PrivateSwitch />
+        </div>
       )}
     </div>
   );

@@ -21,7 +21,13 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
 from betterspotify import media, paths
-from betterspotify.catalog import delete_orphans, get_or_create_album, get_or_create_artist, reindex_tracks
+from betterspotify.catalog import (
+    delete_orphans,
+    get_or_create_album,
+    get_or_create_artist,
+    own_files,
+    reindex_tracks,
+)
 from betterspotify.config import Settings
 from betterspotify.cover_color import set_cover_color
 from betterspotify.downloader import (
@@ -31,8 +37,8 @@ from betterspotify.downloader import (
     DownloadResult,
     ProgressCallback,
 )
-from betterspotify.events import Event, EventPublisher
-from betterspotify.importer import JobItemOut, job_out, move_spotify_matches, refresh_job
+from betterspotify.events import Event, EventPublisher, track_event
+from betterspotify.importer import JobItemOut, job_event, move_spotify_matches, refresh_job
 from betterspotify.metadata import extract_metadata
 from betterspotify.models import ImportJob, ImportJobItem, Track, set_server_state, utcnow
 from betterspotify.uploads import UPLOAD_JOB_URL, delete_unneeded
@@ -235,7 +241,9 @@ class Worker:
 
                 audio_rel = paths.audio_rel_path(item.youtube_id)
                 audio_path = paths.absolute(self._settings, audio_rel)
-                if result is None:
+                if self._is_in_use(db, item, track) and audio_path.is_file():
+                    pass  # The private track of somebody has this file; it may be playing right now.
+                elif result is None:
                     media.to_m4a(source, audio_path, UPLOAD_BITRATE_KBPS)
                 else:
                     media.to_m4a(source, audio_path)
@@ -244,7 +252,7 @@ class Worker:
                 old_files: list[Path] = []
                 has_cover = False
                 if track is not None and track.youtube_id != item.youtube_id:
-                    old_files = self._files_of(track)
+                    old_files = own_files(db, self._settings, [track])
                     has_cover = self._take_over(db, item, track)
                 has_cover = has_cover or self._make_covers(item.youtube_id, thumbnail)
                 if track is not None:
@@ -323,15 +331,18 @@ class Worker:
             return source, None
         return source, cover
 
-    def _files_of(self, track: Track) -> list[Path]:
-        covers = [paths.cover_rel_path(track.youtube_id, size) for size in paths.COVER_SIZES]
-        files = [*covers, track.file_path] if track.file_path is not None else covers
-        return [paths.absolute(self._settings, file) for file in files]
+    def _is_in_use(self, db: Session, item: ImportJobItem, track: Track | None) -> bool:
+        """Another track plays from the file of this source. The source is loaded all the same: an import that
+        is done at once would tell that somebody else has the song."""
+        other = select(Track.id).where(Track.youtube_id == item.youtube_id, Track.status == "ready")
+        if track is not None:
+            other = other.where(Track.id != track.id)
+        return db.scalar(other.limit(1)) is not None
 
     def _take_over(self, db: Session, item: ImportJobItem, track: Track) -> bool:
         """The own file of `item` becomes the source of an existing track. Metadata and cover stay; returns
         whether the track has a cover."""
-        has_cover = track.has_cover
+        has_cover = track.has_cover and not self._is_in_use(db, item, track)
         for size in paths.COVER_SIZES:
             old = paths.absolute(self._settings, paths.cover_rel_path(track.youtube_id, size))
             if has_cover and old.is_file():
@@ -340,7 +351,8 @@ class Worker:
                 )
             else:
                 has_cover = False
-        move_spotify_matches(db, track.youtube_id, item.youtube_id)
+        if track.private_to is None:
+            move_spotify_matches(db, track.youtube_id, item.youtube_id)
         track.youtube_id = item.youtube_id
         track.soundcloud_url = None
         track.uploaded = True
@@ -359,13 +371,13 @@ class Worker:
         if self._restart is not None and self._restart.pending:
             return
         limits = {False: self._settings.max_parallel_downloads, True: self._settings.max_parallel_uploads}
-        for own_files, limit in limits.items():
-            while list(tasks.values()).count(own_files) < limit:
-                item_id = await asyncio.to_thread(self.claim_next, own_files)
+        for is_own, limit in limits.items():
+            while list(tasks.values()).count(is_own) < limit:
+                item_id = await asyncio.to_thread(self.claim_next, is_own)
                 if item_id is None:
                     break
                 task = asyncio.create_task(asyncio.to_thread(self.process_item, item_id))
-                tasks[task] = own_files
+                tasks[task] = is_own
 
     def _progress_callback(self, item_id: int) -> ProgressCallback:
         """Writes `item.progress` and publishes a `job_item` event at most once per second per item,
@@ -485,19 +497,12 @@ class Worker:
                 type="job_item",
                 data={"job_id": job.id, "item": JobItemOut.model_validate(item).model_dump(mode="json")},
                 user_id=job.user_id,
+                private=job.private,
             )
         )
 
     def _publish_job(self, job: ImportJob) -> None:
-        self._events.publish(
-            Event(type="job", data=job_out(job).model_dump(mode="json"), user_id=job.user_id)
-        )
+        self._events.publish(job_event(job))
 
     def _publish_track(self, track: Track) -> None:
-        self._events.publish(
-            Event(
-                type="track",
-                data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status},
-                user_id=None,
-            )
-        )
+        self._events.publish(track_event(track))

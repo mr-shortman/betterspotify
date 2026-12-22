@@ -3,7 +3,7 @@
 # betterspotify
 
 Self-hosted Spotify-style music streaming for a household or circle of friends. Search YouTube Music and download songs,
-albums or whole artists, paste a YouTube link, or upload your own music files: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone can stream it in the browser, the installable PWA, the desktop app or the Android app.
+albums or whole artists, paste a YouTube link, or upload your own music files: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone (or only you, for private songs) can stream it in the browser, the installable PWA, the desktop app or the Android app.
 How it works and why: [docs/architecture.md](docs/architecture.md). Look: [docs/design.md](docs/design.md). For coding agents:
 [AGENTS.md](AGENTS.md).
 

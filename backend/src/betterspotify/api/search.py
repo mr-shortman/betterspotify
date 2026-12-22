@@ -23,6 +23,7 @@ from betterspotify.schemas import (
     track_outs,
 )
 from betterspotify.security import current_user
+from betterspotify.visibility import visible_to
 from betterspotify.youtube_url import UrlError, parse_youtube_url
 
 router = APIRouter(prefix="/api/search", tags=["search"])
@@ -58,9 +59,11 @@ def _track_options() -> tuple[Any, ...]:
 
 
 def _search_tracks(db: Session, query: str, limit: int, user: User) -> list[TrackOut]:
-    ids = catalog.search_track_ids(db, query, limit)
+    ids = catalog.search_track_ids(db, user.id, query, limit)
     if len(ids) < limit:
-        ids += catalog.search_track_ids_fuzzy(db, query, limit - len(ids), exclude=ids, careful=bool(ids))
+        ids += catalog.search_track_ids_fuzzy(
+            db, user.id, query, limit - len(ids), exclude=ids, careful=bool(ids)
+        )
     if not ids:
         return []
     tracks = list(db.scalars(select(Track).where(Track.id.in_(ids)).options(*_track_options())))
@@ -69,9 +72,10 @@ def _search_tracks(db: Session, query: str, limit: int, user: User) -> list[Trac
     return track_outs(db, tracks, user)
 
 
-def _search_artists(db: Session, query: str, normalized: str, limit: int) -> list[ArtistOut]:
+def _search_artists(db: Session, query: str, normalized: str, limit: int, user: User) -> list[ArtistOut]:
     counts = (
         select(Track.artist_id, func.count(Track.id).label("track_count"))
+        .where(visible_to(user.id))
         .group_by(Track.artist_id)
         .subquery()
     )
@@ -97,12 +101,15 @@ def _search_artists(db: Session, query: str, normalized: str, limit: int) -> lis
                 scored.append((score, artist))
         scored.sort(key=lambda pair: (pair[1].name.casefold(), pair[1].id))
         artists += closest(scored, limit - len(artists))
-    return artist_outs(db, artists)
+    return artist_outs(db, artists, user)
 
 
-def _search_albums(db: Session, query: str, normalized: str, limit: int) -> list[AlbumOut]:
+def _search_albums(db: Session, query: str, normalized: str, limit: int, user: User) -> list[AlbumOut]:
     counts = (
-        select(Track.album_id, func.count(Track.id).label("track_count")).group_by(Track.album_id).subquery()
+        select(Track.album_id, func.count(Track.id).label("track_count"))
+        .where(visible_to(user.id))
+        .group_by(Track.album_id)
+        .subquery()
     )
     statement = (
         select(Album)
@@ -132,7 +139,7 @@ def _search_albums(db: Session, query: str, normalized: str, limit: int) -> list
                 scored.append((score, album))
         scored.sort(key=lambda pair: (pair[1].title.casefold(), pair[1].id))
         albums += closest(scored, limit - len(albums))
-    return album_outs(db, albums)
+    return album_outs(db, albums, user)
 
 
 def _search_playlists(db: Session, query: str, limit: int, user: User) -> list[PlaylistOut]:
@@ -184,7 +191,7 @@ def search(
     return SearchOut(
         youtube=None,
         tracks=_search_tracks(db, query, limit, user),
-        artists=_search_artists(db, query, normalized, limit) if normalized else [],
-        albums=_search_albums(db, query, normalized, limit) if normalized else [],
+        artists=_search_artists(db, query, normalized, limit, user) if normalized else [],
+        albums=_search_albums(db, query, normalized, limit, user) if normalized else [],
         playlists=_search_playlists(db, query, limit, user),
     )

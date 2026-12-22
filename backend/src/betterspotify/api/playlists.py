@@ -341,7 +341,7 @@ def reorder_playlist_tracks(
     playlist = get_visible_playlist(db, playlist_id, user)
     if not can_reorder(playlist, user):
         raise AppError(403, "forbidden", "You cannot reorder this playlist")
-    reorder_tracks(db, playlist, body.track_ids)
+    reorder_tracks(db, playlist, body.track_ids, user)
     publish_playlist(request, playlist)
 
 

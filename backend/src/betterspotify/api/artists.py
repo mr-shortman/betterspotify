@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from betterspotify import catalog
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
-from betterspotify.events import Event, EventBus, publish_changed
+from betterspotify.events import EventBus, publish_changed, track_event
 from betterspotify.models import Album, Artist, Track, User
 from betterspotify.schemas import (
     AlbumOut,
@@ -21,6 +21,7 @@ from betterspotify.schemas import (
     track_outs,
 )
 from betterspotify.security import current_user
+from betterspotify.visibility import is_artist_visible, visible_to
 
 router = APIRouter(prefix="/api/artists", tags=["artists"])
 
@@ -45,14 +46,22 @@ class MergeRequest(BaseModel):
     into_id: int = Field(ge=0, le=MAX_ID)
 
 
+def _visible_artist(db: Session, artist_id: int, user: User) -> Artist:
+    artist = db.get(Artist, artist_id)
+    if artist is None or not is_artist_visible(db, artist_id, user.id):
+        raise AppError(404, "artist_not_found", "Artist not found")
+    return artist
+
+
 @router.get("", response_model=list[ArtistOut])
 def list_artists(
     sort: Literal["name", "track_count"] = "name",
     db: Session = Depends(get_db),
-    _user: User = Depends(current_user),
+    user: User = Depends(current_user),
 ) -> list[ArtistOut]:
     counts = (
         select(Track.artist_id, func.count(Track.id).label("track_count"))
+        .where(visible_to(user.id))
         .group_by(Track.artist_id)
         .subquery()
     )
@@ -62,7 +71,7 @@ def list_artists(
     else:
         statement = statement.order_by(Artist.name.collate("NOCASE"), Artist.id)
     artists = list(db.scalars(statement))
-    return artist_outs(db, artists)
+    return artist_outs(db, artists, user)
 
 
 @router.get("/{artist_id}", response_model=ArtistDetailOut)
@@ -71,13 +80,11 @@ def get_artist(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> ArtistDetailOut:
-    artist = db.get(Artist, artist_id)
-    if artist is None:
-        raise AppError(404, "artist_not_found", "Artist not found")
+    artist = _visible_artist(db, artist_id, user)
     tracks = list(
         db.scalars(
             select(Track)
-            .where(Track.artist_id == artist.id)
+            .where(Track.artist_id == artist.id, visible_to(user.id))
             .order_by(Track.added_at.asc(), Track.id.asc())
             .options(
                 selectinload(Track.artist),
@@ -89,7 +96,9 @@ def get_artist(
     albums = list(
         db.scalars(
             select(Album)
-            .where(Album.artist_id == artist.id)
+            .where(
+                Album.artist_id == artist.id, Album.id.in_(select(Track.album_id).where(visible_to(user.id)))
+            )
             .order_by(nulls_last(Album.year.asc()), Album.title.collate("NOCASE"), Album.id)
         )
     )
@@ -98,24 +107,19 @@ def get_artist(
             select(Album)
             .where(
                 Album.artist_id != artist.id,
-                Album.id.in_(select(Track.album_id).where(Track.artist_id == artist.id)),
+                Album.id.in_(select(Track.album_id).where(Track.artist_id == artist.id, visible_to(user.id))),
             )
             .order_by(nulls_last(Album.year.asc()), Album.title.collate("NOCASE"), Album.id)
         )
     )
-    duration = db.scalar(
-        select(func.coalesce(func.sum(Track.duration_s), 0)).where(
-            Track.artist_id == artist.id, Track.status == "ready"
-        )
-    )
-    artist_out: ArtistOut = artist_outs(db, [artist])[0]
-    album_outs_list: list[AlbumOut] = album_outs(db, albums)
+    artist_out: ArtistOut = artist_outs(db, [artist], user)[0]
+    album_outs_list: list[AlbumOut] = album_outs(db, albums, user)
     return ArtistDetailOut(
         **artist_out.model_dump(),
         albums=album_outs_list,
-        appears_on=album_outs(db, appears_on),
+        appears_on=album_outs(db, appears_on, user),
         tracks=track_outs(db, tracks, user),
-        duration_s=int(duration or 0),
+        duration_s=sum(track.duration_s or 0 for track in tracks if track.status == "ready"),
     )
 
 
@@ -125,14 +129,16 @@ def rename_artist(
     request: Request,
     artist_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
-    _user: User = Depends(current_user),
+    user: User = Depends(current_user),
 ) -> ArtistOut:
-    artist = db.get(Artist, artist_id)
-    if artist is None:
-        raise AppError(404, "artist_not_found", "Artist not found")
+    artist = _visible_artist(db, artist_id, user)
     normalized = catalog.normalize_name(body.name)
     other = db.scalar(select(Artist).where(Artist.name_normalized == normalized, Artist.id != artist.id))
-    if other is not None:
+    if other is not None and not is_artist_visible(db, other.id, user.id):
+        # Only private tracks of others have an artist with this name. Its existence stays a secret:
+        # both become one.
+        catalog.merge_artists(db, other, artist)
+    elif other is not None:
         raise AppError(
             409,
             "artist_exists",
@@ -145,7 +151,7 @@ def rename_artist(
     catalog.reindex_tracks(db, track_ids)
     db.commit()
     publish_changed(request, "library")
-    return artist_outs(db, [artist])[0]
+    return artist_outs(db, [artist], user)[0]
 
 
 @router.post("/{artist_id}/merge", response_model=ArtistOut)
@@ -154,16 +160,12 @@ def merge_artist(
     request: Request,
     artist_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
-    _user: User = Depends(current_user),
+    user: User = Depends(current_user),
 ) -> ArtistOut:
-    source = db.get(Artist, artist_id)
-    if source is None:
-        raise AppError(404, "artist_not_found", "Artist not found")
+    source = _visible_artist(db, artist_id, user)
     if body.into_id == artist_id:
         raise AppError(400, "merge_into_self", "An artist cannot be merged into itself")
-    target = db.get(Artist, body.into_id)
-    if target is None:
-        raise AppError(404, "artist_not_found", "Artist not found")
+    target = _visible_artist(db, body.into_id, user)
     moved_ids = catalog.merge_artists(db, source, target)
     db.commit()
     if not moved_ids:
@@ -172,14 +174,5 @@ def merge_artist(
         tracks = list(db.scalars(select(Track).where(Track.id.in_(moved_ids))))
         bus: EventBus = request.app.state.events
         for track in tracks:
-            bus.publish(
-                Event(
-                    type="track",
-                    data={
-                        "id": track.id,
-                        "youtube_id": track.youtube_id,
-                        "status": track.status,
-                    },
-                )
-            )
-    return artist_outs(db, [target])[0]
+            bus.publish(track_event(track))
+    return artist_outs(db, [target], user)[0]

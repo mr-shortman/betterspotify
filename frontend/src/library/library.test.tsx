@@ -36,6 +36,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     youtube_id: `vid0000000${id}`,
     soundcloud_url: null,
     uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -51,6 +52,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: true,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -82,6 +84,7 @@ function me(overrides: Partial<Me> = {}): Me {
     color: "cover",
     normalize_volume: true,
     crossfade_s: 0,
+    import_private: false,
     ...overrides,
   };
 }

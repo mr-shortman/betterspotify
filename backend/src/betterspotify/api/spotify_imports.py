@@ -7,13 +7,12 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify.api.imports import get_downloader, get_preview_cache
-from betterspotify.api.playlists import publish_playlist
+from betterspotify.api.imports import get_downloader, get_preview_cache, publish_import
 from betterspotify.db import get_db
 from betterspotify.downloader import Downloader
 from betterspotify.errors import AppError
-from betterspotify.events import Event, EventPublisher, publish_changed
-from betterspotify.importer import JobDetailOut, PreviewCache, job_detail_out, job_out
+from betterspotify.events import EventPublisher, publish_changed
+from betterspotify.importer import JobDetailOut, PreviewCache, job_detail_out
 from betterspotify.models import Playlist, SpotifyImport, SpotifyImportTrack, User
 from betterspotify.security import current_user
 from betterspotify.spotify import (
@@ -26,6 +25,7 @@ from betterspotify.spotify import (
     parse_spotify_playlist_url,
 )
 from betterspotify.spotify_import import (
+    SpotifyConfirmRequest,
     SpotifyImportDetailOut,
     SpotifyImportLinkRequest,
     SpotifyImportOut,
@@ -44,9 +44,10 @@ from betterspotify.spotify_import import (
     search_candidates,
     select_candidate,
     spotify_app_error,
+    spotify_import_event,
     track_out,
 )
-from betterspotify.worker import Worker
+from betterspotify.visibility import wants_private
 from betterspotify.youtube_url import UrlError
 
 router = APIRouter(prefix="/api/spotify-imports", tags=["spotify-imports"])
@@ -184,7 +185,7 @@ def _finish_track_action(
     db.commit()
     events: EventPublisher = request.app.state.events
     publish_spotify_events(events, db, imp, row)
-    return track_out(db, row)
+    return track_out(db, imp.user_id, row)
 
 
 @router.patch("/{import_id}/tracks/{track_id}", response_model=SpotifyImportTrackOut)
@@ -214,7 +215,7 @@ def search_spotify_import_track(
 ) -> SpotifyImportTrackOut:
     imp = get_own_import(db, import_id, user)
     row = _editable_track(imp, track_id)
-    search_candidates(db, downloader, row, body.query or None)
+    search_candidates(db, downloader, user.id, row, body.query or None)
     return _finish_track_action(request, db, imp, row)
 
 
@@ -239,23 +240,15 @@ def link_spotify_import_track(
 def confirm_spotify_import_route(
     import_id: int,
     request: Request,
+    body: SpotifyConfirmRequest | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> JobDetailOut:
     imp = get_own_import(db, import_id, user)
-    job, tracks = confirm_spotify_import(db, user, imp)
-    bus: EventPublisher = request.app.state.events
-    bus.publish(Event(type="job", data=job_out(job).model_dump(mode="json"), user_id=user.id))
-    for track in tracks:
-        bus.publish(
-            Event(type="track", data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status})
-        )
-    bus.publish(
-        Event(type="spotify_import", data=import_out(imp).model_dump(mode="json"), user_id=imp.user_id)
-    )
+    private = wants_private(user, body.private if body is not None else None)
+    job, tracks = confirm_spotify_import(db, user, imp, private)
     playlist = db.get(Playlist, job.playlist_id) if job.playlist_id is not None else None
-    if playlist is not None:
-        publish_playlist(request, playlist)
-    worker: Worker = request.app.state.worker
-    worker.wake()
+    events: EventPublisher = request.app.state.events
+    events.publish(spotify_import_event(imp))
+    publish_import(request, job, tracks, playlist)
     return job_detail_out(job)

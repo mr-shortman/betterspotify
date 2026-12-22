@@ -7,6 +7,7 @@ import { mockFetch, renderWithProviders } from "../test/render";
 import { useToast } from "../ui/Toast";
 import { droppedFiles, isAudioFile } from "./audioFiles";
 import { ImportPage } from "./ImportPage";
+import { usePrivateImportStore } from "./PrivateSwitch";
 import { UploadPage } from "./UploadPage";
 import { useUploader } from "./uploader";
 import { useDropImport } from "./useDropImport";
@@ -27,7 +28,7 @@ function upload(id: number, overrides: Partial<Upload> = {}): Upload {
   };
 }
 
-const known = { id: 7, title: "Halo", artist: "Beyoncé", album: null, duration_s: 260, uploaded: false };
+const known = { id: 7, title: "Halo", artist: "Beyoncé", album: null, duration_s: 260, uploaded: false, private: false };
 
 /** Stands in for the browser's request; the test answers it. */
 class FakeRequest {
@@ -93,6 +94,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  usePrivateImportStore.getState().reset();
   useLocale.setState({ locale: "en" });
   FakeRequest.sent = [];
   vi.stubGlobal("XMLHttpRequest", FakeRequest);
@@ -196,14 +198,14 @@ describe("UploadPage", () => {
     fireEvent.click(group("Halo").getByRole("button", { name: "Overwrite" }));
     fireEvent.click(group("Second").getByRole("button", { name: "Skip" }));
     fireEvent.click(screen.getByRole("button", { name: "Import songs (2)" }));
-    await waitFor(() => expect(bodies).toEqual([{ replace: [2], skip: [3] }]));
+    await waitFor(() => expect(bodies).toEqual([{ replace: [2], keep: [], skip: [3] }]));
     // One song still needs its decision.
     await waitFor(() => expect(screen.queryByText("Song 1")).toBeNull());
     expect(screen.getByText("Third")).toBeTruthy();
     expect(useToast.getState().messages.at(-1)?.message).toBe(
       "Import started. Songs that wait for your decision: 1",
     );
-    expect(screen.getByText("Choose “Overwrite” or “Skip” for these songs first.")).toBeTruthy();
+    expect(screen.getByText("Decide first what happens with these songs.")).toBeTruthy();
     expect(screen.getByTestId("location").textContent).toBe("/import/files");
   });
 
@@ -221,8 +223,35 @@ describe("UploadPage", () => {
     expect(screen.getByRole("button", { name: "Skip songs (2)" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Overwrite all" }));
     fireEvent.click(screen.getByRole("button", { name: "Import songs (2)" }));
-    await waitFor(() => expect(bodies).toEqual([{ replace: [1, 2], skip: [] }]));
+    await waitFor(() => expect(bodies).toEqual([{ replace: [1, 2], keep: [], skip: [] }]));
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/import"));
+  });
+
+  it("keeps a private file next to a song of everybody instead of overwriting it", async () => {
+    const bodies: unknown[] = [];
+    mockFetch({
+      "GET /api/auth/me": () => ({ id: 1, username: "ada", import_private: false }),
+      "GET /api/uploads": () => [
+        upload(1, { title: "Halo", existing_track: known }),
+        upload(2, { title: "Mine", existing_track: { ...known, id: 8, private: true } }),
+      ],
+      "POST /api/uploads/import": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return { job: { id: 1 }, waiting: 0 };
+      },
+    });
+    renderPage();
+    const toggle = await screen.findByRole("checkbox", { name: "Private" });
+    fireEvent.click(await screen.findByRole("button", { name: "Overwrite all" }));
+    expect(screen.getByRole("button", { name: "Import songs (2)" })).toBeTruthy();
+    fireEvent.click(toggle);
+    // "Overwrite" no longer counts for the song of everybody, only for the private one.
+    expect(screen.getByRole("button", { name: "Import songs (1)" })).toBeTruthy();
+    const halo = within(screen.getByRole("group", { name: "What to do with Halo" }));
+    expect(halo.queryByRole("button", { name: "Overwrite" })).toBeNull();
+    fireEvent.click(halo.getByRole("button", { name: "Keep as my private version" }));
+    fireEvent.click(screen.getByRole("button", { name: "Import songs (2)" }));
+    await waitFor(() => expect(bodies).toEqual([{ private: true, replace: [2], keep: [1], skip: [] }]));
   });
 
   it("uploads chosen files and shows what did not work", async () => {
