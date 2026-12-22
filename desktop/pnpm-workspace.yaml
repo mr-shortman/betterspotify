@@ -1,0 +1,5 @@
+# Only install versions published at least 14 days ago (in minutes).
+minimumReleaseAge: 20160
+allowBuilds:
+  # Only needed for Windows installers.
+  electron-winstaller: false

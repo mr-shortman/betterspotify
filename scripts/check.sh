@@ -1,6 +1,6 @@
 #!/bin/bash
 # All checks that must be green before a task counts as done.
-# Usage: scripts/check.sh [backend|frontend|bridge]   (no argument: all)
+# Usage: scripts/check.sh [backend|frontend|bridge|desktop]   (no argument: all)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 what=${1:-all}
@@ -37,6 +37,16 @@ if [[ $what == all || $what == frontend ]]; then
     pnpm typecheck
     pnpm test
     pnpm build >/dev/null
+  )
+fi
+
+if [[ $what == all || $what == desktop ]]; then
+  echo "== desktop"
+  (
+    cd desktop
+    pnpm install --frozen-lockfile --prefer-offline --silent
+    pnpm typecheck
+    pnpm test
   )
 fi
 echo "== all checks green"

@@ -16,6 +16,7 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 | `frontend/src/` | Frontend, structure in SPEC §7.2 |
 | `frontend/src/lib/types.ts` | API types, mirror of SPEC appendix B |
 | `bridge/` | Bridge for speakers in the home network, own package (SPEC §5.3); the only place for its dependencies |
+| `desktop/` | Desktop app (Electron, SPEC §5.5), own package; its interface to the web app is mirrored in `frontend/src/desktop/shell.ts` |
 | `shared/queue-cases.json` | Queue rules as test cases for `player/store.ts` and `queue_rules.py`: change all three together |
 | `docs/design.md` | Design system of all apps: colors, type, shapes, interaction rules |
 | `frontend/src/i18n/` | `defineMessages`/`useT`, `errors.ts` with all error codes |
@@ -29,6 +30,7 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 | `cd backend && uv run pytest -q` / `uv run mypy` / `uv run ruff check . && uv run ruff format .` | after every backend change |
 | `cd frontend && pnpm typecheck && pnpm test` | after every frontend change |
 | `cd bridge && uv run pytest -q` / `uv run mypy` / `uv run ruff check . && uv run ruff format .` | after every bridge change |
+| `cd desktop && pnpm typecheck && pnpm test` | after every desktop change |
 | `scripts/check.sh` | before "done": everything (format check, lint, types, tests, frontend build) |
 | `cd backend && uv run pytest -m network` | **do not run**: hits YouTube |
 
@@ -39,8 +41,8 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 - Follow SPEC appendix A/B/C exactly: table and column names, paths, JSON field names, status values, error codes. If the
   spec is wrong or missing something, do the minimal sensible thing and report it in the task report.
 - No new dependencies: do not edit `backend/pyproject.toml` dependency lists, `backend/uv.lock`,
-  `frontend/package.json` dependencies, `frontend/pnpm-lock.yaml`, `bridge/pyproject.toml` dependency lists or
-  `bridge/uv.lock`.
+  `frontend/package.json` dependencies, `frontend/pnpm-lock.yaml`, `desktop/package.json` dependencies,
+  `desktop/pnpm-lock.yaml`, `bridge/pyproject.toml` dependency lists or `bridge/uv.lock`.
 - Only change the files the task names. If more is needed, explain why in the report.
 - Never delete or weaken existing tests to make them pass.
 - Tests never touch the network: YouTube is replaced by the fake downloader (`backend/tests/fakes.py`), audio by

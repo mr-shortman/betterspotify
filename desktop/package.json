@@ -1,0 +1,25 @@
+{
+  "name": "betterspotify",
+  "productName": "betterspotify",
+  "description": "Desktop app for a betterspotify server",
+  "homepage": "https://github.com/mr-shortman/betterspotify",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/main.js",
+  "desktopName": "betterspotify.desktop",
+  "scripts": {
+    "build": "tsc && cp pages/* ../frontend/src/fonts/instrument-sans-latin.woff2 ../frontend/public/icons/icon-192.png dist/",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "pnpm build && electron .",
+    "package": "pnpm build && electron-builder --linux"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

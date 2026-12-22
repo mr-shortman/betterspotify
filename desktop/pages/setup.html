@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; form-action 'none'"
+    />
+    <title>betterspotify</title>
+    <link rel="stylesheet" href="setup.css" />
+    <script src="setup.js" defer></script>
+  </head>
+  <body>
+    <main hidden>
+      <svg viewBox="0 0 64 64" fill="currentColor" stroke="currentColor" aria-hidden="true">
+        <rect x="11" y="7" width="11" height="49" rx="5.5" stroke="none" />
+        <path d="M31.5 28.5 50.5 40 31.5 51.5z" stroke-width="9" stroke-linejoin="round" />
+      </svg>
+      <h1 id="title"></h1>
+      <p id="hint"></p>
+      <form id="form">
+        <label id="label" for="address"></label>
+        <input id="address" autocomplete="url" spellcheck="false" placeholder="https://music.example.ts.net" autofocus required />
+        <p id="error" role="alert" hidden></p>
+        <button id="connect"></button>
+      </form>
+    </main>
+  </body>
+</html>
