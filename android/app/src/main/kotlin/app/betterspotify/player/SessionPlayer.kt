@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -12,7 +13,7 @@ import com.google.common.util.concurrent.ListenableFuture
  * the last track, and waiting for the network looks like loading instead of like an error.
  */
 @OptIn(UnstableApi::class)
-class SessionPlayer(private val core: PlayerCore) : ForwardingSimpleBasePlayer(core.exo) {
+class SessionPlayer(private val core: PlayerCore, exo: ExoPlayer) : ForwardingSimpleBasePlayer(exo) {
     init {
         core.addListener { invalidateState() }
     }

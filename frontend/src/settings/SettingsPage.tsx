@@ -14,6 +14,7 @@ import type { Me, SessionInfo } from "../lib/types";
 import { desktopShell } from "../desktop/shell";
 import { AppearanceSection } from "./AppearanceSection";
 import { AppSection } from "./AppSection";
+import { CrossfadeSetting } from "./CrossfadeSetting";
 import { DesktopSection } from "./DesktopSection";
 import { DevicesSection } from "./DevicesSection";
 import { SETTINGS_SECTIONS, SettingsLayout, type SettingsSection } from "./SettingsLayout";
@@ -155,6 +156,7 @@ export function SettingsPage() {
               {errorMessage(patchMe.error, locale)}
             </p>
           )}
+          <CrossfadeSetting user={user} />
         </>
       )}
       {section === "devices" && (

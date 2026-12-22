@@ -44,6 +44,8 @@ sealed interface PageMessage {
         val repeat: Repeat,
         val volume: Float,
         val normalize: Boolean,
+        /** 0 is off, also for a page that does not know it. */
+        val crossfadeMs: Long = 0,
         val takeover: Boolean = false,
     ) : PageMessage
 

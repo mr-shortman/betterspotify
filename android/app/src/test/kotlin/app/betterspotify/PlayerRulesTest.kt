@@ -1,6 +1,7 @@
 package app.betterspotify
 
 import app.betterspotify.net.AppJson
+import app.betterspotify.player.Crossfade
 import app.betterspotify.player.Play
 import app.betterspotify.player.PlayCounter
 import app.betterspotify.player.QueueRules
@@ -64,6 +65,28 @@ class QueueRulesTest {
         assertEquals(0, QueueRules.nextAvailable(5, 3, Repeat.ALL, stored::contains))
         assertEquals("the neighbour when there is none", 2, QueueRules.nextAvailable(5, 1, Repeat.OFF) { false })
         assertNull(QueueRules.nextAvailable(5, 4, Repeat.OFF, stored::contains))
+    }
+}
+
+/** The same numbers as in `player/crossfade.test.ts`. */
+class CrossfadeTest {
+    @Test
+    fun `is the setting but at most a third of the shorter track`() {
+        assertEquals(12_000, Crossfade.length(12_000, 180_000, 200_000))
+        assertEquals(10_000, Crossfade.length(12_000, 180_000, 30_000))
+        assertEquals(5000, Crossfade.length(12_000, 15_000, 200_000))
+        assertEquals(5000, Crossfade.length(5000, 180_000, 0))
+        assertEquals("off", 0, Crossfade.length(0, 180_000, 180_000))
+    }
+
+    @Test
+    fun `goes from one track to the other with the same power`() {
+        assertEquals(Crossfade.Gains(1.0, 0.0), Crossfade.gains(0.0))
+        assertEquals(1.0, Crossfade.gains(2.0).incoming, 1e-9)
+        for (progress in listOf(0.2, 0.5, 0.9)) {
+            val (outgoing, incoming) = Crossfade.gains(progress)
+            assertEquals(1.0, outgoing * outgoing + incoming * incoming, 1e-9)
+        }
     }
 }
 

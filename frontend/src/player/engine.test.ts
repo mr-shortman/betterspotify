@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkConnection, useConnection } from "../lib/connection";
 import type { PlayerContext, Track } from "../lib/types";
 import { mockFetch } from "../test/render";
+import { useCrossfade } from "./crossfade";
 import { AudioEngine } from "./engine";
 import { useNormalization } from "./normalization";
 import { resetPlayer, usePlayer } from "./store";
@@ -105,6 +106,7 @@ function setupEngine(options?: { singleElement: boolean }) {
 beforeEach(() => {
   resetPlayer();
   useNormalization.getState().setEnabled(false);
+  useCrossfade.getState().setSeconds(0);
   useConnection.setState({ online: true });
 });
 
@@ -651,5 +653,140 @@ describe("AudioEngine while another device plays", () => {
     await waitFor(() => expect(usePlayer.getState().isPlaying).toBe(false));
     expect(usePlayer.getState().notice?.code).toBe("play_blocked");
     engine.stop();
+  });
+});
+
+describe("AudioEngine with crossfade", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    useCrossfade.getState().setSeconds(10);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  /** Track 1 of `queue` plays and has `leftS` seconds left. */
+  function nearEnd(leftS: number, queue = [track(1), track(2), track(3)]) {
+    const setup = setupEngine({ singleElement: false });
+    const [first, second] = setup.audios as [FakeAudio, FakeAudio];
+    usePlayer.getState().playContext(queue, 0, ctx);
+    first.duration = 180;
+    second.duration = 200;
+    first.currentTime = 180 - leftS;
+    first.dispatch("timeupdate");
+    return { ...setup, first, second };
+  }
+
+  it("shows and starts the next track while the old one fades out", () => {
+    const { engine, first, second } = nearEnd(20);
+    expect(second.src.endsWith("/api/tracks/2/stream?v=vid00000002")).toBe(true);
+    expect(usePlayer.getState().index).toBe(0);
+
+    usePlayer.getState().setVolume(0.5);
+    first.currentTime = 170;
+    first.dispatch("timeupdate");
+    expect(usePlayer.getState()).toMatchObject({ index: 1, positionMs: 0, durationMs: 200_000, isPlaying: true });
+    expect(second.playCalls).toBe(1);
+    expect(second.volume).toBeCloseTo(0);
+    expect(first.paused).toBe(false);
+    expect(first.volume).toBeCloseTo(0.5);
+
+    vi.advanceTimersByTime(5000);
+    expect(first.volume).toBeCloseTo(0.5 * Math.SQRT1_2, 2);
+    expect(second.volume).toBeCloseTo(0.5 * Math.SQRT1_2, 2);
+
+    first.dispatch("ended");
+    vi.advanceTimersByTime(5100);
+    expect(usePlayer.getState().index).toBe(1);
+    expect(first.paused).toBe(true);
+    expect(second.volume).toBe(0.5);
+    engine.stop();
+  });
+
+  it("keeps the normalization of both tracks", () => {
+    useNormalization.getState().setEnabled(true);
+    const { engine, first, second } = nearEnd(10, [track(1, { gain_db: -6 }), track(2)]);
+    first.dispatch("timeupdate");
+    vi.advanceTimersByTime(5000);
+    expect(first.volume).toBeCloseTo(0.501 * Math.SQRT1_2, 2);
+    expect(second.volume).toBeCloseTo(Math.SQRT1_2, 2);
+    engine.stop();
+  });
+
+  it("waits until the next track is loaded and then fades over what is left", () => {
+    const { engine, first, second } = nearEnd(20);
+    second.readyState = 1;
+    first.currentTime = 171;
+    first.dispatch("timeupdate");
+    expect(usePlayer.getState().index).toBe(0);
+    second.readyState = 4;
+    first.currentTime = 176;
+    first.dispatch("timeupdate");
+    expect(usePlayer.getState().index).toBe(1);
+    vi.advanceTimersByTime(2000);
+    expect(second.volume).toBeCloseTo(Math.SQRT1_2, 2);
+    engine.stop();
+  });
+
+  it("ends the fade on pause and goes on with the new track alone", () => {
+    const { engine, first, second } = nearEnd(10);
+    vi.advanceTimersByTime(1000);
+    usePlayer.getState().pause();
+    expect(first.paused).toBe(true);
+    expect(second.paused).toBe(true);
+    usePlayer.getState().play();
+    expect(first.paused).toBe(true);
+    expect(second.paused).toBe(false);
+    expect(second.volume).toBe(1);
+    engine.stop();
+  });
+
+  it("a skip during the fade silences the old track", () => {
+    const { engine, first, second } = nearEnd(10);
+    usePlayer.getState().next();
+    expect(usePlayer.getState().index).toBe(2);
+    expect(first.paused).toBe(true);
+    expect(second.src.endsWith("/api/tracks/3/stream?v=vid00000003")).toBe(true);
+    expect(second.volume).toBe(1);
+    engine.stop();
+  });
+
+  it("back during the fade starts the old track again", () => {
+    const { engine, first, second } = nearEnd(10);
+    usePlayer.getState().previous();
+    expect(usePlayer.getState().index).toBe(0);
+    expect(first).toMatchObject({ paused: false, currentTime: 0, volume: 1 });
+    expect(second.paused).toBe(true);
+    engine.stop();
+  });
+
+  it("falls silent completely when another device takes the music", () => {
+    const { engine, first, second } = nearEnd(10);
+    usePlayer.setState({ role: "remote" });
+    expect(first.paused).toBe(true);
+    expect(second.paused).toBe(true);
+    engine.stop();
+  });
+
+  it("does not fade with repeat one, after the last track, on a button press, or on iOS", () => {
+    const repeat = nearEnd(20);
+    usePlayer.setState({ repeat: "one" });
+    repeat.first.currentTime = 175;
+    repeat.first.dispatch("timeupdate");
+    expect(usePlayer.getState().index).toBe(0);
+    usePlayer.setState({ repeat: "off" });
+    usePlayer.getState().next();
+    expect(repeat.first.paused).toBe(true);
+    expect(repeat.second.volume).toBe(1);
+    repeat.engine.stop();
+
+    const last = nearEnd(5, [track(1)]);
+    expect(usePlayer.getState()).toMatchObject({ index: 0, isPlaying: true });
+    last.engine.stop();
+
+    const ios = setupEngine({ singleElement: true });
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    Object.assign(ios.audios[0]!, { duration: 180, currentTime: 175 });
+    ios.audios[0]!.dispatch("timeupdate");
+    expect(usePlayer.getState().index).toBe(0);
+    ios.engine.stop();
   });
 });

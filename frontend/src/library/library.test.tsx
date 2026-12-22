@@ -81,6 +81,7 @@ function me(overrides: Partial<Me> = {}): Me {
     theme: "dark",
     color: "cover",
     normalize_volume: true,
+    crossfade_s: 0,
     ...overrides,
   };
 }

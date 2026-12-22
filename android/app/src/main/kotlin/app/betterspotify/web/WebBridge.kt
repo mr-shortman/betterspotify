@@ -180,7 +180,7 @@ class WebBridge(private val app: App, private val origin: String, private val wi
     }
 
     private fun PageMessage.Player.wanted() =
-        Wanted(queue, index, playing, positionMs, repeat, volume.coerceIn(0f, 1f), normalize, takeover)
+        Wanted(queue, index, playing, positionMs, repeat, volume.coerceIn(0f, 1f), normalize, crossfadeMs, takeover)
 
     private suspend fun answer(request: PageMessage.Request) {
         val result = try {

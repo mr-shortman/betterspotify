@@ -27,6 +27,8 @@ export interface Me extends User {
   theme: Theme;
   color: AppColor;
   normalize_volume: boolean;
+  /** Seconds, 0 is off. */
+  crossfade_s: number;
 }
 
 export interface ArtistRef {

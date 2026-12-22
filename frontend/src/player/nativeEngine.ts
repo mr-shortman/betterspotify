@@ -6,6 +6,7 @@
  */
 import { nativeApp, toAppTrack, type AppEvents, type AppPlayerState, type NativeApp, type TakeBack } from "../native/app";
 import type { RepeatMode, Track } from "../lib/types";
+import { useCrossfade } from "./crossfade";
 import { useNormalization } from "./normalization";
 import { playerSync } from "./session";
 import { automatically, currentTrack, usePlayer, type FollowChange, type PlayerStoreState } from "./store";
@@ -46,7 +47,7 @@ export class NativeEngine {
   private settling = true;
   private shown: Shown = NOTHING;
   private sentQueue: Track[] | null = null;
-  private sent: { repeat: RepeatMode; volume: number; normalize: boolean } | null = null;
+  private sent: { repeat: RepeatMode; volume: number; normalize: boolean; crossfadeMs: number } | null = null;
   private released = false;
   private remoteTrackId: number | null = null;
   private cleanups: Array<() => unknown> = [];
@@ -58,6 +59,7 @@ export class NativeEngine {
     this.cleanups = [
       usePlayer.subscribe((state) => this.sync(state)),
       useNormalization.subscribe(() => this.sync(usePlayer.getState())),
+      useCrossfade.subscribe(() => this.sync(usePlayer.getState())),
       this.app.on("welcome", (event) => this.begin(event)),
       this.app.on("resume", (event) => void this.resume(event)),
       this.app.on("suspend", () => this.suspend()),
@@ -149,6 +151,7 @@ export class NativeEngine {
       repeat: state.repeat,
       volume: state.volume,
       normalize: useNormalization.getState().enabled,
+      crossfadeMs: useCrossfade.getState().seconds * 1000,
     };
     const { sent } = this;
     const changed =
@@ -159,7 +162,8 @@ export class NativeEngine {
       state.index !== this.shown.index ||
       sent?.repeat !== settings.repeat ||
       sent.volume !== settings.volume ||
-      sent.normalize !== settings.normalize;
+      sent.normalize !== settings.normalize ||
+      sent.crossfadeMs !== settings.crossfadeMs;
     if (changed) {
       this.seq += 1;
       this.app.send({
