@@ -31,6 +31,7 @@ class LocalOutput(Output):
         self._writer: asyncio.StreamWriter | None = None
         self._replies: dict[int, asyncio.Future[Any]] = {}
         self._next_id = 0
+        self._load_id: int | None = None
         self._started = False
         self._result: Status | None = None
         self._last_volume = 1.0
@@ -88,6 +89,11 @@ class LocalOutput(Output):
                 if "event" in message:
                     self._handle_event(message)
                     continue
+                if message.get("request_id") == self._load_id and message.get("error") == "success":
+                    # Events of the track before arrive ahead of this reply, those of the new one right
+                    # behind it, possibly before load() continues.
+                    self._started = False
+                    self._result = None
                 reply = self._replies.pop(message.get("request_id", 0), None)
                 if reply is not None and not reply.done():
                     reply.set_result(message)
@@ -118,6 +124,8 @@ class LocalOutput(Output):
         self._next_id += 1
         reply = asyncio.get_running_loop().create_future()
         self._replies[self._next_id] = reply
+        if command[0] == "loadfile":
+            self._load_id = self._next_id
         try:
             line = json.dumps({"command": command, "request_id": self._next_id})
             self._writer.write(line.encode() + b"\n")
@@ -169,9 +177,6 @@ class LocalOutput(Output):
         await self._command("set_property", "start", str(position_ms / 1000))
         await self._command("set_property", "pause", False)
         await self._command("loadfile", media.m4a_url(None), "replace")
-        # Events of the track before arrive ahead of this reply.
-        self._started = False
-        self._result = None
 
     async def play(self) -> None:
         await self._command("set_property", "pause", False)
