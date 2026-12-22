@@ -1,18 +1,19 @@
-/** "Playing on {name}" on every page that is not the active device (SPEC §6.1). */
+/** "Playing on {name}" on every page that is not the active device, "Connecting to …" while music moves. */
 import { defineMessages, useT } from "../i18n";
 import { useDeviceMenu } from "./deviceMenuStore";
 import { usePlayer } from "./store";
 
 const messages = defineMessages({
-  en: { playingOn: "Playing on {name}" },
-  de: { playingOn: "Wiedergabe auf {name}" },
+  en: { playingOn: "Playing on {name}", connecting: "Connecting to {name}…" },
+  de: { playingOn: "Wiedergabe auf {name}", connecting: "Verbinde mit {name} …" },
 });
 
 export function ActiveDeviceLine() {
   const t = useT(messages);
   const name = usePlayer((state) => (state.role === "remote" ? (state.target?.name ?? null) : null));
+  const pending = usePlayer((state) => state.pendingTarget?.name ?? null);
   const setOpen = useDeviceMenu((state) => state.setOpen);
-  if (name === null) return null;
+  if (name === null && pending === null) return null;
   return (
     <button
       type="button"
@@ -22,7 +23,7 @@ export function ActiveDeviceLine() {
         setOpen(true);
       }}
     >
-      {t("playingOn", { name })}
+      {pending !== null ? t("connecting", { name: pending }) : t("playingOn", { name: name ?? "" })}
     </button>
   );
 }

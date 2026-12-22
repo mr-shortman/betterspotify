@@ -1,21 +1,62 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import type { Job, JobDetail, ServerEvent, SpotifyImport, SpotifyImportDetail } from "../lib/types";
+import { clientId } from "../lib/clientId";
+import type {
+  ChangedEvent,
+  Job,
+  JobDetail,
+  ServerEvent,
+  SpotifyImport,
+  SpotifyImportDetail,
+} from "../lib/types";
+import { TOPIC_KEYS } from "./topics";
 
 function trackKeys(trackId: number): QueryKey[] {
-  return [
-    ["tracks"],
-    ["track", trackId],
-    ["playlists"],
-    ["playlist"],
-    ["artists"],
-    ["artist"],
-    ["albums"],
-    ["album"],
-    ["likes"],
-    ["history"],
-    ["home"],
-    ["search"],
-  ];
+  return TOPIC_KEYS.library.map((key) => (key[0] === "track" ? ["track", trackId] : key));
+}
+
+/** The same data with the heart of one track set; parts without the track stay the same object. */
+function withLiked<T>(data: T, trackId: number, liked: boolean): T {
+  if (Array.isArray(data)) {
+    const next: unknown[] = data.map((item) => withLiked(item as unknown, trackId, liked));
+    return next.some((item, index) => item !== data[index]) ? (next as T) : data;
+  }
+  if (typeof data !== "object" || data === null) return data;
+  if ("youtube_id" in data && "liked" in data && "id" in data && data.id === trackId) {
+    return data.liked === liked ? data : { ...data, liked };
+  }
+  const entries = Object.entries(data).map(
+    ([name, value]) => [name, withLiked(value as unknown, trackId, liked)] as const,
+  );
+  const same = entries.every(([name, value]) => value === (data as Record<string, unknown>)[name]);
+  return same ? data : (Object.fromEntries(entries) as T);
+}
+
+function applyChanged(
+  queryClient: QueryClient,
+  event: ChangedEvent,
+  scheduleInvalidate: (keys: QueryKey[]) => void,
+): void {
+  switch (event.topic) {
+    case "likes": {
+      const { track_id: trackId, liked, by } = event;
+      if (by === clientId) return; // `useLikeTrack` has done it
+      queryClient.setQueriesData(
+        { predicate: (query) => TOPIC_KEYS.likes.some((key) => key[0] === query.queryKey[0]) },
+        (data: unknown) => withLiked(data, trackId, liked),
+      );
+      scheduleInvalidate([["likes"]]);
+      return;
+    }
+    case "me":
+      // The answer of the PATCH is already shown here.
+      if (event.by !== clientId) scheduleInvalidate(TOPIC_KEYS.me);
+      return;
+    case "playlists":
+      scheduleInvalidate([["playlists"], ["playlist", event.playlist_id], ["home"]]);
+      return;
+    default:
+      scheduleInvalidate(TOPIC_KEYS[event.topic]);
+  }
 }
 
 export function applyServerEvent(
@@ -81,8 +122,8 @@ export function applyServerEvent(
     return;
   }
 
-  if (event.type === "devices") {
-    scheduleInvalidate([["devices"], ["outputs"], ["bridges"]]);
+  if (event.type === "changed") {
+    applyChanged(queryClient, event.data, scheduleInvalidate);
     return;
   }
 

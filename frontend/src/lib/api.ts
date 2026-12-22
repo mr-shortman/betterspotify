@@ -1,4 +1,6 @@
 /** Thin fetch wrapper for /api. Errors follow SPEC appendix B: `{ "error": { "code", "message" } }`. */
+import { noteAnswer } from "./cachedAnswers";
+import { clientId } from "./clientId";
 import { checkConnection } from "./connection";
 
 export class ApiError extends Error {
@@ -17,13 +19,49 @@ export class ApiError extends Error {
 
 type Json = Record<string, unknown> | unknown[];
 
+/** A request on a connection that died silently would never end and block the ones after it. */
+const READ_TIMEOUT_MS = 30_000;
+/** The player waits for its requests one by one (SPEC §5.2). */
+const PLAYER_TIMEOUT_MS = 10_000;
+
+function timeoutOf(method: string, path: string): number | null {
+  if (path.startsWith("/api/player")) return PLAYER_TIMEOUT_MS;
+  // Uploads and imports may take longer.
+  return method === "GET" ? READ_TIMEOUT_MS : null;
+}
+
 async function request<T>(method: string, path: string, body?: Json | FormData): Promise<T> {
-  const init: RequestInit = { method, credentials: "same-origin", headers: {} };
+  const timeoutMs = timeoutOf(method, path);
+  if (timeoutMs === null) return send<T>(method, path, body);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await send<T>(method, path, body, controller.signal);
+  } catch (error) {
+    // Also when only the body of the answer did not arrive.
+    if (controller.signal.aborted && !(error instanceof ApiError)) {
+      void checkConnection();
+      throw new ApiError(0, "offline", "Server did not answer in time");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function send<T>(
+  method: string,
+  path: string,
+  body?: Json | FormData,
+  signal?: AbortSignal,
+): Promise<T> {
+  const init: RequestInit = { method, credentials: "same-origin", headers: { "X-Client-Id": clientId } };
+  if (signal !== undefined) init.signal = signal;
   if (body instanceof FormData) {
     init.body = body;
   } else if (body !== undefined) {
     init.body = JSON.stringify(body);
-    init.headers = { "Content-Type": "application/json" };
+    init.headers = { "X-Client-Id": clientId, "Content-Type": "application/json" };
   }
   let response: Response;
   try {
@@ -49,6 +87,7 @@ async function request<T>(method: string, path: string, body?: Json | FormData):
     }
     throw new ApiError(response.status, code, message, details);
   }
+  noteAnswer(response);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }

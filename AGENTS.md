@@ -16,6 +16,7 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 | `frontend/src/` | Frontend, structure in SPEC §7.2 |
 | `frontend/src/lib/types.ts` | API types, mirror of SPEC appendix B |
 | `bridge/` | Bridge for speakers in the home network, own package (SPEC §5.3); the only place for its dependencies |
+| `shared/queue-cases.json` | Queue rules as test cases for `player/store.ts` and `queue_rules.py`: change all three together |
 | `frontend/src/i18n/` | `defineMessages`/`useT`, `errors.ts` with all error codes |
 | `tasks/` | Task files and workflow scripts ([tasks/README.md](tasks/README.md)) |
 | `docker/`, `compose.yaml` | Image and deployment |
@@ -57,6 +58,9 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
   new ones. No `alert`, `confirm` or `prompt`: use the dialog component. Component tests use `src/test/render.tsx`.
 - Player: components call store actions and `playerSync`; only `player/session.ts` talks to `/api/player`. Whatever makes
   sound or counts plays checks `role === "local"` (SPEC §5.2).
+- Live data (SPEC §5.4): every endpoint that changes something others can see calls `publish_changed` (or publishes `track`, `job`
+  …) after the commit. A new topic needs an entry in `events.TOPICS` and in `events/topics.ts`. Only `events/stream.ts` opens an
+  `EventSource`.
 - Match the style of the surrounding file. No comments that only describe the change.
 
 ## Working with tasks

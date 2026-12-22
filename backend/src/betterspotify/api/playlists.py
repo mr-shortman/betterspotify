@@ -15,6 +15,7 @@ from betterspotify import paths
 from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
+from betterspotify.events import publish_changed
 from betterspotify.media import MediaError, square_jpeg
 from betterspotify.models import Playlist, PlaylistFollow, User, utcnow
 from betterspotify.playlists import (
@@ -48,6 +49,12 @@ WEBP_MAGIC = b"RIFF"
 def _settings(request: Request) -> Settings:
     settings: Settings = request.app.state.settings
     return settings
+
+
+def publish_playlist(request: Request, playlist: Playlist, was_public: bool = False) -> None:
+    """Everybody who may see the playlist, or could until now, hears that it changed."""
+    public = was_public or playlist.visibility != "private"
+    publish_changed(request, "playlists", None if public else playlist.owner_id, playlist_id=playlist.id)
 
 
 def _is_supported_image(data: bytes) -> bool:
@@ -142,6 +149,7 @@ def list_playlists(
 @router.post("", response_model=PlaylistOut, status_code=201)
 def create_playlist(
     body: PlaylistCreate,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> PlaylistOut:
@@ -156,6 +164,7 @@ def create_playlist(
     )
     db.add(playlist)
     db.commit()
+    publish_playlist(request, playlist)
     return playlist_outs(db, [playlist], user)[0]
 
 
@@ -172,12 +181,14 @@ def get_playlist(
 @router.patch("/{playlist_id}", response_model=PlaylistOut)
 def update_playlist(
     body: PlaylistPatch,
+    request: Request,
     playlist_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> PlaylistOut:
     playlist = get_visible_playlist(db, playlist_id, user)
     require_owner(playlist, user)
+    was_public = playlist.visibility != "private"
     fields = body.model_fields_set
     if "name" in fields and body.name is not None:
         playlist.name = body.name
@@ -189,6 +200,7 @@ def update_playlist(
             db.execute(delete(PlaylistFollow).where(PlaylistFollow.playlist_id == playlist.id))
     touch(playlist)
     db.commit()
+    publish_playlist(request, playlist, was_public)
     return playlist_outs(db, [playlist], user)[0]
 
 
@@ -205,6 +217,7 @@ def delete_playlist(
         paths.absolute(_settings(request), playlist.cover_path).unlink(missing_ok=True)
     db.delete(playlist)
     db.commit()
+    publish_playlist(request, playlist)
 
 
 @router.get("/{playlist_id}/cover")
@@ -251,6 +264,7 @@ async def upload_playlist_cover(
     playlist.cover_path = paths.playlist_cover_rel_path(playlist.id)
     touch(playlist)
     db.commit()
+    publish_playlist(request, playlist)
     return playlist_outs(db, [playlist], user)[0]
 
 
@@ -268,6 +282,7 @@ def delete_playlist_cover(
     playlist.cover_path = None
     touch(playlist)
     db.commit()
+    publish_playlist(request, playlist)
 
 
 class PlaylistAddTracks(BaseModel):
@@ -287,6 +302,7 @@ class PlaylistTracksChangeOut(ApiModel):
 @router.post("/{playlist_id}/tracks", response_model=PlaylistTracksChangeOut)
 def add_playlist_tracks(
     body: PlaylistAddTracks,
+    request: Request,
     playlist_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
@@ -295,12 +311,14 @@ def add_playlist_tracks(
     if not can_add(playlist, user):
         raise AppError(403, "forbidden", "You cannot add tracks to this playlist")
     added, skipped = add_tracks(db, playlist, body.track_ids, user, body.position)
+    publish_playlist(request, playlist)
     return PlaylistTracksChangeOut(added=added, skipped=skipped)
 
 
 @router.delete("/{playlist_id}/tracks", status_code=204)
 def remove_playlist_tracks(
     body: PlaylistTracks,
+    request: Request,
     playlist_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
@@ -309,11 +327,13 @@ def remove_playlist_tracks(
     if playlist.owner_id != user.id and playlist.visibility != "collaborative":
         raise AppError(403, "forbidden", "You cannot remove tracks from this playlist")
     remove_tracks(db, playlist, body.track_ids, user)
+    publish_playlist(request, playlist)
 
 
 @router.patch("/{playlist_id}/tracks/order", status_code=204)
 def reorder_playlist_tracks(
     body: PlaylistTracks,
+    request: Request,
     playlist_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
@@ -322,10 +342,12 @@ def reorder_playlist_tracks(
     if not can_reorder(playlist, user):
         raise AppError(403, "forbidden", "You cannot reorder this playlist")
     reorder_tracks(db, playlist, body.track_ids)
+    publish_playlist(request, playlist)
 
 
 @router.put("/{playlist_id}/follow", status_code=204)
 def follow_playlist(
+    request: Request,
     playlist_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
@@ -339,10 +361,12 @@ def follow_playlist(
     if existing is None:
         db.add(PlaylistFollow(user_id=user.id, playlist_id=playlist.id, created_at=utcnow()))
         db.commit()
+        publish_changed(request, "playlists", user.id, playlist_id=playlist.id)
 
 
 @router.delete("/{playlist_id}/follow", status_code=204)
 def unfollow_playlist(
+    request: Request,
     playlist_id: int = Path(..., ge=0, le=MAX_ID),
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
@@ -354,3 +378,4 @@ def unfollow_playlist(
         )
     )
     db.commit()
+    publish_changed(request, "playlists", user.id, playlist_id=playlist.id)

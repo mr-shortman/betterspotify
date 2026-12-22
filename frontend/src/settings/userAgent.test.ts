@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { describeUserAgent } from "./userAgent";
+import { appDeviceName, describeUserAgent } from "./userAgent";
+
+describe("appDeviceName", () => {
+  it("finds the name of a native app and nothing else", () => {
+    expect(appDeviceName("betterspotify app (Pixel 9 (work))")).toBe("Pixel 9 (work)");
+    expect(appDeviceName("Mozilla/5.0 (X11; Linux x86_64)")).toBeNull();
+    expect(appDeviceName(null)).toBeNull();
+  });
+});
 
 describe("describeUserAgent", () => {
   it("recognizes Firefox on Linux", () => {

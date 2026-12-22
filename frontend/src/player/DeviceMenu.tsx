@@ -18,6 +18,7 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { clientId, deviceId, deviceType } from "../lib/device";
+import { formatRelative } from "../lib/format";
 import type { Device, Target } from "../lib/types";
 import { IconButton } from "../ui/Button";
 import { useToast } from "../ui/Toast";
@@ -34,6 +35,8 @@ const messages = defineMessages({
     choose: "Play on another device",
     thisDevice: "This device",
     notReachable: "Not reachable",
+    lastOnline: "Last online {when}",
+    connecting: "Connecting…",
     group: "Group",
     noOthers: "No other device is online.",
     setup: "Set up speakers",
@@ -46,6 +49,8 @@ const messages = defineMessages({
     choose: "Auf anderem Gerät abspielen",
     thisDevice: "Dieses Gerät",
     notReachable: "Nicht erreichbar",
+    lastOnline: "Zuletzt online {when}",
+    connecting: "Wird verbunden …",
     group: "Gruppe",
     noOthers: "Kein anderes Gerät ist online.",
     setup: "Lautsprecher einrichten",
@@ -115,6 +120,7 @@ function OpenDeviceMenu() {
   const locale = useLocale((state) => state.locale);
   const setOpen = useDeviceMenu((state) => state.setOpen);
   const target = usePlayer((state) => state.target);
+  const pending = usePlayer((state) => state.pendingTarget);
   const showToast = useToast((state) => state.show);
   const panel = useRef<HTMLDivElement>(null);
   const devices = useQuery({
@@ -148,8 +154,19 @@ function OpenDeviceMenu() {
   const others = (devices.data ?? []).filter(
     (device) =>
       !(device.kind === target?.kind && device.id === target.id) &&
-      !(device.kind === "client" && (device.id === clientId || device.device_id === deviceId)),
+      !(device.kind === "client" && (device.id === clientId || device.device_id === deviceId)) &&
+      // The active device for the short time in which it lost its connection.
+      !(device.kind === "client" && !device.online && device.device_id === target?.device_id),
   );
+
+  function hint(device: Device): string | undefined {
+    if (device.kind === pending?.kind && device.id === pending.id) return t("connecting");
+    if (device.last_seen_at !== null && !device.online) {
+      return t("lastOnline", { when: formatRelative(device.last_seen_at, locale) });
+    }
+    if (!device.online) return t("notReachable");
+    return device.is_group ? t("group") : undefined;
+  }
   const activeName = target === null || here ? t("thisDevice") : target.name;
 
   return (
@@ -200,7 +217,7 @@ function OpenDeviceMenu() {
                 key={`${device.kind}-${device.id}`}
                 type={device.type}
                 name={device.name}
-                hint={!device.online ? t("notReachable") : device.is_group ? t("group") : undefined}
+                hint={hint(device)}
                 disabled={!device.online}
                 onSelect={() => choose(device.kind, device.id)}
               />

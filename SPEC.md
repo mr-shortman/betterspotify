@@ -18,7 +18,7 @@ or circle of friends: in the desktop browser and as an installable web app (PWA)
 
 - No search of regular YouTube. The app searches only YouTube Music (§3.9, §3.6); a regular YouTube video gets into the
   library only when a user pastes its link.
-- No native apps, no Subsonic API
+- No native app for iOS (decision 31), no Subsonic API
 - No recommendations or algorithms (the "Haven't heard in a while" row in §6.2 is a fixed rule, not an algorithm)
 - No video, audio only
 - No import of local files
@@ -385,12 +385,20 @@ UI texts and acceptance criteria: [docs/playback-devices.md](docs/playback-devic
 - **No active target:** play on a client makes it the active target. **Another target is active** (playing or paused):
   every control on every client acts on it. **Transfer:** the chosen device continues at the position; paused music stays
   paused; the volume belongs to the device and does not move.
-- **Lost:** the page closed, was offline for 45 s, or did not report for 45 s while playing. The session pauses at the last
-  reported position and has no active target. **Released:** the same after 10 minutes of pause, without a notice.
+- **Transfer to another client** needs its confirmation: until it answers, the music stays where it is (`pending`). After 5 s
+  without an answer the notice is `transfer_failed`. A client that takes the music itself, and speakers, get it at once.
+- **Lost:** the page closed, or was not heard of for 45 s (while playing only its reports count). The session pauses at the
+  last reported position and has no active target. Paused music is lost without a notice. **Released:** the same after
+  10 minutes of pause, without a notice.
+- **Online** is a client that answered a ping (§5.4) or reported within the last 45 s; an open connection proves nothing.
+  After its stream closed it stays online for 10 s. Browser devices are remembered for 30 days (`devices`) and shown as
+  offline with "last online"; logging out or "Remove" in the settings forgets them.
 - **The server holds the only valid session** (`player.py`). Every change of it increases `revision`; a change is accepted
   only for the current revision. When the active target goes away while the music is paused, the revision stays. The
-  queue logic (shuffle, "play next") exists only in the frontend store; the server computes only the next track for
-  outputs and removes deleted tracks. Active target, presence and reports are in memory, the app is one process.
+  web app runs the queue logic (shuffle, "play next") itself, because it has to work without a connection; for native apps
+  `queue_rules.py` does the same on the server (§5.4). Active target, presence and reports are in memory, the app is one process.
+- **`seq` and `epoch`** order states: `seq` grows with everything clients can see, also when `revision` stays; `epoch` is new at
+  every start of the server. A state with a smaller `seq` of the same epoch, or of an earlier epoch, is dropped.
 - **`position_revision`** changes when the position is set on purpose. The active client jumps only when it changes, and the
   server ignores the position of a report that knows an older one, so a late report cannot undo a seek.
 - **Reports:** the active client reports every 10 s while playing and right after a start. The answer is the session, which
@@ -446,6 +454,29 @@ the login nor Tailscale.
 | `LAN_IP` | detected per speaker | Address speakers use, for hosts with several networks |
 | `LOG_LEVEL` | `INFO` | |
 
+### 5.4 Realtime sync
+
+Every open app of a user shows the same state, also after sleep, a change of network or a restart of the server. Reasons and
+acceptance criteria: [docs/realtime-sync.md](docs/realtime-sync.md).
+
+- **One event stream per app** (SSE, appendix B "Events"), requests for everything else. Its first event `sync` is the complete
+  state: session, devices and a version per topic. Everything after it is a change.
+- **Topics** (`library`, `playlists`, `likes`, `history`, `me`, `devices`, `jobs`, `spotify_imports`) have a counter per user in
+  memory. After a gap the client fetches only the topics whose version changed; after a restart of the server everything.
+- **No event is lost silently:** when the queue of a stream is full, the server ends it, and the next `sync` repairs the rest.
+- **Ping:** every 20 s. The client answers with `POST /api/events/alive`. That proves that the app runs (§5.2) and tells it
+  whether it missed something. The answer to an event also works in background tabs, whose timers browsers slow down.
+- **Client rules** (`events/stream.ts`): 40 s of silence → connect again. Page visible, focused, or another network → answer at
+  once, or connect again when the last event is older than 40 s. 410, no answer within 5 s, or news that do not arrive within
+  1 s → connect again. After errors with growing pauses (1–15 s).
+- **Refetching:** 0.5 s after a change; while changes keep coming (an import) at most every 2 s. What failed or came from the
+  cache of the service worker is fetched again with the next ping. Reads end after 30 s, player requests after 10 s, because a
+  request on a dead connection would never end.
+- **Streams end with their login:** logout, removed session, changed password, deleted user, changed role.
+- **Native apps** log in with `POST /api/auth/app-login` and send the token as `Authorization: Bearer`. They change the queue with
+  `POST /api/player/command`. `shared/queue-cases.json` describes the rules; `player/store.ts`, `queue_rules.py` and later the
+  Android app run the same cases. A desktop shell loads the web app from the server and needs nothing special.
+
 ---
 
 ## 6. User interface
@@ -460,8 +491,9 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
   swiping it up opens the full-screen player (large cover, seek bar, controls, shuffle/repeat, queue, devices); swiping down or the
   close button closes it. A slim top bar shows the app name and a profile button (Settings, Admin for admins, Log out).
 - **Devices** (§5.2): the device button opens the device menu (popover above the player bar, bottom sheet below 768 px)
-  with the active device and its volume, "This device", other online browsers and the user's speakers ("Not reachable"
-  when offline). While another device is active the button is green and "Playing on {name}" stands below the track.
+  with the active device and its volume, "This device", other browsers and apps and the user's speakers. Unreachable ones are
+  greyed out ("Last online 5 minutes ago", speakers "Not reachable"). While another device is active the button is green and
+  "Playing on {name}" stands below the track; "Connecting to {name}…" while a transfer waits for its confirmation.
 - The seek slider seeks when it is released.
 - Dark theme by default, light theme optional (user setting). Accent color green.
 - **Touch devices** (`hover: none`): one tap on a track row plays it (with a mouse: double click or the play button). Below
@@ -485,7 +517,7 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
 | **Import** | Large input for YouTube **and Spotify playlist** links (also: Ctrl+V anywhere in the app outside text fields opens import with the pasted link), preview, "Upload Spotify CSV" button, list of own Spotify imports (status, progress, open, delete), queue with live progress, history of own imports with errors and retry |
 | **Spotify review** (`/import/spotify/:id`) | Header with cover, name, search progress, truncation hint; filter "All" / "Needs attention" (no selection or score < 80); per Spotify track: title, artists, album, duration, the selected candidate with score label; expand to see all candidates with score breakdown, open on YouTube, pick one or "Don't import", search again with an editable query, paste a YouTube link; "Import N tracks" button (disabled while searching), delete |
 | **Track context menu** | Play next, add to queue, add to playlist, like/unlike, edit metadata, replace source (§3.7), go to artist/album, open on YouTube, delete (if allowed) |
-| **Settings** | Password, volume normalization on/off, theme, language, active sessions (revoke), devices (name of this device, speakers, bridges; §5.3), downloads on this device (§5.1), API tokens and instructions for the iOS shortcut (§3.8) |
+| **Settings** | Password, volume normalization on/off, theme, language, active sessions (revoke), devices (name of this device, own devices with remove, speakers, bridges; §5.3), downloads on this device (§5.1), API tokens and instructions for the iOS shortcut (§3.8) |
 | **Admin** | Users (role, delete) and invites (create, copy link, revoke), storage usage, jobs of all users, yt-dlp version and update, cookies.txt, server config (read only), last backup |
 
 **"Haven't heard in a while"** (per user): tracks the user played at least 3 times or liked, whose last play by that user
@@ -560,7 +592,8 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `outputs.py` | Outputs behind bridges: commands, reports, next track, history (§5.3) |
 | `spotify_matcher.py` | Background loop that searches the pending tracks of Spotify imports |
 | `worker.py` | Download worker, retries, restart recovery |
-| `events.py` | In-process event bus for SSE |
+| `events.py` | In-process event bus for SSE, versions of the topics (§5.4) |
+| `queue_rules.py` | Queue commands of native apps (§5.4), pure functions |
 | `playlists.py` | Playlist permission rules and track ordering |
 | `ytdlp_admin.py`, `scheduler.py`, `backup.py`, `home.py` | yt-dlp update/restart, daily background loops, backups, home rows |
 | `api/*.py` | One router per area (auth, imports, spotify_imports, ytmusic, events, tracks, covers, artists, albums, search, playlists, likes, history, player, devices, bridge, me, tokens, shortcut, invites, users, admin, home) |
@@ -580,7 +613,7 @@ The bridge is an own package in `bridge/` (`src/betterspotify_bridge/`): `bridge
 | `auth/` | `useMe`, auth gate, setup/login/register pages |
 | `layout/` | App layout, sidebar, mobile tab bar |
 | `player/` | Zustand store, audio engine, player bar, full-screen player, queue panel, media session, shortcuts, persistence; `session.ts` (connection to the player session, §5.2), device menu |
-| `events/` | `useServerEvents` (EventSource → query invalidation) |
+| `events/` | `stream.ts` (keeps the event stream alive, §5.4), `topics.ts` (versions, queries of a topic), `refetch.ts`, `useServerEvents` |
 | `offline/` | Downloads on the device: files, store, sync, download switch, settings section (§5.1) |
 | `lib/connection.ts`, `lib/platform.ts`, `lib/device.ts` | Is the server reachable (probe `/api/health`); iOS and touch detection; client id, device id and name |
 | `import/`, `tracks/`, `library/`, `playlists/`, `artists/`, `albums/`, `search/`, `ytmusic/`, `home/`, `settings/`, `admin/` | Feature pages and components |
@@ -622,9 +655,12 @@ Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, 
 - **CSRF:** SameSite=Lax plus an Origin check: every request with a method other than GET/HEAD/OPTIONS must carry an
   `Origin` header equal to the origin of `PUBLIC_URL`, otherwise 403 `bad_origin`. (Requests without Origin are refused
   too.) Only exceptions: `POST /api/shortcut/import` and everything below `/api/bridge/`, which ignore cookies and accept
-  only an `Authorization` header.
+  only an `Authorization` header; `POST /api/auth/app-login`, which sets no cookie; every request with a bearer token.
 - **API tokens** (§3.8): `bs_` + 32 random bytes URL-safe, sent as `Authorization: Bearer …`; the database stores only
   `HMAC-SHA256(SESSION_SECRET, token)`.
+- **App tokens** (§5.4): `ba_` + 32 random bytes URL-safe. The same kind of login as the cookie (30 days sliding, listed and
+  removable in the settings), sent as `Authorization: Bearer …` to all user endpoints. With a bearer token cookies are ignored
+  and no `Origin` is needed, because a foreign web page cannot send this header.
 - **Bridge tokens** (§5.3): `bb_` + 32 random bytes URL-safe, stored the same way. They open only `/api/bridge/`.
 - **Restart:** event streams never end by themselves, so the server closes open connections 5 s after SIGTERM.
 - All API, stream and cover endpoints require login, except `GET /api/health`, `GET /api/auth/status`,
@@ -667,12 +703,15 @@ API tokens and iOS shortcut.
 **M7: Playback devices**: one session per user that all devices show and control; bridge for a local output, Chromecast,
 Sonos and DLNA.
 
+**M8: Realtime sync**: state that is always complete and current on all devices, known devices, confirmed transfer, live playlists,
+likes, history and settings; login and queue commands for native apps.
+
 ---
 
 ## 10. Later (out of scope)
 
 True gapless and crossfade · volume normalization on iOS (needs a second, quieter file per loud track) · counting plays
-made offline · downloading single tracks and albums · native apps (Capacitor) ·
+made offline · downloading single tracks and albums · native Android app and desktop shell (the server is ready for them, §5.4) ·
 lyrics (LRCLIB) · splitting long mixes by chapters · subscribing to YouTube playlists ·
 MusicBrainz enrichment · per-user statistics · Subsonic API.
 
@@ -737,6 +776,12 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 51 | Album and artist download | No playlist is created; the tracks appear under artists and albums, in album order |
 | 52 | Place of the YouTube Music search | Switch on the search page; YouTube Music is asked only after switching |
 | 53 | Queue order | Single songs before playlists, albums and artists |
+| 54 | Android app (2026-12-22) | Native (Kotlin, Media3); the server offers queue commands and a token login |
+| 55 | Desktop app | A shell around the web app, loaded from the server |
+| 56 | Live on all devices | Also playlists, likes, history and home, account settings |
+| 57 | Own devices that are not reachable | Greyed out with "last online", forgotten after 30 days |
+| 58 | When an Android phone can be chosen | While the app is open or plays, and up to 10 minutes after a pause; no push, no permanent service |
+| 59 | Transfer to a device that does not answer | The music stays where it is, message after 5 s |
 
 ---
 
@@ -803,6 +848,9 @@ default false · `last_seen_at` datetime not null · unique (`bridge_id`, `exter
 
 **user_outputs** (migration 0007): PK (`user_id` FK → users, `output_id` FK → outputs, both cascade) · `created_at` datetime
 not null
+
+**devices** (migration 0010): PK (`user_id` int FK → users (cascade), `device_id` text) · `name` text not null (1–50) · `type` text
+not null (`desktop`|`phone`|`tablet`) · `created_at` datetime not null · `last_seen_at` datetime not null
 
 **import_jobs**: `id` int PK · `user_id` FK → users (cascade) not null · `url` text not null · `type` text not null
 (`video`|`playlist`) · `title` text not null · `status` text not null (`queued`|`running`|`done`|`failed`) · `total` int ·
@@ -887,22 +935,23 @@ SpotifyImportTrack {id, position, spotify_track_id, title, artists: [str], album
               selected_youtube_id}
 SpotifyImportDetail SpotifyImport + {tracks: [SpotifyImportTrack]}
 PlayerContext {type: "playlist"|"album"|"artist"|"liked"|"tracks"|"search"|null, id: int|null}
-PlayerSession {revision, queue_revision, index, track_id: int|null, context: PlayerContext, shuffle: bool,
+PlayerSession {epoch: str, seq, revision, queue_revision, index, track_id: int|null, context: PlayerContext, shuffle: bool,
               repeat: "off"|"all"|"one", is_playing, position_ms, position_revision, duration_ms: int|null,
-              active: Target|null, notice: "target_lost"|"taken_over"|"play_blocked"|"tracks_failed"|null,
+              active: Target|null, pending: Target|null (was asked to take over, has not answered yet),
+              notice: "target_lost"|"taken_over"|"play_blocked"|"tracks_failed"|"transfer_failed"|null,
               notice_name: str|null}
 PlayerQueue  {queue_revision, queue: [track_id], original_queue: [track_id]|null (order before shuffle)}
 Target       {kind: "client"|"output", id: str, device_id: str|null, name,
               type: "desktop"|"phone"|"tablet"|"player"|"cast"|"sonos"|"dlna"|"snapcast",
               volume: float|null (cannot be set)}
-Device       Target + {online: bool, active: bool, is_group: bool}
+Device       Target + {online: bool, active: bool, is_group: bool, last_seen_at: str|null (only offline clients)}
 Bridge       {id, name, shared, online, last_seen_at: str|null, created_at}
 Output       {id, bridge: {id, name}, kind: "local"|"cast"|"sonos"|"dlna"|"snapcast", name, model: str|null, is_group, online,
               added: bool}
 ```
 
 `PlayerSession.position_ms` is the position at the moment the answer is built. For `kind: "client"`, `id` is the
-`client_id`, for outputs the output id as a string.
+`client_id`, for outputs the output id as a string, for a client that is offline its `device_id`.
 
 Cover image URLs are built by the client: `/api/covers/{youtube_id}?size=120|600`, playlist custom cover:
 `/api/playlists/{id}/cover`.
@@ -914,7 +963,8 @@ Cover image URLs are built by the client: `/api/covers/{youtube_id}?size=120|600
 | GET `/api/auth/status` | public | | `{setup_required: bool}` |
 | POST `/api/auth/setup` | public | `{username, password}` | 201 `Me` + cookie; 409 `setup_done` if any user exists |
 | POST `/api/auth/login` | public | `{username, password}` | `Me` + cookie; 401 `invalid_credentials`; 429 `rate_limited` |
-| POST `/api/auth/logout` | auth | | 204, session deleted, cookie cleared |
+| POST `/api/auth/app-login` | public, no Origin needed | `{username, password, device_name}` | `{token, user: Me}` (§5.4); errors as for login |
+| POST `/api/auth/logout` | auth | | 204, session deleted, cookie cleared; the device named by `X-Client-Id` is forgotten |
 | GET `/api/auth/me` | auth | | `Me`; 401 `not_authenticated` |
 | GET `/api/auth/invite/{token}` | public | | `{expires_at}`; 404 `invite_invalid` (unknown, used, expired) |
 | POST `/api/auth/register?token=` | public | `{username, password}` | 201 `Me` + cookie; 404 `invite_invalid`; 409 `username_taken` |
@@ -1016,21 +1066,29 @@ YtMusicRelease {browse_id, title, artists: [str], kind: "album"|"ep"|"single", y
 ### Events (`api/events.py`)
 
 `GET /api/events` (auth), `text/event-stream`. With the query parameters `client_id` (1–64), `device_id`, `name` (1–50),
-`type=desktop|phone|tablet` and `volume` (missing = cannot be set) the connection registers the page as a playback device
-(§5.2). Events (`event:` field, JSON `data:`):
+`type=desktop|phone|tablet` and `volume` (missing = cannot be set) the connection registers the app as a playback device
+(§5.2). Events (`event:` field, JSON `data:`). Events of a topic (§5.4) have the `id:` `{topic}:{version}`:
 
-| event | data | Recipients |
+| event | data | Topic | Recipients |
+|---|---|---|---|
+| `sync` | `{epoch, stream_id, player: PlayerSession, devices: [Device], versions: {topic: int}}`, first event of every stream | | the new stream |
+| `ping` | `{}` every 20 s | | everyone |
+| `changed` | `{topic, by: client_id\|null, …}`; `playlists`: `playlist_id`; `likes`: `track_id`, `liked` | as named | `likes`, `history`, `me`, `devices`, `spotify_imports`: the user (`devices` of outputs and bridges: everyone); `playlists`: everyone who may or could see it; `library`: everyone |
+| `track` | `{id, youtube_id, status}` (status `deleted` on deletion) | `library` | everyone |
+| `job` | `Job` | `jobs` | job owner and admins |
+| `job_item` | `{job_id, item: JobItem}` | `jobs` | job owner and admins |
+| `spotify_import` | `SpotifyImport` | `spotify_imports` | import owner and admins |
+| `spotify_import_track` | `{import_id, track: SpotifyImportTrack}` | `spotify_imports` | import owner and admins |
+| `player` | `PlayerSession` on every new `seq` | | only the user's own clients, except the one that caused it |
+| `player_volume` | `{volume, seq}`: the volume of the active target changed | | only the user's own clients |
+| `transfer_request` | `{transfer_id}`: take over the music (accept within 5 s) | | only the chosen client |
+
+`by` is the header `X-Client-Id` of the request that changed something; web and native apps send it with every request.
+Progress updates of an item are sent at most once per second per item.
+
+| Method & path | Body | Response |
 |---|---|---|
-| `job` | `Job` | job owner and admins |
-| `job_item` | `{job_id, item: JobItem}` | job owner and admins |
-| `track` | `{id, youtube_id, status}` (status `deleted` on deletion) | everyone |
-| `spotify_import` | `SpotifyImport` | import owner and admins |
-| `spotify_import_track` | `{import_id, track: SpotifyImportTrack}` | import owner and admins |
-| `player` | `PlayerSession` right after connecting, on every revision, on change of target or notice, and when a report differs by more than 2 s from the expected position | only the user's own clients, except the one that caused it |
-| `player_volume` | `{volume}`: the volume of the active target changed | only the user's own clients |
-| `devices` | `{}`: a device, output or bridge came, went or was renamed | the user's own clients; for outputs and bridges everyone |
-
-A comment line `: ping` every 15 s. Progress updates of an item are sent at most once per second per item.
+| POST `/api/events/alive` | `{stream_id}` | `{epoch, seq, versions}`; 410 `stream_gone` |
 
 ### Tracks and covers (`api/tracks.py`, `api/covers.py`)
 
@@ -1101,7 +1159,9 @@ All auth; body at most 256 KB (413 `too_large`).
 | GET `/api/player` | | `PlayerSession` |
 | GET `/api/player/queue` | | `PlayerQueue` |
 | PATCH `/api/player` | `{client_id, base_revision, automatic: bool = false, changes: {queue?, original_queue?, index?, context?, shuffle?, repeat?, is_playing?, position_ms?}}` | `PlayerSession`; 409 `player_conflict`; 409 `not_active` (`automatic` from another client) |
-| POST `/api/player/transfer` | `{kind, id}` | `PlayerSession`; 404 `device_not_found`; 409 `device_offline` |
+| POST `/api/player/transfer` | `{kind, id, client_id?}` (`client_id` = the caller) | `PlayerSession`, with `pending` when another client was asked; 404 `device_not_found`; 409 `device_offline` |
+| POST `/api/player/transfer/{transfer_id}/accept` | | `PlayerSession`; 404 `transfer_not_found` (too late or replaced) |
+| POST `/api/player/command` | `{client_id, command_id, command: {type, …}}`, see below | `PlayerSession`; 409 `not_active` (`ended`), `player_conflict` (`remove`, `move`) |
 | POST `/api/player/progress` | `{client_id, position_revision, position_ms, duration_ms: int\|null, is_playing, volume: float\|null}` | `PlayerSession`; 409 `not_active` |
 | POST `/api/player/claim` | `{client_id, action_age_ms, is_playing, position_ms, state: {queue, original_queue, index, context, shuffle, repeat}}` | `PlayerSession`; the caller compares `active.id` with its own id |
 | POST `/api/player/blocked` | `{client_id}` | `PlayerSession` (paused, notice `play_blocked`); 409 `not_active` |
@@ -1113,13 +1173,28 @@ an empty one (422). When the current entry changes without `position_ms`, the po
 without an active target makes the caller active. The answer has `revision = base_revision + 1`; it is higher when the
 server dropped deleted tracks from the queue, and then the client loads the queue again.
 
+Commands (`command.type`; the rest of the object):
+
+| type | fields |
+|---|---|
+| `play_context` | `track_ids` (at most 1000), `index`, `context?` |
+| `play_next`, `add_to_queue` | `track_ids` |
+| `remove` / `move` | `queue_revision`, `index` / `queue_revision`, `from`, `to` |
+| `shuffle` / `repeat` | `on` / `mode` |
+| `play`, `pause`, `next`, `previous` | |
+| `seek` | `position_ms` |
+| `ended` | `position_revision`; only from the active client, without effect when the position was moved meanwhile |
+
+`command_id` is chosen by the app; a repeated one (the last 50 per user are known) changes nothing.
+
 ### Devices and bridges (`api/devices.py`)
 
 All auth. Outputs are visible to the owner of the bridge and, while `shared`, to everyone.
 
 | Method & path | Body | Response |
 |---|---|---|
-| GET `/api/devices` | | `[Device]`: online browser devices and all added outputs |
+| GET `/api/devices` | | `[Device]`: online browsers and apps, then offline ones, then all added outputs |
+| DELETE `/api/devices/{device_id}` | | 204; 404 `device_not_found`; 409 `device_online` |
 | GET `/api/outputs` | | `[Output]` |
 | PUT / DELETE `/api/outputs/{id}/added` | | 204 (idempotent); 404 `output_not_found` |
 | GET `/api/bridges` | | `[Bridge]`, own ones |
@@ -1225,6 +1300,9 @@ stats = {tracks: {total, ready, failed, pending}, users: int,
 | `volume_not_supported` | 409 | The volume of the target cannot be set |
 | `device_not_found`, `output_not_found`, `bridge_not_found` | 404 | |
 | `device_offline` | 409 | The target is not reachable |
+| `device_online` | 409 | A device that is online cannot be removed |
+| `transfer_not_found` | 404 | The transfer is over or was replaced |
+| `stream_gone` | 410 | The event stream is closed: connect again |
 | `invalid_bridge_token` | 401 | |
 | **Download/preview codes** (stored in `tracks.error_code` / `import_job_items.error_code`; as API error with 422) | | |
 | `video_private` | | Private video |

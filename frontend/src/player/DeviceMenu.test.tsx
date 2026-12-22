@@ -17,7 +17,7 @@ import { resetPlayer, usePlayer } from "./store";
 const pc = clientTarget("pc", { name: "Chrome on Linux", volume: 0.4 });
 
 function device(overrides: Partial<Device>): Device {
-  return { ...clientTarget("x"), online: true, active: false, is_group: false, ...overrides };
+  return { ...clientTarget("x"), online: true, active: false, is_group: false, last_seen_at: null, ...overrides };
 }
 
 function playOnPc() {
@@ -101,6 +101,44 @@ describe("device menu", () => {
     expect(within(active).getByText("This device")).toBeTruthy();
     await screen.findByRole("button", { name: "iPhone" });
     expect(screen.queryByRole("button", { name: "This device" })).toBeNull();
+  });
+
+  it("shows when a device that is asleep was last online", async () => {
+    playOnPc();
+    usePlayer.setState({ target: { ...pc, device_id: "device-pc" } });
+    mockFetch({
+      "GET /api/devices": () => [
+        device({
+          id: "device-phone",
+          name: "iPhone",
+          online: false,
+          last_seen_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+        }),
+        // The active device lost its connection a moment ago; it is shown above.
+        device({ id: "device-pc", device_id: "device-pc", name: "Chrome on Linux", online: false }),
+      ],
+    });
+    renderWithProviders(<DeviceMenu />);
+    act(() => useDeviceMenu.setState({ open: true }));
+    const phone = (await screen.findByRole("button", { name: /iPhone/ })) as HTMLButtonElement;
+    expect(phone.disabled).toBe(true);
+    expect(phone.textContent).toContain("Last online 5 minutes ago");
+    expect(screen.queryByRole("button", { name: /Chrome on Linux/ })).toBeNull();
+  });
+
+  it("shows that the other device was asked and has not answered yet", async () => {
+    playOnPc();
+    usePlayer.setState({ pendingTarget: clientTarget("phone", { name: "iPhone" }) });
+    renderWithProviders(
+      <>
+        <PlayerBar />
+        <DeviceMenu />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Connecting to iPhone…" }));
+    expect((await screen.findByRole("button", { name: /iPhone.*Connecting/ })).textContent).toContain(
+      "Connecting…",
+    );
   });
 
   it("closes with Escape", () => {

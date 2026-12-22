@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from betterspotify.events import Event, EventBus
+from betterspotify.events import Event, EventBus, changed
 from betterspotify.models import Bridge, Output, PlayHistory, Track, UserOutput, utcnow
 
 if TYPE_CHECKING:
@@ -148,6 +148,7 @@ class OutputHub:
                     "online": item.online,
                     "active": active is not None and active.kind == "output" and active.output_id == row.id,
                     "is_group": row.is_group,
+                    "last_seen_at": None,
                 }
             )
         return result
@@ -188,7 +189,7 @@ class OutputHub:
 
     def _changed(self) -> None:
         """Outputs and bridges are visible to several users; the event itself carries nothing."""
-        self.hub.bus.publish(Event("devices", {}))
+        self.hub.bus.publish(changed("devices"))
 
     def set_outputs(self, bridge_id: int, outputs: list[dict[str, Any]]) -> None:
         """The complete list of a bridge. An output that is missing in it is offline."""
@@ -530,7 +531,22 @@ class OutputHub:
         duration_ms: int | None,
         now: float,
     ) -> None:
-        self._count_heard(db, session, item, playing, now)
+        counted = self._count_heard(db, session, item, playing, now)
+        self._apply_report(db, session, item, playing, position_ms, duration_ms, now)
+        if counted:
+            self.hub.bus.publish(changed("history", session.user_id))
+
+    def _apply_report(
+        self,
+        db: Session,
+        session: PlayerSession,
+        item: OutputItem,
+        playing: bool,
+        position_ms: int,
+        duration_ms: int | None,
+        now: float,
+    ) -> None:
+        """Always commits."""
         if duration_ms:
             session.duration_ms = duration_ms
         expected = session.position(now)
@@ -553,26 +569,28 @@ class OutputHub:
         self.hub.save(db, session)
         db.commit()
         if abs(position_ms - expected) > POSITION_TOLERANCE_MS:
-            self.hub.publish_position(session)
+            self.hub.publish_session(session)
 
     def _count_heard(
         self, db: Session, session: PlayerSession, item: OutputItem, playing: bool, now: float
-    ) -> None:
+    ) -> bool:
+        """Whether the play was counted right now."""
         if not playing:
             item.heard_at = None
-            return
+            return False
         if item.heard_at is not None:
             item.heard_ms += round(min(now - item.heard_at, MAX_HEARD_STEP_S) * 1000)
         item.heard_at = now
         track = db.get(Track, session.track_id) if session.track_id is not None else None
         if item.counted or track is None or item.heard_ms < _threshold_ms(track):
-            return
+            return False
         item.counted = True
         db.add(
             PlayHistory(
                 user_id=session.user_id, track_id=track.id, played_at=utcnow(), played_ms=item.heard_ms
             )
         )
+        return True
 
 
 def _outputs_of(bridge_id: int) -> Any:

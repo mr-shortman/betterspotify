@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from betterspotify.events import Event, EventBus, Subscriber
 from betterspotify.models import Track, User
-from betterspotify.player import PlayerHub
+from betterspotify.player import PlayerHub, Registration
 from tests.helpers import create_track, db_session
 
 
@@ -36,9 +36,14 @@ class Player:
         self.bridge_bus._loop = None
         self.clock = FakeClock()
         self.hub.clock = self.clock
+        self.browsers: list[Browser] = []
 
     def advance(self, seconds: float, tick: bool = True) -> None:
+        """Time passes; open pages have answered the last ping."""
         self.clock.now += seconds
+        for browser in self.browsers:
+            if browser.answers:
+                browser.alive()
         if tick:
             self.hub.tick()
 
@@ -100,19 +105,24 @@ class Browser:
         self.http = http
         self.id = client_id
         self.user_id = player.user_id(username)
-        self.events = player.bus.subscribe(self.user_id, is_admin=False, client_id=client_id)
-        self.registration = (
-            self.user_id,
-            client_id,
-            device_id or f"device-{client_id}",
-            name or f"Browser {client_id}",
-            "desktop",
-            volume,
+        self.registration = Registration(
+            client_id, device_id or f"device-{client_id}", name or f"Browser {client_id}", "desktop", volume
         )
-        self.connection = player.hub.connect(*self.registration)
+        self.answers = True
+        self.connect()
+        player.browsers.append(self)
+
+    def connect(self) -> None:
+        self.connection = self.player.hub.connect(self.user_id, registration=self.registration)
+        self.events = self.connection.subscriber
 
     def disconnect(self) -> None:
+        self.answers = False
+        self.player.bus.unsubscribe(self.events)
         self.player.hub.disconnect(self.connection)
+
+    def alive(self) -> dict[str, Any]:
+        return self.player.hub.alive(self.user_id, False, self.events.id)
 
     def session(self) -> dict[str, Any]:
         response = self.http.get("/api/player")
@@ -160,4 +170,4 @@ class Browser:
         )
 
     def transfer(self, kind: str, target: str) -> Any:
-        return self.http.post("/api/player/transfer", json={"kind": kind, "id": target})
+        return self.http.post("/api/player/transfer", json={"kind": kind, "id": target, "client_id": self.id})

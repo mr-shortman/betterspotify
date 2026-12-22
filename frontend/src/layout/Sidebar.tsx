@@ -79,7 +79,7 @@ export function Sidebar() {
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      playerSync.leave();
+      playerSync.loggedOut();
       await api.post("/api/auth/logout");
       await clearApiCache();
       queryClient.clear();

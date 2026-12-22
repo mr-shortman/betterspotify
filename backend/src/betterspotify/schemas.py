@@ -11,11 +11,11 @@ from sqlalchemy.orm import Session
 from betterspotify.models import Album, Artist, Like, Track, User
 
 
-def _utc_zulu(value: datetime) -> str:
+def utc_zulu(value: datetime) -> str:
     return value.replace(microsecond=0).isoformat() + "Z"
 
 
-UtcDateTime = Annotated[datetime, PlainSerializer(_utc_zulu, when_used="json")]
+UtcDateTime = Annotated[datetime, PlainSerializer(utc_zulu, when_used="json")]
 
 
 class ApiModel(BaseModel):

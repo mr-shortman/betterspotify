@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, selectinload
 
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
+from betterspotify.events import publish_changed
 from betterspotify.models import PlayHistory, Track, User, utcnow
 from betterspotify.schemas import TrackOut, UtcDateTime, track_out
 from betterspotify.security import current_user
@@ -75,6 +76,7 @@ def list_history(
 @router.post("", status_code=204)
 def create_history(
     body: HistoryIn,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> None:
@@ -86,3 +88,4 @@ def create_history(
         raise AppError(400, "play_too_short", "Played time is below the counting threshold")
     db.add(PlayHistory(user_id=user.id, track_id=track.id, played_at=utcnow(), played_ms=body.played_ms))
     db.commit()
+    publish_changed(request, "history", user.id)

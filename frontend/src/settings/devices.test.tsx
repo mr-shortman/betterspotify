@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
-import { defaultDeviceName, deviceType, registrationQuery, useDeviceName } from "../lib/device";
-import type { Bridge, Output } from "../lib/types";
+import { defaultDeviceName, deviceId, deviceType, registrationQuery, useDeviceName } from "../lib/device";
+import type { Bridge, Device, Output } from "../lib/types";
+import { clientTarget } from "../test/fakePlayerServer";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { composeFile, DevicesSection } from "./DevicesSection";
 
@@ -80,6 +81,36 @@ describe("DevicesSection", () => {
     await waitFor(() => expect(remove.disabled).toBe(false));
     fireEvent.click(remove);
     await waitFor(() => expect(calls).toEqual(["add 1", "remove 2"]));
+  });
+
+  it("lists the own devices and removes one that is offline", async () => {
+    let removed = false;
+    const known = (id: string, overrides: Partial<Device>): Device => ({
+      ...clientTarget(id, { name: id }),
+      online: true,
+      active: false,
+      is_group: false,
+      last_seen_at: null,
+      ...overrides,
+    });
+    mockFetch({
+      "GET /api/outputs": () => [],
+      "GET /api/bridges": () => [],
+      "GET /api/devices": () => [
+        known("Here", { device_id: deviceId }),
+        known("Tablet", {}),
+        ...(removed ? [] : [known("Old phone", { online: false, last_seen_at: new Date(Date.now() - 3 * 86_400_000).toISOString() })]),
+        known("Kitchen", { kind: "output" }),
+      ],
+      "DELETE /api/devices/Old%20phone": () => ((removed = true), noContent()),
+    });
+    renderWithProviders(<DevicesSection />);
+    expect(await screen.findByText("Last online 3 days ago")).toBeTruthy();
+    expect(screen.getByText("This device")).toBeTruthy();
+    expect(screen.queryByText("Kitchen")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove Tablet" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Old phone" }));
+    await waitFor(() => expect(screen.queryByText("Old phone")).toBeNull());
   });
 
   it("adds a bridge and shows the token with the compose file once", async () => {

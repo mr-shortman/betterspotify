@@ -12,7 +12,7 @@ import { DevicesSection } from "./DevicesSection";
 import { InstallSection } from "./InstallSection";
 import { ShortcutSection } from "./ShortcutSection";
 import { Button } from "../ui/Button";
-import { describeUserAgent } from "./userAgent";
+import { appDeviceName, describeUserAgent } from "./userAgent";
 
 const messages = defineMessages({
   en: {
@@ -299,7 +299,9 @@ export function SettingsPage() {
               >
                 <div>
                   <div className="text-sm font-medium">
-                    {device ? t("deviceLine", { browser: device.browser, os: device.os }) : t("unknownDevice")}
+                    {device
+                      ? t("deviceLine", { browser: device.browser, os: device.os })
+                      : (appDeviceName(session.user_agent) ?? t("unknownDevice"))}
                     {session.current && (
                       <span className="ml-2 rounded bg-accent/20 px-2 py-0.5 text-xs text-accent">
                         {t("thisDevice")}

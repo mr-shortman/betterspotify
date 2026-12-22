@@ -1,12 +1,16 @@
 """Player session: changes, presence, transfer, claim (SPEC §5.2, appendix B "Player")."""
 
 from collections.abc import Callable
+from dataclasses import replace
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
-from betterspotify.models import PlayerState, utcnow
+from betterspotify.errors import AppError
+from betterspotify.models import Device, PlayerState, utcnow
 from betterspotify.player import PlayerHub, without_tracks
 from tests.helpers import db_session
 from tests.player_helpers import Browser, Player, drain, make_tracks
@@ -41,9 +45,11 @@ def code(response: Any) -> str:
 # --- sessions and changes -----------------------------------------------------------------------------
 
 
-def test_new_user_has_an_empty_session(a: Browser) -> None:
+def test_new_user_has_an_empty_session(player: Player, a: Browser) -> None:
     session = a.session()
     assert session == {
+        "epoch": player.hub.epoch,
+        "seq": 0,
         "revision": 0,
         "queue_revision": 0,
         "index": -1,
@@ -56,6 +62,7 @@ def test_new_user_has_an_empty_session(a: Browser) -> None:
         "position_revision": 0,
         "duration_ms": None,
         "active": None,
+        "pending": None,
         "notice": None,
         "notice_name": None,
     }
@@ -169,7 +176,7 @@ def test_sessions_are_per_user(
     bob = Browser(player, client_factory("bob"), "bob", "a")
     a.play(make_tracks(client, 1))
     assert bob.session()["revision"] == 0
-    assert [event.data["revision"] for event in drain(bob.events) if event.type == "player"] == [0]
+    assert [event.data["player"]["revision"] for event in drain(bob.events) if event.type == "sync"] == [0]
 
 
 def test_admin_gets_no_player_events_of_other_users(client: TestClient, player: Player, a: Browser) -> None:
@@ -210,12 +217,15 @@ def test_volume_belongs_to_the_active_target(
     a.play(make_tracks(client, 1))
     drain(a.events)
     assert b.http.put("/api/player/volume", json={"volume": 0.4}).status_code == 204
-    assert [(e.type, e.data) for e in drain(a.events)] == [("player_volume", {"volume": 0.4})]
-    assert b.session()["active"]["volume"] == 0.4
+    session = b.session()
+    assert [(e.type, e.data) for e in drain(a.events)] == [
+        ("player_volume", {"volume": 0.4, "seq": session["seq"]})
+    ]
+    assert session["active"]["volume"] == 0.4
 
     drain(b.events)
     a.report(0, volume=0.7)
-    assert [(e.type, e.data) for e in drain(b.events)] == [("player_volume", {"volume": 0.7})]
+    assert [(e.type, e.data["volume"]) for e in drain(b.events)] == [("player_volume", 0.7)]
     assert drain(a.events) == []
 
 
@@ -506,26 +516,208 @@ def test_devices_list_one_entry_per_browser(client: TestClient, player: Player, 
 def test_devices_event_when_a_device_comes_goes_or_is_renamed(
     player: Player, alice: TestClient, a: Browser
 ) -> None:
-    drain(a.events)
+    def topics() -> list[str]:
+        return [event.data["topic"] for event in drain(a.events) if event.type == "changed"]
+
+    topics()
     b = Browser(player, alice, "alice", "b")
-    assert [event.type for event in drain(a.events)] == ["devices"]
+    assert topics() == ["devices"]
     b.disconnect()
-    assert [event.type for event in drain(a.events)] == ["devices"]
-    user_id, client_id, device_id, _, client_type, volume = a.registration
-    player.hub.connect(user_id, client_id, device_id, "Desk", client_type, volume)
-    assert "devices" in [event.type for event in drain(a.events)]
+    player.advance(9)
+    assert topics() == []
+    player.advance(2)
+    assert topics() == ["devices"]
+    renamed = replace(a.registration, name="Desk")
+    player.hub.connect(a.user_id, registration=renamed)
+    assert topics() == ["devices"]
 
 
-def test_connecting_gets_the_session_first(
+def test_connecting_gets_the_complete_state_first(
     client: TestClient, player: Player, alice: TestClient, a: Browser
 ) -> None:
     a.play(make_tracks(client, 1))
     drain(a.events)
     b = Browser(player, alice, "alice", "b")
     first = drain(b.events)[0]
-    assert first.type == "player"
-    assert first.data["active"]["id"] == "a"
-    assert [event.type for event in drain(a.events)] == ["devices"]
+    assert first.type == "sync"
+    assert first.data["epoch"] == player.hub.epoch
+    assert first.data["stream_id"] == b.events.id
+    assert first.data["player"] == b.session()
+    assert first.data["player"]["active"]["id"] == "a"
+    assert [(d["id"], d["online"]) for d in first.data["devices"]] == [("a", True), ("b", True)]
+    assert first.data["versions"]["devices"] == 2
+    assert [event.type for event in drain(a.events)] == ["changed"]
+
+
+# --- presence -----------------------------------------------------------------------------------------
+
+
+def devices(browser: Browser) -> list[tuple[str, bool]]:
+    return [(d["id"], d["online"]) for d in browser.http.get("/api/devices").json()]
+
+
+def test_a_device_that_does_not_answer_is_offline_although_connected(
+    player: Player, alice: TestClient, a: Browser, b: Browser
+) -> None:
+    b.answers = False
+    player.advance(45)
+    assert devices(a) == [("a", True), ("b", True)]
+    player.advance(5)
+    assert devices(a) == [("a", True), ("device-b", False)]
+    offline = a.http.get("/api/devices").json()[1]
+    assert offline["name"] == "Browser b"
+    seen = datetime.fromisoformat(offline["last_seen_at"].removesuffix("Z"))
+    assert 48 <= (utcnow() - seen).total_seconds() <= 53
+    # It wakes up: its stream was closed, so it connects again.
+    with pytest.raises(AppError, match="closed"):
+        b.alive()
+    b.connect()
+    assert devices(a) == [("a", True), ("b", True)]
+
+
+def test_a_short_interruption_is_not_visible(player: Player, a: Browser, b: Browser) -> None:
+    b.disconnect()
+    player.advance(8)
+    b.connect()
+    drain(a.events)
+    player.advance(5)
+    assert devices(a) == [("a", True), ("b", True)]
+    assert drain(a.events) == []
+
+
+def test_alive_over_http_tells_what_is_new(client: TestClient, a: Browser, b: Browser) -> None:
+    b.play(make_tracks(client, 1))
+    answer = a.http.post("/api/events/alive", json={"stream_id": a.events.id})
+    assert answer.status_code == 200
+    session = a.session()
+    assert answer.json()["epoch"] == session["epoch"]
+    assert answer.json()["seq"] == session["seq"] > 0
+    assert answer.json()["versions"]["devices"] == 2
+    gone = a.http.post("/api/events/alive", json={"stream_id": "nope"})
+    assert (gone.status_code, code(gone)) == (410, "stream_gone")
+
+
+def test_seq_grows_when_only_the_target_changes(client: TestClient, a: Browser, b: Browser) -> None:
+    a.play(make_tracks(client, 1))
+    before = a.patch(is_playing=False).json()
+    a.http.post("/api/player/leave", json={"client_id": "a"})
+    after = b.session()
+    assert after["revision"] == before["revision"]
+    assert after["seq"] > before["seq"]
+
+
+def test_a_report_within_the_tolerance_needs_no_repair(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    session = a.play(make_tracks(client, 1))
+    player.clock.now += 10
+    assert a.report(9500).json()["seq"] == session["seq"]
+
+
+def test_offline_devices_can_be_removed(player: Player, a: Browser, b: Browser) -> None:
+    online = a.http.delete("/api/devices/device-b")
+    assert (online.status_code, code(online)) == (409, "device_online")
+    b.disconnect()
+    player.advance(11)
+    assert a.http.delete("/api/devices/device-b").status_code == 204
+    assert devices(a) == [("a", True)]
+    missing = a.http.delete("/api/devices/device-b")
+    assert (missing.status_code, code(missing)) == (404, "device_not_found")
+
+
+def test_logging_out_removes_the_device_and_ends_the_stream(
+    player: Player, client_factory: Factory, a: Browser
+) -> None:
+    other = TestClient(a.http.app, headers=dict(a.http.headers))
+    other.post("/api/auth/login", json={"username": "alice", "password": "password123"})
+    phone = Browser(player, other, "alice", "phone")
+    assert other.post("/api/auth/logout", headers={"X-Client-Id": "phone"}).status_code == 204
+    assert drain(phone.events)[-1].type == "_close"
+    assert devices(a) == [("a", True)]
+
+
+def test_devices_are_forgotten_after_30_days(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    b.disconnect()
+    player.advance(11)
+    with db_session(client) as db:
+        for row in db.scalars(select(Device)):
+            row.last_seen_at = utcnow() - timedelta(days=31)
+        db.commit()
+        assert player.hub.delete_old_devices(db, utcnow() - timedelta(days=30)) == 1
+    assert devices(a) == [("a", True)]
+
+
+# --- transfer with confirmation -----------------------------------------------------------------------
+
+
+def request_transfer(player: Player, a: Browser, b: Browser) -> str:
+    """`a` plays and moves the music to `b`."""
+    drain(b.events)
+    session = a.transfer("client", "b").json()
+    assert session["active"]["id"] == "a"
+    assert session["pending"]["id"] == "b"
+    [request] = [event for event in drain(b.events) if event.type == "transfer_request"]
+    assert all(event.type != "transfer_request" for event in drain(a.events))
+    return str(request.data["transfer_id"])
+
+
+def test_another_device_takes_over_after_it_accepted(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    a.play(make_tracks(client, 1))
+    player.clock.now += 30
+    transfer_id = request_transfer(player, a, b)
+    player.clock.now += 1
+    session = b.http.post(f"/api/player/transfer/{transfer_id}/accept").json()
+    assert (session["active"]["id"], session["pending"]) == ("b", None)
+    assert (session["is_playing"], session["position_ms"]) == (True, 31000)
+    assert drain(a.events)[-1].data["active"]["id"] == "b"
+    late = b.http.post(f"/api/player/transfer/{transfer_id}/accept")
+    assert (late.status_code, code(late)) == (404, "transfer_not_found")
+
+
+def test_a_device_that_does_not_accept_leaves_the_music_alone(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    before = a.play(make_tracks(client, 1))
+    request_transfer(player, a, b)
+    player.advance(4)
+    assert a.session()["pending"] is not None
+    player.advance(1)
+    session = a.session()
+    assert (session["active"]["id"], session["pending"], session["is_playing"]) == ("a", None, True)
+    assert (session["notice"], session["notice_name"]) == ("transfer_failed", "Browser b")
+    assert session["position_revision"] == before["position_revision"]
+    assert session["position_ms"] == 5000
+
+
+def test_a_device_that_closes_fails_the_transfer_at_once(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    a.play(make_tracks(client, 1))
+    request_transfer(player, a, b)
+    b.http.post("/api/player/leave", json={"client_id": "b"})
+    assert a.session()["notice"] == "transfer_failed"
+
+
+def test_choosing_the_active_device_again_cancels_the_transfer(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    a.play(make_tracks(client, 1))
+    transfer_id = request_transfer(player, a, b)
+    assert a.transfer("client", "a").json()["pending"] is None
+    assert b.http.post(f"/api/player/transfer/{transfer_id}/accept").status_code == 404
+
+
+def test_a_known_device_that_is_offline_cannot_take_over(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    b.disconnect()
+    player.advance(11)
+    response = a.transfer("client", "device-b")
+    assert (response.status_code, code(response)) == (409, "device_offline")
 
 
 # --- deleted tracks -----------------------------------------------------------------------------------

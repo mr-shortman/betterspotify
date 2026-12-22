@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Coroutine
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.routing import APIRoute
@@ -61,6 +61,8 @@ class TargetOut(BaseModel):
 
 
 class PlayerSessionOut(BaseModel):
+    epoch: str
+    seq: int
     revision: int
     queue_revision: int
     index: int
@@ -73,7 +75,9 @@ class PlayerSessionOut(BaseModel):
     position_revision: int
     duration_ms: int | None
     active: TargetOut | None
-    notice: Literal["target_lost", "taken_over", "play_blocked", "tracks_failed"] | None
+    # The device that was asked to take over the music and has not answered yet.
+    pending: TargetOut | None
+    notice: Literal["target_lost", "taken_over", "play_blocked", "tracks_failed", "transfer_failed"] | None
     notice_name: str | None
 
 
@@ -106,6 +110,8 @@ class PlayerPatch(BaseModel):
 class TransferIn(BaseModel):
     kind: Literal["client", "output"]
     id: str = Field(max_length=64)
+    # The caller: moving the music to itself needs no confirmation.
+    client_id: str | None = Field(default=None, max_length=64)
 
 
 class ProgressIn(BaseModel):
@@ -139,6 +145,66 @@ class ClientIn(BaseModel):
     client_id: str
 
 
+class PlayContextIn(BaseModel):
+    type: Literal["play_context"]
+    track_ids: TrackIds = Field(max_length=MAX_QUEUE)
+    index: int = Field(ge=0)
+    context: PlayerContext = PlayerContext()
+
+
+class AddTracksIn(BaseModel):
+    type: Literal["play_next", "add_to_queue"]
+    track_ids: TrackIds = Field(max_length=MAX_QUEUE)
+
+
+class RemoveIn(BaseModel):
+    type: Literal["remove"]
+    queue_revision: int
+    index: int
+
+
+class MoveIn(BaseModel):
+    type: Literal["move"]
+    queue_revision: int
+    source: int = Field(alias="from")
+    to: int
+
+
+class ShuffleIn(BaseModel):
+    type: Literal["shuffle"]
+    on: bool
+
+
+class RepeatIn(BaseModel):
+    type: Literal["repeat"]
+    mode: RepeatMode
+
+
+class SimpleIn(BaseModel):
+    type: Literal["play", "pause", "next", "previous"]
+
+
+class SeekIn(BaseModel):
+    type: Literal["seek"]
+    position_ms: int = Field(ge=0, le=MAX_ID)
+
+
+class EndedIn(BaseModel):
+    type: Literal["ended"]
+    # The last jump the app knows: a track that was changed meanwhile did not end.
+    position_revision: int
+
+
+class CommandIn(BaseModel):
+    client_id: str = Field(min_length=1, max_length=64)
+    # Chosen by the app; a request that is sent again keeps it.
+    command_id: str = Field(min_length=1, max_length=64)
+    command: Annotated[
+        PlayContextIn | AddTracksIn | RemoveIn | MoveIn | ShuffleIn | RepeatIn | SimpleIn | SeekIn | EndedIn,
+        Field(discriminator="type"),
+    ]
+
+
 class VolumeIn(BaseModel):
     volume: float = Field(ge=0, le=1)
 
@@ -166,11 +232,28 @@ def patch_session(
     return player.patch(user.id, body.client_id, body.base_revision, changes, body.automatic)
 
 
+@router.post("/command", response_model=PlayerSessionOut)
+def command(
+    body: CommandIn, user: User = Depends(current_user), player: PlayerHub = Depends(get_player)
+) -> Any:
+    """Queue actions for apps without a queue logic of their own (SPEC §5.4)."""
+    values = body.command.model_dump(by_alias=True)
+    return player.command(user.id, body.client_id, body.command_id, values.pop("type"), values)
+
+
 @router.post("/transfer", response_model=PlayerSessionOut)
 def transfer(
     body: TransferIn, user: User = Depends(current_user), player: PlayerHub = Depends(get_player)
 ) -> Any:
-    return player.transfer(user.id, body.kind, body.id)
+    return player.transfer(user.id, body.kind, body.id, body.client_id)
+
+
+@router.post("/transfer/{transfer_id}/accept", response_model=PlayerSessionOut)
+def accept_transfer(
+    transfer_id: str, user: User = Depends(current_user), player: PlayerHub = Depends(get_player)
+) -> Any:
+    """The device named by `transfer_request` is there and takes the music."""
+    return player.accept_transfer(user.id, transfer_id)
 
 
 @router.post("/progress", response_model=PlayerSessionOut)

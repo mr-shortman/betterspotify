@@ -28,6 +28,8 @@ export interface PlayerStoreState {
   role: "local" | "remote";
   /** The active device of the session, also when it is this one. */
   target: Target | null;
+  /** The device that was asked to take over the music. */
+  pendingTarget: Target | null;
   notice: PlayerNotice | null;
 }
 
@@ -69,6 +71,7 @@ const initialState: PlayerStoreState = {
   waitingForNetwork: false,
   role: "local",
   target: null,
+  pendingTarget: null,
   notice: null,
 };
 
@@ -211,7 +214,11 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
         return true;
       });
     }
-    set({ queue: state.queue.filter((_, position) => position !== index), originalQueue });
+    set({
+      queue: state.queue.filter((_, position) => position !== index),
+      originalQueue,
+      ...(index < state.index ? { index: state.index - 1 } : {}),
+    });
   }),
 
   removeTrackEverywhere: (trackId) => {

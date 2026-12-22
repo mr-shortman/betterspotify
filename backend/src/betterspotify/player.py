@@ -8,26 +8,40 @@ takes `lock`. Speakers behind a bridge are driven by `outputs.OutputHub`, which 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import random
+import secrets
 import threading
 import time
+from collections import defaultdict, deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from betterspotify import queue_rules
 from betterspotify.errors import AppError
-from betterspotify.events import Event, EventBus
-from betterspotify.models import PlayerState, Track, User, UserOutput, utcnow
+from betterspotify.events import Event, EventBus, Subscriber, changed
+from betterspotify.models import Device, PlayerState, Track, User, UserOutput, utcnow
 from betterspotify.outputs import TARGET_TYPES, OutputHub
+from betterspotify.queue_rules import QueueState
+from betterspotify.schemas import utc_zulu
 
 logger = logging.getLogger(__name__)
 
 TICK_INTERVAL_S = 5
 # An active target without a sign of life for this long is lost.
 LOST_AFTER_S = 45
+# A client whose stream closed stays online this long, so that a reconnect is not visible.
+RECONNECT_S = 10
+# A device that is asked to take over the music has to answer within this time.
+TRANSFER_TIMEOUT_S = 5
+# So many command ids per user are remembered, a repeated request must not skip two tracks.
+KNOWN_COMMANDS = 50
 # A target that stays paused this long is released.
 RELEASE_AFTER_S = 600
 # A report this far from the expected position is passed on to the other clients at once.
@@ -35,12 +49,23 @@ POSITION_TOLERANCE_MS = 2000
 MAX_ERRORS = 3
 
 TargetKind = Literal["client", "output"]
-Notice = Literal["target_lost", "taken_over", "play_blocked", "tracks_failed"]
+Notice = Literal["target_lost", "taken_over", "play_blocked", "tracks_failed", "transfer_failed"]
+
+
+@dataclass(frozen=True)
+class Registration:
+    """What an app says about itself when it opens the event stream."""
+
+    client_id: str
+    device_id: str | None
+    name: str
+    type: str
+    volume: float | None
 
 
 @dataclass
 class Client:
-    """One open page of the web app."""
+    """One open page of the web app, or one running native app."""
 
     user_id: int
     client_id: str
@@ -52,15 +77,30 @@ class Client:
     connections: int = 0
     offline_since: float | None = None
     last_report_at: float | None = None
+    # The last answer to a ping.
+    last_alive_at: float | None = None
     was_online: bool = False
 
-    def online(self, now: float) -> bool:
-        if self.connections > 0:
-            return True
-        return self.last_report_at is not None and now - self.last_report_at <= LOST_AFTER_S
+    def last_heard(self) -> float:
+        """An open connection proves nothing: a phone that went to sleep does not close it."""
+        return max(self.connected_at, self.last_report_at or 0.0, self.last_alive_at or 0.0)
 
-    def last_seen(self) -> float:
-        return max(self.offline_since or self.connected_at, self.last_report_at or self.connected_at)
+    def online(self, now: float) -> bool:
+        if now - self.last_heard() > LOST_AFTER_S:
+            return False
+        if self.connections > 0 or (
+            self.last_report_at is not None and now - self.last_report_at <= LOST_AFTER_S
+        ):
+            return True
+        return self.offline_since is not None and now - self.offline_since <= RECONNECT_S
+
+
+@dataclass
+class Connection:
+    """An open event stream; `client` is missing when the page did not register as a device."""
+
+    subscriber: Subscriber
+    client: Client | None
 
 
 @dataclass(frozen=True)
@@ -73,10 +113,21 @@ class Target:
         return int(self.id)
 
 
+@dataclass(frozen=True)
+class PendingTransfer:
+    """The music moves only when the other device says that it is there."""
+
+    id: str
+    target: Target
+    until: float
+
+
 @dataclass
 class PlayerSession:
     user_id: int
     revision: int = 0
+    # Counts everything clients can see, also what leaves the revision alone: which of two states is newer.
+    seq: int = 0
     queue_revision: int = 0
     position_revision: int = 0
     queue: list[int] = field(default_factory=list)
@@ -92,6 +143,7 @@ class PlayerSession:
     advancing: bool = True
     duration_ms: int | None = None
     active: Target | None = None
+    pending: PendingTransfer | None = None
     notice: Notice | None = None
     notice_name: str | None = None
     last_action_at: float = float("-inf")
@@ -151,8 +203,12 @@ class PlayerHub:
         self.bus = bus
         self.lock = threading.RLock()
         self.clock: Callable[[], float] = time.monotonic
+        # Tells clients that the server restarted and all counters began again.
+        self.epoch = secrets.token_hex(8)
         self.clients: dict[tuple[int, str], Client] = {}
         self.sessions: dict[int, PlayerSession] = {}
+        self.random: Callable[[], float] = random.random
+        self._commands: defaultdict[int, deque[str]] = defaultdict(lambda: deque(maxlen=KNOWN_COMMANDS))
         self.outputs = OutputHub(self, bridge_bus)
 
     # --- lifecycle ---------------------------------------------------------------------------------
@@ -171,29 +227,41 @@ class PlayerHub:
             db.commit()
 
     async def run(self) -> None:
+        seconds = 0
         while True:
-            await asyncio.sleep(TICK_INTERVAL_S)
+            await asyncio.sleep(1)
+            seconds += 1
             try:
-                await asyncio.to_thread(self.tick)
+                if any(session.pending is not None for session in list(self.sessions.values())):
+                    await asyncio.to_thread(self.expire_transfers)
+                if seconds % TICK_INTERVAL_S == 0:
+                    await asyncio.to_thread(self.tick)
             except Exception:
                 logger.exception("Player tick failed")
 
     def tick(self) -> None:
-        """Apply the rules "lost" and "released" and notice clients that went offline."""
+        """Apply the rules "lost" and "released" and forget clients that went offline."""
+        self.expire_transfers()
         with self.lock, self.session_factory() as db:
             now = self.clock()
             for session in list(self.sessions.values()):
                 if session.active is None:
                     continue
                 if self._is_lost(session, now):
-                    self.drop_active(db, session, "target_lost")
+                    # Paused music that loses its device needs no message: a phone was put away.
+                    self.drop_active(db, session, "target_lost" if session.is_playing else None)
                 elif not session.is_playing and now - session.paused_since >= RELEASE_AFTER_S:
                     self.drop_active(db, session, None)
             for key, client in list(self.clients.items()):
                 self._update_presence(client, now)
                 active = self._active_client(client.user_id)
                 if not client.was_online and active is not client:
+                    self._close_client(client)
                     del self.clients[key]
+
+    def _close_client(self, client: Client) -> None:
+        """The client is forgotten, so a stream that is still open would not register it any more."""
+        self.bus.close_where(lambda s: s.user_id == client.user_id and s.client_id == client.client_id)
 
     def _is_lost(self, session: PlayerSession, now: float) -> bool:
         assert session.active is not None
@@ -204,7 +272,7 @@ class PlayerHub:
             return True
         if session.is_playing:
             return now - (client.last_report_at or client.connected_at) > LOST_AFTER_S
-        return client.connections == 0 and now - client.last_seen() > LOST_AFTER_S
+        return now - max(client.last_heard(), client.offline_since or 0.0) > LOST_AFTER_S
 
     # --- sessions ----------------------------------------------------------------------------------
 
@@ -303,6 +371,11 @@ class PlayerHub:
         """Store the session, tell the user's other clients and return the answer for the caller."""
         self.save(db, session)
         db.commit()
+        return self.publish_session(session, skip_client)
+
+    def publish_session(self, session: PlayerSession, skip_client: str | None = None) -> dict[str, Any]:
+        """Something visible changed: a new `seq`, and an event for every client but the caller."""
+        session.seq += 1
         data = self.session_out(session)
         self.bus.publish(
             Event("player", data, user_id=session.user_id, private=True, skip_client=skip_client)
@@ -310,7 +383,10 @@ class PlayerHub:
         return data
 
     def session_out(self, session: PlayerSession) -> dict[str, Any]:
+        pending = session.pending
         return {
+            "epoch": self.epoch,
+            "seq": session.seq,
             "revision": session.revision,
             "queue_revision": session.queue_revision,
             "index": session.index,
@@ -323,6 +399,7 @@ class PlayerHub:
             "position_revision": session.position_revision,
             "duration_ms": session.duration_ms,
             "active": self._target_out(session),
+            "pending": self._client_target_out(session.user_id, pending.target) if pending else None,
             "notice": session.notice,
             "notice_name": session.notice_name,
         }
@@ -341,7 +418,11 @@ class PlayerHub:
                 "type": TARGET_TYPES[output.kind],
                 "volume": output.volume,
             }
-        return _client_out(self.clients[(session.user_id, target.id)])
+        return self._client_target_out(session.user_id, target)
+
+    def _client_target_out(self, user_id: int, target: Target) -> dict[str, Any] | None:
+        client = self.clients.get((user_id, target.id))
+        return _client_out(client) if client is not None else None
 
     def _active_client(self, user_id: int) -> Client | None:
         session = self.sessions.get(user_id)
@@ -393,53 +474,89 @@ class PlayerHub:
     def connect(
         self,
         user_id: int,
-        client_id: str,
-        device_id: str | None,
-        name: str,
-        client_type: str,
-        volume: float | None,
-    ) -> Client:
-        """Register an event stream. The client gets the session first of all."""
+        is_admin: bool = False,
+        session_id: str | None = None,
+        registration: Registration | None = None,
+    ) -> Connection:
+        """Open an event stream. Its first event is `sync`, the complete current state."""
         with self.lock, self.session_factory() as db:
-            now = self.clock()
-            client = self.clients.get((user_id, client_id))
-            if client is None:
-                client = self._client(user_id, client_id)
-                client.volume = volume
-            renamed = client.name != name
-            client.device_id = device_id
-            client.name = name
-            client.type = client_type
-            client.connections += 1
-            client.connected_at = now
+            client = self._register(db, user_id, registration) if registration is not None else None
             session = self.session(db, user_id)
-            data = self.session_out(session)
-            self.bus.publish(Event("player", data, user_id=user_id, private=True, only_client=client_id))
-            if renamed and self._active_client(user_id) is client:
-                self.bus.publish(Event("player", data, user_id=user_id, private=True, skip_client=client_id))
-            if not self._update_presence(client, now) and renamed:
-                self._devices_changed(user_id)
-            return client
+            data = {
+                "epoch": self.epoch,
+                "player": self.session_out(session),
+                "devices": self._devices(db, session),
+            }
 
-    def disconnect(self, client: Client) -> None:
+            def sync(subscriber: Subscriber) -> Event:
+                versions = self.bus.versions(user_id, is_admin)
+                return Event("sync", {"stream_id": subscriber.id, "versions": versions, **data})
+
+            client_id = client.client_id if client is not None else None
+            return Connection(
+                self.bus.subscribe(user_id, is_admin, client_id, session_id, first=sync), client
+            )
+
+    def _register(self, db: Session, user_id: int, registration: Registration) -> Client:
+        now = self.clock()
+        client = self.clients.get((user_id, registration.client_id))
+        if client is None:
+            client = self._client(user_id, registration.client_id)
+            client.volume = registration.volume
+        renamed = client.name != registration.name
+        client.device_id = registration.device_id
+        client.name = registration.name
+        client.type = registration.type
+        client.connections += 1
+        client.connected_at = now
+        self._remember_device(db, client)
+        if renamed and self._active_client(user_id) is client:
+            self.publish_session(self.session(db, user_id), skip_client=client.client_id)
+        if not self._update_presence(client, now) and renamed:
+            self._devices_changed(user_id)
+        return client
+
+    def disconnect(self, connection: Connection) -> None:
+        client = connection.client
+        if client is None:
+            return
         with self.lock:
-            now = self.clock()
             client.connections = max(0, client.connections - 1)
             if client.connections == 0:
-                client.offline_since = now
-            if self.clients.get((client.user_id, client.client_id)) is client:
+                client.offline_since = self.clock()
+
+    def alive(self, user_id: int, is_admin: bool, stream_id: str) -> dict[str, Any]:
+        """The answer to a ping: the app runs. It learns whether it missed something."""
+        subscriber = self.bus.stream(stream_id, user_id)
+        if subscriber is None:
+            raise AppError(410, "stream_gone", "This event stream is closed")
+        with self.lock, self.session_factory() as db:
+            client = self.clients.get((user_id, subscriber.client_id or ""))
+            if client is not None:
+                now = self.clock()
+                client.last_alive_at = now
                 self._update_presence(client, now)
+            return {
+                "epoch": self.epoch,
+                "seq": self.session(db, user_id).seq,
+                "versions": self.bus.versions(user_id, is_admin),
+            }
 
     def leave(self, user_id: int, client_id: str) -> None:
-        """The page closes. An open stream of it no longer counts."""
+        """The page closes."""
         with self.lock, self.session_factory() as db:
             client = self.clients.get((user_id, client_id))
             if client is None:
                 return
+            session = self.session(db, user_id)
             if self._active_client(user_id) is client:
-                self.drop_active(db, self.sessions[user_id], "target_lost")
+                self.drop_active(db, session, "target_lost")
+            if session.pending is not None and session.pending.target.id == client_id:
+                self._fail_transfer(db, session)
+            self._close_client(client)
             del self.clients[(user_id, client_id)]
             if client.was_online:
+                self._went_offline(client)
                 self._devices_changed(user_id)
 
     def _update_presence(self, client: Client, now: float) -> bool:
@@ -447,11 +564,79 @@ class PlayerHub:
         if online == client.was_online:
             return False
         client.was_online = online
+        if not online:
+            self._went_offline(client)
         self._devices_changed(client.user_id)
         return True
 
     def _devices_changed(self, user_id: int) -> None:
-        self.bus.publish(Event("devices", {}, user_id=user_id, private=True))
+        self.bus.publish(changed("devices", user_id))
+
+    # --- known devices -------------------------------------------------------------------------------
+
+    def _remember_device(self, db: Session, client: Client) -> None:
+        if client.device_id is None:
+            return
+        now = utcnow()
+        row = db.get(Device, (client.user_id, client.device_id))
+        if row is None:
+            row = Device(user_id=client.user_id, device_id=client.device_id, created_at=now)
+            db.add(row)
+        row.name = client.name
+        row.type = client.type
+        row.last_seen_at = now
+        db.commit()
+
+    def _went_offline(self, client: Client) -> None:
+        with self.session_factory() as db:
+            row = db.get(Device, (client.user_id, client.device_id or ""))
+            if row is not None:
+                row.last_seen_at = utcnow() - timedelta(seconds=max(0.0, self.clock() - client.last_heard()))
+                db.commit()
+
+    def forget_device(self, user_id: int, device_id: str) -> None:
+        """Remove a device from the list; it comes back when it connects again."""
+        with self.lock, self.session_factory() as db:
+            row = db.get(Device, (user_id, device_id))
+            if row is None:
+                raise AppError(404, "device_not_found", "Device not found")
+            now = self.clock()
+            if any(
+                c.online(now)
+                for c in self.clients.values()
+                if (c.user_id, c.device_id) == (user_id, device_id)
+            ):
+                raise AppError(409, "device_online", "The device is online")
+            db.delete(row)
+            db.commit()
+            self._devices_changed(user_id)
+
+    def logged_out(self, user_id: int, client_id: str) -> None:
+        with self.lock:
+            client = self.clients.get((user_id, client_id))
+            self.leave(user_id, client_id)
+            if client is None or client.device_id is None:
+                return
+            others = [
+                c for c in self.clients.values() if (c.user_id, c.device_id) == (user_id, client.device_id)
+            ]
+            if not others:
+                with contextlib.suppress(AppError):
+                    self.forget_device(user_id, client.device_id)
+
+    def delete_old_devices(self, db: Session, cutoff: datetime) -> int:
+        with self.lock:
+            now = self.clock()
+            online = {(c.user_id, c.device_id) for c in self.clients.values() if c.online(now)}
+            old = [
+                row
+                for row in db.scalars(select(Device).where(Device.last_seen_at < cutoff))
+                if (row.user_id, row.device_id) not in online
+            ]
+            for row in old:
+                db.delete(row)
+            db.commit()
+            return len(old)
 
     def user_deleted(self, user_id: int) -> None:
         with self.lock, self.session_factory() as db:
@@ -499,15 +684,84 @@ class PlayerHub:
             ):
                 raise AppError(422, "validation_error", "index must point into the queue")
 
-            now = self.clock()
-            self._apply_changes(db, session, changes, now)
-            if not automatic:
-                session.last_action_at = now
-            if session.is_playing and session.active is None:
-                self._client(user_id, client_id)
-                self._activate(session, target, now)
-            self.outputs.apply(db, session)
-            return self.commit(db, session, skip_client=client_id)
+            return self._change(db, session, client_id, changes, automatic)
+
+    def _change(
+        self, db: Session, session: PlayerSession, client_id: str, changes: dict[str, Any], automatic: bool
+    ) -> dict[str, Any]:
+        now = self.clock()
+        self._apply_changes(db, session, changes, now)
+        if not automatic:
+            session.last_action_at = now
+        if session.is_playing and session.active is None:
+            self._client(session.user_id, client_id)
+            self._activate(session, Target("client", client_id), now)
+        self.outputs.apply(db, session)
+        return self.commit(db, session, skip_client=client_id)
+
+    def command(
+        self, user_id: int, client_id: str, command_id: str, name: str, values: dict[str, Any]
+    ) -> dict[str, Any]:
+        """One action of a native app, applied to the session as it is now."""
+        with self.lock, self.session_factory() as db:
+            session = self.session(db, user_id)
+            done = self._commands[user_id]
+            if command_id in done:
+                return self.session_out(session)
+            automatic = name == "ended"
+            if automatic:
+                self._require_active(db, user_id, client_id)
+            if name in ("remove", "move") and values["queue_revision"] != session.queue_revision:
+                raise AppError(409, "player_conflict", "The queue changed meanwhile")
+            done.append(command_id)
+            if automatic and values["position_revision"] != session.position_revision:
+                return self.session_out(session)
+            changes = self._command_changes(db, session, name, values)
+            if not changes:
+                return self.session_out(session)
+            return self._change(db, session, client_id, changes, automatic)
+
+    def _command_changes(
+        self, db: Session, session: PlayerSession, name: str, values: dict[str, Any]
+    ) -> dict[str, Any]:
+        state = QueueState(
+            queue=session.queue,
+            original_queue=session.original_queue,
+            index=session.index,
+            shuffle=session.shuffle,
+            repeat=session.repeat,
+            position_ms=session.position(self.clock()),
+        )
+        match name:
+            case "play_context":
+                ready = self._ready(db, values["track_ids"])
+                changes = queue_rules.play_context(values["track_ids"], values["index"], ready)
+                return changes | {"context": values["context"]}
+            case "play_next" | "add_to_queue":
+                ready = self._ready(db, values["track_ids"])
+                track_ids = [track_id for track_id in values["track_ids"] if track_id in ready]
+                insert = queue_rules.play_next if name == "play_next" else queue_rules.add_to_queue
+                return insert(state, track_ids)
+            case "shuffle":
+                return queue_rules.set_shuffle(state, values["on"], self.random)
+            case "repeat":
+                return {"repeat": values["mode"]} if values["mode"] != session.repeat else {}
+            case "move":
+                return queue_rules.move(state, values["from"], values["to"])
+            case "remove":
+                return queue_rules.remove(state, values["index"])
+            case "next":
+                return queue_rules.next_track(state, self._ready(db, session.queue)) if session.queue else {}
+            case "previous":
+                return queue_rules.previous_track(state) if session.queue else {}
+            case "ended":
+                return queue_rules.ended(state)
+            case "play" | "pause":
+                playing = name == "play" and session.track_id is not None
+                return {"is_playing": playing} if playing != session.is_playing else {}
+            case "seek":
+                return {"position_ms": values["position_ms"]} if session.track_id is not None else {}
+        raise ValueError(f"Unknown command {name}")
 
     def _apply_changes(
         self, db: Session, session: PlayerSession, changes: dict[str, Any], now: float
@@ -579,15 +833,18 @@ class PlayerHub:
             session.last_action_at = action_at
             return self.commit(db, session, skip_client=client_id)
 
-    def transfer(self, user_id: int, kind: TargetKind, target_id: str) -> dict[str, Any]:
+    def transfer(
+        self, user_id: int, kind: TargetKind, target_id: str, client_id: str | None = None
+    ) -> dict[str, Any]:
+        """Move the music. Another client is asked first; the caller itself and speakers get it at once."""
         with self.lock, self.session_factory() as db:
             session = self.session(db, user_id)
             now = self.clock()
             if kind == "client":
                 client = self.clients.get((user_id, target_id))
-                if client is None:
+                if client is None and db.get(Device, (user_id, target_id)) is None:
                     raise AppError(404, "device_not_found", "Device not found")
-                online = client.online(now)
+                online = client is not None and client.online(now)
             else:
                 if not target_id.isdecimal() or db.get(UserOutput, (user_id, int(target_id))) is None:
                     raise AppError(404, "device_not_found", "Device not found")
@@ -596,18 +853,65 @@ class PlayerHub:
                 raise AppError(409, "device_offline", "Device is not reachable")
             target = Target(kind, target_id)
             if session.active == target:
+                if session.pending is not None:
+                    session.pending = None
+                    return self.publish_session(session, skip_client=client_id)
                 return self.session_out(session)
-            session.set_position(session.position(now), now)
-            self._activate(session, target, now)
-            session.revision += 1
-            session.position_revision = session.revision
-            session.notice = None
-            session.notice_name = None
-            session.errors = 0
-            session.last_action_at = now
-            session.continued = True
-            self.outputs.apply(db, session)
-            return self.commit(db, session)
+            if kind == "client" and target_id != client_id:
+                session.pending = PendingTransfer(secrets.token_hex(8), target, now + TRANSFER_TIMEOUT_S)
+                self.bus.publish(
+                    Event(
+                        "transfer_request",
+                        {"transfer_id": session.pending.id},
+                        user_id=user_id,
+                        private=True,
+                        only_client=target_id,
+                    )
+                )
+                return self.publish_session(session, skip_client=client_id)
+            return self._move(db, session, target, now, client_id)
+
+    def accept_transfer(self, user_id: int, transfer_id: str) -> dict[str, Any]:
+        with self.lock, self.session_factory() as db:
+            session = self.session(db, user_id)
+            pending = session.pending
+            if pending is None or pending.id != transfer_id:
+                raise AppError(404, "transfer_not_found", "This transfer is over")
+            return self._move(db, session, pending.target, self.clock(), pending.target.id)
+
+    def _move(
+        self, db: Session, session: PlayerSession, target: Target, now: float, skip_client: str | None
+    ) -> dict[str, Any]:
+        session.pending = None
+        session.set_position(session.position(now), now)
+        self._activate(session, target, now)
+        session.revision += 1
+        session.position_revision = session.revision
+        session.notice = None
+        session.notice_name = None
+        session.errors = 0
+        session.last_action_at = now
+        session.continued = True
+        self.outputs.apply(db, session)
+        return self.commit(db, session, skip_client)
+
+    def expire_transfers(self) -> None:
+        with self.lock, self.session_factory() as db:
+            now = self.clock()
+            for session in list(self.sessions.values()):
+                if session.pending is not None and now >= session.pending.until:
+                    self._fail_transfer(db, session)
+
+    def _fail_transfer(self, db: Session, session: PlayerSession) -> None:
+        """The other device did not answer: the music stays where it is."""
+        assert session.pending is not None
+        name = self._client_target_out(session.user_id, session.pending.target)
+        session.pending = None
+        # A new revision, so that clients tell this notice from an earlier one.
+        session.revision += 1
+        session.notice = "transfer_failed"
+        session.notice_name = name["name"] if name is not None else None
+        self.commit(db, session)
 
     def _require_active(self, db: Session, user_id: int, client_id: str) -> tuple[PlayerSession, Client]:
         session = self.session(db, user_id)
@@ -634,7 +938,7 @@ class PlayerHub:
             client.last_report_at = now
             if volume != client.volume:
                 client.volume = volume
-                self._volume_changed(user_id, volume, skip_client=client_id)
+                self._volume_changed(session, volume, skip_client=client_id)
             if position_revision == session.position_revision:
                 expected = session.position(now)
                 if duration_ms:
@@ -644,19 +948,8 @@ class PlayerHub:
                 self.save(db, session)
                 db.commit()
                 if abs(expected - position_ms) > POSITION_TOLERANCE_MS:
-                    self.publish_position(session, skip_client=client_id)
+                    self.publish_session(session, skip_client=client_id)
             return self.session_out(session)
-
-    def publish_position(self, session: PlayerSession, skip_client: str | None = None) -> None:
-        self.bus.publish(
-            Event(
-                "player",
-                self.session_out(session),
-                user_id=session.user_id,
-                private=True,
-                skip_client=skip_client,
-            )
-        )
 
     def blocked(self, user_id: int, client_id: str) -> dict[str, Any]:
         """The browser refused to play; nothing was heard since the last known position."""
@@ -685,37 +978,67 @@ class PlayerHub:
                     client.volume = volume
             if not supported:
                 raise AppError(409, "volume_not_supported", "The volume of this device cannot be set")
-            self._volume_changed(user_id, volume)
+            self._volume_changed(session, volume)
 
-    def _volume_changed(self, user_id: int, volume: float | None, skip_client: str | None = None) -> None:
+    def _volume_changed(
+        self, session: PlayerSession, volume: float | None, skip_client: str | None = None
+    ) -> None:
+        session.seq += 1
+        data = {"volume": volume, "seq": session.seq}
         self.bus.publish(
-            Event("player_volume", {"volume": volume}, user_id=user_id, private=True, skip_client=skip_client)
+            Event("player_volume", data, user_id=session.user_id, private=True, skip_client=skip_client)
         )
 
     def output_volume_changed(self, output_id: int, volume: float | None) -> None:
         for session in self.sessions.values():
             if session.active == Target("output", str(output_id)):
-                self._volume_changed(session.user_id, volume)
+                self._volume_changed(session, volume)
 
     def devices(self, user_id: int) -> list[dict[str, Any]]:
-        """Online browser devices, one entry per device with its active or newest client, then outputs."""
+        """Online devices, one entry per device with its active or newest client, then the ones that are
+        not reachable, then outputs."""
         with self.lock, self.session_factory() as db:
-            now = self.clock()
-            session = self.session(db, user_id)
-            active = self._active_client(user_id)
-            chosen: dict[str, Client] = {}
-            for client in self.clients.values():
-                if client.user_id != user_id or not client.online(now):
-                    continue
-                key = client.device_id or client.client_id
-                known = chosen.get(key)
-                if known is None or client is active or (known is not active and _newer(client, known)):
-                    chosen[key] = client
-            browsers = [
-                _client_out(client) | {"online": True, "active": client is active, "is_group": False}
-                for client in sorted(chosen.values(), key=lambda item: item.name.casefold())
-            ]
-            return browsers + self.outputs.devices(db, session)
+            return self._devices(db, self.session(db, user_id))
+
+    def _devices(self, db: Session, session: PlayerSession) -> list[dict[str, Any]]:
+        now = self.clock()
+        user_id = session.user_id
+        active = self._active_client(user_id)
+        chosen: dict[str, Client] = {}
+        for client in self.clients.values():
+            if client.user_id != user_id or not client.online(now):
+                continue
+            key = client.device_id or client.client_id
+            known = chosen.get(key)
+            if known is None or client is active or (known is not active and _newer(client, known)):
+                chosen[key] = client
+        online = [
+            _client_out(client)
+            | {"online": True, "active": client is active, "is_group": False, "last_seen_at": None}
+            for client in sorted(chosen.values(), key=lambda item: item.name.casefold())
+        ]
+        rows = db.scalars(
+            select(Device)
+            .where(Device.user_id == user_id)
+            .order_by(Device.last_seen_at.desc(), Device.device_id)
+        )
+        offline = [
+            {
+                "kind": "client",
+                "id": row.device_id,
+                "device_id": row.device_id,
+                "name": row.name,
+                "type": row.type,
+                "volume": None,
+                "online": False,
+                "active": active is not None and active.device_id == row.device_id,
+                "is_group": False,
+                "last_seen_at": utc_zulu(row.last_seen_at),
+            }
+            for row in rows
+            if row.device_id not in chosen
+        ]
+        return online + offline + self.outputs.devices(db, session)
 
     def track_deleted(self, track_id: int) -> None:
         """Drop the track from every loaded session; sessions not in memory do it when they are loaded."""
@@ -758,13 +1081,14 @@ class PlayerHub:
     def _next_index(self, db: Session, session: PlayerSession, repeat_one: bool) -> int | None:
         if repeat_one and session.repeat == "one":
             return session.index
-        ready = set(
-            db.scalars(select(Track.id).where(Track.id.in_(set(session.queue)), Track.status == "ready"))
-        )
+        ready = self._ready(db, session.queue)
         order = list(range(session.index + 1, len(session.queue)))
         if session.repeat == "all":
             order += range(session.index + 1)
         return next((index for index in order if session.queue[index] in ready), None)
+
+    def _ready(self, db: Session, track_ids: Iterable[int]) -> set[int]:
+        return set(db.scalars(select(Track.id).where(Track.id.in_(set(track_ids)), Track.status == "ready")))
 
     def normalizes(self, db: Session, user_id: int) -> bool:
         user = db.get(User, user_id)
