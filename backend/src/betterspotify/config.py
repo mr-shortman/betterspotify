@@ -11,6 +11,8 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("./data")
     max_parallel_downloads: int = 2
+    # Uploaded own files converted at the same time, besides the downloads (SPEC §3.10).
+    max_parallel_uploads: int = 2
     # Minimum seconds between two download starts, 0 = no pause (YouTube rate limit, SPEC §3.3).
     download_pause_s: float = 10
     # Minimum seconds between two YouTube Music searches of the Spotify matcher, 0 = no pause (SPEC §3.6).

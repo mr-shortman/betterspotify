@@ -19,6 +19,7 @@ What is built and why: [SPEC.md](SPEC.md) (appendix A: schema, B: API, C: error 
 | `desktop/` | Desktop app (Electron, SPEC §5.5), own package; its interface to the web app is mirrored in `frontend/src/desktop/shell.ts` |
 | `android/` | Android app (SPEC §5.6), own Gradle project; the only place for its dependencies ([android/README.md](android/README.md)) |
 | `shared/queue-cases.json` | Queue rules as test cases for `player/store.ts`, `queue_rules.py` and `QueueRules.kt`: change all together |
+| `shared/search-cases.json` | Typo rules of the search as test cases for `fuzzy.py` and `frontend/src/lib/fuzzy.ts`: change all together |
 | `shared/app-messages.json` | Examples of every message from the page to the Android app: change with `native/app.ts` and `web/Protocol.kt` |
 | `docs/design.md` | Design system of all apps: colors, type, shapes, interaction rules |
 | `frontend/src/i18n/` | `defineMessages`/`useT`, `errors.ts` with all error codes |

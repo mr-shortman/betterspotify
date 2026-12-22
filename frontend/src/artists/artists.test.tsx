@@ -134,11 +134,11 @@ describe("ArtistPage", () => {
       "Appears on",
       "Tracks",
     ]);
-    const albumLinks = screen
+    const albumCards = screen
       .getAllByRole("link")
       .filter((link) => link.getAttribute("href")?.startsWith("/albums/"))
-      .map((link) => link.textContent);
-    expect(albumLinks).toEqual([
+      .map((link) => link.parentElement?.textContent);
+    expect(albumCards).toEqual([
       "Late2020 · 9 tracks",
       "Early1990 · 12 tracks",
       "Undated3 tracks",
@@ -169,7 +169,7 @@ describe("ArtistPage", () => {
     expect(state.index).toBe(1);
     expect(state.queue[state.index]?.id).toBe(12);
     expect(shuffleButton.getAttribute("aria-pressed")).toBe("true");
-    expect(shuffleButton.className).toContain("text-accent");
+    expect(shuffleButton.className).toContain("bg-accent");
     fireEvent.click(shuffleButton);
     state = usePlayer.getState();
     expect(state.shuffle).toBe(false);
@@ -355,7 +355,7 @@ describe("AlbumPage", () => {
     expect(state.index).toBe(0);
     expect(state.queue[state.index]?.id).toBe(51);
     expect(shuffleButton.getAttribute("aria-pressed")).toBe("true");
-    expect(shuffleButton.className).toContain("text-accent");
+    expect(shuffleButton.className).toContain("bg-accent");
     fireEvent.click(shuffleButton);
     state = usePlayer.getState();
     expect(state.shuffle).toBe(false);

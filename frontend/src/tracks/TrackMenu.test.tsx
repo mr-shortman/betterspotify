@@ -449,83 +449,51 @@ describe("context menu", () => {
     const row = screen.getByText("Song A").closest("tr")!;
     const notDefault = fireEvent.contextMenu(row, { clientX: 400, clientY: 100 });
     expect(notDefault).toBe(false);
-    await screen.findByRole("menu");
+    const menu = await screen.findByRole("menu");
     expect(screen.getByRole("menuitem", { name: "Play next" })).toBeTruthy();
-    const anchor = screen.getByTestId("track-context-menu");
-    expect(anchor.style.left).toBe("400px");
-    expect(anchor.style.top).toBe("100px");
+    expect(menu.style.left).toBe("400px");
+    expect(menu.style.top).toBe("100px");
   });
 
-  it("keeps the context menu inside the viewport near the bottom-left edge", async () => {
-    renderWithProviders(<TrackTable tracks={[track()]} onPlay={vi.fn()} />);
-    const row = screen.getByText("Song A").closest("tr")!;
-    fireEvent.contextMenu(row, { clientX: 10, clientY: window.innerHeight - 10 });
-    await screen.findByRole("menu");
-    const anchor = screen.getByTestId("track-context-menu");
-    const left = parseFloat(anchor.style.left);
-    const top = parseFloat(anchor.style.top);
-    expect(left).toBeGreaterThanOrEqual(176);
-    expect(left).toBeLessThanOrEqual(window.innerWidth);
-    expect(top).toBeGreaterThanOrEqual(0);
-    expect(top).toBeLessThanOrEqual(window.innerHeight - 176);
-  });
-
-  it("measures the rendered menu and clamps a wide, tall context menu inside the viewport", async () => {
+  function mockMenuSize(width: number, height: number) {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      if (this.getAttribute("role") === "menu") {
-        return {
-          x: 0,
-          y: 0,
-          width: 260,
-          height: 400,
-          top: 0,
-          left: 0,
-          right: 260,
-          bottom: 400,
-          toJSON: () => ({}),
-        } as DOMRect;
-      }
-      return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, toJSON: () => ({}) } as DOMRect;
+      return this.getAttribute("role") === "menu" ? new DOMRect(0, 0, width, height) : new DOMRect();
     });
+  }
+
+  async function openAt(x: number, y: number) {
     renderWithProviders(<TrackTable tracks={[track()]} onPlay={vi.fn()} />);
-    const row = screen.getByText("Song A").closest("tr")!;
-    fireEvent.contextMenu(row, { clientX: 10, clientY: window.innerHeight - 10 });
-    await screen.findByRole("menu");
-    const anchor = screen.getByTestId("track-context-menu");
-    await waitFor(() => expect(parseFloat(anchor.style.left)).toBeGreaterThanOrEqual(260 + 8));
-    const left = parseFloat(anchor.style.left);
-    const top = parseFloat(anchor.style.top);
-    expect(left).toBeLessThanOrEqual(window.innerWidth - 8);
-    expect(top).toBeGreaterThanOrEqual(8);
-    expect(top).toBeLessThanOrEqual(window.innerHeight - 400 - 8);
+    fireEvent.contextMenu(screen.getByText("Song A").closest("tr")!, { clientX: x, clientY: y });
+    const { style } = await screen.findByRole("menu");
+    return { left: parseFloat(style.left), top: parseFloat(style.top) };
+  }
+
+  it("puts the corner of the measured menu at the pointer", async () => {
+    mockMenuSize(260, 400);
+    expect(await openAt(300, 100)).toEqual({ left: 300, top: 100 });
+  });
+
+  it("opens to the left of the pointer without room on the right", async () => {
+    mockMenuSize(260, 400);
+    const x = window.innerWidth - 50;
+    expect(await openAt(x, 100)).toEqual({ left: x - 260, top: 100 });
+  });
+
+  it("moves a tall menu up near the bottom-left corner", async () => {
+    mockMenuSize(260, 400);
+    expect(await openAt(2, window.innerHeight - 10)).toEqual({ left: 8, top: window.innerHeight - 400 - 8 });
   });
 
   it("caps a context menu wider than the viewport to the viewport width", async () => {
-    const wide = window.innerWidth + 200;
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      if (this.getAttribute("role") === "menu") {
-        return {
-          x: 0,
-          y: 0,
-          width: wide,
-          height: 200,
-          top: 0,
-          left: 0,
-          right: wide,
-          bottom: 200,
-          toJSON: () => ({}),
-        } as DOMRect;
-      }
-      return { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, toJSON: () => ({}) } as DOMRect;
-    });
-    renderWithProviders(<TrackTable tracks={[track()]} onPlay={vi.fn()} />);
-    const row = screen.getByText("Song A").closest("tr")!;
-    fireEvent.contextMenu(row, { clientX: 10, clientY: 100 });
-    const menu = await screen.findByRole("menu");
-    await waitFor(() => expect(menu.style.maxWidth).toBe(`${window.innerWidth - 16}px`));
-    const anchor = screen.getByTestId("track-context-menu");
-    expect(parseFloat(anchor.style.left)).toBeGreaterThanOrEqual(window.innerWidth - 8);
-    expect(parseFloat(anchor.style.left)).toBeLessThanOrEqual(window.innerWidth - 8);
+    mockMenuSize(window.innerWidth + 200, 200);
+    expect(await openAt(10, 100)).toEqual({ left: 8, top: 100 });
+    expect(screen.getByRole("menu").className).toContain("max-w-[calc(100vw-1rem)]");
+  });
+
+  it("closes the context menu after choosing an item", async () => {
+    await openAt(400, 100);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to queue" }));
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("includes caller extra items in the context menu", async () => {

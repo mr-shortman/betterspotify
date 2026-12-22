@@ -58,7 +58,8 @@ def _is_replacement(item: ImportJobItem, track: Track) -> bool:
 
 
 class Worker:
-    """Claims queued items and processes them with at most `max_parallel_downloads` in flight.
+    """Claims queued items and processes them with at most `max_parallel_downloads` downloads and
+    `max_parallel_uploads` own files (SPEC §3.10) in flight.
 
     `get_downloader` is called per item so tests can swap `app.state.downloader` after startup.
     `retry_delays` is public so tests can shorten the backoff between transient-error retries."""
@@ -85,44 +86,45 @@ class Worker:
         self.retry_delays = retry_delays
 
     async def run(self) -> None:
-        """Process items until cancelled: keep at most `max_parallel_downloads` running; when nothing is
-        claimable, wait for `wake()` or `poll_interval` seconds."""
+        """Process items until cancelled: fill the free slots, then wait for a finished item, `wake()` or
+        `poll_interval` seconds."""
         self._loop = asyncio.get_running_loop()
-        tasks: set[asyncio.Task[None]] = set()
+        tasks: dict[asyncio.Task[None], bool] = {}
         try:
             while True:
+                self._wakeup.clear()
                 await self._start_items(tasks)
                 self._maybe_exit(len(tasks))
-                if not tasks:
-                    self._wakeup.clear()
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(self._wakeup.wait(), self._poll_interval)
-                    continue
-                finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-                tasks.difference_update(finished)
-                self._maybe_exit(len(tasks))
-                for task in finished:
+                wakeup = asyncio.create_task(self._wakeup.wait())
+                try:
+                    await asyncio.wait(
+                        [*tasks, wakeup], timeout=self._poll_interval, return_when=asyncio.FIRST_COMPLETED
+                    )
+                finally:
+                    wakeup.cancel()
+                for task in [task for task in tasks if task.done()]:
+                    del tasks[task]
                     exception = task.exception()
                     if exception is not None:
                         logger.error("Worker item task failed", exc_info=exception)
+                self._maybe_exit(len(tasks))
         finally:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
     async def run_until_idle(self) -> None:
-        """Process until nothing is claimable and nothing runs, respecting `max_parallel_downloads`
-        (tests)."""
+        """Process until nothing is claimable and nothing runs, with the same limits as `run` (tests)."""
         self._loop = asyncio.get_running_loop()
-        tasks: set[asyncio.Task[None]] = set()
+        tasks: dict[asyncio.Task[None], bool] = {}
         while True:
             await self._start_items(tasks)
             self._maybe_exit(len(tasks))
             if not tasks:
                 return
             finished, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            tasks.difference_update(finished)
             for task in finished:
+                del tasks[task]
                 task.result()
 
     def wake(self) -> None:
@@ -158,15 +160,15 @@ class Worker:
             logger.info("Recovered %s interrupted job items after restart", len(items))
         return len(items)
 
-    def claim_next(self) -> int | None:
+    def claim_next(self, own_files: bool | None = None) -> int | None:
         """Claim the next queued item in one transaction (appendix A): item `downloading`, attempts + 1,
         progress 0, its track `downloading`, job `running`. Items of single-track jobs come before those of
-        albums, artists and playlists, so a large import never blocks a single song. The guarded UPDATE
-        keeps two claims from getting the same item; returns the item id, or None when nothing is
-        claimable."""
+        albums, artists and playlists, so a large import never blocks a single song. `own_files` limits the
+        claim to own files (SPEC §3.10) or to downloads. The guarded UPDATE keeps two claims from getting
+        the same item; returns the item id, or None when nothing is claimable."""
         with self._sessionmaker() as db:
             now = utcnow()
-            item_id = db.scalar(
+            statement = (
                 select(ImportJobItem.id)
                 .join(ImportJob, ImportJob.id == ImportJobItem.job_id)
                 .where(
@@ -176,6 +178,10 @@ class Worker:
                 .order_by(ImportJob.type != "video", ImportJobItem.id)
                 .limit(1)
             )
+            if own_files is not None:
+                is_own_file = ImportJob.url == UPLOAD_JOB_URL
+                statement = statement.where(is_own_file if own_files else ~is_own_file)
+            item_id = db.scalar(statement)
             if item_id is None:
                 return None
             claimed = db.execute(
@@ -347,14 +353,19 @@ class Worker:
         if self._restart is not None:
             self._restart.maybe_exit(active_items)
 
-    async def _start_items(self, tasks: set[asyncio.Task[None]]) -> None:
+    async def _start_items(self, tasks: dict[asyncio.Task[None], bool]) -> None:
+        """Fill the free slots. `tasks` maps each running item to whether it is an own file: those have
+        their own slots, so they and the downloads never wait for each other."""
         if self._restart is not None and self._restart.pending:
             return
-        while len(tasks) < self._settings.max_parallel_downloads:
-            item_id = await asyncio.to_thread(self.claim_next)
-            if item_id is None:
-                return
-            tasks.add(asyncio.create_task(asyncio.to_thread(self.process_item, item_id)))
+        limits = {False: self._settings.max_parallel_downloads, True: self._settings.max_parallel_uploads}
+        for own_files, limit in limits.items():
+            while list(tasks.values()).count(own_files) < limit:
+                item_id = await asyncio.to_thread(self.claim_next, own_files)
+                if item_id is None:
+                    break
+                task = asyncio.create_task(asyncio.to_thread(self.process_item, item_id))
+                tasks[task] = own_files
 
     def _progress_callback(self, item_id: int) -> ProgressCallback:
         """Writes `item.progress` and publishes a `job_item` event at most once per second per item,

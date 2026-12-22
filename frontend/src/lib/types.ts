@@ -263,6 +263,8 @@ export interface YtMusicTrack {
   youtube_id: string | null;
   title: string;
   artists: string[];
+  /** Channel ids of `artists`, in the same order; null without a page on YouTube Music. */
+  artist_ids: (string | null)[];
   album: string | null;
   duration_s: number | null;
   thumbnail_url: string | null;
@@ -273,6 +275,8 @@ export interface YtMusicRelease {
   browse_id: string;
   title: string;
   artists: string[];
+  /** Channel ids of `artists`, in the same order; null without a page on YouTube Music. */
+  artist_ids: (string | null)[];
   kind: YtMusicKind;
   year: number | null;
   thumbnail_url: string | null;

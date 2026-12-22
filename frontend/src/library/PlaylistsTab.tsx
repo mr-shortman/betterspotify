@@ -4,7 +4,7 @@ import { CircleArrowDown, Heart } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import { matchesFilter } from "../lib/text";
+import { filterByText } from "../lib/text";
 import type { Playlist } from "../lib/types";
 import { PlaylistCard } from "../playlists/PlaylistCard";
 import { offlineSupported } from "../offline/files";
@@ -50,12 +50,14 @@ export function PlaylistsTab() {
   });
 
   const isDownloaded = (key: string) => sources.some((source) => source.key === key);
+  // All sections together, so that a typo match in one does not stand next to an exact match in another.
+  const names = [t("liked"), ...[...(library.data ?? []), ...(discover.data ?? [])].map((playlist) => playlist.name)];
+  const matching = new Set(filterByText(names, filter, (name) => [name]));
   const libraryPlaylists = (library.data ?? []).filter(
-    (playlist) =>
-      matchesFilter(filter, playlist.name) && (!onlyDownloaded || isDownloaded(`playlist:${playlist.id}`)),
+    (playlist) => matching.has(playlist.name) && (!onlyDownloaded || isDownloaded(`playlist:${playlist.id}`)),
   );
-  const showLiked = matchesFilter(filter, t("liked")) && (!onlyDownloaded || isDownloaded("liked"));
-  const discoverPlaylists = (discover.data ?? []).filter((playlist) => matchesFilter(filter, playlist.name));
+  const showLiked = matching.has(t("liked")) && (!onlyDownloaded || isDownloaded("liked"));
+  const discoverPlaylists = (discover.data ?? []).filter((playlist) => matching.has(playlist.name));
   const hasDiscover = !onlyDownloaded && (discover.data?.length ?? 0) > 0;
 
   return (

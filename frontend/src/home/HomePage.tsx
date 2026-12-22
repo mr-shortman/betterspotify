@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Heart, Pause, Play, Search } from "lucide-react";
 import { Link, useNavigate } from "react-router";
+import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
@@ -86,7 +87,7 @@ function Hero({ track }: { track: Track }) {
         <p className="truncate text-text-muted">{line}</p>
         <p className="mt-1 line-clamp-2 text-4xl leading-tight font-semibold tracking-tight wrap-anywhere">{track.title}</p>
         <p className="mt-1 truncate text-text-muted">
-          {track.artist.name}
+          <ArtistLink artist={track.artist} />
           {track.album !== null && ` · ${track.album.title}`}
         </p>
         <Button variant="primary" size="lg" className="mt-4" onClick={toggle}>

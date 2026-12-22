@@ -153,7 +153,8 @@ def list_tracks(
 ) -> TrackPage:
     """Track list (appendix B): filters, FTS search, sorting and offset paging. With `ids` every other
     parameter is ignored and the existing tracks come back in the given order without paging. With `query`
-    and no explicit `sort`, the FTS search rank (best first) is the order."""
+    and no explicit `sort`, the search rank (best first) is the order; typos are allowed only without
+    an exact hit."""
     if ids is not None:
         return _list_by_ids(db, ids, user)
 
@@ -161,6 +162,8 @@ def list_tracks(
     ranked_ids: list[int] | None = None
     if query is not None:
         ranked_ids = catalog.search_track_ids(db, query, limit=SEARCH_LIMIT)
+        if not ranked_ids:
+            ranked_ids = catalog.search_track_ids_fuzzy(db, query, limit=SEARCH_LIMIT)
         if not ranked_ids:
             return TrackPage(items=[], next_cursor=None)
 

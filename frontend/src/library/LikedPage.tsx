@@ -4,7 +4,7 @@ import { Heart } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import { matchesFilter } from "../lib/text";
+import { filterByText } from "../lib/text";
 import type { Track } from "../lib/types";
 import { DownloadButton } from "../offline/DownloadButton";
 import { PlayActions } from "../player/PlayActions";
@@ -54,9 +54,11 @@ export function LikedPage() {
   });
 
   const tracks = useMemo(() => {
-    const filtered = (query.data ?? []).filter((track) =>
-      matchesFilter(filter, track.title, track.artist.name, track.album?.title),
-    );
+    const filtered = filterByText(query.data ?? [], filter, (track) => [
+      track.title,
+      track.artist.name,
+      track.album?.title,
+    ]);
     if (sort === "liked_at") return filtered;
     const sorted = [...filtered];
     if (sort === "title") {

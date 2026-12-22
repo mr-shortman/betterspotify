@@ -1,8 +1,10 @@
 """Own music files (SPEC §3.10): upload, tags, songs that are already there, import and the worker."""
 
 import asyncio
+import contextlib
 import os
 import subprocess
+import threading
 import time
 from collections.abc import Callable
 from datetime import timedelta
@@ -16,6 +18,7 @@ from sqlalchemy import select
 
 from betterspotify import media, uploads
 from betterspotify.config import Settings
+from betterspotify.downloader import DownloadResult, ProgressCallback
 from betterspotify.models import (
     ImportJobItem,
     Like,
@@ -291,6 +294,92 @@ def test_album_in_order(admin_client: TestClient, tmp_path: Path) -> None:
     job = start_import(admin_client)["job"]
     assert (job["title"], job["type"], job["total"]) == ("A - B", "playlist", 3)
     assert [item["title"] for item in job["items"]] == ["Song 1", "Song 2", "Song 3"]
+
+
+def test_own_files_have_their_own_limit(
+    admin_client: TestClient, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.max_parallel_downloads = 1
+    settings.max_parallel_uploads = 2
+    app = app_for(admin_client)
+    lock = threading.Lock()
+    running = {"download": 0, "own file": 0}
+    most = {"download": 0, "own file": 0, "together": 0}
+    process_item = app.state.worker.process_item
+
+    def counted(item_id: int) -> None:
+        with db_session(admin_client) as db:
+            item = db.get(ImportJobItem, item_id)
+            assert item is not None
+            kind = "download" if item.youtube_id in fake.videos else "own file"
+        with lock:
+            running[kind] += 1
+            most[kind] = max(most[kind], running[kind])
+            most["together"] = max(most["together"], sum(running.values()))
+        time.sleep(0.3)
+        process_item(item_id)
+        with lock:
+            running[kind] -= 1
+
+    fake = FakeDownloader()
+    app.state.downloader = fake
+    for youtube_id in (YOUTUBE_ID, "aN3nP1MbKo0"):
+        fake.videos[youtube_id] = fake_video(youtube_id)
+        body = {"url": f"https://www.youtube.com/watch?v={youtube_id}", "mode": "video"}
+        assert admin_client.post("/api/import", json=body).status_code == 201
+    for number in (1, 2, 3, 4):
+        upload(admin_client, make_file(tmp_path / f"{number}.mp3", seconds=number, title=f"Song {number}"))
+    start_import(admin_client)
+
+    monkeypatch.setattr(app.state.worker, "process_item", counted)
+    run_worker(admin_client)
+    assert most == {"download": 1, "own file": 2, "together": 3}
+    with db_session(admin_client) as db:
+        assert set(db.scalars(select(ImportJobItem.status))) == {"done"}
+
+
+def test_own_file_starts_while_a_download_runs(admin_client: TestClient, tmp_path: Path) -> None:
+    app = app_for(admin_client)
+    release = threading.Event()
+
+    class BlockedDownloader(FakeDownloader):
+        def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
+            assert release.wait(30)
+            return super().download(video_id, work_dir, progress)
+
+    fake = BlockedDownloader()
+    fake.videos[YOUTUBE_ID] = fake_video(YOUTUBE_ID)
+    app.state.downloader = fake
+    body = {"url": f"https://www.youtube.com/watch?v={YOUTUBE_ID}", "mode": "video"}
+    assert admin_client.post("/api/import", json=body).status_code == 201
+    file = make_file(tmp_path / "a.mp3", title="Own", artist="A")
+
+    def statuses() -> dict[str, str]:
+        with db_session(admin_client) as db:
+            return {item.youtube_id: item.status for item in db.scalars(select(ImportJobItem))}
+
+    async def until(condition: Callable[[], bool]) -> None:
+        async with asyncio.timeout(20):
+            while not condition():
+                await asyncio.sleep(0.05)
+
+    async def scenario() -> None:
+        task = asyncio.create_task(app.state.worker.run())
+        try:
+            await until(lambda: statuses()[YOUTUBE_ID] == "downloading")
+            upload(admin_client, file)
+            start_import(admin_client)
+            await until(lambda: "done" in statuses().values())
+            assert statuses()[YOUTUBE_ID] == "downloading"
+            release.set()
+            await until(lambda: set(statuses().values()) == {"done"})
+        finally:
+            release.set()
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    asyncio.run(scenario())
 
 
 def test_transcodes_with_256_kbit(tmp_path: Path) -> None:

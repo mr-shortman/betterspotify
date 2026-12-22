@@ -176,8 +176,8 @@ describe("LibraryPage", () => {
       ],
     });
     renderLibrary("/library/albums");
-    await screen.findByRole("link", { name: /Abbey Road/ });
-    expect(screen.getByText("The Beatles · 2020")).toBeTruthy();
+    const abbeyRoad = await screen.findByRole("link", { name: /Abbey Road/ });
+    expect(abbeyRoad.parentElement?.textContent).toBe("Abbey RoadThe Beatles · 2020");
     fireEvent.change(screen.getByLabelText("Filter"), { target: { value: "beatles" } });
     expect(screen.getByRole("link", { name: /Abbey Road/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /The Wall/ })).toBeNull();

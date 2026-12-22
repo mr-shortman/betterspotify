@@ -1,4 +1,5 @@
-/** Mini player of phones: floats above the tab bar, only with a current track. Tap or swipe up opens the full-screen player. */
+/** Mini player of phones: floats above the tab bar, only with a current track. Tap or swipe up opens the full-screen
+ * player, a tap on the artist the artist page. */
 import {
   useEffect,
   useRef,
@@ -6,6 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useT } from "../i18n";
 import { Cover } from "../tracks/Cover";
 import { PlayPauseButton } from "./Controls";
@@ -98,7 +100,12 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
           <WaitingHint />
         ) : (
           <div className="flex min-w-0 gap-1 text-sm text-text/80">
-            <span className="truncate">{track.artist.name}</span>
+            <ArtistLink
+              artist={track.artist}
+              className="truncate"
+              draggable={false}
+              onClick={(event) => event.stopPropagation()}
+            />
             {deviceName !== null && (
               <>
                 <span aria-hidden="true">·</span>

@@ -1,6 +1,5 @@
 /** Context menu for a track row (SPEC §6.2): button and right-click, with like, edit, delete, playlists. */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useRef, useState } from "react";
 import {
   Disc3,
   ExternalLink,
@@ -15,13 +14,14 @@ import {
   User,
 } from "lucide-react";
 import { useNavigate } from "react-router";
+import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { usePlayer } from "../player/store";
 import type { Track } from "../lib/types";
 import { IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
-import { Menu, type MenuItem } from "../ui/Menu";
+import { ContextMenu, Menu, type MenuItem } from "../ui/Menu";
 import { Cover } from "./Cover";
 import { AddToPlaylistDialog } from "./AddToPlaylistDialog";
 import { EditTrackDialog } from "./EditTrackDialog";
@@ -65,35 +65,6 @@ const messages = defineMessages({
   },
 });
 
-/** Opens the menu on mount (used for the right-click context menu, which has no visible trigger). */
-function AutoOpenTrigger({ onClick, onOpened }: { onClick: () => void; onOpened: () => void }) {
-  const ref = useRef<HTMLButtonElement>(null);
-  const clicked = useRef(false);
-  useEffect(() => {
-    if (clicked.current) return;
-    clicked.current = true;
-    ref.current?.click();
-    onOpened();
-  });
-  return (
-    <button ref={ref} type="button" onClick={onClick} tabIndex={-1} aria-hidden="true" className="h-0 w-0 border-0 p-0" />
-  );
-}
-
-const VIEWPORT_MARGIN = 8;
-const FALLBACK_MENU_WIDTH = 288;
-const MENU_ITEM_HEIGHT = 44;
-const MENU_SEPARATOR_HEIGHT = 13;
-const MENU_VERTICAL_PADDING = 16;
-
-function estimateMenuSize(items: MenuItem[]): { width: number; height: number } {
-  const height = items.reduce(
-    (sum, item) => sum + ("separator" in item ? MENU_SEPARATOR_HEIGHT : MENU_ITEM_HEIGHT),
-    MENU_VERTICAL_PADDING,
-  );
-  return { width: FALLBACK_MENU_WIDTH, height };
-}
-
 export interface TrackMenuProps {
   track: Track;
   /** Extra items shown before the separator (task 033 adds "Remove from this playlist"). */
@@ -117,9 +88,6 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deleting = useRef(false);
-  const anchorRef = useRef<HTMLDivElement>(null);
-  const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
-  const [openTick, setOpenTick] = useState(0);
 
   const ready = track.status === "ready";
   const album = track.album;
@@ -210,59 +178,12 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-12 shrink-0" />
       <div className="min-w-0">
         <div className="truncate font-semibold">{track.title}</div>
-        <div className="truncate text-sm text-text-muted">{track.artist.name}</div>
+        <div className="truncate text-sm text-text-muted">
+          <ArtistLink artist={track.artist} />
+        </div>
       </div>
     </div>
   );
-
-  useLayoutEffect(() => {
-    if (!contextPoint) {
-      setMeasuredSize(null);
-      return;
-    }
-    const menu = anchorRef.current?.querySelector<HTMLElement>('[role="menu"]');
-    if (!menu) return;
-    const rect = menu.getBoundingClientRect();
-    const availableWidth = Math.max(0, window.innerWidth - VIEWPORT_MARGIN * 2);
-    if (rect.width > availableWidth) menu.style.maxWidth = `${availableWidth}px`;
-    const width = Math.min(rect.width || menu.offsetWidth, availableWidth);
-    const height = rect.height || menu.offsetHeight;
-    if (width <= 0 || height <= 0) return;
-    if (measuredSize?.width === width && measuredSize?.height === height) return;
-    setMeasuredSize({ width, height });
-  }, [contextPoint, openTick, measuredSize]);
-
-  const fallbackSize = estimateMenuSize(items);
-  const menuWidth = measuredSize?.width ?? fallbackSize.width;
-  const menuHeight = measuredSize?.height ?? fallbackSize.height;
-  const viewportWidth = typeof window === "undefined" ? 0 : window.innerWidth;
-  const viewportHeight = typeof window === "undefined" ? 0 : window.innerHeight;
-  const minLeft = VIEWPORT_MARGIN + menuWidth;
-  const maxLeft = Math.max(minLeft, viewportWidth - VIEWPORT_MARGIN);
-  const clampedLeft = contextPoint
-    ? Math.min(Math.max(contextPoint.x, minLeft), maxLeft)
-    : 0;
-  const maxTop = Math.max(VIEWPORT_MARGIN, viewportHeight - menuHeight - VIEWPORT_MARGIN);
-  const clampedTop = contextPoint
-    ? Math.min(Math.max(contextPoint.y, VIEWPORT_MARGIN), maxTop)
-    : 0;
-
-  // Close the context menu when clicking outside of it or pressing Escape.
-  useEffect(() => {
-    if (!contextPoint) return;
-    function handleMouseDown(event: MouseEvent) {
-      if (!anchorRef.current?.contains(event.target as Node)) onContextClose?.();
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onContextClose?.();
-    }
-    document.addEventListener("mousedown", handleMouseDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleMouseDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [contextPoint, onContextClose]);
 
   function handleDeleteConfirm() {
     deleting.current = true;
@@ -296,25 +217,15 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
         items={items}
         header={header}
       />
-      {contextPoint &&
-        createPortal(
-          <div
-            ref={anchorRef}
-            className="fixed z-50"
-            style={{ left: clampedLeft, top: clampedTop }}
-            data-testid="track-context-menu"
-          >
-            <Menu
-              key={contextPoint.seq}
-              trigger={(props) => (
-                <AutoOpenTrigger onClick={props.onClick} onOpened={() => setOpenTick((tick) => tick + 1)} />
-              )}
-              items={items}
-              header={header}
-            />
-          </div>,
-          document.body,
-        )}
+      {contextPoint && (
+        <ContextMenu
+          key={contextPoint.seq}
+          point={contextPoint}
+          items={items}
+          header={header}
+          onClose={() => onContextClose?.()}
+        />
+      )}
       <AddToPlaylistDialog open={addOpen} onClose={() => setAddOpen(false)} track={track} />
       <EditTrackDialog open={editOpen} onClose={() => setEditOpen(false)} track={track} />
       <ReplaceSourceDialog open={replaceOpen} onClose={() => setReplaceOpen(false)} track={track} />
