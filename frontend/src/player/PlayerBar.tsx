@@ -16,7 +16,11 @@ import { defineMessages, useT } from "../i18n";
 import { formatDuration } from "../lib/format";
 import { Cover } from "../tracks/Cover";
 import { IconButton } from "../ui/Button";
+import { ActiveDeviceLine } from "./ActiveDeviceLine";
+import { DeviceButton } from "./DeviceButton";
 import { QueuePanel } from "./QueuePanel";
+import { playerSync } from "./session";
+import { SeekSlider, useTargetVolume, VolumeSlider } from "./sliders";
 import { currentTrack, usePlayer } from "./store";
 import { WaitingHint } from "./WaitingHint";
 
@@ -59,18 +63,18 @@ export function PlayerBar() {
   const isPlaying = usePlayer((state) => state.isPlaying);
   const positionMs = usePlayer((state) => state.positionMs);
   const durationMs = usePlayer((state) => state.durationMs);
-  const volume = usePlayer((state) => state.volume);
+  const targetVolume = useTargetVolume();
+  const volume = targetVolume ?? 1;
   const play = usePlayer((state) => state.play);
   const pause = usePlayer((state) => state.pause);
   const next = usePlayer((state) => state.next);
   const previous = usePlayer((state) => state.previous);
-  const seek = usePlayer((state) => state.seek);
-  const setVolume = usePlayer((state) => state.setVolume);
   const shuffle = usePlayer((state) => state.shuffle);
   const repeat = usePlayer((state) => state.repeat);
   const toggleShuffle = usePlayer((state) => state.toggleShuffle);
   const cycleRepeat = usePlayer((state) => state.cycleRepeat);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [previewMs, setPreviewMs] = useState<number | null>(null);
   const lastNonZeroVolume = useRef(volume > 0 ? volume : 1);
 
   useEffect(() => {
@@ -78,14 +82,13 @@ export function PlayerBar() {
   }, [volume]);
 
   const disabled = !track;
-  const maxMs = Math.max(durationMs, positionMs, 1);
 
   function toggleMute() {
     if (volume > 0) {
       lastNonZeroVolume.current = volume;
-      setVolume(0);
+      playerSync.setVolume(0);
     } else {
-      setVolume(lastNonZeroVolume.current || 1);
+      playerSync.setVolume(lastNonZeroVolume.current || 1);
     }
   }
 
@@ -109,6 +112,7 @@ export function PlayerBar() {
                 {track.artist.name}
               </Link>
               <WaitingHint />
+              <ActiveDeviceLine />
             </div>
           </>
         )}
@@ -161,17 +165,8 @@ export function PlayerBar() {
           </IconButton>
         </div>
         <div className="flex w-full items-center gap-2 text-xs text-text-muted">
-          <span>{formatDuration(Math.floor(positionMs / 1000))}</span>
-          <input
-            type="range"
-            aria-label={t("seek")}
-            min={0}
-            max={maxMs}
-            value={Math.min(positionMs, maxMs)}
-            onChange={(event) => seek(Number(event.target.value))}
-            disabled={disabled}
-            className="w-full accent-[var(--color-accent)]"
-          />
+          <span>{formatDuration(Math.floor((previewMs ?? positionMs) / 1000))}</span>
+          <SeekSlider label={t("seek")} disabled={disabled} onPreview={setPreviewMs} />
           <span>{formatDuration(durationMs > 0 ? Math.round(durationMs / 1000) : null)}</span>
         </div>
       </div>
@@ -186,11 +181,12 @@ export function PlayerBar() {
         >
           <ListMusic size={18} aria-hidden="true" />
         </IconButton>
+        <DeviceButton />
         <IconButton
           label={volume > 0 ? t("mute") : t("unmute")}
           size="sm"
           onClick={toggleMute}
-          disabled={disabled}
+          disabled={disabled || targetVolume === null}
         >
           {volume > 0 ? (
             <Volume2 size={18} aria-hidden="true" />
@@ -198,17 +194,7 @@ export function PlayerBar() {
             <VolumeX size={18} aria-hidden="true" />
           )}
         </IconButton>
-        <input
-          type="range"
-          aria-label={t("volume")}
-          min={0}
-          max={1}
-          step={0.01}
-          value={volume}
-          onChange={(event) => setVolume(Number(event.target.value))}
-          disabled={disabled}
-          className="w-24 accent-[var(--color-accent)]"
-        />
+        <VolumeSlider label={t("volume")} disabled={disabled} className="w-24" />
       </div>
       <QueuePanel open={queueOpen} onClose={() => setQueueOpen(false)} />
     </div>

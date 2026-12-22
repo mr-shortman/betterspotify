@@ -5,7 +5,8 @@ import { isPlayable, nextPlayable, sourceUrl } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import { effectiveVolume, useNormalization } from "./normalization";
 import type { PlayerStoreState } from "./store";
-import { currentTrack, usePlayer } from "./store";
+import { playerSync } from "./session";
+import { automatically, currentTrack, usePlayer } from "./store";
 
 type AudioFactory = () => HTMLAudioElement;
 type Unsubscribe = () => void;
@@ -27,6 +28,7 @@ export class AudioEngine {
   private resumeAtMs: number | null = null;
   private errorCount = 0;
   private trackChangePending = false;
+  private silenced = false;
 
   constructor(
     createAudio: AudioFactory = () => new Audio(),
@@ -92,6 +94,11 @@ export class AudioEngine {
     if (!this.started || this.syncing) return;
     this.syncing = true;
     try {
+      if (state.role === "remote") {
+        this.beSilent(state);
+        return;
+      }
+      this.silenced = false;
       const track = currentTrack(state);
       const url = track ? sourceUrl(track) : null;
       const trackId = track ? track.id : null;
@@ -143,6 +150,22 @@ export class AudioEngine {
     }
   }
 
+  /** Another device makes the sound: keep the element, but paused. */
+  private beSilent(state: PlayerStoreState): void {
+    if (!this.silenced) {
+      this.silenced = true;
+      this.current.pause();
+      this.trackChangePending = false;
+      this.lastPlaying = false;
+    }
+    if (state.seekRequest !== null) usePlayer.getState().consumeSeek();
+  }
+
+  /** Events of the spare element, and of any element while another device plays, mean nothing. */
+  private ignores(event: Event): boolean {
+    return event.currentTarget !== this.current || usePlayer.getState().role === "remote";
+  }
+
   /** Set `audio.volume` to the normalized volume; reacts to volume, track and setting changes. */
   private applyVolume(enabled: boolean): void {
     const state = usePlayer.getState();
@@ -163,7 +186,9 @@ export class AudioEngine {
             ? (error as { name?: unknown }).name
             : null;
         if (name === "AbortError" || name === "NotSupportedError") return;
-        usePlayer.setState({ isPlaying: false });
+        if (usePlayer.getState().role === "remote") return;
+        if (name === "NotAllowedError") void playerSync.playBlocked();
+        else usePlayer.getState().pause();
       });
     }
   }
@@ -182,7 +207,7 @@ export class AudioEngine {
 
   private handleOnline(): void {
     const state = usePlayer.getState();
-    if (!state.isPlaying) return;
+    if (!state.isPlaying || state.role === "remote") return;
     if (this.needsReload || this.current.readyState < 3) this.reload();
   }
 
@@ -200,7 +225,7 @@ export class AudioEngine {
   }
 
   private handleTimeUpdate = (event: Event): void => {
-    if (event.currentTarget !== this.current) return;
+    if (this.ignores(event)) return;
     const audio = this.current;
     // A trailing event on an ended element, or stale values at the end of the previous
     // track, must not write back the position that a track change reset to zero.
@@ -226,7 +251,7 @@ export class AudioEngine {
   };
 
   private handleMetadata = (event: Event): void => {
-    if (event.currentTarget !== this.current) return;
+    if (this.ignores(event)) return;
     // Until the new track's loadedmetadata, a durationchange still reports the previous
     // track's duration; only loadedmetadata belongs to the new track.
     if (this.trackChangePending && event.type !== "loadedmetadata") return;
@@ -255,7 +280,7 @@ export class AudioEngine {
   }
 
   private handleEnded = (event: Event): void => {
-    if (event.currentTarget !== this.current) return;
+    if (this.ignores(event)) return;
     const lastTrackId = this.lastTrackId;
     usePlayer.getState().ended();
     if (usePlayer.getState().isPlaying && this.lastTrackId === lastTrackId) {
@@ -265,7 +290,7 @@ export class AudioEngine {
   };
 
   private handlePause = (event: Event): void => {
-    if (event.currentTarget !== this.current) return;
+    if (this.ignores(event)) return;
     const audio = this.current;
     if (audio.paused && !audio.ended && usePlayer.getState().isPlaying) {
       usePlayer.getState().pause();
@@ -273,19 +298,24 @@ export class AudioEngine {
   };
 
   private handlePlaying = (event: Event): void => {
-    if (event.currentTarget !== this.current) return;
+    if (this.ignores(event)) return;
     if (!this.current.paused && !usePlayer.getState().isPlaying) {
       usePlayer.getState().play();
     }
+    void playerSync.report();
   };
 
   private handleWaiting = (event: Event): void => {
-    if (event.currentTarget !== this.current) return;
+    if (this.ignores(event)) return;
     void checkConnection();
   };
 
   private handleError = (event: Event): void => {
     if (event.currentTarget !== this.current) return;
+    if (usePlayer.getState().role === "remote") {
+      this.needsReload = true;
+      return;
+    }
     const state = usePlayer.getState();
     const trackId = this.lastTrackId;
     const index = state.index;
@@ -298,21 +328,25 @@ export class AudioEngine {
     this.needsReload = true;
     if (!state.isPlaying) return;
     void checkConnection().then((online) => {
+      if (usePlayer.getState().role === "remote") return;
       if (!this.started || this.lastTrackId !== trackId || usePlayer.getState().index !== index) return;
       if (online) {
         this.errorCount += 1;
         if (this.errorCount >= 3) {
           usePlayer.getState().pause();
+          usePlayer.setState({
+            notice: { code: "tracks_failed", name: null, key: `failed:${performance.now()}` },
+          });
           this.errorCount = 0;
         } else {
-          usePlayer.getState().next();
+          automatically(() => usePlayer.getState().next());
         }
       } else {
         const current = usePlayer.getState();
         const candidate = nextPlayable(current);
         const nextTrack = candidate === null ? null : current.queue[candidate];
         if (nextTrack && isPlayable(nextTrack)) {
-          usePlayer.getState().next();
+          automatically(() => usePlayer.getState().next());
         } else {
           usePlayer.setState({ waitingForNetwork: true });
         }

@@ -1,27 +1,31 @@
-/** Remember playback state (SPEC §5): localStorage on every change, the server every 15 s, newest wins. */
+/** Copy of the session in localStorage for starts without a connection (SPEC §5.2). */
 import { useEffect } from "react";
 import { api } from "../lib/api";
-import type { PlayerState, PlayerStateEnvelope, Track } from "../lib/types";
+import { writeDeviceVolume } from "../lib/device";
+import type { PlayerState, Track } from "../lib/types";
 import { offlineTracks } from "../offline/playable";
 import { waitForOffline } from "../offline/sync";
-import { currentTrack, usePlayer, type PlayerStoreState } from "./store";
+import { usePlayer, type PlayerStoreState } from "./store";
 
 const LOCAL_KEY_PREFIX = "bs.player.";
 /** Position is written to localStorage at most every 5 s. */
 const POSITION_WRITE_MS = 5000;
-/** The server is updated every 15 s while playing (SPEC §5). */
-const SERVER_PUSH_MS = 15000;
-/** Pause and track change push after 1 s, debounced. */
-const EVENT_PUSH_MS = 1000;
 /** The `ids` parameter is capped at 1000 (SPEC appendix B). */
 const MAX_IDS = 1000;
 
 export interface StoredPlayerState {
   state: PlayerState | null;
   updated_at: string | null;
+  /** The server's revision this device saw last. */
+  revision?: number | null;
+  /** Changed since then without the server. */
+  changed_offline?: boolean;
 }
 
-/** Serialize the store to the API `PlayerState` with track ids (SPEC appendix B). */
+type SyncMeta = { revision: number | null; changed_offline: boolean };
+let meta: SyncMeta = { revision: null, changed_offline: false };
+
+/** Serialize the store to the stored `PlayerState` with track ids. */
 export function toPlayerState(state: PlayerStoreState): PlayerState {
   return {
     queue: state.queue.map((track) => track.id),
@@ -33,18 +37,6 @@ export function toPlayerState(state: PlayerStoreState): PlayerState {
     repeat: state.repeat,
     volume: state.volume,
   };
-}
-
-/** Pick the newer of the two envelopes; either side may be null. Ties go to the local copy. */
-export function chooseNewer(
-  local: StoredPlayerState | null,
-  server: StoredPlayerState | null,
-): StoredPlayerState | null {
-  if (local === null) return server;
-  if (server === null) return local;
-  if (local.updated_at === null) return server;
-  if (server.updated_at === null) return local;
-  return Date.parse(server.updated_at) > Date.parse(local.updated_at) ? server : local;
 }
 
 export function localKey(userId: number): string {
@@ -70,6 +62,18 @@ export function writeLocal(userId: number, envelope: StoredPlayerState): void {
   } catch {
     // Storage full or unavailable: playback continues without persistence.
   }
+}
+
+function writeStore(userId: number): void {
+  const state = usePlayer.getState();
+  writeLocal(userId, { state: toPlayerState(state), updated_at: new Date().toISOString(), ...meta });
+}
+
+/** Remember which revision the local copy belongs to. */
+export function updateLocalMeta(userId: number, next: SyncMeta): void {
+  if (meta.revision === next.revision && meta.changed_offline === next.changed_offline) return;
+  meta = next;
+  if (usePlayer.getState().queue.length > 0) writeStore(userId);
 }
 
 /** Rebuild the queue from the fetched tracks, drop ids that no longer exist, adjust and clamp the index. */
@@ -108,24 +112,14 @@ export function applyRestoredState(state: PlayerState, tracks: Track[]): void {
 }
 
 /**
- * Load the local and the server state once after login and restore the newer one, paused at the
- * saved position. Skipped when the user already plays something in this session.
+ * Restore the local copy, paused at the saved position; without a connection only with the downloaded
+ * tracks. Skipped when the user already plays something in this session.
  */
 export async function restorePlayerState(userId: number): Promise<void> {
   if (usePlayer.getState().queue.length > 0) return;
-  const local = readLocal(userId);
-  let server: StoredPlayerState | null = null;
-  try {
-    server = await api.get<PlayerStateEnvelope>("/api/player-state");
-  } catch {
-    server = null; // offline: fall back to the local copy
-  }
-  const state = chooseNewer(local, server)?.state ?? null;
+  const state = readLocal(userId)?.state ?? null;
   if (state === null) return;
-  const ids: number[] = [];
-  for (const id of [...state.queue, ...(state.original_queue ?? [])]) {
-    if (!ids.includes(id)) ids.push(id);
-  }
+  const ids = [...new Set([...state.queue, ...(state.original_queue ?? [])])];
   let tracks: Track[] = [];
   if (ids.length > 0) {
     try {
@@ -146,32 +140,11 @@ export async function restorePlayerState(userId: number): Promise<void> {
 export function usePlayerPersistence(userId: number | null): void {
   useEffect(() => {
     if (userId === null) return;
-
-    void restorePlayerState(userId);
-
     let lastLocalWrite = 0;
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const push = async (): Promise<void> => {
-      const state = usePlayer.getState();
-      if (state.queue.length === 0) return; // nothing worth persisting
-      const updatedAt = new Date().toISOString();
-      try {
-        // The server keeps the newest state (SPEC §5). If the answer holds a newer state from
-        // another device it is deliberately not applied while playing; the next startup picks it
-        // up via chooseNewer.
-        await api.put("/api/player-state", { state: toPlayerState(state), updated_at: updatedAt });
-      } catch {
-        // Offline or server error: the local copy stays and the next push retries.
-      }
-    };
-
-    const schedulePush = (): void => {
-      if (debounceTimer !== null) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => void push(), EVENT_PUSH_MS);
-    };
 
     const unsubscribe = usePlayer.subscribe((state, prev) => {
+      if (state.volume !== prev.volume) writeDeviceVolume(state.volume);
+      if (state.queue.length === 0) return; // nothing worth persisting
       const structural =
         state.queue !== prev.queue ||
         state.originalQueue !== prev.originalQueue ||
@@ -180,30 +153,20 @@ export function usePlayerPersistence(userId: number | null): void {
         state.shuffle !== prev.shuffle ||
         state.repeat !== prev.repeat ||
         state.volume !== prev.volume;
-      if (structural) {
-        lastLocalWrite = Date.now();
-        writeLocal(userId, { state: toPlayerState(state), updated_at: new Date().toISOString() });
-      } else if (
-        state.positionMs !== prev.positionMs &&
-        Date.now() - lastLocalWrite >= POSITION_WRITE_MS
+      if (
+        structural ||
+        (state.positionMs !== prev.positionMs && Date.now() - lastLocalWrite >= POSITION_WRITE_MS)
       ) {
         lastLocalWrite = Date.now();
-        writeLocal(userId, { state: toPlayerState(state), updated_at: new Date().toISOString() });
+        writeStore(userId);
       }
-      if (prev.isPlaying && !state.isPlaying) schedulePush(); // pause
-      if (currentTrack(state)?.id !== currentTrack(prev)?.id) schedulePush(); // track change
     });
-
-    const interval = setInterval(() => {
-      if (usePlayer.getState().isPlaying) void push();
-    }, SERVER_PUSH_MS);
 
     // A page reload destroys the audio element; flush the exact position past the 5 s throttle.
     const flushLocal = (): void => {
-      const state = usePlayer.getState();
-      if (state.queue.length === 0) return; // nothing worth persisting
+      if (usePlayer.getState().queue.length === 0) return; // nothing worth persisting
       lastLocalWrite = Date.now();
-      writeLocal(userId, { state: toPlayerState(state), updated_at: new Date().toISOString() });
+      writeStore(userId);
     };
     const onVisibilityChange = (): void => {
       if (document.visibilityState === "hidden") flushLocal();
@@ -213,8 +176,6 @@ export function usePlayerPersistence(userId: number | null): void {
 
     return () => {
       unsubscribe();
-      clearInterval(interval);
-      if (debounceTimer !== null) clearTimeout(debounceTimer);
       window.removeEventListener("pagehide", flushLocal);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };

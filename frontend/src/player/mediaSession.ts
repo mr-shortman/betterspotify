@@ -8,7 +8,9 @@ function getMediaSession(): MediaSession | null {
 }
 
 export function useMediaSession(ios: boolean = isIos()): void {
-  const track = usePlayer(currentTrack);
+  // The lock screen belongs to the device that makes the sound.
+  const local = usePlayer((state) => state.role === "local");
+  const track = usePlayer((state) => (state.role === "local" ? currentTrack(state) : null));
   const isPlaying = usePlayer((state) => state.isPlaying);
   const positionMs = usePlayer((state) => state.positionMs);
   const durationMs = usePlayer((state) => state.durationMs);
@@ -16,7 +18,7 @@ export function useMediaSession(ios: boolean = isIos()): void {
 
   useEffect(() => {
     const session = getMediaSession();
-    if (!session) return;
+    if (!session || !local) return;
     const handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler>> = {
       play: () => usePlayer.getState().play(),
       pause: () => usePlayer.getState().pause(),
@@ -55,7 +57,7 @@ export function useMediaSession(ios: boolean = isIos()): void {
         }
       }
     };
-  }, [ios]);
+  }, [ios, local]);
 
   useEffect(() => {
     const session = getMediaSession();
@@ -92,7 +94,7 @@ export function useMediaSession(ios: boolean = isIos()): void {
 
   useEffect(() => {
     const session = getMediaSession();
-    if (!session || durationMs <= 0) return;
+    if (!session || !local || durationMs <= 0) return;
     const now = Date.now();
     if (now - lastPositionUpdate.current < 1000) return;
     lastPositionUpdate.current = now;
@@ -105,5 +107,5 @@ export function useMediaSession(ios: boolean = isIos()): void {
     } catch {
       // Some browsers throw for unsupported position states.
     }
-  }, [positionMs, durationMs]);
+  }, [positionMs, durationMs, local]);
 }

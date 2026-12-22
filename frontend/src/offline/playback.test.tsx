@@ -358,7 +358,6 @@ describe("restorePlayerState offline", () => {
       updated_at: "2026-01-03T00:00:00Z",
     });
     mockFetch({
-      "GET /api/player-state": () => ({ state: null, updated_at: null }),
       "GET /api/tracks": () => new Response(null, { status: 500 }),
     });
 
@@ -390,7 +389,6 @@ describe("restorePlayerState offline", () => {
       updated_at: "2026-01-03T00:00:00Z",
     });
     mockFetch({
-      "GET /api/player-state": () => ({ state: null, updated_at: null }),
       "GET /api/tracks": () => new Response(null, { status: 500 }),
     });
 

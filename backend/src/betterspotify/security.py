@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
-from betterspotify.models import ApiToken, User, UserSession, utcnow
+from betterspotify.models import ApiToken, Bridge, User, UserSession, utcnow
 
 SESSION_COOKIE = "bs_session"
 SESSION_DAYS = 30
@@ -88,6 +88,20 @@ def create_api_token(db: Session, settings: Settings, user: User, name: str) -> 
     return api_token, token
 
 
+def create_bridge(db: Session, settings: Settings, owner: User, name: str) -> tuple[Bridge, str]:
+    token = "bb_" + secrets.token_urlsafe(32)
+    bridge = Bridge(
+        owner_id=owner.id,
+        name=name,
+        token_hash=session_id_for(token, settings.session_secret),
+        shared=True,
+        created_at=utcnow(),
+    )
+    db.add(bridge)
+    db.commit()
+    return bridge, token
+
+
 def set_session_cookie(response: Response, settings: Settings, token: str) -> None:
     response.set_cookie(
         key=SESSION_COOKIE,
@@ -138,12 +152,35 @@ def current_user(session: UserSession = Depends(current_session), db: Session = 
     return user
 
 
-def token_user(request: Request, db: Session = Depends(get_db)) -> User:
+def _bearer_token(request: Request) -> str | None:
     header = request.headers.get("authorization")
     parts = header.split() if header else []
     if len(parts) != 2 or parts[0].lower() != "bearer":
+        return None
+    return parts[1]
+
+
+def token_bridge(request: Request, db: Session = Depends(get_db)) -> Bridge:
+    """The bridge of the bearer token; cookies are ignored (bridge protocol)."""
+    token = _bearer_token(request)
+    bridge: Bridge | None = None
+    if token is not None:
+        token_hash = session_id_for(token, _settings(request).session_secret)
+        bridge = db.scalar(select(Bridge).where(Bridge.token_hash == token_hash))
+    if bridge is None:
+        raise AppError(401, "invalid_bridge_token", "Unknown bridge token")
+    now = utcnow()
+    if bridge.last_seen_at is None or bridge.last_seen_at < now - timedelta(minutes=1):
+        bridge.last_seen_at = now
+        db.commit()
+    return bridge
+
+
+def token_user(request: Request, db: Session = Depends(get_db)) -> User:
+    token = _bearer_token(request)
+    if token is None:
         raise AppError(401, "not_authenticated", "Not authenticated")
-    token_hash = session_id_for(parts[1], _settings(request).session_secret)
+    token_hash = session_id_for(token, _settings(request).session_secret)
     api_token = db.scalar(select(ApiToken).where(ApiToken.token_hash == token_hash))
     if api_token is None:
         raise AppError(401, "not_authenticated", "Not authenticated")

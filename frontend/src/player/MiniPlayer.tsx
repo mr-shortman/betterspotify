@@ -4,6 +4,7 @@ import { Pause, Play } from "lucide-react";
 import { defineMessages, useT } from "../i18n";
 import { Cover } from "../tracks/Cover";
 import { IconButton } from "../ui/Button";
+import { ActiveDeviceLine } from "./ActiveDeviceLine";
 import { currentTrack, usePlayer } from "./store";
 import { swipeDirection } from "./swipe";
 import { WaitingHint } from "./WaitingHint";
@@ -28,6 +29,7 @@ interface MiniPlayerProps {
 export function MiniPlayer({ onOpen }: MiniPlayerProps) {
   const t = useT(messages);
   const track = usePlayer(currentTrack);
+  const remote = usePlayer((state) => state.role === "remote");
   const isPlaying = usePlayer((state) => state.isPlaying);
   const positionMs = usePlayer((state) => state.positionMs);
   const durationMs = usePlayer((state) => state.durationMs);
@@ -88,8 +90,9 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
         />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{track.title}</div>
-          <div className="truncate text-xs text-text-muted">{track.artist.name}</div>
+          {!remote && <div className="truncate text-xs text-text-muted">{track.artist.name}</div>}
           <WaitingHint />
+          <ActiveDeviceLine />
         </div>
         <IconButton
           label={isPlaying ? t("pause") : t("play")}

@@ -24,6 +24,7 @@ from betterspotify.importer import PreviewCache
 from betterspotify.logging_setup import setup_logging
 from betterspotify.middleware import OriginCheckMiddleware, origin_of
 from betterspotify.migrate import upgrade_to_head
+from betterspotify.player import PlayerHub
 from betterspotify.ratelimit import RateLimiter
 from betterspotify.scheduler import Scheduler
 from betterspotify.spotify import WebPlayerSpotifyClient
@@ -66,7 +67,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.events.bind_loop(asyncio.get_running_loop())
+        app.state.bridge_events.bind_loop(asyncio.get_running_loop())
         upgrade_to_head(app.state.engine)
+        app.state.player.start()
         app.state.worker.recover()
         tmp = paths.tmp_dir(settings)
         shutil.rmtree(tmp, ignore_errors=True)
@@ -76,11 +79,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         worker_task: asyncio.Task[None] | None = None
         matcher_task: asyncio.Task[None] | None = None
         scheduler_task: asyncio.Task[None] | None = None
+        player_task: asyncio.Task[None] | None = None
         if settings.run_background_tasks:
             worker: Worker = app.state.worker
             worker_task = asyncio.create_task(worker.run())
             matcher_task = asyncio.create_task(app.state.matcher.run())
             scheduler_task = asyncio.create_task(app.state.scheduler.run())
+            player_task = asyncio.create_task(app.state.player.run())
         yield
         if worker_task is not None:
             worker_task.cancel()
@@ -94,6 +99,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             scheduler_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await scheduler_task
+        if player_task is not None:
+            player_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await player_task
         app.state.engine.dispose()
 
     app = FastAPI(title="betterspotify", lifespan=lifespan)
@@ -102,6 +111,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
     app.state.login_limiter = RateLimiter()
     app.state.events = EventBus()
+    # Commands for bridges; here a "user id" is the id of a bridge.
+    app.state.bridge_events = EventBus()
+    app.state.player = PlayerHub(app.state.sessionmaker, app.state.events, app.state.bridge_events)
     app.state.downloader = YtDlpDownloader(settings)
     app.state.spotify_client = WebPlayerSpotifyClient(settings)
     app.state.preview_cache = PreviewCache()

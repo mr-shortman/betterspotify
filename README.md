@@ -32,8 +32,8 @@ Origin check refuses requests.
 Checks (must be green before a task is done):
 
 ```sh
-scripts/check.sh            # backend: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build
-scripts/check.sh backend    # or only one side
+scripts/check.sh            # backend and bridge: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build
+scripts/check.sh backend    # or only one part: backend, frontend, bridge
 ```
 
 ## Repository layout
@@ -42,6 +42,7 @@ scripts/check.sh backend    # or only one side
 |---|---|
 | `backend/` | FastAPI app (`src/betterspotify`), Alembic migrations, pytest tests |
 | `frontend/` | React + Vite SPA, PWA |
+| `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
 | `tasks/` | Task files and the Qwen/DeepSeek workflow scripts |
 | `scripts/check.sh` | All checks |
 | `.pi/prompts/` | pi commands `/implement`, `/rework` (Qwen) and `/task`, `/review` (DeepSeek) |
@@ -95,6 +96,48 @@ Update to a newer version:
 ```sh
 git pull && docker compose up -d --build
 ```
+
+### Speakers at home (bridge)
+
+Phones and computers control each other without any setup. To play on Chromecast, Sonos, DLNA, Snapcast or the sound
+card of a Raspberry Pi, a small program runs in the home network: the bridge. It connects to the server, never the other way round.
+
+1. Choose a **Linux** computer that is always on, in the same network as the speakers, and install Docker. Docker Desktop
+   on macOS or Windows does not work: finding speakers needs the real network of the host (`network_mode: host`).
+2. The bridge has to reach the server. With the deployment above that means: install Tailscale and join the same tailnet.
+3. In the app open Settings → Devices, choose "Add bridge" and copy the token. It is shown only once. The page also shows a
+   ready compose file; with the one of this repository instead, put the values into `.env` on the bridge computer:
+
+   ```sh
+   SERVER_URL=https://<host>.<tailnet>.ts.net
+   BRIDGE_TOKEN=bb_...
+   ```
+
+4. Start it in a clone of this repository:
+
+   ```sh
+   docker compose -f compose.bridge.yaml up -d --build
+   ```
+
+5. After a few seconds the bridge is online in the settings and lists the speakers it found. Everyone adds the speakers
+   they want to their own account there.
+
+**Stereo connected to this computer:** set `LOCAL_OUTPUT=default` (an ALSA device, `aplay -L` lists them) and
+`LOCAL_NAME=Stereo`, and uncomment `devices` in `compose.bridge.yaml`.
+
+**Snapcast:** set `SNAPSERVER` to the address of the computer that runs `snapserver`, for example `192.168.178.20`
+(`host:port` if the control port is not 1705), or `localhost` when it is the bridge computer. Nothing has to be configured
+in `snapserver.conf`. Every connected `snapclient` appears as a speaker; groups are made in Snapweb or the Snapcast app and
+play together. Every speaker or group that plays gets its own stream while it is needed, so several people can play
+different music at the same time. Afterwards the group returns to the stream it had before. `snapserver` fetches the
+audio from the bridge on a random TCP port. If it runs in Docker without `network_mode: host`, use the LAN address
+instead of `localhost`. Tested with Snapcast 0.31.
+
+**Firewall:** a firewall on the bridge computer (`ufw`, `firewalld`) usually blocks both the search and the audio. Allow
+devices of the home network to reach it, for example `sudo ufw allow from 192.168.178.0/24`. No speaker is found: the
+answers to the search (UDP, mDNS port 5353 and SSDP) are blocked. A speaker is found but nothing plays: TCP port 8010
+(`HTTP_PORT`), from which speakers load the audio, is blocked. With several networks on the host, `LAN_IP` sets the address the speakers use.
+`docker compose -f compose.bridge.yaml logs -f` shows what happens; `LOG_LEVEL=DEBUG` shows more.
 
 Database backups are written daily to `data/backups/` (the 7 newest are kept); audio files are not backed up because
 they can be downloaded again.

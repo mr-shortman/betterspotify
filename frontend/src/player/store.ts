@@ -1,8 +1,15 @@
 import { create } from "zustand";
 import { useConnection } from "../lib/connection";
-import type { PlayerContext, RepeatMode, Track } from "../lib/types";
+import type { PlayerContext, PlayerNoticeCode, RepeatMode, Target, Track } from "../lib/types";
 import { firstPlayable, isPlayable, nextPlayable } from "../offline/playable";
-import { insertAfter, moveItem, readyOnly, shuffleRest } from "./queue";
+import { insertAfter, limitQueue, moveItem, readyOnly, shuffleRest } from "./queue";
+
+/** Something the user should know about the active device; `key` tells repeated notices apart. */
+export interface PlayerNotice {
+  code: PlayerNoticeCode;
+  name: string | null;
+  key: string;
+}
 
 export interface PlayerStoreState {
   queue: Track[];
@@ -17,6 +24,11 @@ export interface PlayerStoreState {
   repeat: RepeatMode;
   seekRequest: number | null;
   waitingForNetwork: boolean;
+  /** `remote`: another device makes the sound and this one only controls it (SPEC §5.2). */
+  role: "local" | "remote";
+  /** The active device of the session, also when it is this one. */
+  target: Target | null;
+  notice: PlayerNotice | null;
 }
 
 export interface PlayerStore extends PlayerStoreState {
@@ -55,19 +67,56 @@ const initialState: PlayerStoreState = {
   repeat: "off",
   seekRequest: null,
   waitingForNetwork: false,
+  role: "local",
+  target: null,
+  notice: null,
 };
+
+/** One call of an action that belongs to the shared session; `run` applies it to the current state. */
+export interface SessionAction {
+  run: () => void;
+  /** The track ended or failed: not something the user did. */
+  automatic: boolean;
+}
+
+let recorder: ((action: SessionAction) => void) | null = null;
+let automatic = false;
+
+/** The recorder gets every action instead of the store and has to `run` it. */
+export function setActionRecorder(next: ((action: SessionAction) => void) | null): void {
+  recorder = next;
+}
+
+export function automatically(run: () => void): void {
+  automatic = true;
+  try {
+    run();
+  } finally {
+    automatic = false;
+  }
+}
+
+function shared<A extends unknown[]>(action: (...args: A) => void): (...args: A) => void {
+  return (...args) => {
+    if (recorder === null) action(...args);
+    else recorder({ run: () => action(...args), automatic });
+  };
+}
 
 export const usePlayer = create<PlayerStore>()((set, get) => ({
   ...initialState,
 
-  playContext: (tracks, startIndex, context) => {
+  playContext: shared((tracks: Track[], startIndex: number, context: PlayerContext) => {
     const clicked = tracks[startIndex];
-    const queue = tracks.filter(isPlayable);
-    if (queue.length === 0 && !useConnection.getState().online) return;
-    let index = clicked ? queue.findIndex((track) => track.id === clicked.id) : -1;
-    if (index < 0) {
-      index = queue.length > 0 ? Math.min(Math.max(startIndex, 0), queue.length - 1) : -1;
+    const playable = tracks.filter(isPlayable);
+    if (playable.length === 0 && !useConnection.getState().online) return;
+    let start = clicked ? playable.findIndex((track) => track.id === clicked.id) : -1;
+    if (start < 0) {
+      start = playable.length > 0 ? Math.min(Math.max(startIndex, 0), playable.length - 1) : -1;
     }
+    const { queue, index } = limitQueue(playable, start);
+    // The engine only loads another track; the one that is loaded has to go back to its beginning.
+    const again = queue[index] !== undefined && queue[index].id === currentTrack(get())?.id;
     set({
       queue,
       originalQueue: null,
@@ -75,49 +124,53 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       context,
       isPlaying: queue.length > 0,
       positionMs: 0,
-      durationMs: 0,
-      seekRequest: null,
+      durationMs: again ? get().durationMs : 0,
+      seekRequest: again ? 0 : null,
       shuffle: false,
       waitingForNetwork: false,
     });
-  },
+  }),
 
-  playNext: (tracks) => {
+  playNext: shared((tracks: Track[]) => {
     const ready = readyOnly(tracks);
     if (ready.length === 0) return;
     const state = get();
     if (state.queue.length === 0) {
-      set({ queue: ready, index: 0, positionMs: 0, durationMs: 0, isPlaying: true, originalQueue: null, shuffle: false, waitingForNetwork: false });
+      set({ queue: limitQueue(ready, 0).queue, index: 0, positionMs: 0, durationMs: 0, isPlaying: true, originalQueue: null, shuffle: false, waitingForNetwork: false });
       return;
     }
-    const queue = insertAfter(state.queue, state.index, ready);
+    const { queue, index } = limitQueue(insertAfter(state.queue, state.index, ready), state.index);
     if (state.shuffle && state.originalQueue) {
       const current = currentTrack(state);
       const at = current
         ? Math.max(0, state.originalQueue.findIndex((track) => track.id === current.id))
         : state.index;
-      set({ queue, originalQueue: insertAfter(state.originalQueue, at, ready) });
+      const original = limitQueue(insertAfter(state.originalQueue, at, ready), at).queue;
+      set({ queue, index, originalQueue: original });
     } else {
-      set({ queue });
+      set({ queue, index });
     }
-  },
+  }),
 
-  addToQueue: (tracks) => {
+  addToQueue: shared((tracks: Track[]) => {
     const ready = readyOnly(tracks);
     if (ready.length === 0) return;
     const state = get();
     if (state.queue.length === 0) {
-      set({ queue: ready, index: 0, positionMs: 0, durationMs: 0, isPlaying: true, originalQueue: null, shuffle: false, waitingForNetwork: false });
+      set({ queue: limitQueue(ready, 0).queue, index: 0, positionMs: 0, durationMs: 0, isPlaying: true, originalQueue: null, shuffle: false, waitingForNetwork: false });
       return;
     }
+    const { queue, index } = limitQueue([...state.queue, ...ready], state.index);
     if (state.shuffle && state.originalQueue) {
-      set({ queue: [...state.queue, ...ready], originalQueue: [...state.originalQueue, ...ready] });
+      const current = currentTrack(state);
+      const at = state.originalQueue.findIndex((track) => track.id === current?.id);
+      set({ queue, index, originalQueue: limitQueue([...state.originalQueue, ...ready], at).queue });
     } else {
-      set({ queue: [...state.queue, ...ready] });
+      set({ queue, index });
     }
-  },
+  }),
 
-  toggleShuffle: () => {
+  toggleShuffle: shared(() => {
     const state = get();
     if (state.shuffle) {
       const original = state.originalQueue ?? state.queue;
@@ -128,22 +181,22 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       return;
     }
     set({ originalQueue: state.queue, shuffle: true, queue: shuffleRest(state.queue, state.index) });
-  },
+  }),
 
-  cycleRepeat: () => {
+  cycleRepeat: shared(() => {
     const order: RepeatMode[] = ["off", "all", "one"];
     const state = get();
     set({ repeat: order[(order.indexOf(state.repeat) + 1) % order.length] });
-  },
+  }),
 
-  moveInQueue: (from, to) => {
+  moveInQueue: shared((from: number, to: number) => {
     const state = get();
     if (from === to || from < 0 || to < 0 || from >= state.queue.length || to >= state.queue.length) return;
     if (state.index >= 0 && (from <= state.index || to <= state.index)) return;
     set({ queue: moveItem(state.queue, from, to) });
-  },
+  }),
 
-  removeFromQueue: (index) => {
+  removeFromQueue: shared((index: number) => {
     const state = get();
     if (index < 0 || index >= state.queue.length || index === state.index) return;
     const removed = state.queue[index];
@@ -159,7 +212,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       });
     }
     set({ queue: state.queue.filter((_, position) => position !== index), originalQueue });
-  },
+  }),
 
   removeTrackEverywhere: (trackId) => {
     const state = get();
@@ -234,19 +287,19 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     set({ queue, originalQueue });
   },
 
-  play: () => {
+  play: shared(() => {
     if (currentTrack(get())) set({ isPlaying: true });
-  },
+  }),
 
-  pause: () => set({ isPlaying: false }),
+  pause: shared(() => set({ isPlaying: false })),
 
-  toggle: () => {
+  toggle: shared(() => {
     const state = get();
     if (!currentTrack(state)) return;
     set({ isPlaying: !state.isPlaying });
-  },
+  }),
 
-  next: () => {
+  next: shared(() => {
     const state = get();
     let next = nextPlayable(state);
     if (next === null) {
@@ -261,11 +314,11 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       positionMs: 0,
       durationMs: 0,
       waitingForNetwork: false,
-      ...(next === state.index ? { seekRequest: 0 } : {}),
+      ...(state.queue[next]?.id === currentTrack(state)?.id ? { seekRequest: 0 } : {}),
     });
-  },
+  }),
 
-  previous: () => {
+  previous: shared(() => {
     const state = get();
     if (state.positionMs > 3000) {
       set({ positionMs: 0, seekRequest: 0 });
@@ -276,26 +329,29 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       return;
     }
     set({ positionMs: 0, seekRequest: 0 });
-  },
+  }),
 
-  ended: () => {
-    const state = get();
-    if (state.repeat === "one") {
-      set({ positionMs: 0, seekRequest: 0, isPlaying: true });
-      return;
-    }
-    const next = nextPlayable(state);
-    if (next === null) {
-      set({ isPlaying: false, waitingForNetwork: false });
-      return;
-    }
-    set({ index: next, positionMs: 0, durationMs: 0, waitingForNetwork: false });
-  },
+  ended: () =>
+    automatically(
+      shared(() => {
+        const state = get();
+        if (state.repeat === "one") {
+          set({ positionMs: 0, seekRequest: 0, isPlaying: true });
+          return;
+        }
+        const next = nextPlayable(state);
+        if (next === null) {
+          set({ isPlaying: false, waitingForNetwork: false });
+          return;
+        }
+        set({ index: next, positionMs: 0, durationMs: 0, waitingForNetwork: false });
+      }),
+    ),
 
-  seek: (ms) => {
+  seek: shared((ms: number) => {
     const value = Math.max(0, ms);
     set({ seekRequest: value, positionMs: value });
-  },
+  }),
 
   setVolume: (volume) => set({ volume: Math.min(1, Math.max(0, volume)) }),
   setPosition: (ms) => set({ positionMs: ms }),

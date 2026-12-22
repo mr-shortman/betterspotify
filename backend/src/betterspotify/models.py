@@ -37,6 +37,7 @@ ITEM_STATUSES = ("queued", "downloading", "processing", "done", "reused", "faile
 SPOTIFY_SOURCES = ("link", "csv")
 SPOTIFY_IMPORT_STATUSES = ("searching", "review", "imported")
 SEARCH_STATUSES = ("pending", "done", "failed")
+OUTPUT_KINDS = ("local", "cast", "sonos", "dlna", "snapcast")
 
 
 def _in_check(column: str, values: tuple[str, ...], name: str) -> CheckConstraint:
@@ -224,7 +225,48 @@ class PlayerState(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     state: Mapped[dict[str, Any]] = mapped_column(JSON)
+    revision: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Bridge(Base):
+    __tablename__ = "bridges"
+    __table_args__ = (Index("ix_bridges_owner_id", "owner_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(50))
+    token_hash: Mapped[str] = mapped_column(String, unique=True)
+    shared: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class Output(Base):
+    __tablename__ = "outputs"
+    __table_args__ = (
+        UniqueConstraint("bridge_id", "external_id", name="uq_outputs_bridge_external"),
+        _in_check("kind", OUTPUT_KINDS, "ck_outputs_kind"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bridge_id: Mapped[int] = mapped_column(ForeignKey("bridges.id", ondelete="CASCADE"))
+    external_id: Mapped[str] = mapped_column(String)
+    kind: Mapped[str] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String)
+    model: Mapped[str | None] = mapped_column(String)
+    is_group: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime)
+
+    bridge: Mapped[Bridge] = relationship()
+
+
+class UserOutput(Base):
+    __tablename__ = "user_outputs"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    output_id: Mapped[int] = mapped_column(ForeignKey("outputs.id", ondelete="CASCADE"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class ImportJob(Base):

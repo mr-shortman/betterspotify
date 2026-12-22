@@ -1,0 +1,557 @@
+"""Player session: changes, presence, transfer, claim (SPEC §5.2, appendix B "Player")."""
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from betterspotify.models import PlayerState, utcnow
+from betterspotify.player import PlayerHub, without_tracks
+from tests.helpers import db_session
+from tests.player_helpers import Browser, Player, drain, make_tracks
+
+Factory = Callable[..., TestClient]
+
+
+@pytest.fixture
+def player(client: TestClient) -> Player:
+    return Player(client)
+
+
+@pytest.fixture
+def alice(client_factory: Factory, player: Player) -> TestClient:
+    return client_factory("alice")
+
+
+@pytest.fixture
+def a(player: Player, alice: TestClient) -> Browser:
+    return Browser(player, alice, "alice", "a")
+
+
+@pytest.fixture
+def b(player: Player, alice: TestClient) -> Browser:
+    return Browser(player, alice, "alice", "b")
+
+
+def code(response: Any) -> str:
+    return str(response.json()["error"]["code"])
+
+
+# --- sessions and changes -----------------------------------------------------------------------------
+
+
+def test_new_user_has_an_empty_session(a: Browser) -> None:
+    session = a.session()
+    assert session == {
+        "revision": 0,
+        "queue_revision": 0,
+        "index": -1,
+        "track_id": None,
+        "context": {"type": None, "id": None},
+        "shuffle": False,
+        "repeat": "off",
+        "is_playing": False,
+        "position_ms": 0,
+        "position_revision": 0,
+        "duration_ms": None,
+        "active": None,
+        "notice": None,
+        "notice_name": None,
+    }
+    assert a.http.get("/api/player/queue").json() == {
+        "queue_revision": 0,
+        "queue": [],
+        "original_queue": None,
+    }
+
+
+def test_play_makes_the_caller_active_and_tells_the_others(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    tracks = make_tracks(client, 3)
+    drain(a.events)
+    drain(b.events)
+    session = a.play(tracks, 1)
+    assert session["revision"] == 1
+    assert session["queue_revision"] == 1
+    assert session["track_id"] == tracks[1]
+    assert session["is_playing"] is True
+    assert session["duration_ms"] == 200000
+    assert session["active"]["id"] == "a"
+    assert session["active"]["name"] == "Browser a"
+
+    assert [event.type for event in drain(a.events)] == []
+    [event] = drain(b.events)
+    assert event.type == "player"
+    assert event.data == session
+    assert b.http.get("/api/player/queue").json()["queue"] == tracks
+
+
+def test_position_runs_on_until_the_end_of_the_track(client: TestClient, player: Player, a: Browser) -> None:
+    a.play(make_tracks(client, 1))
+    player.clock.now += 12.5
+    assert a.session()["position_ms"] == 12500
+    player.clock.now += 1000
+    assert a.session()["position_ms"] == 200000
+
+
+def test_a_change_needs_the_current_revision(client: TestClient, a: Browser, b: Browser) -> None:
+    a.play(make_tracks(client, 3))
+    conflict = b.patch(base=0, shuffle=True)
+    assert conflict.status_code == 409
+    assert code(conflict) == "player_conflict"
+    assert b.patch(shuffle=True).json()["shuffle"] is True
+
+
+def test_position_revision_only_changes_with_the_position(client: TestClient, a: Browser, b: Browser) -> None:
+    first = a.play(make_tracks(client, 3))
+    shuffled = b.patch(shuffle=True).json()
+    assert shuffled["revision"] == 2
+    assert shuffled["position_revision"] == first["position_revision"]
+    assert b.patch(position_ms=60000).json()["position_revision"] == 3
+    skipped = b.patch(index=1).json()
+    assert skipped["position_revision"] == 4
+    assert skipped["position_ms"] == 0
+
+
+def test_moving_the_current_track_within_the_queue_keeps_the_position(
+    client: TestClient, player: Player, a: Browser
+) -> None:
+    tracks = make_tracks(client, 3)
+    first = a.play(tracks, 1)
+    player.clock.now += 10
+    session = a.patch(queue=[tracks[1], tracks[2], tracks[0]], index=0).json()
+    assert session["position_ms"] == 10000
+    assert session["position_revision"] == first["position_revision"]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"queue": [1]},
+        {"queue": [1], "index": 1},
+        {"queue": [1], "index": -1},
+        {"queue": [], "index": 0},
+        {"index": 5},
+        {"queue": list(range(1001)), "index": 0},
+        {"repeat": "sometimes"},
+        {"position_ms": -1},
+    ],
+)
+def test_invalid_changes_are_422(a: Browser, changes: dict[str, Any]) -> None:
+    response = a.patch(**changes)
+    assert response.status_code == 422
+    assert code(response) == "validation_error"
+    assert a.session()["revision"] == 0
+
+
+def test_oversized_body_is_413(a: Browser) -> None:
+    response = a.http.patch("/api/player", json={"padding": "x" * (256 * 1024)})
+    assert response.status_code == 413
+    assert code(response) == "too_large"
+
+
+def test_deleted_tracks_in_a_new_queue_are_dropped_with_an_extra_revision(
+    client: TestClient, a: Browser
+) -> None:
+    tracks = make_tracks(client, 2)
+    session = a.play([999, *tracks], 1)
+    assert session["revision"] == 2
+    assert session["index"] == 0
+    assert session["track_id"] == tracks[0]
+    assert session["is_playing"] is True
+
+
+def test_sessions_are_per_user(
+    client: TestClient, client_factory: Factory, player: Player, a: Browser
+) -> None:
+    bob = Browser(player, client_factory("bob"), "bob", "a")
+    a.play(make_tracks(client, 1))
+    assert bob.session()["revision"] == 0
+    assert [event.data["revision"] for event in drain(bob.events) if event.type == "player"] == [0]
+
+
+def test_admin_gets_no_player_events_of_other_users(client: TestClient, player: Player, a: Browser) -> None:
+    admin = player.bus.subscribe(4711, is_admin=True, client_id="admin")
+    a.play(make_tracks(client, 1))
+    a.http.put("/api/player/volume", json={"volume": 0.3})
+    player.hub.leave(a.user_id, "a")
+    assert drain(admin) == []
+
+
+# --- remote control -----------------------------------------------------------------------------------
+
+
+def test_other_clients_control_the_active_target(client: TestClient, a: Browser, b: Browser) -> None:
+    tracks = make_tracks(client, 3)
+    a.play(tracks[:1])
+    drain(a.events)
+    session = b.play(tracks[1:])
+    assert session["active"]["id"] == "a"
+    [event] = drain(a.events)
+    assert event.data["track_id"] == tracks[1]
+    assert b.patch(is_playing=False).json()["active"]["id"] == "a"
+
+
+def test_automatic_changes_only_from_the_active_client(client: TestClient, a: Browser, b: Browser) -> None:
+    a.play(make_tracks(client, 2))
+    denied = b.patch(automatic=True, index=1)
+    assert denied.status_code == 409
+    assert code(denied) == "not_active"
+    assert a.patch(automatic=True, index=1).status_code == 200
+
+
+def test_volume_belongs_to_the_active_target(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    missing = b.http.put("/api/player/volume", json={"volume": 0.4})
+    assert (missing.status_code, code(missing)) == (409, "no_active_device")
+    a.play(make_tracks(client, 1))
+    drain(a.events)
+    assert b.http.put("/api/player/volume", json={"volume": 0.4}).status_code == 204
+    assert [(e.type, e.data) for e in drain(a.events)] == [("player_volume", {"volume": 0.4})]
+    assert b.session()["active"]["volume"] == 0.4
+
+    drain(b.events)
+    a.report(0, volume=0.7)
+    assert [(e.type, e.data) for e in drain(b.events)] == [("player_volume", {"volume": 0.7})]
+    assert drain(a.events) == []
+
+
+def test_volume_of_an_iphone_cannot_be_set(client: TestClient, player: Player, alice: TestClient) -> None:
+    phone = Browser(player, alice, "alice", "phone", volume=None)
+    phone.play(make_tracks(client, 1))
+    response = phone.http.put("/api/player/volume", json={"volume": 0.4})
+    assert (response.status_code, code(response)) == (409, "volume_not_supported")
+
+
+# --- progress -----------------------------------------------------------------------------------------
+
+
+def test_progress_corrects_the_position(client: TestClient, player: Player, a: Browser, b: Browser) -> None:
+    a.play(make_tracks(client, 1))
+    drain(b.events)
+    player.clock.now += 10
+    assert a.report(9000).json()["position_ms"] == 9000
+    assert drain(b.events) == []
+    player.clock.now += 10
+    a.report(12000)
+    [event] = drain(b.events)
+    assert event.data["position_ms"] == 12000
+
+
+def test_progress_from_before_a_seek_does_not_undo_it(client: TestClient, a: Browser, b: Browser) -> None:
+    session = a.play(make_tracks(client, 1))
+    b.patch(position_ms=60000)
+    late = a.report(5000, revision=session["position_revision"])
+    assert late.status_code == 200
+    assert late.json()["position_ms"] == 60000
+
+
+def test_progress_needs_the_active_client(client: TestClient, a: Browser, b: Browser) -> None:
+    a.play(make_tracks(client, 1))
+    response = b.report(1000)
+    assert (response.status_code, code(response)) == (409, "not_active")
+
+
+# --- transfer -----------------------------------------------------------------------------------------
+
+
+def test_transfer_keeps_position_and_playing(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    first = a.play(make_tracks(client, 1))
+    player.clock.now += 30
+    drain(a.events)
+    session = b.transfer("client", "b").json()
+    assert session["active"]["id"] == "b"
+    assert session["is_playing"] is True
+    assert session["position_ms"] == 30000
+    assert session["position_revision"] > first["position_revision"]
+    [event] = drain(a.events)
+    assert event.data["active"]["id"] == "b"
+
+
+def test_transfer_of_paused_music_stays_paused(client: TestClient, a: Browser, b: Browser) -> None:
+    a.play(make_tracks(client, 1))
+    a.patch(is_playing=False)
+    session = b.transfer("client", "b").json()
+    assert session["active"]["id"] == "b"
+    assert session["is_playing"] is False
+
+
+def test_transfer_errors(client: TestClient, client_factory: Factory, player: Player, a: Browser) -> None:
+    Browser(player, client_factory("bob"), "bob", "bobs")
+    for kind, target in [("client", "nobody"), ("client", "bobs"), ("output", "1"), ("output", "x")]:
+        response = a.transfer(kind, target)
+        assert (response.status_code, code(response)) == (404, "device_not_found")
+
+
+def test_transfer_to_an_offline_client(client: TestClient, player: Player, a: Browser, b: Browser) -> None:
+    b.play(make_tracks(client, 1))
+    b.patch(is_playing=False)
+    b.report(0)
+    a.transfer("client", "a")
+    b.disconnect()
+    player.clock.now += 46
+    response = a.transfer("client", "b")
+    assert (response.status_code, code(response)) == (409, "device_offline")
+
+
+# --- lost and released --------------------------------------------------------------------------------
+
+
+def test_closing_the_active_page_pauses(client: TestClient, player: Player, a: Browser, b: Browser) -> None:
+    a.play(make_tracks(client, 1))
+    a.report(20000)
+    player.clock.now += 5
+    drain(b.events)
+    assert a.http.post("/api/player/leave", json={"client_id": "a"}).status_code == 204
+    session = next(event for event in drain(b.events) if event.type == "player").data
+    assert session["active"] is None
+    assert session["is_playing"] is False
+    assert session["position_ms"] == 20000
+    assert (session["notice"], session["notice_name"]) == ("target_lost", "Browser a")
+    again = b.patch(is_playing=True).json()
+    assert again["active"]["id"] == "b"
+    assert again["notice"] is None
+
+
+def test_leave_accepts_unknown_ids(a: Browser) -> None:
+    assert a.http.post("/api/player/leave", json={"client_id": "nobody"}).status_code == 204
+
+
+def test_a_silent_playing_target_is_lost_after_45_s(client: TestClient, player: Player, a: Browser) -> None:
+    a.play(make_tracks(client, 1))
+    player.advance(10)
+    a.report(10000)
+    player.advance(45)
+    assert a.session()["is_playing"] is True
+    player.advance(5)
+    session = a.session()
+    assert session["active"] is None
+    assert session["is_playing"] is False
+    assert session["position_ms"] == 10000
+
+
+def test_reports_keep_a_target_without_event_stream(client: TestClient, player: Player, a: Browser) -> None:
+    a.play(make_tracks(client, 1))
+    a.disconnect()
+    for step in range(1, 10):
+        player.advance(10)
+        assert a.report(step * 10000).status_code == 200
+    assert a.session()["active"]["id"] == "a"
+
+
+def test_a_paused_target_is_lost_when_offline(client: TestClient, player: Player, a: Browser) -> None:
+    a.play(make_tracks(client, 1))
+    revision = a.patch(is_playing=False).json()["revision"]
+    a.disconnect()
+    player.advance(44)
+    assert a.session()["active"] is not None
+    player.advance(6)
+    session = a.session()
+    assert session["active"] is None
+    # The revision stays, so changes made offline can still be sent.
+    assert session["revision"] == revision
+
+
+def test_a_paused_target_is_released_after_10_minutes(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    a.play(make_tracks(client, 1))
+    a.patch(is_playing=False)
+    player.advance(595)
+    assert a.session()["active"]["id"] == "a"
+    player.advance(5)
+    session = a.session()
+    assert session["active"] is None
+    assert session["notice"] is None
+    assert b.patch(is_playing=True).json()["active"]["id"] == "b"
+
+
+# --- claim, blocked, restart --------------------------------------------------------------------------
+
+
+def claim(browser: Browser, queue: list[int], age_ms: int, position_ms: int = 5000) -> dict[str, Any]:
+    response = browser.http.post(
+        "/api/player/claim",
+        json={
+            "client_id": browser.id,
+            "action_age_ms": age_ms,
+            "is_playing": True,
+            "position_ms": position_ms,
+            "state": {
+                "queue": queue,
+                "original_queue": None,
+                "index": 0,
+                "context": {"type": "tracks", "id": None},
+                "shuffle": False,
+                "repeat": "off",
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+    result: dict[str, Any] = response.json()
+    return result
+
+
+def test_claim_without_an_active_target(client: TestClient, a: Browser) -> None:
+    tracks = make_tracks(client, 2)
+    session = claim(a, tracks, 600_000)
+    assert session["active"]["id"] == "a"
+    assert session["is_playing"] is True
+    assert session["position_ms"] == 5000
+
+
+def test_the_most_recent_action_wins_a_claim(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    tracks = make_tracks(client, 2)
+    b.play(tracks[:1])
+    player.clock.now += 20
+    assert claim(a, tracks, 30_000)["active"]["id"] == "b"
+    drain(b.events)
+    assert claim(a, tracks, 10_000)["active"]["id"] == "a"
+    [event] = drain(b.events)
+    assert event.data["active"]["id"] == "a"
+
+
+def test_blocked_pauses_with_a_notice(client: TestClient, player: Player, a: Browser, b: Browser) -> None:
+    a.play(make_tracks(client, 1))
+    a.report(15000)
+    b.transfer("client", "b")
+    player.clock.now += 1
+    session = b.http.post("/api/player/blocked", json={"client_id": "b"}).json()
+    assert session["is_playing"] is False
+    assert session["position_ms"] == 15000
+    assert (session["notice"], session["notice_name"]) == ("play_blocked", "Browser b")
+    assert session["active"]["id"] == "b"
+    denied = a.http.post("/api/player/blocked", json={"client_id": "a"})
+    assert (denied.status_code, code(denied)) == (409, "not_active")
+
+
+def restart(player: Player) -> PlayerHub:
+    """A fresh hub on the same database, like after a restart of the server."""
+    hub = PlayerHub(player.hub.session_factory, player.bus, player.bridge_bus)
+    hub.clock = player.clock
+    hub.start()
+    return hub
+
+
+def test_after_a_restart_the_session_is_paused_with_the_same_revision(
+    client: TestClient, player: Player, a: Browser
+) -> None:
+    session = a.play(make_tracks(client, 2))
+    player.clock.now += 10
+    a.report(10000)
+    restored = restart(player).get(a.user_id)
+    assert restored["active"] is None
+    assert restored["is_playing"] is False
+    assert restored["revision"] == session["revision"]
+    assert restored["queue_revision"] == session["queue_revision"]
+    assert restored["position_ms"] == 10000
+
+
+def test_state_of_the_old_api_is_still_read(client: TestClient, player: Player, a: Browser) -> None:
+    tracks = make_tracks(client, 2)
+    with db_session(client) as db:
+        db.merge(
+            PlayerState(
+                user_id=a.user_id,
+                state={
+                    "queue": [tracks[0], 999, tracks[1]],
+                    "original_queue": None,
+                    "index": 2,
+                    "position_ms": 1234,
+                    "context": {"type": "tracks", "id": None},
+                    "shuffle": False,
+                    "repeat": "all",
+                    "volume": 0.5,
+                },
+                updated_at=utcnow(),
+            )
+        )
+        db.commit()
+    session = restart(player).get(a.user_id)
+    assert session["track_id"] == tracks[1]
+    assert session["index"] == 1
+    assert session["position_ms"] == 1234
+    assert session["repeat"] == "all"
+
+
+# --- devices ------------------------------------------------------------------------------------------
+
+
+def test_devices_list_one_entry_per_browser(client: TestClient, player: Player, alice: TestClient) -> None:
+    Browser(player, alice, "alice", "tab1", device_id="pc", name="Chrome on Linux")
+    player.clock.now += 1
+    tab2 = Browser(player, alice, "alice", "tab2", device_id="pc", name="Chrome on Linux")
+    Browser(player, alice, "alice", "phone", name="iPhone")
+    devices = alice.get("/api/devices").json()
+    assert [(d["id"], d["name"], d["active"]) for d in devices] == [
+        ("tab2", "Chrome on Linux", False),
+        ("phone", "iPhone", False),
+    ]
+    tab2.play(make_tracks(client, 1))
+    player.clock.now += 1
+    Browser(player, alice, "alice", "tab3", device_id="pc", name="Chrome on Linux")
+    assert [(d["id"], d["active"]) for d in alice.get("/api/devices").json()] == [
+        ("tab2", True),
+        ("phone", False),
+    ]
+
+
+def test_devices_event_when_a_device_comes_goes_or_is_renamed(
+    player: Player, alice: TestClient, a: Browser
+) -> None:
+    drain(a.events)
+    b = Browser(player, alice, "alice", "b")
+    assert [event.type for event in drain(a.events)] == ["devices"]
+    b.disconnect()
+    assert [event.type for event in drain(a.events)] == ["devices"]
+    user_id, client_id, device_id, _, client_type, volume = a.registration
+    player.hub.connect(user_id, client_id, device_id, "Desk", client_type, volume)
+    assert "devices" in [event.type for event in drain(a.events)]
+
+
+def test_connecting_gets_the_session_first(
+    client: TestClient, player: Player, alice: TestClient, a: Browser
+) -> None:
+    a.play(make_tracks(client, 1))
+    drain(a.events)
+    b = Browser(player, alice, "alice", "b")
+    first = drain(b.events)[0]
+    assert first.type == "player"
+    assert first.data["active"]["id"] == "a"
+    assert [event.type for event in drain(a.events)] == ["devices"]
+
+
+# --- deleted tracks -----------------------------------------------------------------------------------
+
+
+def test_deleting_the_current_track_goes_on_with_the_next(admin_client: TestClient, player: Player) -> None:
+    admin = Browser(player, admin_client, "admin", "a")
+    tracks = make_tracks(admin_client, 3)
+    admin.play(tracks, 1)
+    drain(admin.events)
+    assert admin_client.delete(f"/api/tracks/{tracks[1]}").status_code == 204
+    session = admin.session()
+    assert session["track_id"] == tracks[2]
+    assert session["index"] == 1
+    assert session["is_playing"] is True
+    assert "player" in [event.type for event in drain(admin.events)]
+    admin_client.delete(f"/api/tracks/{tracks[2]}")
+    session = admin.session()
+    assert session["track_id"] == tracks[0]
+    assert session["is_playing"] is False
+
+
+def test_without_tracks() -> None:
+    assert without_tracks([1, 2, 3], 2, "off", {1}) == ([2, 3], 1, "kept")
+    assert without_tracks([1, 2, 3], 1, "off", {2}) == ([1, 3], 1, "next")
+    assert without_tracks([1, 2, 3], 2, "off", {3}) == ([1, 2], 1, "end")
+    assert without_tracks([1, 2, 3], 2, "all", {3}) == ([1, 2], 0, "next")
+    assert without_tracks([1], 0, "all", {1}) == ([], -1, "end")
+    assert without_tracks([1, 2], -1, "off", {1}) == ([2], -1, "kept")

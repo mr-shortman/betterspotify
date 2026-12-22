@@ -1,6 +1,6 @@
 # Spec: betterspotify, self-hosted music streaming with YouTube as the source
 
-**Version:** v1.2 · 2026-12-21 (v1.1 added the Spotify playlist import, §3.6, and "Replace source", §3.7; v1.2 adds the
+**Version:** v1.3 · 2026-12-22 (v1.3 adds playback on other devices, §5.2 and §5.3; v1.1 added the Spotify playlist import, §3.6, and "Replace source", §3.7; v1.2 adds the
 phone work: iOS playback, connection loss, offline music, §5.1, and the iOS shortcut, §3.8). All open
 questions are resolved (see §11). Where this spec and a task file disagree, the task file wins for that task; report the
 conflict in the task report.
@@ -17,7 +17,7 @@ or circle of friends: in the desktop browser and as an installable web app (PWA)
 
 - No free searching *on* YouTube from inside the app. The only YouTube search is the matching of Spotify playlist
   tracks (§3.6), including its "search again" with an edited query.
-- No native apps, no Subsonic API, no Sonos/Chromecast/DLNA
+- No native apps, no Subsonic API
 - No recommendations or algorithms (the "Haven't heard in a while" row in §6.2 is a fixed rule, not an algorithm)
 - No video, audio only
 - No import of local files
@@ -307,10 +307,9 @@ Paths in the database are relative to `DATA_DIR` (`audio/ab/abc…m4a`). `better
   `effective = user_volume × 10^(min(gain_db, 0) / 20)`. Quieter tracks are not boosted (`volume` max 1.0).
   ⚠️ On iOS `audio.volume` is read-only, so normalization has no effect there. Web Audio is deliberately not used because
   it can break background playback on iOS.
-- **Remember playback state:** queue, current index, position, context, shuffle and repeat are stored per user locally
-  (localStorage) on every change and on the server every 15 s while playing, and on pause/track change. On startup the
-  client loads both and uses the newer one (`updated_at`). The server keeps the newer state too (a PUT with an older
-  `updated_at` is ignored). Playback never starts automatically; the restored track is paused at the saved position.
+- **Remember playback state:** queue, current index, position, context, shuffle and repeat are one session per user on
+  the server (§5.2). A copy in localStorage is only used for starts without a connection. Playback never starts
+  automatically; the restored track is paused at the saved position.
 - **Keyboard shortcuts (desktop):** Space (play/pause), ←/→ (±10 s), Shift+←/→ (previous/next track), `/` (focus
   search). Ignored while focus is in an input, textarea or contenteditable.
 
@@ -338,6 +337,75 @@ Playlists and "Liked songs" can be downloaded to a device and play there without
 - **Accounts:** logging out keeps the downloads and deletes the stored API answers. When a different user logs in on the
   device, the downloads are deleted.
 
+### 5.2 Playback devices
+
+Like Spotify Connect: music plays on one device and every other device of the same user shows and controls it. Reasons,
+UI texts and acceptance criteria: [docs/playback-devices.md](docs/playback-devices.md).
+
+- **Terms:** a *client* is one open page (`client_id`, new per page load); a *browser device* is one browser or PWA
+  (`device_id` in localStorage, several tabs are one entry in the menu); an *output* is a speaker or sound card behind a
+  bridge (§5.3). The *active target* is the client or output that produces sound, at most one per user.
+- **No active target:** play on a client makes it the active target. **Another target is active** (playing or paused):
+  every control on every client acts on it. **Transfer:** the chosen device continues at the position; paused music stays
+  paused; the volume belongs to the device and does not move.
+- **Lost:** the page closed, was offline for 45 s, or did not report for 45 s while playing. The session pauses at the last
+  reported position and has no active target. **Released:** the same after 10 minutes of pause, without a notice.
+- **The server holds the only valid session** (`player.py`). Every change of it increases `revision`; a change is accepted
+  only for the current revision. When the active target goes away while the music is paused, the revision stays. The
+  queue logic (shuffle, "play next") exists only in the frontend store; the server computes only the next track for
+  outputs and removes deleted tracks. Active target, presence and reports are in memory, the app is one process.
+- **`position_revision`** changes when the position is set on purpose. The active client jumps only when it changes, and the
+  server ignores the position of a report that knows an older one, so a late report cannot undo a seek.
+- **Reports:** the active client reports every 10 s while playing and right after a start. The answer is the session, which
+  repairs missed events.
+- **Conflicts:** the client loads the session and runs the user's action once more on it. "Track ended" is dropped when the
+  position was moved meanwhile, otherwise repeated.
+- **Without a connection** the active client plays on. A remote control becomes local and paused. After reconnecting, a
+  playing client claims the session: the most recent user action wins. A paused client takes the server's session, unless
+  it changed something offline, nobody else did since, and no other device is active.
+- **A browser refuses to start** (`NotAllowedError`): the session pauses with notice `play_blocked`, the target shows
+  "Tap to play here".
+- **History:** counted by the side that makes the sound. When a play moves to another device after the threshold it is not
+  counted there again; before it, the time heard so far counts.
+
+### 5.3 Bridge and speakers
+
+A bridge is a small program (`bridge/`, own package and image) in the home network. It connects **outwards** to the
+server, finds speakers and gives them the audio, because the server cannot reach the speakers and the speakers know neither
+the login nor Tailscale.
+
+- **Outputs:** `local` (mpv on the bridge, with volume normalization), `cast` (Chromecast and Google Home groups), `sonos`
+  (one per room; a grouped room plays in its group and is named "Kitchen + 2"), `dlna` (every other `MediaRenderer`, best
+  effort), `snapcast` (one per connected snapclient of `SNAPSERVER`, with volume normalization; grouped ones play in their
+  group and are named like Sonos rooms). Every user adds speakers to their own account; the `local` output is added to the owner's automatically. The
+  owner can switch off sharing.
+- **Audio:** speakers load `http://{LAN_IP}:{HTTP_PORT}/a/{secret}/{track_id}.m4a` from the bridge, which passes the request
+  on with its token. The secret is random per loaded track and stops working 15 minutes after the track was replaced. DLNA
+  devices that do not list `audio/mp4` get `/a/{secret}/{start_ms}/{track_id}.mp3`, converted while playing (192 kbit/s).
+- **Snapcast:** the bridge decodes with ffmpeg and sends PCM at the speed of the music. Every playing speaker gets a stream of
+  its own on snapserver (`Stream.AddStream`, `tcp://…&mode=client`: snapserver connects to the bridge), so there is no limit
+  on how many play different music at once. The stream is removed on `stop`, on takeover and 30 s after the last track; the
+  group then gets its former stream back. Another stream chosen for the group is `taken_over`. After a restart of snapserver
+  the stream is created again and the music continues. Sound follows commands about 1.2 s later (buffer of Snapcast).
+- **Commands and reports** carry a `play_id`, new for every `load`; reports with an old one are ignored. For 5 s after a
+  command (20 s after `load`) a report that contradicts it is ignored too, later it counts as done at the speaker.
+- **Reconnect:** the bridge reports what still plays, then sends its list of outputs; the server answers with what differs.
+  `player_state` remembers the output and `play_id`, so music on a speaker survives a restart of the server.
+- **`ended`** → next ready track; **`error`** → next, after 3 in a row pause (`tracks_failed`); **`taken_over`** or another
+  user on the same output → the previous session pauses with notice `taken_over`.
+- **Without a connection for 45 s** the bridge stops its outputs.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SERVER_URL` | required | e.g. `https://music.example.ts.net` |
+| `BRIDGE_TOKEN` | required | from the settings page |
+| `LOCAL_OUTPUT` | empty = off | ALSA device for mpv, e.g. `default`; `null` plays silently (tests) |
+| `LOCAL_NAME` | host name | Name of the local output |
+| `SNAPSERVER` | empty = off | Snapcast server, `host` or `host:port` of its control port (1705) |
+| `HTTP_PORT` | `8010` | Port from which speakers fetch the audio |
+| `LAN_IP` | detected per speaker | Address speakers use, for hosts with several networks |
+| `LOG_LEVEL` | `INFO` | |
+
 ---
 
 ## 6. User interface
@@ -347,10 +415,14 @@ Playlists and "Liked songs" can be downloaded to a device and play there without
 Responsive at the 768 px breakpoint (Tailwind `md`):
 - **Desktop:** sidebar on the left (Home, Search, Library, Import, then the user's playlists; Settings, Admin for admins at
   the bottom), content in the middle, player bar at the bottom (cover, title/artist, controls, seek bar, volume, queue
-  button).
+  and device button).
 - **Mobile:** tab bar at the bottom (Home, Search, Library, Import), mini player above it; tapping the mini player or
-  swiping it up opens the full-screen player (large cover, seek bar, controls, shuffle/repeat, queue); swiping down or the
+  swiping it up opens the full-screen player (large cover, seek bar, controls, shuffle/repeat, queue, devices); swiping down or the
   close button closes it. A slim top bar shows the app name and a profile button (Settings, Admin for admins, Log out).
+- **Devices** (§5.2): the device button opens the device menu (popover above the player bar, bottom sheet below 768 px)
+  with the active device and its volume, "This device", other online browsers and the user's speakers ("Not reachable"
+  when offline). While another device is active the button is green and "Playing on {name}" stands below the track.
+- The seek slider seeks when it is released.
 - Dark theme by default, light theme optional (user setting). Accent color green.
 - **Touch devices** (`hover: none`): one tap on a track row plays it (with a mouse: double click or the play button). Below
   768 px the track list hides the number, album and added columns.
@@ -371,7 +443,7 @@ Responsive at the 768 px breakpoint (Tailwind `md`):
 | **Import** | Large input for YouTube **and Spotify playlist** links (also: Ctrl+V anywhere in the app outside text fields opens import with the pasted link), preview, "Upload Spotify CSV" button, list of own Spotify imports (status, progress, open, delete), queue with live progress, history of own imports with errors and retry |
 | **Spotify review** (`/import/spotify/:id`) | Header with cover, name, search progress, truncation hint; filter "All" / "Needs attention" (no selection or score < 80); per Spotify track: title, artists, album, duration, the selected candidate with score label; expand to see all candidates with score breakdown, open on YouTube, pick one or "Don't import", search again with an editable query, paste a YouTube link; "Import N tracks" button (disabled while searching), delete |
 | **Track context menu** | Play next, add to queue, add to playlist, like/unlike, edit metadata, replace source (§3.7), go to artist/album, open on YouTube, delete (if allowed) |
-| **Settings** | Password, volume normalization on/off, theme, language, active sessions (revoke), downloads on this device (§5.1), API tokens and instructions for the iOS shortcut (§3.8) |
+| **Settings** | Password, volume normalization on/off, theme, language, active sessions (revoke), devices (name of this device, speakers, bridges; §5.3), downloads on this device (§5.1), API tokens and instructions for the iOS shortcut (§3.8) |
 | **Admin** | Users (role, delete) and invites (create, copy link, revoke), storage usage, jobs of all users, yt-dlp version and update, cookies.txt, server config (read only), last backup |
 
 **"Haven't heard in a while"** (per user): tracks the user played at least 3 times or liked, whose last play by that user
@@ -440,12 +512,19 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `spotify.py` | Spotify link parser, web-player client (`SpotifyClient` protocol), CSV parser (§3.6) |
 | `matching.py` | Text normalization, search query and candidate score (§3.6), pure functions |
 | `spotify_import.py` | Spotify imports: creation, output models, candidate search, review actions, confirm |
+| `player.py` | Player sessions, presence and active target (§5.2) |
+| `outputs.py` | Outputs behind bridges: commands, reports, next track, history (§5.3) |
 | `spotify_matcher.py` | Background loop that searches the pending tracks of Spotify imports |
 | `worker.py` | Download worker, retries, restart recovery |
 | `events.py` | In-process event bus for SSE |
 | `playlists.py` | Playlist permission rules and track ordering |
 | `ytdlp_admin.py`, `scheduler.py`, `backup.py`, `home.py` | yt-dlp update/restart, daily background loops, backups, home rows |
-| `api/*.py` | One router per area (auth, imports, spotify_imports, events, tracks, covers, artists, albums, search, playlists, likes, history, player_state, me, tokens, shortcut, invites, users, admin, home) |
+| `api/*.py` | One router per area (auth, imports, spotify_imports, events, tracks, covers, artists, albums, search, playlists, likes, history, player, devices, bridge, me, tokens, shortcut, invites, users, admin, home) |
+
+The bridge is an own package in `bridge/` (`src/betterspotify_bridge/`): `bridge.py` (connection to the server),
+`channel.py` (commands and reports of one output), `audio.py` (HTTP server for the speakers), `discovery.py`,
+`outputs/` (one driver per kind). Its dependencies (`httpx`, `PyChromecast`, `soco`, `async-upnp-client`; system: `mpv`,
+`ffmpeg`) belong only there.
 
 ### 7.2 Frontend structure (`frontend/src/`)
 
@@ -456,10 +535,10 @@ The dependency lists in `backend/pyproject.toml` and `frontend/package.json` are
 | `i18n/` | `defineMessages`/`useT`, locale store, `errors.ts` (skeleton) |
 | `auth/` | `useMe`, auth gate, setup/login/register pages |
 | `layout/` | App layout, sidebar, mobile tab bar |
-| `player/` | Zustand store, audio engine, player bar, full-screen player, queue panel, media session, shortcuts, persistence |
+| `player/` | Zustand store, audio engine, player bar, full-screen player, queue panel, media session, shortcuts, persistence; `session.ts` (connection to the player session, §5.2), device menu |
 | `events/` | `useServerEvents` (EventSource → query invalidation) |
 | `offline/` | Downloads on the device: files, store, sync, download switch, settings section (§5.1) |
-| `lib/connection.ts`, `lib/platform.ts` | Is the server reachable (probe `/api/health`); iOS and touch detection |
+| `lib/connection.ts`, `lib/platform.ts`, `lib/device.ts` | Is the server reachable (probe `/api/health`); iOS and touch detection; client id, device id and name |
 | `import/`, `tracks/`, `library/`, `playlists/`, `artists/`, `albums/`, `search/`, `home/`, `settings/`, `admin/` | Feature pages and components |
 | `routes.tsx` | Route table |
 
@@ -498,15 +577,19 @@ Routes: `/` home, `/search`, `/library/:tab?` (`playlists`, `liked`, `artists`, 
   Tailscale the IP comes from `X-Forwarded-For`, uvicorn runs with `proxy_headers`). Exceeded → 429 `rate_limited`.
 - **CSRF:** SameSite=Lax plus an Origin check: every request with a method other than GET/HEAD/OPTIONS must carry an
   `Origin` header equal to the origin of `PUBLIC_URL`, otherwise 403 `bad_origin`. (Requests without Origin are refused
-  too.) Only exception: `POST /api/shortcut/import`, which ignores cookies and accepts only an `Authorization` header.
+  too.) Only exceptions: `POST /api/shortcut/import` and everything below `/api/bridge/`, which ignore cookies and accept
+  only an `Authorization` header.
 - **API tokens** (§3.8): `bs_` + 32 random bytes URL-safe, sent as `Authorization: Bearer …`; the database stores only
   `HMAC-SHA256(SESSION_SECRET, token)`.
+- **Bridge tokens** (§5.3): `bb_` + 32 random bytes URL-safe, stored the same way. They open only `/api/bridge/`.
+- **Restart:** event streams never end by themselves, so the server closes open connections 5 s after SIGTERM.
 - All API, stream and cover endpoints require login, except `GET /api/health`, `GET /api/auth/status`,
   `POST /api/auth/setup`, `POST /api/auth/login`, `GET /api/auth/invite/{token}`, `POST /api/auth/register`.
 - **Backup:** daily SQLite snapshot (`VACUUM INTO`) to `/data/backups/betterspotify-YYYY-MM-DD.db`; the 7 newest are kept.
   Audio files can be downloaded again if needed and are not backed up.
 - **Background loops** (`scheduler.py`, only when `run_background_tasks` is on): worker; Spotify matcher; hourly tick that runs the backup
-  and the yt-dlp check when the last one is older than 24 h; expired sessions and invites are deleted in the same tick.
+  and the yt-dlp check when the last one is older than 24 h; expired sessions, invites and outputs that nobody added and no bridge has seen for 30 days are deleted in the
+  same tick; the player check every 5 s (§5.2 "lost" and "released").
 - **Logs:** structured JSON on stdout.
 
 ### Legal note
@@ -537,13 +620,16 @@ into a new playlist; replace the YouTube source of a track.
 **M5: Phones**: iOS playback fixes, connection loss, safe areas, touch track list; offline playlists and liked songs;
 API tokens and iOS shortcut.
 
+**M7: Playback devices**: one session per user that all devices show and control; bridge for a local output, Chromecast,
+Sonos and DLNA.
+
 ---
 
 ## 10. Later (out of scope)
 
 True gapless and crossfade · volume normalization on iOS (needs a second, quieter file per loud track) · counting plays
 made offline · downloading single tracks and albums · native apps (Capacitor) ·
-lyrics (LRCLIB) · splitting long mixes by chapters · subscribing to YouTube playlists · "Continue on another device" ·
+lyrics (LRCLIB) · splitting long mixes by chapters · subscribing to YouTube playlists ·
 MusicBrainz enrichment · per-user statistics · Subsonic API.
 
 ---
@@ -570,7 +656,7 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 14 | Mix lists (`list=RD…`) | Treated as single video |
 | 15 | Retries | Only transient errors are retried (3 attempts, 10 s / 60 s); permanent errors fail at once |
 | 16 | yt-dlp update | In-place pip upgrade, then graceful self-restart via Docker restart policy |
-| 17 | Player state conflicts | Newest `updated_at` wins, client and server |
+| 17 | Player state conflicts | Replaced by 37–48: one session on the server with a revision |
 | 18 | Album covers | No own file: an album shows the cover of its first ready track with a cover (by `added_at`) |
 | 19 | Album track order | By `added_at` ascending (YouTube has no track numbers) |
 | 20 | Invites | Always create role `user`; admin can promote |
@@ -590,6 +676,18 @@ Resolved on 2026-12-20 (questions of draft v0.1 §11 and gaps found while splitt
 | 34 | Normalization on iOS | Not now (doubles the storage of loud tracks) |
 | 35 | Sharing on iOS | Apple Shortcut with a personal API token that can only import |
 | 36 | Downloads at logout | Stay on the device; deleted when a different user logs in |
+| 37 | Playback targets | Browser/PWA, own player (Raspberry Pi, mini PC), Chromecast/Google, Sonos, DLNA, Snapcast |
+| 38 | Tapping a track while another device is active | The active device plays it; one active device per user, all others are remote controls |
+| 39 | Active device disappears | Pause, keep queue and position; the next play happens where the user taps |
+| 40 | Who sees a device | Only the user it belongs to |
+| 41 | How a speaker gets into an account | Every user adds found speakers; the same speaker may be in several accounts, whoever starts last takes it over |
+| 42 | Network | The server is not in the network of the speakers, so a bridge runs at home |
+| 43 | Multiroom | Only groups that already exist in the speaker's own app |
+| 44 | Active device stays paused | Released after 10 minutes |
+| 45 | Moving paused music | Stays paused on the new device |
+| 46 | Volume | Belongs to the device, does not move with the music |
+| 47 | Two devices played independently while one was offline | The most recent user action wins, the other one pauses |
+| 48 | Speakers of a bridge | The owner can switch off that other users may add them; default is on |
 
 ---
 
@@ -641,7 +739,20 @@ index (`playlist_id`, `position`)
 **play_history**: `id` int PK · `user_id` FK (cascade) · `track_id` FK (cascade) · `played_at` · `played_ms` int not null ·
 index (`user_id`, `played_at`)
 
-**player_state**: `user_id` int PK, FK (cascade) · `state` JSON not null · `updated_at` datetime not null
+**player_state**: `user_id` int PK, FK (cascade) · `state` JSON not null · `updated_at` datetime not null · `revision` int not null default 0
+(migration 0006). `state` holds the session (§5.2): `queue`, `original_queue`, `index`, `position_ms`, `context`, `shuffle`,
+`repeat`, `queue_revision`, `position_revision` and, while an output plays, `output: {id, play_id, counted, heard_ms}`.
+
+**bridges** (migration 0007): `id` int PK · `owner_id` int FK → users (cascade) not null · `name` text not null (1–50) ·
+`token_hash` text not null unique · `shared` bool not null default true · `created_at` datetime not null · `last_seen_at`
+datetime null · index on `owner_id`
+
+**outputs** (migration 0007): `id` int PK · `bridge_id` int FK → bridges (cascade) not null · `external_id` text not null ·
+`kind` text not null (`local`|`cast`|`sonos`|`dlna`|`snapcast`) · `name` text not null · `model` text null · `is_group` bool not null
+default false · `last_seen_at` datetime not null · unique (`bridge_id`, `external_id`)
+
+**user_outputs** (migration 0007): PK (`user_id` FK → users, `output_id` FK → outputs, both cascade) · `created_at` datetime
+not null
 
 **import_jobs**: `id` int PK · `user_id` FK → users (cascade) not null · `url` text not null · `type` text not null
 (`video`|`playlist`) · `title` text not null · `status` text not null (`queued`|`running`|`done`|`failed`) · `total` int ·
@@ -725,7 +836,23 @@ SpotifyImportTrack {id, position, spotify_track_id, title, artists: [str], album
               search_status: "pending"|"done"|"failed", error_code, query, candidates: [SpotifyCandidate],
               selected_youtube_id}
 SpotifyImportDetail SpotifyImport + {tracks: [SpotifyImportTrack]}
+PlayerContext {type: "playlist"|"album"|"artist"|"liked"|"tracks"|"search"|null, id: int|null}
+PlayerSession {revision, queue_revision, index, track_id: int|null, context: PlayerContext, shuffle: bool,
+              repeat: "off"|"all"|"one", is_playing, position_ms, position_revision, duration_ms: int|null,
+              active: Target|null, notice: "target_lost"|"taken_over"|"play_blocked"|"tracks_failed"|null,
+              notice_name: str|null}
+PlayerQueue  {queue_revision, queue: [track_id], original_queue: [track_id]|null (order before shuffle)}
+Target       {kind: "client"|"output", id: str, device_id: str|null, name,
+              type: "desktop"|"phone"|"tablet"|"player"|"cast"|"sonos"|"dlna"|"snapcast",
+              volume: float|null (cannot be set)}
+Device       Target + {online: bool, active: bool, is_group: bool}
+Bridge       {id, name, shared, online, last_seen_at: str|null, created_at}
+Output       {id, bridge: {id, name}, kind: "local"|"cast"|"sonos"|"dlna"|"snapcast", name, model: str|null, is_group, online,
+              added: bool}
 ```
+
+`PlayerSession.position_ms` is the position at the moment the answer is built. For `kind: "client"`, `id` is the
+`client_id`, for outputs the output id as a string.
 
 Cover image URLs are built by the client: `/api/covers/{youtube_id}?size=120|600`, playlist custom cover:
 `/api/playlists/{id}/cover`.
@@ -820,7 +947,9 @@ status). Tracks are returned with candidates sorted by score desc.
 
 ### Events (`api/events.py`)
 
-`GET /api/events` (auth), `text/event-stream`. Events (`event:` field, JSON `data:`):
+`GET /api/events` (auth), `text/event-stream`. With the query parameters `client_id` (1–64), `device_id`, `name` (1–50),
+`type=desktop|phone|tablet` and `volume` (missing = cannot be set) the connection registers the page as a playback device
+(§5.2). Events (`event:` field, JSON `data:`):
 
 | event | data | Recipients |
 |---|---|---|
@@ -829,6 +958,9 @@ status). Tracks are returned with candidates sorted by score desc.
 | `track` | `{id, youtube_id, status}` (status `deleted` on deletion) | everyone |
 | `spotify_import` | `SpotifyImport` | import owner and admins |
 | `spotify_import_track` | `{import_id, track: SpotifyImportTrack}` | import owner and admins |
+| `player` | `PlayerSession` right after connecting, on every revision, on change of target or notice, and when a report differs by more than 2 s from the expected position | only the user's own clients, except the one that caused it |
+| `player_volume` | `{volume}`: the volume of the active target changed | only the user's own clients |
+| `devices` | `{}`: a device, output or bridge came, went or was renamed | the user's own clients; for outputs and bridges everyone |
 
 A comment line `: ping` every 15 s. Progress updates of an item are sent at most once per second per item.
 
@@ -883,7 +1015,7 @@ Permissions (`playlists.py`): *see* = owner, or visibility shared/collaborative.
 *reorder* = owner, or collaborative. *remove entry* = owner, or collaborative and `entry.added_by` = user. Owner-only:
 PATCH, DELETE, cover. Track `ready` status is not required to add (pending tracks show greyed out).
 
-### Likes, history, player state (`api/likes.py`, `api/history.py`, `api/player_state.py`)
+### Likes, history (`api/likes.py`, `api/history.py`)
 
 | Method & path | Access | Body | Response |
 |---|---|---|---|
@@ -891,14 +1023,59 @@ PATCH, DELETE, cover. Track `ready` status is not required to add (pending track
 | GET `/api/likes` | auth | | `[Track]` by like time desc |
 | POST `/api/history` | auth | `{track_id, played_ms}` | 204; 400 `play_too_short` if `played_ms < min(30000, duration_s × 500)` |
 | GET `/api/history` | auth | `?limit=50` (max 200) | `[{track: Track, played_at}]` newest first |
-| GET `/api/player-state` | auth | | `{state: PlayerState\|null, updated_at: str\|null}` |
-| PUT `/api/player-state` | auth | `{state: PlayerState, updated_at}` | `{state, updated_at}` = what the server keeps (the newer one) |
+
+### Player (`api/player.py`)
+
+All auth; body at most 256 KB (413 `too_large`).
+
+| Method & path | Body | Response |
+|---|---|---|
+| GET `/api/player` | | `PlayerSession` |
+| GET `/api/player/queue` | | `PlayerQueue` |
+| PATCH `/api/player` | `{client_id, base_revision, automatic: bool = false, changes: {queue?, original_queue?, index?, context?, shuffle?, repeat?, is_playing?, position_ms?}}` | `PlayerSession`; 409 `player_conflict`; 409 `not_active` (`automatic` from another client) |
+| POST `/api/player/transfer` | `{kind, id}` | `PlayerSession`; 404 `device_not_found`; 409 `device_offline` |
+| POST `/api/player/progress` | `{client_id, position_revision, position_ms, duration_ms: int\|null, is_playing, volume: float\|null}` | `PlayerSession`; 409 `not_active` |
+| POST `/api/player/claim` | `{client_id, action_age_ms, is_playing, position_ms, state: {queue, original_queue, index, context, shuffle, repeat}}` | `PlayerSession`; the caller compares `active.id` with its own id |
+| POST `/api/player/blocked` | `{client_id}` | `PlayerSession` (paused, notice `play_blocked`); 409 `not_active` |
+| PUT `/api/player/volume` | `{volume: 0..1}` | 204; 409 `no_active_device`; 409 `volume_not_supported` |
+| POST `/api/player/leave` | `{client_id}` | 204, also for unknown ids |
+
+Rules for PATCH: `queue` (at most 1000 ids) only together with `index`, which must lie in the resulting queue, or be −1 for
+an empty one (422). When the current entry changes without `position_ms`, the position becomes 0. `is_playing: true`
+without an active target makes the caller active. The answer has `revision = base_revision + 1`; it is higher when the
+server dropped deleted tracks from the queue, and then the client loads the queue again.
+
+### Devices and bridges (`api/devices.py`)
+
+All auth. Outputs are visible to the owner of the bridge and, while `shared`, to everyone.
+
+| Method & path | Body | Response |
+|---|---|---|
+| GET `/api/devices` | | `[Device]`: online browser devices and all added outputs |
+| GET `/api/outputs` | | `[Output]` |
+| PUT / DELETE `/api/outputs/{id}/added` | | 204 (idempotent); 404 `output_not_found` |
+| GET `/api/bridges` | | `[Bridge]`, own ones |
+| POST `/api/bridges` | `{name}` | 201 `Bridge` + `{token}` (only here) |
+| PATCH `/api/bridges/{id}` | `{name?, shared?}` | `Bridge`; 404 `bridge_not_found`. `shared: false` removes the speakers from other users' accounts |
+| DELETE `/api/bridges/{id}` | | 204; 404 `bridge_not_found` |
+
+### Bridge protocol (`api/bridge.py`)
+
+Only with `Authorization: Bearer {bridge token}`, otherwise 401 `invalid_bridge_token`.
+
+| Method & path | Content |
+|---|---|
+| GET `/api/bridge/events` | SSE: comment `connected` once the server knows the connection, event `command`, `: ping` every 15 s |
+| PUT `/api/bridge/outputs` | Complete list `[{external_id, kind, name, model, is_group, volume}]`; 204 |
+| POST `/api/bridge/report` | `{external_id, play_id: str\|null, status: "playing"\|"paused"\|"ended"\|"error"\|"taken_over", position_ms, duration_ms, volume}`; 204. `play_id: null`: only the volume counts |
+| GET `/api/bridge/tracks/{id}/stream`, `/api/bridge/covers/{youtube_id}` | As for users |
 
 ```
-PlayerState {queue: [track_id] (max 1000), original_queue: [track_id]|null (order before shuffle),
-             index: int, position_ms: int, context: {type: "playlist"|"album"|"artist"|"liked"|"tracks"|"search"|null,
-             id: int|null}, shuffle: bool, repeat: "off"|"all"|"one", volume: float (0..1)}
+command {external_id, action: "load"|"play"|"pause"|"seek"|"volume"|"stop", play_id: str|null,
+         track?: {id, youtube_id, title, artist, album, duration_ms, gain_db: float|null}, position_ms?, volume?}
 ```
+
+Reports: at once on every change, every 5 s while playing.
 
 ### Home (`api/home.py`)
 
@@ -972,6 +1149,13 @@ stats = {tracks: {total, ready, failed, pending}, users: int,
 | `nothing_selected` | 400 | No track has a selected video |
 | `same_source` | 400 | The track already uses this video |
 | `source_in_use` | 409 | Another track already uses this video (`other_id` in the error) |
+| `player_conflict` | 409 | The player session changed meanwhile |
+| `not_active` | 409 | This client is not the active target |
+| `no_active_device` | 409 | Volume without an active target |
+| `volume_not_supported` | 409 | The volume of the target cannot be set |
+| `device_not_found`, `output_not_found`, `bridge_not_found` | 404 | |
+| `device_offline` | 409 | The target is not reachable |
+| `invalid_bridge_token` | 401 | |
 | **Download/preview codes** (stored in `tracks.error_code` / `import_job_items.error_code`; as API error with 422) | | |
 | `video_private` | | Private video |
 | `age_restricted` | | Age restriction (cookies.txt may help) |

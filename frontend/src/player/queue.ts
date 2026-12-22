@@ -32,6 +32,17 @@ export function shuffleRest<T>(list: T[], index: number, random: () => number = 
   return [...list.slice(0, split + 1), ...rest];
 }
 
+/** The server keeps at most this many tracks per queue (SPEC appendix B). */
+export const MAX_QUEUE = 1000;
+const KEEP_BEFORE = 100;
+
+/** A queue that is too long keeps up to 100 tracks before the current one and what fits after it. */
+export function limitQueue<T>(list: T[], index: number): { queue: T[]; index: number } {
+  if (list.length <= MAX_QUEUE) return { queue: list, index };
+  const from = Math.max(0, index - KEEP_BEFORE);
+  return { queue: list.slice(from, from + MAX_QUEUE), index: index - from };
+}
+
 export function moveItem<T>(list: T[], from: number, to: number): T[] {
   if (from === to || from < 0 || from >= list.length || to < 0 || to >= list.length) return list;
   const next = [...list];

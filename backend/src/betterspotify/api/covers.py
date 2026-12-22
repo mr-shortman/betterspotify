@@ -19,9 +19,15 @@ _YOUTUBE_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
 CACHE_CONTROL = "private, max-age=86400"
 
 
-def _settings(request: Request) -> Settings:
-    settings: Settings = request.app.state.settings
-    return settings
+def cover_response(settings: Settings, youtube_id: str, size: int) -> FileResponse:
+    if not _YOUTUBE_ID_RE.fullmatch(youtube_id):
+        raise AppError(404, "cover_not_found", "Cover not found")
+    if size not in paths.COVER_SIZES:
+        raise AppError(422, "validation_error", "size must be 120 or 600")
+    file_path = paths.absolute(settings, paths.cover_rel_path(youtube_id, size))
+    if not file_path.is_file():
+        raise AppError(404, "cover_not_found", "Cover not found")
+    return FileResponse(file_path, media_type="image/jpeg", headers={"Cache-Control": CACHE_CONTROL})
 
 
 @router.get("/{youtube_id}")
@@ -31,11 +37,4 @@ def get_cover(
     size: int = 600,
     _user: User = Depends(current_user),
 ) -> FileResponse:
-    if not _YOUTUBE_ID_RE.fullmatch(youtube_id):
-        raise AppError(404, "cover_not_found", "Cover not found")
-    if size not in paths.COVER_SIZES:
-        raise AppError(422, "validation_error", "size must be 120 or 600")
-    file_path = paths.absolute(_settings(request), paths.cover_rel_path(youtube_id, size))
-    if not file_path.is_file():
-        raise AppError(404, "cover_not_found", "Cover not found")
-    return FileResponse(file_path, media_type="image/jpeg", headers={"Cache-Control": CACHE_CONTROL})
+    return cover_response(request.app.state.settings, youtube_id, size)

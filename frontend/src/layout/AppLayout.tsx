@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet } from "react-router";
 import { useMe } from "../auth/useMe";
 import { useServerEvents } from "../events/useServerEvents";
 import { usePasteImport } from "../import/usePasteImport";
 import { useConnection, useConnectionMonitor } from "../lib/connection";
+import { registrationQuery, useDeviceName } from "../lib/device";
 import { OfflineToasts } from "../offline/OfflineToasts";
 import { useOfflineSync } from "../offline/sync";
+import { DeviceMenu } from "../player/DeviceMenu";
 import { useAudioEngine } from "../player/engine";
 import { FullscreenPlayer } from "../player/FullscreenPlayer";
 import { usePlayHistory } from "../player/history";
@@ -15,7 +17,10 @@ import { MiniPlayer } from "../player/MiniPlayer";
 import { useNormalization } from "../player/normalization";
 import { usePlayerPersistence } from "../player/persistence";
 import { PlayerBar } from "../player/PlayerBar";
+import { PlayerNotices } from "../player/PlayerNotices";
+import { usePlayerSync } from "../player/session";
 import { useKeyboardShortcuts } from "../player/shortcuts";
+import { usePlayer } from "../player/store";
 import { StatusBarInset } from "../ui/StatusBarInset";
 import { ToastViewport } from "../ui/Toast";
 import { MobileTabBar } from "./MobileTabBar";
@@ -29,7 +34,14 @@ export function AppLayout() {
   const online = useConnection((state) => state.online);
   const wasOnline = useRef(online);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
-  useServerEvents();
+  const deviceName = useDeviceName((state) => state.name);
+  // The volume only matters at registration; later the active device reports it.
+  const registration = useMemo(
+    () => registrationQuery(deviceName, usePlayer.getState().volume),
+    [deviceName],
+  );
+  usePlayerSync(me.data?.id ?? null);
+  useServerEvents(registration);
   useConnectionMonitor();
   useAudioEngine();
   useMediaSession();
@@ -66,6 +78,8 @@ export function AppLayout() {
         <PlayerBar />
       </div>
       <FullscreenPlayer open={fullscreenOpen} onClose={() => setFullscreenOpen(false)} />
+      <DeviceMenu />
+      <PlayerNotices />
       <OfflineToasts />
       <ToastViewport />
     </div>

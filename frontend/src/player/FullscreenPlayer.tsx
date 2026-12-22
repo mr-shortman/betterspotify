@@ -18,7 +18,10 @@ import { formatDuration } from "../lib/format";
 import { Cover } from "../tracks/Cover";
 import { IconButton } from "../ui/Button";
 import { StatusBarInset } from "../ui/StatusBarInset";
+import { ActiveDeviceLine } from "./ActiveDeviceLine";
+import { DeviceButton } from "./DeviceButton";
 import { QueuePanel } from "./QueuePanel";
+import { SeekSlider } from "./sliders";
 import { currentTrack, usePlayer } from "./store";
 import { swipeDirection } from "./swipe";
 import { WaitingHint } from "./WaitingHint";
@@ -73,10 +76,10 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
   const pause = usePlayer((state) => state.pause);
   const next = usePlayer((state) => state.next);
   const previous = usePlayer((state) => state.previous);
-  const seek = usePlayer((state) => state.seek);
   const toggleShuffle = usePlayer((state) => state.toggleShuffle);
   const cycleRepeat = usePlayer((state) => state.cycleRepeat);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [previewMs, setPreviewMs] = useState<number | null>(null);
   const [entered, setEntered] = useState(false);
   const [swiping, setSwiping] = useState(false);
   const swipeStartY = useRef<number | null>(null);
@@ -123,8 +126,6 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
   }, [open, onClose, queueOpen]);
 
   if (!open || !track) return null;
-
-  const maxMs = Math.max(durationMs, positionMs, 1);
 
   function handlePointerDown(event: ReactPointerEvent<HTMLElement>) {
     swipeStartY.current = event.clientY;
@@ -174,25 +175,20 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
             {track.artist.name}
           </Link>
           <WaitingHint />
+          <div className="flex justify-center">
+            <ActiveDeviceLine />
+          </div>
         </div>
       </div>
 
       <div className="shrink-0 px-6 pb-[calc(2rem+env(safe-area-inset-bottom))]">
         <div className="mx-auto flex w-full max-w-md flex-col gap-3">
           <div className="flex items-center gap-2 text-xs text-text-muted">
-            <span>{formatDuration(Math.floor(positionMs / 1000))}</span>
-            <input
-              type="range"
-              aria-label={t("seek")}
-              min={0}
-              max={maxMs}
-              value={Math.min(positionMs, maxMs)}
-              onChange={(event) => seek(Number(event.target.value))}
-              className="w-full accent-[var(--color-accent)]"
-            />
+            <span>{formatDuration(Math.floor((previewMs ?? positionMs) / 1000))}</span>
+            <SeekSlider label={t("seek")} onPreview={setPreviewMs} />
             <span>{formatDuration(durationMs > 0 ? Math.round(durationMs / 1000) : null)}</span>
           </div>
-          <div className="flex items-center justify-center gap-3">
+          <div className="flex items-center justify-center gap-2 min-[380px]:gap-3">
             <IconButton label={t("shuffle")} size="md" aria-pressed={shuffle} className={shuffle ? "text-accent" : ""} onClick={toggleShuffle}>
               <Shuffle size={20} aria-hidden="true" />
             </IconButton>
@@ -224,6 +220,9 @@ export function FullscreenPlayer({ open, onClose }: FullscreenPlayerProps) {
                 <Repeat size={20} aria-hidden="true" />
               )}
             </IconButton>
+          </div>
+          <div className="flex items-center justify-between">
+            <DeviceButton size="md" />
             <IconButton
               label={t("queue")}
               size="md"

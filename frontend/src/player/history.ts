@@ -35,6 +35,17 @@ export class PlayTracker {
     this.posted = false;
   }
 
+  /**
+   * The play began on another device and goes on here at `positionMs`. From the threshold on it was
+   * already counted there; before it, the time heard there counts here.
+   */
+  onTakeover(trackId: number, durationMs: number, positionMs: number): void {
+    this.onTrackStart(trackId, durationMs);
+    this.lastMs = positionMs;
+    this.playedMs = positionMs;
+    this.posted = positionMs >= this.threshold();
+  }
+
   /** Feed the current position while playing; returns the play to post once, or null. */
   onTime(ms: number): Play | null {
     if (this.trackId === null || this.posted) return null;
@@ -62,7 +73,15 @@ export function usePlayHistory(): void {
         tracker.trackId = null;
         return;
       }
+      if (state.role === "remote") {
+        tracker.trackId = null;
+        return;
+      }
       const durationMs = track.duration_s !== null ? track.duration_s * 1000 : 0;
+      if (prev.role === "remote" && currentTrack(prev)?.id === track.id) {
+        tracker.onTakeover(track.id, durationMs, state.positionMs);
+        return;
+      }
       if (tracker.trackId !== track.id) {
         tracker.onTrackStart(track.id, durationMs);
       } else if (state.positionMs === 0 && prev.positionMs > MAX_STEP_MS) {

@@ -15,6 +15,7 @@ import { useMe } from "../auth/useMe";
 import { defineMessages, useT } from "../i18n";
 import { api } from "../lib/api";
 import { clearApiCache } from "../lib/apiCache";
+import { playerSync } from "../player/session";
 import type { Playlist } from "../lib/types";
 import { PlaylistCover } from "../playlists/PlaylistCover";
 
@@ -78,6 +79,7 @@ export function Sidebar() {
     if (loggingOut) return;
     setLoggingOut(true);
     try {
+      playerSync.leave();
       await api.post("/api/auth/logout");
       await clearApiCache();
       queryClient.clear();
