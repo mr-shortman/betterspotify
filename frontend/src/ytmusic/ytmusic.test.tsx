@@ -56,6 +56,7 @@ function job(...statuses: JobItemStatus[]): JobDetail {
     error_code: null,
     error: null,
     track_id: position + 1,
+    unresolved: status === "failed",
   }));
   return {
     id: 1,
@@ -67,6 +68,9 @@ function job(...statuses: JobItemStatus[]): JobDetail {
     done: 0,
     failed: 0,
     skipped: 0,
+    cancelled: 0,
+    unresolved: 0,
+    archived_at: null,
     playlist_id: null,
     created_at: "2026-01-01T10:00:00Z",
     finished_at: null,

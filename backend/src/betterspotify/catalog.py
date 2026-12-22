@@ -13,6 +13,8 @@ import sqlalchemy
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from betterspotify import paths
+from betterspotify.config import Settings
 from betterspotify.models import Album, Artist, Track
 
 
@@ -112,6 +114,19 @@ def delete_orphans(db: Session) -> None:
             "AND id NOT IN (SELECT artist_id FROM albums)"
         )
     )
+
+
+def delete_tracks(db: Session, settings: Settings, tracks: Sequence[Track]) -> None:
+    """Delete tracks with their files, and the albums and artists that only they had."""
+    for track in tracks:
+        if track.file_path is not None:
+            paths.absolute(settings, track.file_path).unlink(missing_ok=True)
+        for size in paths.COVER_SIZES:
+            paths.absolute(settings, paths.cover_rel_path(track.youtube_id, size)).unlink(missing_ok=True)
+    remove_from_index(db, [track.id for track in tracks])
+    for track in tracks:
+        db.delete(track)
+    delete_orphans(db)
 
 
 def merge_artists(db: Session, source: Artist, target: Artist) -> list[int]:

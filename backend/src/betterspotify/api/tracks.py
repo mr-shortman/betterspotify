@@ -463,15 +463,7 @@ def delete_track(
     settings = _settings(request)
     youtube_id = track.youtube_id
     deleted_id = track.id
-    if track.file_path is not None:
-        paths.absolute(settings, track.file_path).unlink(missing_ok=True)
-    for size in paths.COVER_SIZES:
-        paths.absolute(settings, paths.cover_rel_path(youtube_id, size)).unlink(missing_ok=True)
-
-    catalog.remove_from_index(db, [deleted_id])
-    db.delete(track)
-    db.flush()
-    catalog.delete_orphans(db)
+    catalog.delete_tracks(db, settings, [track])
     db.commit()
 
     bus: EventBus = request.app.state.events

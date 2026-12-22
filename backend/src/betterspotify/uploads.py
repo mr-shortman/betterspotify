@@ -229,11 +229,21 @@ def _artist_keys(name: str) -> set[str]:
     return {key for key in map(catalog.normalize_name, names) if key}
 
 
+@dataclass(frozen=True)
+class Song:
+    """What `LibrarySongs` compares, for songs that are not an upload."""
+
+    title: str
+    artist: str
+    duration_s: int
+    source_id: str
+
+
 class LibrarySongs:
     """Finds library tracks that may be the same song as an upload: same title and artist, nearly the same
     length."""
 
-    def __init__(self, db: Session, uploads: Sequence[Upload]) -> None:
+    def __init__(self, db: Session, uploads: Sequence[Upload | Song]) -> None:
         self._tracks: dict[tuple[str, str], list[Track]] = {}
         if not uploads:
             return
@@ -248,7 +258,7 @@ class LibrarySongs:
         for artist in _artist_keys(track.artist.name):
             self._tracks.setdefault((_title_key(track.title), artist), []).append(track)
 
-    def find(self, upload: Upload) -> Track | None:
+    def find(self, upload: Upload | Song) -> Track | None:
         title = _title_key(upload.title)
 
         def difference(track: Track) -> int:

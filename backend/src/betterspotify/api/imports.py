@@ -1,17 +1,19 @@
-"""Import endpoints (SPEC §3.2, §3.3, appendix B "Import"): preview, job creation and job retry."""
+"""Import endpoints (SPEC §3.2, §3.3, §3.11, appendix B "Import"): preview, job creation, retry, cancelling,
+deleting and the archive."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from betterspotify.api.playlists import publish_playlist
+from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.downloader import Downloader
 from betterspotify.errors import AppError
-from betterspotify.events import Event, EventBus
+from betterspotify.events import CLIENT_ID_HEADER, Event, EventBus, publish_changed
 from betterspotify.importer import (
     ImportRequest,
     JobDetailOut,
@@ -24,7 +26,9 @@ from betterspotify.importer import (
     preview,
     refresh_job,
 )
-from betterspotify.models import ImportJob, Playlist, Track, User
+from betterspotify.jobs import JobChanges, archive_done, cancel_job, delete_jobs, is_active
+from betterspotify.models import ImportJob, ImportJobItem, Playlist, Track, User, utcnow
+from betterspotify.player import PlayerHub
 from betterspotify.security import current_user
 from betterspotify.uploads import UPLOAD_JOB_URL
 from betterspotify.worker import Worker
@@ -96,12 +100,123 @@ def list_import_jobs(
     user: User = Depends(current_user),
     scope: Literal["mine", "all"] = "mine",
 ) -> list[JobOut]:
+    """`mine` without the archive; `all` is the overview of an admin and has everything."""
     if scope == "all" and user.role != "admin":
         raise AppError(403, "forbidden", "Admin access required")
     statement = select(ImportJob).order_by(ImportJob.id.desc()).limit(100)
     if scope == "mine":
-        statement = statement.where(ImportJob.user_id == user.id)
+        statement = (
+            select(ImportJob)
+            .where(ImportJob.user_id == user.id, ImportJob.archived_at.is_(None))
+            .order_by(ImportJob.id.desc())
+        )
     return [job_out(job) for job in db.scalars(statement)]
+
+
+def _publish_changes(request: Request, changes: JobChanges) -> None:
+    bus: EventBus = request.app.state.events
+    player: PlayerHub = request.app.state.player
+    for track_id, youtube_id in changes.deleted_tracks:
+        bus.publish(Event(type="track", data={"id": track_id, "youtube_id": youtube_id, "status": "deleted"}))
+        player.track_deleted(track_id)
+    for track in changes.tracks:
+        bus.publish(
+            Event(type="track", data={"id": track.id, "youtube_id": track.youtube_id, "status": track.status})
+        )
+    for playlist in changes.deleted_playlists:
+        publish_playlist(request, playlist)
+    for user_id in changes.owners:
+        # Not private: admins see the jobs of all users.
+        by = request.headers.get(CLIENT_ID_HEADER)
+        bus.publish(Event(type="changed", data={"topic": "jobs", "by": by}, user_id=user_id))
+        if changes.spotify_imports:
+            publish_changed(request, "spotify_imports", user_id)
+
+
+@router.get("/archive", response_model=list[JobOut])
+def list_archive(
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+    limit: Annotated[int, Query(ge=1, le=10_000)] = 100,
+) -> list[JobOut]:
+    statement = (
+        select(ImportJob)
+        .where(ImportJob.user_id == user.id, ImportJob.archived_at.is_not(None))
+        .order_by(ImportJob.id.desc())
+        .limit(limit)
+    )
+    return [job_out(job) for job in db.scalars(statement)]
+
+
+@router.post("/archive", status_code=204)
+def archive_finished_jobs(
+    request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> None:
+    jobs = db.scalars(
+        select(ImportJob).where(ImportJob.user_id == user.id, ImportJob.archived_at.is_(None))
+    ).all()
+    if archive_done(db, jobs, utcnow()):
+        _publish_changes(request, JobChanges(owners={user.id}))
+
+
+@router.delete("/archive", status_code=204)
+def clear_archive(
+    request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> None:
+    jobs = db.scalars(
+        select(ImportJob).where(ImportJob.user_id == user.id, ImportJob.archived_at.is_not(None))
+    ).all()
+    if jobs:
+        _publish_changes(request, delete_jobs(db, _settings(request), jobs, user))
+
+
+def _settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+def _get_job(db: Session, job_id: int, user: User) -> ImportJob:
+    job = db.scalar(
+        select(ImportJob)
+        .where(ImportJob.id == job_id)
+        .options(selectinload(ImportJob.items).selectinload(ImportJobItem.track))
+    )
+    if job is None or (job.user_id != user.id and user.role != "admin"):
+        raise AppError(404, "job_not_found", "Import not found")
+    return job
+
+
+@router.delete("/jobs/{job_id}", status_code=204)
+def delete_import_job(
+    job_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> None:
+    """The songs of the job that were never loaded go with it, everything else stays (SPEC §3.11)."""
+    _publish_changes(request, delete_jobs(db, _settings(request), [_get_job(db, job_id, user)], user))
+
+
+@router.post("/jobs/{job_id}/cancel", response_model=JobDetailOut)
+def cancel_import_job(
+    job_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> JobDetailOut:
+    job = _get_job(db, job_id, user)
+    _publish_changes(request, cancel_job(db, _settings(request), job, user))
+    worker: Worker = request.app.state.worker
+    worker.wake()
+    return job_detail_out(job)
+
+
+@router.post("/jobs/{job_id}/archive", status_code=204)
+def archive_import_job(
+    job_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> None:
+    """Also with failed songs: the user does not want to hear of them any more."""
+    job = _get_job(db, job_id, user)
+    if is_active(job):
+        raise AppError(409, "job_active", "The import is still running")
+    if job.archived_at is None:
+        job.archived_at = utcnow()
+        db.commit()
+        _publish_changes(request, JobChanges(owners={job.user_id}))
 
 
 @router.get("/jobs/{job_id}", response_model=JobDetailOut)
@@ -110,9 +225,7 @@ def get_import_job(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> JobDetailOut:
-    job = db.get(ImportJob, job_id)
-    if job is None or (job.user_id != user.id and user.role != "admin"):
-        raise AppError(404, "job_not_found", "Import not found")
+    job = _get_job(db, job_id, user)
     return job_detail_out(job)
 
 
@@ -126,9 +239,7 @@ def retry_import_job(
     """Re-queue the failed items of a job (SPEC §3.3, appendix B): a track that is failed again goes back
     to `pending` with its errors cleared, one that is no longer failed makes its item `reused`, and a
     deleted track keeps its item `failed`."""
-    job = db.get(ImportJob, job_id)
-    if job is None or (job.user_id != user.id and user.role != "admin"):
-        raise AppError(404, "job_not_found", "Import not found")
+    job = _get_job(db, job_id, user)
     failed_items = [item for item in job.items if item.status == "failed"]
     if not failed_items:
         raise AppError(409, "nothing_to_retry", "No failed items to retry")

@@ -315,6 +315,10 @@ class Upload(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+# `error_code` of job items that the user cancelled; their status is `skipped`.
+CANCELLED = "cancelled"
+
+
 class ImportJob(Base):
     __tablename__ = "import_jobs"
     __table_args__ = (
@@ -335,11 +339,22 @@ class ImportJob(Base):
     playlist_id: Mapped[int | None] = mapped_column(ForeignKey("playlists.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime)
 
     user: Mapped[User] = relationship()
     items: Mapped[list[ImportJobItem]] = relationship(
         order_by="ImportJobItem.position", cascade="all, delete-orphan"
     )
+
+    @property
+    def cancelled(self) -> int:
+        """How many of the `skipped` items the user cancelled."""
+        return sum(item.error_code == CANCELLED for item in self.items) if self.skipped > 0 else 0
+
+    @property
+    def unresolved(self) -> int:
+        """How many of the `failed` items still wait for the user."""
+        return sum(item.unresolved for item in self.items) if self.failed > 0 else 0
 
 
 class ImportJobItem(Base):
@@ -363,6 +378,14 @@ class ImportJobItem(Base):
     error: Mapped[str | None] = mapped_column(String)
 
     track: Mapped[Track | None] = relationship()
+
+    @property
+    def unresolved(self) -> bool:
+        """Failed, and trying again could still help: the track is not deleted, did not get another source and
+        was not loaded by another job. An own file has another id than the track it should replace."""
+        if self.status != "failed" or self.track is None:
+            return False
+        return self.track.status == "failed" or self.track.youtube_id != self.youtube_id
 
 
 class SpotifyImport(Base):

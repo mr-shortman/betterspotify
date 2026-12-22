@@ -357,6 +357,7 @@ class YtDlpDownloader:
     ) -> DownloadResult:
         work_dir.mkdir(parents=True, exist_ok=True)
         self._pacer.wait()
+        progress(0.0)  # the import may have been cancelled during the pause
         info = self._extract(url, self.build_options(work_dir=work_dir, progress=progress), download=True)
         video_id = str(info.get("id") or fallback_id)
         return DownloadResult(

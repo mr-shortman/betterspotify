@@ -5,7 +5,6 @@ import { ListMusic, Trash2 } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import { formatDateTime } from "../lib/format";
 import type { SpotifyImport } from "../lib/types";
 import { IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
@@ -17,7 +16,6 @@ const messages = defineMessages({
     sourceCsv: "CSV file",
     searching: "Searching {searched}/{total}",
     readyForReview: "Ready for review",
-    imported: "Imported",
     open: "Open",
     review: "Review",
     delete: "Delete",
@@ -29,7 +27,6 @@ const messages = defineMessages({
     sourceCsv: "CSV-Datei",
     searching: "Suche {searched}/{total}",
     readyForReview: "Bereit zur Prüfung",
-    imported: "Importiert",
     open: "Öffnen",
     review: "Prüfen",
     delete: "Löschen",
@@ -38,7 +35,7 @@ const messages = defineMessages({
   },
 });
 
-/** One Spotify import on the Downloads page: its progress, or the way to the review. */
+/** A Spotify import until its download starts: its progress, or the way to the review. */
 export function SpotifyImportRow({ item }: { item: SpotifyImport }) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
@@ -61,9 +58,7 @@ export function SpotifyImportRow({ item }: { item: SpotifyImport }) {
             {item.source === "link" ? t("sourceLink") : t("sourceCsv")} ·{" "}
             {item.status === "searching"
               ? t("searching", { searched: item.searched, total: item.total })
-              : item.status === "review"
-                ? t("readyForReview")
-                : `${t("imported")} · ${formatDateTime(item.created_at, locale)}`}
+              : t("readyForReview")}
           </div>
         </div>
         <Link
