@@ -40,7 +40,7 @@ installed without a paid Apple developer account.
 - **The token** is stored in the keychain and sent only to the own server, never to the picture servers of YouTube.
 
 - **Party:** the app shows a party and can be one of its speakers (`PartySync` is a port of `frontend/src/party/sync.ts`).
-  `PartySpeaker` starts an `AVPlayer` at an exact host time and corrects it like the web app: a little faster or slower below 150 ms,
+  `PartySound` starts an `AVPlayer` at an exact host time and corrects it like the web app: a little faster or slower below 150 ms,
   a new start above. Unplugging headphones switches the speaker off. Guests without an account use the browser. Servers without
   parties are supported.
 

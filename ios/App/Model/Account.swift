@@ -25,7 +25,7 @@ final class Account {
 
     @ObservationIgnored private var stream: ServerStream!
     @ObservationIgnored private var engine: AudioEngine!
-    @ObservationIgnored private(set) var speaker: PartySpeaker!
+    @ObservationIgnored private(set) var speaker: PartySound!
     @ObservationIgnored private var versions = KnownVersions()
     @ObservationIgnored private let network = NWPathMonitor()
     @ObservationIgnored private var inFront = false
@@ -56,7 +56,7 @@ final class Account {
 
         let sound = SoundSession()
         engine = AudioEngine(account: self, sound: sound)
-        speaker = PartySpeaker(account: self, sound: sound)
+        speaker = PartySound(account: self, sound: sound)
         party.onTimeline = { [weak self] in self?.speaker.set($0) }
         party.onMessage = { [weak self] in self?.toast = Toast(text: partyText($0)) }
         stream = ServerStream(

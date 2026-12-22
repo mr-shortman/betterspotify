@@ -4,7 +4,7 @@ import AVFoundation
 import BetterspotifyCore
 
 @MainActor
-final class PartySpeaker {
+final class PartySound {
     /// A player with one loaded track; the next one waits in a second player.
     private final class Deck {
         let track: Track
