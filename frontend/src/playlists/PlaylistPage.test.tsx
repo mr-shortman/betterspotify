@@ -6,6 +6,7 @@ import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import type { JobDetail, Playlist, PlaylistDetail, PlaylistEntry, Track, VideoPreview } from "../lib/types";
 import { ImportPage } from "../import/ImportPage";
+import { useSortChoices } from "../lib/sortChoice";
 import { resetPlayer, usePlayer } from "../player/store";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { PlaylistPage } from "./PlaylistPage";
@@ -114,6 +115,13 @@ function renderPage() {
   return renderWithProviders(<PlaylistPage />, { route: "/playlists/1", path: "/playlists/:id" });
 }
 
+/** Picks an entry of the … menu that opens a dialog. */
+async function choose(item: string) {
+  fireEvent.click(await screen.findByRole("button", { name: "Playlist options" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: item }));
+  return screen.getByRole("dialog");
+}
+
 let reorderHandler: ((from: number, to: number) => void) | null = null;
 
 /** Mirrors PlaylistPage's reorder wiring: query the detail, expose the drop handler, show reorder errors. */
@@ -137,6 +145,8 @@ beforeEach(() => {
   useLocale.setState({ locale: "en" });
   resetPlayer();
   reorderHandler = null;
+  localStorage.clear();
+  useSortChoices.setState({ choices: {} });
 });
 
 afterEach(() => {
@@ -151,7 +161,7 @@ describe("PlaylistPage header", () => {
     await screen.findByRole("heading", { name: "My playlist" });
     expect(screen.getByText("Playlist · Private")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Follow" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await choose("Edit");
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
   });
 
@@ -180,7 +190,9 @@ describe("PlaylistPage header", () => {
     });
     renderPage();
     await screen.findByRole("button", { name: "Follow" });
-    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Playlist options" }));
+    expect(screen.queryByRole("menuitem", { name: "Edit" })).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     expect(screen.getByText("Playlist · Shared")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Follow" }));
@@ -197,7 +209,7 @@ describe("PlaylistPage header", () => {
       },
     });
     const { queryClient } = renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await choose("Edit");
     expect(queryClient.getQueryData(["playlist", 1])).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     const dialog = screen.getByRole("dialog", { name: "Delete playlist" });
@@ -276,9 +288,9 @@ describe("PlaylistPage header", () => {
     mockFetch({ "GET /api/playlists/1": () => detail(1, [entry(track(1))]) });
     useLocale.setState({ locale: "de" });
     renderPage();
-    await screen.findByRole("button", { name: "Bearbeiten" });
+    fireEvent.click(await screen.findByRole("button", { name: "Playlist-Optionen" }));
     expect(screen.queryByRole("button", { name: "Folgen" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Bearbeiten" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Bearbeiten" }));
     expect(screen.getByRole("button", { name: "Löschen" })).toBeTruthy();
     expect(screen.getByText("Nur du")).toBeTruthy();
     expect(screen.getByText("Andere können zusätzlich Titel hinzufügen")).toBeTruthy();
@@ -296,8 +308,7 @@ describe("EditPlaylistDialog", () => {
       },
     });
     renderPage();
-    await screen.findByRole("button", { name: "Edit" });
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await choose("Edit");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(patchBodies).toHaveLength(1));
@@ -314,13 +325,12 @@ describe("EditPlaylistDialog", () => {
         }),
     });
     renderPage();
-    await screen.findByRole("button", { name: "Edit" });
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await choose("Edit");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Please check your input.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await choose("Edit");
     expect(screen.queryByText("Please check your input.")).toBeNull();
   });
 
@@ -334,8 +344,7 @@ describe("EditPlaylistDialog", () => {
       "PUT /api/playlists/1/cover": () => detail(1, [entry(track(1))], { has_custom_cover: true }),
     });
     renderPage();
-    await screen.findByRole("button", { name: "Edit" });
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await choose("Edit");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Unsaved name" } });
     const cover = new File(["bytes"], "cover.png", { type: "image/png" });
     fireEvent.change(screen.getByLabelText("Cover"), { target: { files: [cover] } });
@@ -353,8 +362,7 @@ describe("EditPlaylistDialog", () => {
       },
     });
     renderPage();
-    await screen.findByRole("button", { name: "Edit" });
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await choose("Edit");
     fireEvent.click(screen.getByRole("radio", { name: /Collaborative/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(patchBodies).toHaveLength(1));
@@ -457,6 +465,132 @@ describe("reorder", () => {
     renderPage();
     await screen.findByText("Song 1");
     expect(screen.getAllByRole("button", { name: "Reorder" })).toHaveLength(2);
+  });
+});
+
+describe("sorting", () => {
+  const entries = [
+    entry(track(1, { title: "Beta", duration_s: 100 }), 0, { added_at: "2026-01-02T00:00:00Z" }),
+    entry(track(2, { title: "Alpha", duration_s: null }), 1, { added_at: "2026-01-03T00:00:00Z" }),
+    entry(track(3, { title: "Gamma", duration_s: 300 }), 2, { added_at: "2026-01-01T00:00:00Z" }),
+  ];
+  const titles = () => screen.getAllByText(/^(Alpha|Beta|Gamma)$/).map((element) => element.textContent);
+  const sortBy = (value: string) => fireEvent.change(screen.getByLabelText("Sort by"), { target: { value } });
+
+  it("shows the newest first, turns around and plays in that order", async () => {
+    mockFetch({ "GET /api/playlists/1": () => detail(1, entries) });
+    renderPage();
+    await screen.findByText("Beta");
+    expect(titles()).toEqual(["Beta", "Alpha", "Gamma"]);
+    expect(screen.queryByTitle("Reverse the order")).toBeNull();
+
+    sortBy("added");
+    expect(titles()).toEqual(["Alpha", "Beta", "Gamma"]);
+    fireEvent.click(screen.getByRole("button", { name: "Newest first" }));
+    expect(titles()).toEqual(["Gamma", "Beta", "Alpha"]);
+    expect(screen.getByRole("button", { name: "Oldest first" })).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Play" })[0]!);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([3, 1, 2]);
+  });
+
+  it("allows moving tracks only in the custom order", async () => {
+    mockFetch({ "GET /api/playlists/1": () => detail(1, entries) });
+    renderPage();
+    await screen.findByText("Beta");
+    expect(screen.getAllByRole("button", { name: "Reorder" })).toHaveLength(3);
+    sortBy("title");
+    expect(titles()).toEqual(["Alpha", "Beta", "Gamma"]);
+    expect(screen.queryByRole("button", { name: "Reorder" })).toBeNull();
+    sortBy("custom");
+    expect(titles()).toEqual(["Beta", "Alpha", "Gamma"]);
+  });
+
+  it("remembers the order and puts missing values last in both directions", async () => {
+    mockFetch({ "GET /api/playlists/1": () => detail(1, entries) });
+    const first = renderPage();
+    await screen.findByText("Beta");
+    sortBy("duration");
+    expect(titles()).toEqual(["Beta", "Gamma", "Alpha"]);
+    fireEvent.click(screen.getByRole("button", { name: "Shortest first" }));
+    expect(JSON.parse(localStorage.getItem("bs.sort") ?? "")).toEqual({ "playlist:1": "duration desc" });
+    first.unmount();
+    renderPage();
+    await screen.findByText("Beta");
+    expect(titles()).toEqual(["Gamma", "Beta", "Alpha"]);
+  });
+});
+
+describe("fork and merge", () => {
+  it("forks the playlist of someone else and opens the copy", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    mockFetch({
+      "GET /api/playlists/1": () =>
+        detail(1, [entry(track(1))], { is_owner: false, visibility: "shared", can_add: false, can_reorder: false }),
+      "GET /api/playlists/5": () => detail(5, [entry(track(1))], { name: "Mine" }),
+      "POST /api/playlists/1/fork": (init) => {
+        bodies.push(bodyOf(init));
+        return playlist(5, { name: "Mine" });
+      },
+    });
+    renderPage();
+    const dialog = await choose("Fork playlist");
+    expect((within(dialog).getByLabelText("Name") as HTMLInputElement).value).toBe("My playlist");
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: " Mine " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Fork" }));
+    await screen.findByRole("heading", { name: "Mine" });
+    expect(bodies).toEqual([{ name: "Mine" }]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  function mockMerge(overrides: Partial<Playlist> = {}) {
+    const bodies: Record<string, unknown>[] = [];
+    mockFetch({
+      "GET /api/playlists/1": () => detail(1, [entry(track(1))], overrides),
+      "GET /api/playlists/5": () => detail(5, [entry(track(1))], { name: "Merged" }),
+      "GET /api/playlists": () => [playlist(1), playlist(2, { name: "Rock" }), playlist(3, { name: "Jazz" })],
+      "POST /api/playlists/merge": (init) => {
+        const body = bodyOf(init);
+        bodies.push(body);
+        return { playlist: playlist(body.target_id === 1 ? 1 : 5), added: 4, skipped: 2 };
+      },
+    });
+    return bodies;
+  }
+
+  it("merges into a new playlist, in the order of ticking", async () => {
+    const bodies = mockMerge();
+    renderPage();
+    const dialog = await choose("Merge playlists");
+    const jazz = await within(dialog).findByRole("checkbox", { name: /Jazz/ });
+    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(2);
+    const submit = within(dialog).getByRole("button", { name: "Merge" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(jazz);
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Rock/ }));
+    fireEvent.click(submit);
+    await screen.findByRole("heading", { name: "Merged" });
+    expect(bodies).toEqual([{ source_ids: [1, 3, 2], name: "My playlist + Jazz + Rock" }]);
+  });
+
+  it("merges into this playlist", async () => {
+    const bodies = mockMerge();
+    renderPage();
+    const dialog = await choose("Merge playlists");
+    fireEvent.click(await within(dialog).findByRole("checkbox", { name: /Rock/ }));
+    fireEvent.click(within(dialog).getByRole("radio", { name: "This playlist" }));
+    expect(within(dialog).queryByLabelText("Name of the new playlist")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(bodies).toEqual([{ source_ids: [2], target_id: 1 }]);
+  });
+
+  it("offers only a new playlist when the user may not add to this one", async () => {
+    mockMerge({ is_owner: false, can_add: false, can_reorder: false, visibility: "shared" });
+    renderPage();
+    const dialog = await choose("Merge playlists");
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    expect(within(dialog).getByLabelText("Name of the new playlist")).toBeTruthy();
   });
 });
 

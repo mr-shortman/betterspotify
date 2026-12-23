@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import shutil
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Path, Request, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
@@ -21,6 +22,7 @@ from betterspotify.models import Playlist, PlaylistFollow, User, utcnow
 from betterspotify.playlists import (
     PlaylistDetailOut,
     PlaylistOut,
+    add_from_playlists,
     add_tracks,
     can_add,
     can_reorder,
@@ -38,6 +40,8 @@ from betterspotify.security import LoginFirstRoute, current_user
 router = APIRouter(prefix="/api/playlists", tags=["playlists"], route_class=LoginFirstRoute)
 MAX_ID = 2**63 - 1
 Visibility = Literal["private", "shared", "collaborative"]
+PlaylistName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+PlaylistId = Annotated[int, Field(ge=0, le=MAX_ID)]
 
 # 5 MB covers; one byte more means the upload is too large.
 MAX_COVER_BYTES = 5 * 1024 * 1024
@@ -166,6 +170,87 @@ def create_playlist(
     db.commit()
     publish_playlist(request, playlist)
     return playlist_outs(db, [playlist], user)[0]
+
+
+class PlaylistMerge(BaseModel):
+    """Merges into the playlist `target_id`, or into a new one called `name`. The sources stay as they are."""
+
+    source_ids: list[PlaylistId] = Field(min_length=1, max_length=500)
+    target_id: PlaylistId | None = None
+    name: PlaylistName | None = None
+
+    @model_validator(mode="after")
+    def _one_target(self) -> PlaylistMerge:
+        if (self.target_id is None) == (self.name is None):
+            raise ValueError("exactly one of target_id and name is needed")
+        return self
+
+
+class PlaylistMergeOut(ApiModel):
+    playlist: PlaylistOut
+    added: int
+    skipped: int
+
+
+def _new_private_playlist(db: Session, user: User, name: str, description: str = "") -> Playlist:
+    now = utcnow()
+    playlist = Playlist(
+        owner_id=user.id,
+        name=name,
+        description=description,
+        visibility="private",
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(playlist)
+    db.flush()
+    return playlist
+
+
+@router.post("/merge", response_model=PlaylistMergeOut)
+def merge_playlists(
+    body: PlaylistMerge,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> PlaylistMergeOut:
+    source_ids = [source_id for source_id in dict.fromkeys(body.source_ids) if source_id != body.target_id]
+    sources = [get_visible_playlist(db, source_id, user) for source_id in source_ids]
+    if body.target_id is not None:
+        target = get_visible_playlist(db, body.target_id, user)
+        if not can_add(target, user):
+            raise AppError(403, "forbidden", "You cannot add tracks to this playlist")
+    else:
+        target = _new_private_playlist(db, user, body.name or "")
+    added, skipped = add_from_playlists(db, target, sources, user)
+    publish_playlist(request, target)
+    return PlaylistMergeOut(playlist=playlist_outs(db, [target], user)[0], added=added, skipped=skipped)
+
+
+class PlaylistFork(BaseModel):
+    name: PlaylistName
+
+
+@router.post("/{playlist_id}/fork", response_model=PlaylistOut, status_code=201)
+def fork_playlist(
+    body: PlaylistFork,
+    request: Request,
+    playlist_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> PlaylistOut:
+    """An own, private copy with description, cover and tracks that no longer follows the original."""
+    source = get_visible_playlist(db, playlist_id, user)
+    fork = _new_private_playlist(db, user, body.name, source.description)
+    if source.cover_path is not None:
+        settings = _settings(request)
+        cover = paths.absolute(settings, source.cover_path)
+        if cover.is_file():
+            fork.cover_path = paths.playlist_cover_rel_path(fork.id)
+            shutil.copyfile(cover, paths.absolute(settings, fork.cover_path))
+    add_from_playlists(db, fork, [source], user)
+    publish_playlist(request, fork)
+    return playlist_outs(db, [fork], user)[0]
 
 
 @router.get("/{playlist_id}", response_model=PlaylistDetailOut)

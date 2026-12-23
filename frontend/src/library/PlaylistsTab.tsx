@@ -4,6 +4,7 @@ import { CircleArrowDown, Heart } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
+import { useSortChoice, type SortChoice } from "../lib/sortChoice";
 import { filterByText } from "../lib/text";
 import type { Playlist } from "../lib/types";
 import { PlaylistCard } from "../playlists/PlaylistCard";
@@ -12,6 +13,7 @@ import { useOffline } from "../offline/store";
 import { CoverLink } from "../ui/CoverCard";
 import { Spinner } from "../ui/Spinner";
 import { ListTools } from "./ListTools";
+import { SortOrderButton } from "./SortOrderButton";
 
 const messages = defineMessages({
   en: {
@@ -21,6 +23,9 @@ const messages = defineMessages({
     sharedByOthers: "Shared by others",
     empty: "No playlists yet.",
     noMatches: "No matches.",
+    updated: "Last changed",
+    created: "Created",
+    name: "Name",
   },
   de: {
     liked: "Lieblingssongs",
@@ -29,8 +34,28 @@ const messages = defineMessages({
     sharedByOthers: "Von anderen geteilt",
     empty: "Noch keine Playlists.",
     noMatches: "Keine Treffer.",
+    updated: "Zuletzt geändert",
+    created: "Erstellt",
+    name: "Name",
   },
 });
+
+type PlaylistSort = "updated" | "created" | "name";
+
+const SORT_ORDERS = [
+  { by: "updated", order: "desc" },
+  { by: "created", order: "desc" },
+  { by: "name", order: "asc" },
+] as const;
+
+function sortPlaylists(playlists: Playlist[], { by, order }: SortChoice<PlaylistSort>): Playlist[] {
+  const direction = order === "asc" ? 1 : -1;
+  return [...playlists].sort((a, b) => {
+    if (by === "name") return direction * a.name.localeCompare(b.name);
+    const key = by === "updated" ? "updated_at" : "created_at";
+    return direction * (Date.parse(a[key]) - Date.parse(b[key]));
+  });
+}
 
 /** Library "Playlists" tab: liked songs, own and followed playlists, and those others share. */
 export function PlaylistsTab() {
@@ -38,6 +63,7 @@ export function PlaylistsTab() {
   const locale = useLocale((state) => state.locale);
   const [filter, setFilter] = useState("");
   const [onlyDownloaded, setOnlyDownloaded] = useState(false);
+  const { sort, setBy, flip } = useSortChoice<PlaylistSort>("playlists", SORT_ORDERS);
   const sources = useOffline((state) => state.sources);
 
   const library = useQuery({
@@ -53,16 +79,27 @@ export function PlaylistsTab() {
   // All sections together, so that a typo match in one does not stand next to an exact match in another.
   const names = [t("liked"), ...[...(library.data ?? []), ...(discover.data ?? [])].map((playlist) => playlist.name)];
   const matching = new Set(filterByText(names, filter, (name) => [name]));
-  const libraryPlaylists = (library.data ?? []).filter(
+  const libraryPlaylists = sortPlaylists(library.data ?? [], sort).filter(
     (playlist) => matching.has(playlist.name) && (!onlyDownloaded || isDownloaded(`playlist:${playlist.id}`)),
   );
   const showLiked = matching.has(t("liked")) && (!onlyDownloaded || isDownloaded("liked"));
-  const discoverPlaylists = (discover.data ?? []).filter((playlist) => matching.has(playlist.name));
+  const discoverPlaylists = sortPlaylists(discover.data ?? [], sort).filter((playlist) => matching.has(playlist.name));
   const hasDiscover = !onlyDownloaded && (discover.data?.length ?? 0) > 0;
 
   return (
     <div className="space-y-6">
-      <ListTools filter={filter} onFilter={setFilter}>
+      <ListTools
+        filter={filter}
+        onFilter={setFilter}
+        sort={sort.by}
+        sorts={[
+          { value: "updated", label: t("updated") },
+          { value: "created", label: t("created") },
+          { value: "name", label: t("name") },
+        ]}
+        onSort={setBy}
+      >
+        <SortOrderButton kind={sort.by === "name" ? "text" : "date"} order={sort.order} onFlip={flip} />
         {offlineSupported() && (
           <button
             type="button"

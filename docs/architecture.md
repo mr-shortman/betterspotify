@@ -23,6 +23,10 @@ why. Names, fields and limits are in the code; when this document and the code d
   admin, and nobody registers without an invite.
 - **Following a playlist is not copying:** it stays in sync with the owner. In collaborative playlists others add, reorder and remove
   what they added themselves. A track is in a playlist at most once; adding it again is skipped and counted.
+- **Forking a playlist is copying:** a private playlist of one's own with cover and description that never follows the original again. Merging
+  only adds and leaves the sources as they are. In both the tracks keep the dates they were added at, so that "newest first" still works.
+- **Sorting a playlist is a view,** like in Spotify: the browser remembers it per playlist, what is played follows it, and the arranged
+  order stays for everybody. Tracks can be moved only in that one.
 - **The search asks YouTube Music, or regular YouTube when the user switches to it** for what YouTube Music does not have.
   Matches of Spotify imports come only from YouTube Music, SoundCloud tracks only from a pasted link. Mix lists (`list=RD…`) count as the
   single video, because they are endless and personal.
