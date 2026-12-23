@@ -349,6 +349,13 @@ struct ServerTests {
         await two.waitUntil("moved") { two.model.queue.map(\.id).suffix(2) == [songs[2].id, songs[1].id] }
         two.sync.remove(at: 3)
         await one.waitUntil("removed") { one.model.queue.count == 3 }
+        one.sync.setShuffle(true)
+        two.sync.setRepeat(.all)
+        one.party.setCrossfade(seconds: 5)
+        await two.waitUntil("the modes are the same for both") {
+            two.model.shuffle && one.model.repeatMode == .all && one.party.party?.crossfadeS == 5
+                && (two.timeline?.overlapMs ?? 0) > 0 && one.timeline?.overlapMs == two.timeline?.overlapMs
+        }
         one.sync.pause()
         await two.waitUntil("paused") { !two.model.isPlaying && two.timeline?.playing == false }
 

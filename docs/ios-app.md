@@ -43,7 +43,7 @@ installed without a paid Apple developer account.
 
 - **Party:** the app shows a party and can be one of its speakers (`PartySync` is a port of `frontend/src/party/sync.ts`).
   `PartySound` starts an `AVPlayer` at an exact host time and corrects it like the web app: a little faster or slower below 150 ms,
-  a new start above. Unplugging headphones switches the speaker off. Guests without an account use the browser. Servers without
+  a new start above. The next track gets its exact start time 2 s in advance, also for a crossfade. Unplugging headphones switches the speaker off. Guests without an account use the browser. Servers without
   parties are supported.
 
 ## 4. Checks

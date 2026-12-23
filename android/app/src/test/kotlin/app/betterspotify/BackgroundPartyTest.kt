@@ -4,6 +4,7 @@ import app.betterspotify.net.AppJson
 import app.betterspotify.net.StreamEvent
 import app.betterspotify.player.Cause
 import app.betterspotify.player.Interruption
+import app.betterspotify.player.Repeat
 import app.betterspotify.session.Alive
 import app.betterspotify.session.BackgroundParty
 import app.betterspotify.session.PartyApi
@@ -36,6 +37,7 @@ private class FakeParty(private val now: () -> Long) : PartyApi {
     var playing = true
     var speaker = true
     var over = false
+    var overlapMs = 0
     var online = true
     val commands = mutableListOf<String>()
     val events = Channel<StreamEvent>(Channel.UNLIMITED)
@@ -43,8 +45,8 @@ private class FakeParty(private val now: () -> Long) : PartyApi {
     private fun json(): String {
         val position = if (playing) now() - startAt else 10_000
         val speakers = if (speaker) """{"kind":"client","id":"$PHONE","volume":0.5}""" else ""
-        val party = """{"id":"p","queue_revision":4,"entry_id":$entry,"is_playing":$playing,"position_ms":${position.coerceAtLeast(0)},
-            "duration_ms":180000,"start_at_ms":${if (playing) startAt else null},"now_ms":${now()},"speakers":[$speakers]}"""
+        val party = """{"id":"p","queue_revision":4,"entry_id":$entry,"next_entry_id":${entry + 1},"is_playing":$playing,"position_ms":${position.coerceAtLeast(0)},
+            "duration_ms":180000,"overlap_ms":$overlapMs.0,"repeat":"all","crossfade_s":${overlapMs / 1000},"start_at_ms":${if (playing) startAt else null},"now_ms":${now()},"speakers":[$speakers]}"""
         return """{"epoch":"e","seq":$seq,"party":${if (over) null else party},"invitations":[]}"""
     }
 
@@ -152,6 +154,22 @@ class BackgroundPartyTest {
         advanceTimeBy(BackgroundParty.CHECK_MS + 1)
         assertEquals(emptyList<String>(), music.calls)
         assertEquals(emptyList<String>(), server.commands)
+    }
+
+    @Test
+    fun `repeats and fades like the party, and may be a little ahead`() = test { server ->
+        server.publish {
+            overlapMs = 6000
+            startAt = currentTime - 173_000
+        }
+        runCurrent()
+        assertEquals(Repeat.ALL, music.repeat)
+        assertEquals(6000L, music.crossfadeMs)
+        music.calls.clear()
+        music.tell(Cause.AUTO, music.state.copy(index = 1, trackId = 2, positionMs = 0), entered = true)
+        server.publish()
+        runCurrent()
+        assertEquals(emptyList<String>(), music.calls)
     }
 
     @Test

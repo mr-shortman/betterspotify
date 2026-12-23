@@ -57,6 +57,11 @@ export function readyOnly(tracks: Track[]): Track[] {
   return tracks.filter((track) => track.status === "ready");
 }
 
+/** What the repeat button switches to. */
+export function nextRepeat(repeat: RepeatMode): RepeatMode {
+  return repeat === "off" ? "all" : repeat === "all" ? "one" : "off";
+}
+
 export function nextIndex(length: number, index: number, repeat: RepeatMode): number | null {
   if (length <= 0) return null;
   if (index + 1 < length) return index + 1;

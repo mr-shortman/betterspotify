@@ -119,7 +119,7 @@ def test_the_party_takes_over_what_plays(player: Player, alice: Page, tracks: li
     alice.play(tracks[:4], index=1)
     player.advance(20)
     party = start(alice)
-    assert alice.track_ids() == tracks[1:4]
+    assert alice.track_ids() == tracks[:4]
     assert (party["track_id"], party["position_ms"], party["is_playing"]) == (tracks[1], 20000, True)
     assert [speaker["id"] for speaker in party["speakers"]] == ["a"]
     assert party["host"]["username"] == "alice"
@@ -316,9 +316,170 @@ def test_pause_seek_and_previous(player: Player, alice: Page, tracks: list[int])
     assert alice.party["position_ms"] == pytest.approx(51_000, abs=1)
     alice.do("previous")
     assert (alice.party["track_id"], alice.party["position_ms"]) == (tracks[1], 0)
+    # What the host heard before the party.
+    alice.do("previous")
+    assert alice.party["track_id"] == tracks[0]
     # A command that names an entry which no longer plays does nothing.
     alice.do("seek", position_ms=90_000, entry_id=999)
     assert alice.party["position_ms"] == 0
+
+
+def test_repeat_plays_the_queue_of_the_host_again(player: Player, alice: Page, tracks: list[int]) -> None:
+    alice.play(tracks[:3], index=2)
+    start(alice)
+    alice.do("add", track_ids=[tracks[4]])
+    assert alice.party["repeat"] == "off"
+    alice.do("repeat", mode="all")
+    advance(player, 201)
+    assert alice.party["track_id"] == tracks[4]
+    first = alice.queue()[0]["id"]
+    assert alice.party["next_entry_id"] == first
+    advance(player, 200)
+    # What was added has played and does not come again.
+    assert (alice.party["entry_id"], alice.track_ids()) == (first, tracks[:3])
+
+
+def test_repeat_when_everything_was_added(player: Player, alice: Page, tracks: list[int]) -> None:
+    start(alice)
+    alice.speaker()
+    alice.do("add", track_ids=tracks[:2])
+    alice.do("repeat", mode="all")
+    advance(player, 401)
+    assert (alice.party["track_id"], alice.track_ids()) == (tracks[0], tracks[:2])
+    alice.do("next")
+    alice.do("next")
+    assert alice.party["track_id"] == tracks[0]
+
+
+def test_repeat_one_ends_with_a_skip(player: Player, alice: Page, tracks: list[int]) -> None:
+    alice.play(tracks[:2])
+    party = start(alice)
+    alice.do("repeat", mode="one")
+    assert alice.party["next_entry_id"] == party["entry_id"]
+    advance(player, 201)
+    assert alice.party["entry_id"] == party["entry_id"]
+    assert alice.party["start_at_ms"] == pytest.approx(party["start_at_ms"] + 200_000)
+    alice.do("next")
+    assert alice.party["track_id"] == tracks[1]
+
+
+def test_repeat_all_begins_again_after_the_end(player: Player, alice: Page, tracks: list[int]) -> None:
+    alice.play(tracks[:2], index=1)
+    start(alice)
+    advance(player, 201)
+    assert (alice.party["is_playing"], alice.party["next_entry_id"]) == (False, None)
+    alice.do("repeat", mode="all")
+    alice.do("play")
+    assert (alice.party["is_playing"], alice.party["track_id"]) == (True, tracks[0])
+
+
+def test_shuffle_mixes_the_queue_of_the_host_and_brings_it_back(
+    monkeypatch: pytest.MonkeyPatch, alice: Page, bob: Page, tracks: list[int]
+) -> None:
+    monkeypatch.setattr("betterspotify.party.random.shuffle", lambda entries: entries.reverse())
+    alice.play(tracks[:5])
+    start(alice, bob)
+    bob.do("add", track_ids=[tracks[5], tracks[0]])
+    bob.do("shuffle", on=True)
+    assert alice.party["shuffle"] is True
+    added = [tracks[5], tracks[0]]
+    assert alice.track_ids() == [tracks[0], *added, *reversed(tracks[1:5])]
+    # Twice is once: two people may press it at the same time.
+    alice.do("shuffle", on=True)
+    assert alice.track_ids() == [tracks[0], *added, *reversed(tracks[1:5])]
+    alice.do("shuffle", on=False)
+    assert alice.track_ids() == [tracks[0], *added, *tracks[1:5]]
+
+
+def test_the_order_comes_back_around_the_song_that_plays(
+    monkeypatch: pytest.MonkeyPatch, alice: Page, tracks: list[int]
+) -> None:
+    monkeypatch.setattr("betterspotify.party.random.shuffle", lambda entries: entries.reverse())
+    alice.play(tracks[:5])
+    start(alice)
+    alice.do("shuffle", on=True)
+    alice.do("next")
+    alice.do("next")
+    assert alice.party["track_id"] == tracks[3]
+    alice.do("add", track_ids=[tracks[5]])
+    # A song that somebody added becomes one of the host, by its new place.
+    entries = alice.queue()
+    alice.do("move", entry_id=entries[3]["id"], to_entry_id=entries[4]["id"])
+    alice.do("shuffle", on=False)
+    assert alice.track_ids() == [*tracks[:4], tracks[5], tracks[4]]
+    assert alice.party["track_id"] == tracks[3]
+
+
+def test_shuffle_mixes_what_was_added_when_nothing_else_is_left(
+    monkeypatch: pytest.MonkeyPatch, alice: Page, tracks: list[int]
+) -> None:
+    monkeypatch.setattr("betterspotify.party.random.shuffle", lambda entries: entries.reverse())
+    start(alice)
+    alice.do("add", track_ids=tracks[:4])
+    alice.do("shuffle", on=True)
+    assert alice.track_ids() == [tracks[0], tracks[3], tracks[2], tracks[1]]
+    alice.do("next")
+    alice.do("add", track_ids=[tracks[4]])
+    alice.do("shuffle", on=False)
+    assert alice.track_ids() == [tracks[0], tracks[3], tracks[1], tracks[2], tracks[4]]
+
+
+def test_the_party_takes_over_the_modes_of_the_host(alice: Page, tracks: list[int]) -> None:
+    alice.http.patch("/api/me", json={"crossfade_s": 8})
+    alice.play([tracks[2], tracks[0], tracks[1]])
+    alice.patch(shuffle=True, repeat="all", original_queue=tracks[:3])
+    party = start(alice)
+    assert (party["shuffle"], party["repeat"], party["crossfade_s"]) == (True, "all", 8)
+    assert alice.track_ids() == [tracks[2], tracks[0], tracks[1]]
+    alice.do("shuffle", on=False)
+    assert alice.track_ids() == tracks[:3]
+    assert alice.party["track_id"] == tracks[2]
+
+
+def test_a_crossfade_lets_the_next_track_begin_earlier(
+    player: Player, alice: Page, bob: Page, tracks: list[int]
+) -> None:
+    alice.play(tracks[:3])
+    party = start(alice, bob)
+    assert party["overlap_ms"] == 0
+    bob.do("crossfade", seconds=10)
+    assert (alice.party["crossfade_s"], alice.party["overlap_ms"]) == (10, 10_000)
+    advance(player, 189)
+    assert alice.party["track_id"] == tracks[0]
+    advance(player, 2)
+    following = alice.party
+    assert following["track_id"] == tracks[1]
+    assert following["start_at_ms"] == pytest.approx(party["start_at_ms"] + 190_000)
+    assert following["overlap_ms"] == 10_000
+    # A seek into the fade begins it at once, with what is left.
+    alice.do("seek", position_ms=196_000)
+    assert alice.party["overlap_ms"] == pytest.approx(4000)
+    advance(player, START_LEAD_S + 0.1)
+    assert (alice.party["track_id"], alice.party["overlap_ms"]) == (tracks[2], 0)
+    assert alice.party["position_ms"] == pytest.approx(100, abs=1)
+
+
+def test_no_crossfade_into_the_same_track(alice: Page, tracks: list[int]) -> None:
+    alice.play(tracks[:2])
+    start(alice)
+    alice.do("crossfade", seconds=5)
+    assert alice.party["overlap_ms"] == 5000
+    alice.do("repeat", mode="one")
+    assert alice.party["overlap_ms"] == 0
+
+
+def test_a_crossfade_is_at_most_a_third_of_the_shorter_track(
+    client: TestClient, alice: Page, tracks: list[int]
+) -> None:
+    with db_session(client) as db:
+        track = db.get(Track, tracks[1])
+        assert track is not None
+        track.duration_s = 9
+        db.commit()
+    alice.play(tracks[:2])
+    start(alice)
+    alice.do("crossfade", seconds=12)
+    assert alice.party["overlap_ms"] == 3000
 
 
 def test_a_play_counts_for_everybody(
@@ -349,6 +510,9 @@ def test_a_party_survives_a_restart(
 ) -> None:
     alice.play(tracks[:3])
     start(alice, bob, public=True)
+    alice.do("crossfade", seconds=6)
+    alice.do("repeat", mode="all")
+    alice.do("shuffle", on=True)
     advance(player, 30)
     token = guest(client, alice).cookies.get("bs_party")
     with db_session(client) as db:
@@ -362,6 +526,7 @@ def test_a_party_survives_a_restart(
     assert party["host"]["username"] == "alice"
     assert [member["username"] for member in party["members"]] == ["alice", "bob"]
     assert party["is_playing"] is playing
+    assert (party["shuffle"], party["repeat"], party["overlap_ms"]) == (True, "all", 6000)
     assert party["position_ms"] == pytest.approx(50_000 if playing else 30_000, abs=2000)
     assert hub.party.guest_view(str(token))["name"] == "Gast"
 
@@ -505,7 +670,16 @@ def test_a_bridge_speaker_follows_the_timeline(player: Player, alice: Page, trac
     # The end comes from the server, not from the speaker.
     bridge.report(load["play_id"], "ended", 200_000)
     assert bridge.commands() == []
+    # It cannot fade, so the track plays to its end.
+    alice.do("crossfade", seconds=12)
+    alice.do("repeat", mode="one")
     advance(player, 190)
+    [load] = bridge.commands()
+    assert (load["action"], load["track"]["id"]) == ("load", tracks[0])
+    assert alice.party["overlap_ms"] == 0
+    alice.do("repeat", mode="off")
+    bridge.report(load["play_id"], "ended", 200_000)
+    advance(player, 200)
     [load] = bridge.commands()
     assert (load["action"], load["track"]["id"]) == ("load", tracks[1])
 

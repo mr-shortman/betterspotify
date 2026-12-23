@@ -277,12 +277,12 @@ public final class PlayerSync {
     }
 
     public func setShuffle(_ on: Bool) {
-        if held { return }
+        if let party { return party.setShuffle(on) }
         record { $1.setShuffle(&$0, on) }
     }
 
     public func setRepeat(_ mode: RepeatMode) {
-        if held { return }
+        if let party { return party.setRepeat(mode) }
         record { state, _ in state.repeat = mode }
     }
 

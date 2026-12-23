@@ -13,11 +13,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import random
 import secrets
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -31,7 +32,7 @@ from betterspotify.models import PlayHistory, Track, User, UserOutput, utcnow
 from betterspotify.party_speakers import PartySpeakers
 
 if TYPE_CHECKING:
-    from betterspotify.player import PlayerHub
+    from betterspotify.player import PlayerHub, PlayerSession
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +48,10 @@ CALIBRATION_S = 180
 # After a longer interruption of the server the music does not go on by itself.
 RESUME_WITHIN_S = 120
 MAX_UPCOMING = 1000
-# Played entries that stay visible and can be reached with "previous".
-KEPT_PLAYED = 50
+# Played entries that can be reached with "previous" and play again with repeat.
+KEPT_PLAYED = 1000
+# A crossfade shorter than this, for example after a seek, is none; the same as in `player/engine.ts`.
+MIN_FADE_MS = 300
 MAX_GUESTS = 100
 MAX_GUEST_ENTRIES = 5
 MAX_GUEST_NAME = 30
@@ -60,6 +63,7 @@ UNKNOWN_DURATION_MS = 600_000
 
 SpeakerKind = Literal["client", "output"]
 ClearPart = Literal["all", "queued", "context"]
+RepeatMode = Literal["off", "all", "one"]
 
 
 def measured_ms(settings: Settings, track: Track) -> int | None:
@@ -79,6 +83,8 @@ class Entry:
     track_id: int
     # {"kind": "user" | "guest", "id", "name"}; None: it came with the queue of the host.
     added_by: dict[str, Any] | None = None
+    # Where it stood before the queue was shuffled; None: it came later.
+    place: int | None = None
 
 
 @dataclass
@@ -116,7 +122,17 @@ class Party:
     waiting: bool = False
     position_ms: float = 0
     start_at: float = 0.0
+    # The moment of the last common start.
+    sounds_at: float = 0.0
     duration_ms: int = UNKNOWN_DURATION_MS
+    shuffle: bool = False
+    repeat: RepeatMode = "off"
+    crossfade_s: int = 0
+    # What follows by itself, and how long before the end of the current track it begins. `PartyHub._plan`
+    # sets both; the speakers know them in advance, because nobody can fade or go on without a gap afterwards.
+    next_entry_id: int | None = None
+    overlap_ms: float = 0
+    planned_for: tuple[Any, ...] | None = None
     speakers: list[Speaker] = field(default_factory=list)
     # The devices tick together from this moment on, so that people can match them by ear; the music waits.
     calibration_at: float | None = None
@@ -142,6 +158,11 @@ class Party:
 
     def position(self, now: float) -> int:
         return round(min(max(0.0, self.raw_position(now)), self.duration_ms))
+
+    @property
+    def ends_at(self) -> float:
+        """When the next track begins, while the party plays."""
+        return self.start_at + (self.duration_ms - self.overlap_ms) / 1000
 
     def new_id(self) -> int:
         self.next_id += 1
@@ -197,6 +218,7 @@ class PartyHub:
             self.parties[party.id] = party
             party.last_action_at = party.ticked_at = party.saved_at = now
             away_s = (utcnow() - row.updated_at).total_seconds()
+            saved_ms = party.position_ms
             if party.is_playing:
                 party.is_playing = 0 <= away_s <= RESUME_WITHIN_S
                 party.start_at = now - party.position_ms / 1000 - max(0.0, away_s)
@@ -208,6 +230,7 @@ class PartyHub:
                         self.speakers.take(db, party, int(speaker.id))
                     else:
                         party.speakers.remove(speaker)
+            self._plan(db, party, saved_ms)
 
     def _gone(self, db: Session, party: Party) -> set[int]:
         wanted = {entry.track_id for entry in party.queue}
@@ -227,7 +250,7 @@ class PartyHub:
     def _pause_s(self) -> float:
         """Until the next track change, at most a second."""
         now = self.hub.clock()
-        ends = [p.start_at + p.duration_ms / 1000 - now for p in list(self.parties.values()) if p.is_playing]
+        ends = [party.ends_at - now for party in list(self.parties.values()) if party.is_playing]
         return min(1.0, max(0.02, min(ends, default=1.0)))
 
     def tick(self) -> None:
@@ -236,9 +259,10 @@ class PartyHub:
             for party in list(self.parties.values()):
                 changed_now = self._check_speakers(party, now)
                 self._count(db, party, now)
-                while party.is_playing and now >= party.start_at + party.duration_ms / 1000:
+                while party.is_playing and now >= party.ends_at:
                     # Exactly one after the other, no matter when this runs.
-                    self._advance(db, party, party.start_at + party.duration_ms / 1000)
+                    self._advance(db, party, party.ends_at)
+                    self._plan(db, party, 0)
                     changed_now = True
                 if party.calibration_at is not None and now >= party.calibration_at + CALIBRATION_S:
                     self._end_calibration(party)
@@ -309,12 +333,56 @@ class PartyHub:
             self._durations[track.youtube_id] = known
         return known
 
-    def _next_index(self, db: Session, party: Party) -> int | None:
-        for index in range(party.index + 1, len(party.queue)):
+    def _next_index(self, db: Session, party: Party, automatic: bool = False) -> int | None:
+        """`automatic`: the track ended. Only then "repeat one" counts, a button goes on to the next track."""
+        order = [*range(party.index + 1, len(party.queue))]
+        if party.repeat == "all":
+            order += range(party.index + 1)
+        elif party.repeat == "one" and automatic and party.current is not None:
+            order.insert(0, party.index)
+        for index in order:
             track = db.get(Track, party.queue[index].track_id)
             if track is not None and track.status == "ready" and track.private_to is None:
                 return index
         return None
+
+    def _plan(self, db: Session, party: Party, position_ms: float | None = None) -> None:
+        """Fixes what comes after the current track and how long the two overlap. It stays that way until
+        something changes, because the speakers count on it. `position_ms`: where that is, else now."""
+        current = party.current
+        index = self._next_index(db, party, automatic=True)
+        following = party.queue[index] if index is not None else None
+        # The speakers of a bridge cannot fade: alone they play every track to its end.
+        crossfade_s = party.crossfade_s if _has_page(party) else 0
+        key = (current and current.id, following and following.id, party.line, crossfade_s, party.duration_ms)
+        if key == party.planned_for:
+            return
+        party.planned_for = key
+        party.next_entry_id = following.id if following is not None else None
+        party.overlap_ms = 0
+        if current is None or following is None or following.track_id == current.track_id or crossfade_s == 0:
+            return
+        # The same length as `crossfadeMs` in `player/crossfade.ts`, at most what is left of the track.
+        shorter = min(party.duration_ms, self._duration_ms(db, following.track_id))
+        if position_ms is None:
+            # Not before the common start, or the fade would begin while everybody still loads.
+            position_ms = max(0.0, party.raw_position(max(self.hub.clock(), party.sounds_at)))
+        left = party.duration_ms - position_ms
+        length = min(crossfade_s * 1000, shorter / 3, left)
+        party.overlap_ms = length if length >= MIN_FADE_MS else 0
+
+    def _go_round(self, party: Party, index: int) -> int:
+        """The queue begins again at `index`; returns the new index. What was added has played and is dropped,
+        unless there is nothing else. The same as `beginAgain` in `player/queue.ts`."""
+        if index >= party.index or all(entry.added_by is not None for entry in party.queue):
+            return index
+        target = party.queue[index]
+        kept = [entry for entry in party.queue if entry.added_by is None or entry is target]
+        if len(kept) == len(party.queue):
+            return index
+        party.queue = kept
+        party.queue_revision += 1
+        return next(i for i, entry in enumerate(kept) if entry is target)
 
     def _enter(self, db: Session, party: Party, index: int, start_at: float, position_ms: float = 0) -> None:
         """`start_at` counts while the party plays, otherwise `position_ms`."""
@@ -332,9 +400,11 @@ class PartyHub:
             party.queue_revision += 1
 
     def _advance(self, db: Session, party: Party, start_at: float) -> None:
-        index = self._next_index(db, party)
+        index = self._next_index(db, party, automatic=True)
         if index is not None:
-            self._enter(db, party, index, start_at)
+            if index == party.index:
+                party.line += 1  # The same entry again is no other one for a speaker of a bridge.
+            self._enter(db, party, self._go_round(party, index), start_at)
             return
         party.is_playing = False
         party.waiting = True
@@ -346,7 +416,8 @@ class PartyHub:
         party.calibration_at = None
         party.resume = False
         party.waiting = False
-        party.start_at = self.hub.clock() + START_LEAD_S - position_ms / 1000
+        party.sounds_at = self.hub.clock() + START_LEAD_S
+        party.start_at = party.sounds_at - position_ms / 1000
         party.line += 1
 
     def _stop(self, party: Party) -> None:
@@ -356,7 +427,7 @@ class PartyHub:
     def _calibrate(self, party: Party) -> None:
         if party.calibration_at is not None:
             return
-        if not _can_tick(party):
+        if not _has_page(party):
             raise AppError(409, "no_party_speaker", "Switch on a speaker first")
         party.resume = party.is_playing
         if party.is_playing:
@@ -406,7 +477,6 @@ class PartyHub:
     def _party_out(self, party: Party) -> dict[str, Any]:
         now = self.hub.clock()
         current = party.current
-        following = party.queue[party.index + 1] if party.index + 1 < len(party.queue) else None
         return {
             "id": party.id,
             "host": {"id": party.host_id, "username": party.members[party.host_id]},
@@ -417,13 +487,17 @@ class PartyHub:
             "queue_revision": party.queue_revision,
             "entry_id": current.id if current is not None else None,
             "track_id": current.track_id if current is not None else None,
-            "next_entry_id": following.id if following is not None else None,
+            "next_entry_id": party.next_entry_id,
             "is_playing": party.is_playing,
             "position_ms": party.position(now),
             "start_at_ms": party.start_at * 1000 if party.is_playing else None,
             "now_ms": now * 1000,
             "calibration_at_ms": party.calibration_at * 1000 if party.calibration_at is not None else None,
             "duration_ms": party.duration_ms if current is not None else None,
+            "overlap_ms": party.overlap_ms,
+            "shuffle": party.shuffle,
+            "repeat": party.repeat,
+            "crossfade_s": party.crossfade_s,
             "speakers": [self._speaker_out(speaker) for speaker in party.speakers],
         }
 
@@ -466,10 +540,11 @@ class PartyHub:
 
     def _commit(self, db: Session, party: Party, others: tuple[int, ...] = ()) -> None:
         """Something changed: the speakers, the database and everybody who sees the party follow."""
-        if party.calibration_at is not None and not _can_tick(party):
+        if party.calibration_at is not None and not _has_page(party):
             self._end_calibration(party)
         if party.is_playing and not party.speakers:
             self._stop(party)
+        self._plan(db, party)
         self.speakers.drive(db, party)
         self._save(db, party)
         db.commit()
@@ -512,29 +587,48 @@ class PartyHub:
             party = Party(id=secrets.token_hex(8), host_id=user.id, members={user.id: user.username})
             party.link = secrets.token_urlsafe(16) if public else None
             party.last_action_at = party.ticked_at = now
-            queued = set(session.queued)
-            tracks = {
-                track.id: track for track in db.scalars(select(Track).where(Track.id.in_(set(session.queue))))
-            }
-            host = _user_ref(user)
-            for position in range(max(session.index, 0), len(session.queue)):
-                track = tracks.get(session.queue[position])
-                if track is None or track.private_to is not None:
-                    continue
-                party.queue.append(Entry(party.new_id(), track.id, host if position in queued else None))
+            at = self._take_queue(db, party, session, _user_ref(user))
+            party.shuffle = session.shuffle
+            party.repeat = cast(RepeatMode, session.repeat)
+            party.crossfade_s = user.crossfade_s
             position_ms = session.position(now)
-            same_track = bool(party.queue) and party.queue[0].track_id == session.track_id
+            same_track = bool(party.queue) and party.queue[at].track_id == session.track_id
             playing = session.is_playing and same_track
             target = session.active
             self.hub.drop_active(db, session, None)
             self.parties[party.id] = party
             if party.queue:
-                self._enter(db, party, 0, now - position_ms / 1000, position_ms if same_track else 0)
+                self._enter(db, party, at, now - position_ms / 1000, position_ms if same_track else 0)
             if target is not None and playing:
                 self._add_speaker(db, party, user.id, target.kind, target.id, quiet=True)
                 party.is_playing = bool(party.speakers)
             self._commit(db, party)
             return self.view(user.id)
+
+    def _take_queue(self, db: Session, party: Party, session: PlayerSession, host: dict[str, Any]) -> int:
+        """The queue of the host without private songs. What has played is there for "previous" and repeat.
+        Returns the position of the current track."""
+        shared = set(
+            db.scalars(select(Track.id).where(Track.id.in_(set(session.queue)), Track.private_to.is_(None)))
+        )
+        queued = set(session.queued)
+        places: defaultdict[int, list[int]] = defaultdict(list)
+        for place, track_id in enumerate(session.original_queue or []):
+            places[track_id].append(place)
+        at: int | None = None
+        for position, track_id in enumerate(session.queue):
+            played = position < session.index
+            if track_id not in shared or (played and position in queued):
+                continue
+            entry = Entry(party.new_id(), track_id, host if position in queued else None)
+            if entry.added_by is None and places[track_id]:
+                entry.place = places[track_id].pop(0)
+            if not played and at is None:
+                at = len(party.queue)
+            party.queue.append(entry)
+        if at is None:
+            party.queue = []
+        return at or 0
 
     def _join(self, db: Session, party: Party, user: User) -> dict[str, Any]:
         if self.of_user(user.id) is party:
@@ -785,7 +879,7 @@ class PartyHub:
                     raise AppError(409, "no_party_speaker", "Switch on a speaker first")
                 following = self._next_index(db, party) if party.waiting or current is None else None
                 if following is not None:
-                    self._jump(db, party, following)
+                    self._jump(db, party, self._go_round(party, following))
                 elif current is not None:
                     self._start(party, 0 if party.waiting else party.position_ms)
             case "calibrate":
@@ -806,7 +900,7 @@ class PartyHub:
             case "next" if is_current:
                 following = self._next_index(db, party)
                 if following is not None:
-                    self._jump(db, party, following)
+                    self._jump(db, party, self._go_round(party, following))
                 else:
                     party.is_playing = False
                     party.waiting = True
@@ -823,6 +917,45 @@ class PartyHub:
                 self._move(party, index, party.find(values["to_entry_id"]))
             case "clear":
                 self._clear(party, values["part"])
+            case "shuffle" if values["on"] != party.shuffle:
+                self._shuffle(party, values["on"])
+            case "repeat":
+                party.repeat = values["mode"]
+            case "crossfade":
+                party.crossfade_s = values["seconds"]
+
+    def _shuffle(self, party: Party, on: bool) -> None:
+        """Mixes what is left of the queue of the host; what was added still comes first and in its order, as
+        in the own queue. When only added songs are left, they are mixed. Off brings the order back."""
+        party.shuffle = on
+        party.queue_revision += 1
+        if not on:
+            self._unshuffle(party)
+            return
+        for place, entry in enumerate(party.queue):
+            entry.place = place
+        start = party.added_end if party.added_end < len(party.queue) else party.index + 1
+        rest = party.queue[start:]
+        random.shuffle(rest)
+        party.queue[start:] = rest
+
+    def _unshuffle(self, party: Party) -> None:
+        def ordered(entries: list[Entry]) -> list[Entry]:
+            last = len(party.queue)
+            return sorted(entries, key=lambda entry: last if entry.place is None else entry.place)
+
+        played = party.queue[: party.index + 1]
+        added = party.queue[party.index + 1 : party.added_end]
+        after: list[Entry] = []
+        if any(entry.added_by is None for entry in party.queue):
+            of_host = ordered([entry for entry in party.queue if entry.added_by is None])
+            last = next((entry for entry in reversed(played) if entry.added_by is None), None)
+            at = next((i + 1 for i, entry in enumerate(of_host) if entry is last), 0)
+            current = party.current
+            is_added = current is not None and current.added_by is not None
+            played, after = [*of_host[:at], *([current] if current and is_added else [])], of_host[at:]
+        party.queue = [*played, *(added if after else ordered(added)), *after]
+        party.index = len(played) - 1
 
     def _jump_to(self, db: Session, party: Party, index: int) -> None:
         """A song further down plays now; what participants added before it still comes next."""
@@ -842,6 +975,10 @@ class PartyHub:
         place = party.queue[target]
         entry = party.queue.pop(source)
         if place.added_by is None:
+            if entry.added_by is not None:
+                # In the order without shuffle it comes after the song of the host that played last.
+                played = [e for e in party.queue[: party.index + 1] if e.added_by is None]
+                entry.place = played[-1].place if played else -1
             entry.added_by = None
         elif entry.added_by is None:
             entry.added_by = {"kind": "user", "id": party.host_id, "name": party.members[party.host_id]}
@@ -873,7 +1010,7 @@ class PartyHub:
             following = self._next_index(db, party)
             playing = party.is_playing
             if following is not None:
-                self._jump(db, party, following)
+                self._jump(db, party, self._go_round(party, following))
                 party.is_playing = playing and party.is_playing
             else:
                 party.is_playing = False
@@ -981,8 +1118,8 @@ class PartyHub:
             self._commit(db, party)
 
 
-def _can_tick(party: Party) -> bool:
-    """Speakers of a bridge only play tracks of the library."""
+def _has_page(party: Party) -> bool:
+    """Whether an app is a speaker. Those of a bridge only play tracks of the library, one after the other."""
     return any(speaker.kind == "client" for speaker in party.speakers)
 
 
@@ -1012,12 +1149,15 @@ def _stored(party: Party, now: float) -> dict[str, Any]:
         "invited": list(party.invited),
         "guests": [[key, guest.id, guest.name] for key, guest in party.guests.items()],
         "link": party.link,
-        "queue": [[entry.id, entry.track_id, entry.added_by] for entry in party.queue],
+        "queue": [[entry.id, entry.track_id, entry.added_by, entry.place] for entry in party.queue],
         "index": party.index,
         "is_playing": party.is_playing or party.resume,
         "waiting": party.waiting,
         "position_ms": party.position(now),
         "duration_ms": party.duration_ms,
+        "shuffle": party.shuffle,
+        "repeat": party.repeat,
+        "crossfade_s": party.crossfade_s,
         "speakers": [[s.kind, s.id, s.user_id, s.name, s.type] for s in party.speakers],
         "queue_revision": party.queue_revision,
         "next_id": party.next_id,
@@ -1034,7 +1174,11 @@ def _restored(party_id: str, state: dict[str, Any]) -> Party:
         invited=dict.fromkeys(state["invited"], ""),
         guests={key: Guest(guest_id, name) for key, guest_id, name in state["guests"]},
         link=state["link"],
-        queue=[Entry(entry_id, track_id, added_by) for entry_id, track_id, added_by in state["queue"]],
+        # Parties from before the shuffle know neither places nor the modes.
+        queue=[Entry(*values) for values in state["queue"]],
+        shuffle=state.get("shuffle", False),
+        repeat=state.get("repeat", "off"),
+        crossfade_s=state.get("crossfade_s", 0),
         index=state["index"],
         is_playing=state["is_playing"],
         waiting=state["waiting"],

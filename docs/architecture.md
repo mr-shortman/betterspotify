@@ -42,8 +42,8 @@ why. Names, fields and limits are in the code; when this document and the code d
   tracks, CSV files have no limit.
 - **Archiving, stopping and deleting an import never deletes a loaded song.** Only songs that never loaded go with it.
 - **Planned next:** recommendations. **Not wanted:** video, splitting mixes by chapters, subscriptions, Subsonic API.
-- **Ideas for later:** gapless playback, crossfade on iOS and speakers, likes and playlist changes without a connection,
-  desktop app for macOS, lyrics (LRCLIB), MusicBrainz, statistics per user.
+- **Ideas for later:** crossfade of the own music on iOS and on speakers, speakers without gaps, likes and playlist changes without a
+  connection, desktop app for macOS, lyrics (LRCLIB), MusicBrainz, statistics per user.
 
 ## 2. Server
 
@@ -147,6 +147,9 @@ One session per user, one device that makes the sound, all others control it, li
   repeat does not play them again. It is one list in playing order so that apps that only know "next" (Android, speakers) play it
   correctly. An app that goes round by itself only sends the index; the server then drops what was queued with an extra revision.
 - **A play is counted once**, by the side that makes the sound; for speakers by the server.
+- **No gaps between tracks.** A browser needs up to 100 ms from `play()` to the first sound, and `ended` comes after the last one. So the
+  web app starts the next track that much earlier in its second element and learns the time from every start (`player/gapless.ts`). Media3 and
+  the `AVQueuePlayer` do it by themselves. The PWA on an iPhone (one element) and speakers of a bridge still have a gap.
 
 ### Live data
 
@@ -206,8 +209,14 @@ shows it.
 - **In the web app the player store shows the party** (`role: "party"`), so every part of the player works unchanged. The actions of the
   store become commands. They name the entry they mean: two people who skip at once skip one song, and nobody overwrites the queue
   of the others.
-- **Tapping a song adds it** behind what others added and before the queue the host started with. It never replaces the queue. There is
-  no shuffle, repeat or crossfade.
+- **Tapping a song adds it** behind what others added and before the queue the host started with. It never replaces the queue.
+- **Shuffle, repeat and crossfade belong to the party** and begin as the host had them; the own settings stay. Shuffle and repeat follow the
+  rules of the own queue: what people added keeps its order and is not repeated. Only when nothing else is left it is, otherwise the
+  buttons would do nothing in a party that began with an empty queue.
+- **The server plans every change of tracks in advance** (`PartyHub._plan`: next entry and overlap), because a speaker that hears of it
+  afterwards can neither fade nor go on without a gap. Speakers change by themselves at that moment and ignore the old track the server
+  may still name. Speakers of a bridge cannot fade: next to apps they cut to the next track, and without an app the party does not
+  overlap at all.
 - **Everybody may do everything with the queue and the playback.** Only the host removes people, opens the party for guests and ends it.
   When the host leaves, whoever has been there longest takes over. After 12 hours without music the party ends.
 - **Internal or public.** Only invited users see a party; everybody in it may invite. The host can add a link with a QR code. Whoever has it
@@ -250,7 +259,7 @@ them.
 - Every `player` message has a number that comes back as `ack`; the page drops events that do not know its last message yet.
 - The page and the app agree on a protocol version. Without a common one the page plays like in a browser. `features` names what an app can
   do beyond that; without `party` it only controls a party.
-- **In a party** the app plays the shared queue like its own, and `BackgroundParty.kt` does what `nativeEngine.ts` does while the page is
+- **In a party** the app plays the shared queue like its own, also with its repeat and crossfade, and `BackgroundParty.kt` does what `nativeEngine.ts` does while the page is
   visible. During a call it stays a speaker and catches up; when another app plays music it stops being one.
 - The app uses the session cookie of the page and sends it only to that server; no redirects are followed.
 

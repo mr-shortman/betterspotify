@@ -42,7 +42,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | `player/session.ts` | `BackgroundSession.kt` (same job while the Android page sleeps) and `PlayerSync.swift`, and the other way round |
 | Party in the Android app: `syncParty` in `player/nativeEngine.ts` | `BackgroundParty.kt` (same job while the page sleeps) |
 | Offline: `offline/answers.ts`, `player/playOutbox.ts` | `OfflineLibrary.swift`, `PlayOutbox.swift`, `PlayOutbox.kt` |
-| Crossfade: `player/crossfade.ts` | `Crossfade.kt` |
+| Crossfade: `player/crossfade.ts` | `Crossfade.kt`, for parties `PartyHub._plan` and `PartyTimeline.gains` (iOS) |
 | `desktop/src/preload.cts` | `frontend/src/desktop/shell.ts` (only extend: shell and server are updated separately) |
 | Models of the search by sound, or how they are used: `sound.MODELS` | `analyzer/…/models.py`: a new key in both, all songs are then analyzed again |
 | Protocol of the analyzer: `api/analyzer.py` | `analyzer/…/server.py` and `FakeServer` in its tests |

@@ -792,3 +792,93 @@ describe("AudioEngine with crossfade", () => {
     ios.engine.stop();
   });
 });
+
+describe("AudioEngine without gaps", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"] });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  /** Track 1 plays and has `leftS` seconds left. */
+  function nearEnd(leftS: number, options = { singleElement: false }) {
+    const setup = setupEngine(options);
+    const [first, second] = setup.audios as [FakeAudio, FakeAudio];
+    usePlayer.getState().playContext([track(1), track(2, { gain_db: -6 }), track(3)], 0, ctx);
+    first.duration = 180;
+    first.currentTime = 170;
+    first.dispatch("timeupdate");
+    first.currentTime = 180 - leftS;
+    first.dispatch("timeupdate");
+    return { ...setup, first, second };
+  }
+
+  function pass(audio: FakeAudio, ms: number) {
+    audio.currentTime += ms / 1000;
+    vi.advanceTimersByTime(ms);
+  }
+
+  it("starts the next track just before the end, and both sound with their full volume", () => {
+    const { first, second } = nearEnd(0.5);
+    pass(first, 400);
+    expect(second.playCalls).toBe(0);
+    pass(first, 30);
+    expect([second.playCalls, first.paused, first.volume, second.volume]).toEqual([1, false, 1, 1]);
+    expect(usePlayer.getState()).toMatchObject({ index: 1, isPlaying: true });
+    // The end of the old track changes nothing any more.
+    first.dispatch("ended");
+    expect(usePlayer.getState().index).toBe(1);
+    vi.advanceTimersByTime(1000);
+    expect(first.paused).toBe(true);
+  });
+
+  it("learns how long a start takes", () => {
+    const { first, second } = nearEnd(0.5);
+    pass(first, 470);
+    second.duration = 200;
+    // Half a second after `play()` only 380 ms were heard: the next start comes 80 ms before the end.
+    second.currentTime = 0.38;
+    vi.advanceTimersByTime(600);
+    second.currentTime = 170;
+    second.dispatch("timeupdate");
+    second.currentTime = 199.5;
+    second.dispatch("timeupdate");
+    pass(second, 430);
+    expect(usePlayer.getState().index).toBe(2);
+  });
+
+  it("does nothing early after a pause or a seek, or when the track is not loaded", () => {
+    const paused = nearEnd(0.5);
+    usePlayer.getState().pause();
+    vi.advanceTimersByTime(1000);
+    expect(usePlayer.getState().index).toBe(0);
+    paused.engine.stop();
+
+    const moved = nearEnd(0.5);
+    usePlayer.getState().seek(60_000);
+    vi.advanceTimersByTime(1000);
+    expect(usePlayer.getState().index).toBe(0);
+    moved.engine.stop();
+
+    const loading = nearEnd(0.5);
+    loading.second.readyState = 1;
+    pass(loading.first, 490);
+    expect(usePlayer.getState().index).toBe(0);
+    loading.first.ended = true;
+    loading.first.dispatch("ended");
+    expect(usePlayer.getState().index).toBe(1);
+  });
+
+  it("waits for the end with repeat one and on iOS", () => {
+    const { first, engine } = nearEnd(5);
+    usePlayer.setState({ repeat: "one" });
+    first.currentTime = 179.5;
+    first.dispatch("timeupdate");
+    pass(first, 490);
+    expect(first.playCalls).toBe(1);
+    engine.stop();
+
+    const ios = nearEnd(0.5, { singleElement: true });
+    pass(ios.first, 490);
+    expect(usePlayer.getState().index).toBe(0);
+  });
+});

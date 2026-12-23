@@ -101,8 +101,9 @@ class PlayerCore(
         private set
     override var volume = 1f
         private set
+    override var crossfadeMs = 0L
+        private set
     private var normalize = false
-    private var crossfadeMs = 0L
     private var party = false
 
     /** The track [spare] is ready for, with the queue it has. */
@@ -195,6 +196,10 @@ class PlayerCore(
     override fun setVolume(volume: Float) {
         this.volume = volume
         applyVolume()
+    }
+
+    override fun setCrossfade(crossfadeMs: Long) {
+        this.crossfadeMs = crossfadeMs
     }
 
     override fun jump(index: Int, positionMs: Long, cause: Cause) = command(cause) {

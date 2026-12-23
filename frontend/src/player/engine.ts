@@ -5,6 +5,7 @@ import type { Track } from "../lib/types";
 import { isPlayable, nextPlayable, sourceUrl } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import { crossfadeMs, fadeGains, useCrossfade } from "./crossfade";
+import { JOIN_AHEAD_MS, StartDelay } from "./gapless";
 import { effectiveVolume, useNormalization } from "./normalization";
 import { createNativeEngine } from "./nativeEngine";
 import type { PlayerStoreState } from "./store";
@@ -14,11 +15,15 @@ import { automatically, currentTrack, usePlayer } from "./store";
 type AudioFactory = () => HTMLAudioElement;
 type Unsubscribe = () => void;
 
-/** The next track is loaded at least this long before a crossfade begins. */
+/** The next track is loaded at least this long before it begins. */
 const PRELOAD_AHEAD_MS = 15_000;
 /** With less than this left, for example after a seek, the track simply ends. */
 const MIN_FADE_MS = 300;
 const FADE_STEP_MS = 50;
+/** Without a crossfade the outgoing track gets this much more time, so that nothing of its end is missing. */
+const TAIL_MS = 500;
+/** The timer may come this much too early without another round. */
+const JOIN_SLACK_MS = 8;
 
 /** Gets its sound from the server and not from this device. */
 function isStream(element: HTMLAudioElement): boolean {
@@ -37,9 +42,11 @@ function isForbidden(track: Track): boolean {
   return useConnection.getState().offlineMode && !isPlayable(track);
 }
 
-/** A crossfade; the spare element plays the outgoing track until it is over. */
+/** Two tracks sound at once; the spare element plays the outgoing one until it is over. */
 interface Fade {
   ms: number;
+  /** No crossfade: both have their full volume, and the end of one meets the beginning of the other. */
+  gapless: boolean;
   startedAt: number;
   outgoingGainDb: number | null;
   timer: ReturnType<typeof setInterval>;
@@ -63,8 +70,10 @@ export class AudioEngine {
   private errorCount = 0;
   private trackChangePending = false;
   private silenced = false;
-  /** Set while `ended()` changes the track for a crossfade. */
-  private upcomingFade: Pick<Fade, "ms" | "outgoingGainDb"> | null = null;
+  /** Set while `ended()` changes the track before the end of the current one. */
+  private upcomingFade: Pick<Fade, "ms" | "gapless" | "outgoingGainDb"> | null = null;
+  private joinTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly startDelay = new StartDelay();
   private fade: Fade | null = null;
 
   constructor(
@@ -111,6 +120,8 @@ export class AudioEngine {
     if (!this.started) return;
     this.started = false;
     this.endFade();
+    this.cancelJoin();
+    this.startDelay.cancel();
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.unsubscribeNormalization?.();
@@ -167,6 +178,7 @@ export class AudioEngine {
           if (this.current.currentTime > 0) this.current.currentTime = 0;
           // Its metadata arrived while it was the spare element.
           this.takeDuration();
+          if (state.isPlaying) this.startDelay.measure(this.current);
         } else {
           this.current.src = url;
           this.current.currentTime = 0;
@@ -253,31 +265,58 @@ export class AudioEngine {
       this.current.volume = volume;
       return;
     }
-    const gains = fadeGains((performance.now() - this.fade.startedAt) / this.fade.ms);
+    const gains = this.fade.gapless
+      ? { incoming: 1, outgoing: 1 }
+      : fadeGains((performance.now() - this.fade.startedAt) / this.fade.ms);
     this.current.volume = volume * gains.incoming;
     this.preload.volume = effectiveVolume(state.volume, this.fade.outgoingGainDb, enabled) * gains.outgoing;
   }
 
-  /** How long the current track and the next one overlap; 0 when the track just plays to its end. */
-  private crossfadeLength(durationMs: number): number {
+  /** The track that can begin before the current one is over; null when the spare element cannot play one. */
+  private follower(): Track | null {
     const state = usePlayer.getState();
-    if (this.preload === null || this.fade !== null || this.resumeAtMs !== null) return 0;
-    if (!state.isPlaying || state.repeat === "one") return 0;
+    if (this.preload === null || this.fade !== null || this.resumeAtMs !== null) return null;
+    if (state.role !== "local" || !state.isPlaying || state.repeat === "one") return null;
     const next = nextPlayable(state);
     const nextTrack = next === null ? undefined : state.queue[next];
-    if (!nextTrack || nextTrack.id === this.lastTrackId) return 0;
+    return !nextTrack || nextTrack.id === this.lastTrackId ? null : nextTrack;
+  }
+
+  /** How long the current track and the next one overlap; 0 when the track just plays to its end. */
+  private crossfadeLength(durationMs: number): number {
+    const nextTrack = this.follower();
+    if (nextTrack === null) return 0;
     return crossfadeMs(useCrossfade.getState().seconds, durationMs, (nextTrack.duration_s ?? 0) * 1000);
   }
 
+  /** The current track ends soon: the next one starts so that it is heard right then. */
+  private joinAt(leftMs: number): void {
+    if (leftMs > JOIN_AHEAD_MS || this.joinTimer !== null || this.follower() === null) return;
+    this.joinTimer = setTimeout(() => {
+      this.joinTimer = null;
+      const audio = this.current;
+      // Looked at again: the user may have paused or moved the track, or skipped it.
+      const nowLeftMs = (audio.duration - audio.currentTime) * 1000;
+      if (!(nowLeftMs > 0) || audio.paused || audio.ended) return;
+      if (nowLeftMs - this.startDelay.ms > JOIN_SLACK_MS) this.joinAt(nowLeftMs);
+      else this.overlap(nowLeftMs + TAIL_MS, true);
+    }, Math.max(0, leftMs - this.startDelay.ms));
+  }
+
+  private cancelJoin(): void {
+    if (this.joinTimer !== null) clearTimeout(this.joinTimer);
+    this.joinTimer = null;
+  }
+
   /** The next track becomes the current one now, while this one plays its last `ms` in the spare element. */
-  private crossfade(ms: number): void {
+  private overlap(ms: number, gapless: boolean): void {
     const state = usePlayer.getState();
-    const next = nextPlayable(state);
-    const nextTrack = next === null ? undefined : state.queue[next];
-    if (!nextTrack || !this.preload || ms < MIN_FADE_MS) return;
-    // Not loaded yet: the next `timeupdate` tries again with what is left.
+    const nextTrack = this.follower();
+    if (!nextTrack || !this.preload) return;
+    // Not loaded yet: tried again with what is left, and at the end the track simply changes.
     if (!this.preload.src.endsWith(sourceUrl(nextTrack)) || this.preload.readyState < 3) return;
-    this.upcomingFade = { ms, outgoingGainDb: currentTrack(state)?.gain_db ?? null };
+    this.cancelJoin();
+    this.upcomingFade = { ms, gapless, outgoingGainDb: currentTrack(state)?.gain_db ?? null };
     try {
       state.ended();
     } finally {
@@ -285,7 +324,7 @@ export class AudioEngine {
     }
   }
 
-  private beginFade(fade: Pick<Fade, "ms" | "outgoingGainDb">): void {
+  private beginFade(fade: Pick<Fade, "ms" | "gapless" | "outgoingGainDb">): void {
     const timer = setInterval(() => {
       if (this.fade !== null && performance.now() - this.fade.startedAt >= this.fade.ms) this.endFade();
       this.applyVolume(useNormalization.getState().enabled);
@@ -379,10 +418,9 @@ export class AudioEngine {
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
       const leftMs = (audio.duration - audio.currentTime) * 1000;
       const fadeMs = this.crossfadeLength(audio.duration * 1000);
-      if (audio.currentTime / audio.duration >= 0.8 || (fadeMs > 0 && leftMs <= fadeMs + PRELOAD_AHEAD_MS)) {
-        this.maybePreload();
-      }
-      if (fadeMs > 0 && leftMs <= fadeMs) this.crossfade(leftMs);
+      if (audio.currentTime / audio.duration >= 0.8 || leftMs <= fadeMs + PRELOAD_AHEAD_MS) this.maybePreload();
+      if (fadeMs > 0 && leftMs <= fadeMs && leftMs >= MIN_FADE_MS) this.overlap(leftMs, false);
+      else if (fadeMs === 0 || leftMs < MIN_FADE_MS) this.joinAt(leftMs);
     }
   };
 

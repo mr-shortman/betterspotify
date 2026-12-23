@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from betterspotify.api.player import DeviceType
 from betterspotify.db import get_db
 from betterspotify.models import Track, User
-from betterspotify.party import PartyHub
+from betterspotify.party import PartyHub, RepeatMode
 from betterspotify.player import PlayerHub
 from betterspotify.schemas import TrackOut, UserRefOut, track_outs
 from betterspotify.security import current_user
@@ -60,6 +60,11 @@ class PartyOut(BaseModel):
     # The devices tick together from this moment on, and the music waits; None otherwise.
     calibration_at_ms: float | None
     duration_ms: int | None
+    # The next entry begins this long before the end of the current one; above 0 the two fade.
+    overlap_ms: float
+    shuffle: bool
+    repeat: RepeatMode
+    crossfade_s: int
     speakers: list[SpeakerOut]
 
 
@@ -163,13 +168,38 @@ class CalibrateIn(BaseModel):
     on: bool
 
 
+class ShuffleIn(BaseModel):
+    type: Literal["shuffle"]
+    on: bool
+
+
+class RepeatIn(BaseModel):
+    type: Literal["repeat"]
+    mode: RepeatMode
+
+
+class CrossfadeIn(BaseModel):
+    type: Literal["crossfade"]
+    seconds: int = Field(ge=0, le=12)
+
+
 class SimpleIn(BaseModel):
     type: Literal["play", "pause"]
 
 
 class CommandIn(BaseModel):
     command: Annotated[
-        AddIn | EntryIn | MoveIn | SeekIn | ClearIn | CalibrateIn | SimpleIn, Field(discriminator="type")
+        AddIn
+        | EntryIn
+        | MoveIn
+        | SeekIn
+        | ClearIn
+        | CalibrateIn
+        | ShuffleIn
+        | RepeatIn
+        | CrossfadeIn
+        | SimpleIn,
+        Field(discriminator="type"),
     ]
 
 

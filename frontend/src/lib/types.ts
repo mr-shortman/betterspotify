@@ -668,6 +668,11 @@ export interface Party {
   /** The devices tick together from this moment on, and the music waits; null otherwise. */
   calibration_at_ms: number | null;
   duration_ms: number | null;
+  /** The next entry begins this long before the end of the current one; above 0 the two fade. */
+  overlap_ms: number;
+  shuffle: boolean;
+  repeat: RepeatMode;
+  crossfade_s: number;
   speakers: PartySpeaker[];
 }
 
@@ -696,7 +701,9 @@ export type PartyCommand =
   | { type: "move"; entry_id: number; to_entry_id: number }
   | { type: "seek"; entry_id: number; position_ms: number }
   | { type: "clear"; part: "all" | "queued" | "context" }
-  | { type: "calibrate"; on: boolean }
+  | { type: "calibrate" | "shuffle"; on: boolean }
+  | { type: "repeat"; mode: RepeatMode }
+  | { type: "crossfade"; seconds: number }
   | { type: "play" | "pause" };
 
 export interface GuestTrack {

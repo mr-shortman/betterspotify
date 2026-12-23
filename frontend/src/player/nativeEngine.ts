@@ -7,7 +7,7 @@
 import { nativeApp, toAppTrack, type AppEvents, type AppPlayerState, type NativeApp, type TakeBack } from "../native/app";
 import type { RepeatMode, Track } from "../lib/types";
 import { useCrossfade } from "./crossfade";
-import { partySync, useParty } from "../party/sync";
+import { partyOf, partySync, useParty } from "../party/sync";
 import { clientId } from "../lib/clientId";
 import { useConnection } from "../lib/connection";
 import { isPlayable } from "../offline/playable";
@@ -20,6 +20,8 @@ const TOLERANCE_MS = 3000;
 
 /** In a party: smaller differences to the timeline are not worth an audible jump. */
 const PARTY_TOLERANCE_MS = 700;
+/** So much earlier than the server the app may change the track, and so long the server may take to say it. */
+const PARTY_AHEAD_MS = 2000;
 /** The app needs a moment to follow, only then it is worth looking again. */
 const PARTY_SETTLE_MS = 3000;
 
@@ -237,6 +239,7 @@ export class NativeEngine {
     this.startTimer = null;
     const { offsetMs } = useParty.getState();
     const wanted = partySync.rawPosition() + offsetMs;
+    if (this.isAhead(state, wanted)) return;
     // Everybody starts at the same moment.
     const early = state.isPlaying && wanted < 0;
     if (early) this.startTimer = setTimeout(() => this.sync(usePlayer.getState()), -wanted);
@@ -250,10 +253,10 @@ export class NativeEngine {
     const started = playing !== this.shown.playing;
     const shifted = playing && offsetMs !== this.toldOffset;
     const settings = {
-      repeat: "off" as const,
+      repeat: state.repeat,
       volume: state.volume,
       normalize: useNormalization.getState().enabled,
-      crossfadeMs: 0,
+      crossfadeMs: (partyOf(useParty.getState())?.crossfade_s ?? 0) * 1000,
     };
     const { sent } = this;
     const same =
@@ -290,6 +293,18 @@ export class NativeEngine {
     this.shown = { index: state.index, trackId: track.id, playing, positionMs: move ? positionMs : at };
     this.shownAt = now;
     if (move) this.toldAt = now;
+  }
+
+  /** The app has gone on to the next track, and the server announces it in a moment. */
+  private isAhead(state: PlayerStoreState, wantedMs: number): boolean {
+    const party = partyOf(useParty.getState());
+    if (party === null || !state.isPlaying || !this.shown.playing) return false;
+    const shown = state.queue[this.shown.index];
+    if (shown?.id !== this.shown.trackId || shown?.entry?.id !== party.next_entry_id) return false;
+    // "Repeat one": the same entry, but at its beginning again.
+    if (party.next_entry_id === party.entry_id && this.shown.positionMs > PARTY_AHEAD_MS) return false;
+    const leftMs = (party.duration_ms ?? Infinity) - party.overlap_ms - wantedMs;
+    return Math.abs(leftMs) < PARTY_AHEAD_MS;
   }
 
   /** What the app did by itself, or the user at the notification. */

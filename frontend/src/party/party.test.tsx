@@ -1,9 +1,10 @@
 /** The party in the player store and the panels, against a server in memory. */
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
 import { clientId } from "../lib/clientId";
 import type { GuestEntry, GuestView, Party, PartyAddedBy, PartyCommand, PartyView } from "../lib/types";
+import { TransportControls } from "../player/Controls";
 import { PlayActions } from "../player/PlayActions";
 import { QueuePanel } from "../player/QueuePanel";
 import { playerSync } from "../player/session";
@@ -118,6 +119,10 @@ beforeEach(() => {
     now_ms: 30_000,
     calibration_at_ms: null,
     duration_ms: 180_000,
+    overlap_ms: 0,
+    shuffle: false,
+    repeat: "off",
+    crossfade_s: 0,
     speakers: [],
   };
   install();
@@ -184,6 +189,30 @@ describe("party in the player", () => {
       { type: "move", entry_id: 12, to_entry_id: 11 },
       { type: "remove", entry_id: 12 },
     ]);
+  });
+
+  it("shuffles and repeats for everybody", async () => {
+    await join();
+    render(<TransportControls />);
+    fireEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+    await waitFor(() => expect(commands()).toHaveLength(2));
+    expect(commands()).toEqual([
+      { type: "shuffle", on: true },
+      { type: "repeat", mode: "all" },
+    ]);
+    // Somebody else switches on.
+    party = { ...party!, shuffle: true, repeat: "one" };
+    act(() => partySync.receive(view()));
+    expect(screen.getByRole("button", { name: "Repeat one" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Shuffle" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("sets the crossfade of the party in its panel", async () => {
+    await join();
+    renderWithProviders(<PartyPanel />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Crossfade songs/ }));
+    await waitFor(() => expect(commands()).toEqual([{ type: "crossfade", seconds: 5 }]));
   });
 
   it("explains why a private song is not added", async () => {

@@ -80,6 +80,7 @@ interface MusicPlayer {
     val entries: List<Entry>
     val repeat: Repeat
     val volume: Float
+    val crossfadeMs: Long
 
     fun addListener(listener: (Change) -> Unit)
     fun removeListener(listener: (Change) -> Unit)
@@ -88,6 +89,9 @@ interface MusicPlayer {
     fun setQueue(entries: List<Entry>, index: Int, positionMs: Long?, cause: Cause)
     fun setRepeat(repeat: Repeat)
     fun setVolume(volume: Float)
+
+    /** How long two tracks overlap; 0 is off. */
+    fun setCrossfade(crossfadeMs: Long)
     fun jump(index: Int, positionMs: Long, cause: Cause)
     fun seek(positionMs: Long, cause: Cause)
     fun play(cause: Cause)

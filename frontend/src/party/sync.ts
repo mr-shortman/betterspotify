@@ -20,9 +20,9 @@ import type {
 } from "../lib/types";
 import { nativeApp } from "../native/app";
 import { effectiveVolume, useNormalization } from "../player/normalization";
-import { trackUrl, type QueueTrack } from "../player/queue";
+import { nextRepeat, trackUrl, type QueueTrack } from "../player/queue";
 import { playerSync } from "../player/session";
-import { currentTrack, setPartyActions, usePlayer, type PartyActions } from "../player/store";
+import { setPartyActions, usePlayer, type PartyActions } from "../player/store";
 import { useToast } from "../ui/Toast";
 import { ServerClock } from "./clock";
 import { Follower, type Timeline } from "./follower";
@@ -75,7 +75,16 @@ export function partyOf({ view }: PartyState): Party | null {
 
 /** The ticks take the way of the music, so that what was matched with them also fits the music. */
 function tickLine(startAtMs: number | null): Timeline {
-  return { entryId: -1, url: tickUrl, durationMs: Infinity, playing: true, startAtMs: startAtMs ?? 0, next: null };
+  return {
+    entryId: -1,
+    url: tickUrl,
+    durationMs: Infinity,
+    playing: true,
+    startAtMs: startAtMs ?? 0,
+    overlapMs: 0,
+    gainDb: null,
+    next: null,
+  };
 }
 
 function isThisPage(speaker: Pick<PartySpeaker, "kind" | "id">): boolean {
@@ -119,7 +128,7 @@ export class PartySync {
       () => clearInterval(ticker),
       useNormalization.subscribe(() => this.applyVolume()),
       usePlayer.subscribe((state, before) => {
-        if (state.volume !== before.volume || state.index !== before.index) this.applyVolume();
+        if (state.volume !== before.volume) this.applyVolume();
       }),
       useParty.subscribe((state) => {
         this.follower?.setOffset(state.offsetMs);
@@ -252,6 +261,8 @@ export class PartySync {
       isPlaying: party.is_playing,
       positionMs: this.position(),
       durationMs: party.duration_ms ?? 0,
+      shuffle: party.shuffle,
+      repeat: party.repeat,
       speaking: mine !== undefined,
     });
     if (mine === undefined) {
@@ -268,20 +279,21 @@ export class PartySync {
 
   private timeline(party: Party): Timeline | null {
     const { queue } = usePlayer.getState();
-    const urlOf = (id: number | null) => {
+    const find = (id: number | null) => {
       const track = id === null ? undefined : queue.find(({ entry }) => entry?.id === id);
-      return track === undefined ? null : trackUrl(track);
+      return id === null || track === undefined
+        ? null
+        : { entryId: id, url: trackUrl(track), gainDb: track.gain_db };
     };
-    const url = urlOf(party.entry_id);
-    if (url === null || party.entry_id === null) return null;
-    const nextUrl = urlOf(party.next_entry_id);
+    const current = find(party.entry_id);
+    if (current === null) return null;
     return {
-      entryId: party.entry_id,
-      url,
+      ...current,
       durationMs: party.duration_ms ?? Infinity,
       playing: party.is_playing && party.start_at_ms !== null,
       startAtMs: party.start_at_ms ?? 0,
-      next: nextUrl === null || party.next_entry_id === null ? null : { entryId: party.next_entry_id, url: nextUrl },
+      overlapMs: party.overlap_ms,
+      next: find(party.next_entry_id),
     };
   }
 
@@ -315,9 +327,9 @@ export class PartySync {
 
   private applyVolume(): void {
     if (this.follower === null || !supportsVolume()) return;
-    const state = usePlayer.getState();
-    const gain = currentTrack(state)?.gain_db ?? null;
-    this.follower.setVolume(effectiveVolume(state.volume, gain, useNormalization.getState().enabled));
+    const { volume } = usePlayer.getState();
+    const { enabled } = useNormalization.getState();
+    this.follower.setVolume((gainDb) => effectiveVolume(volume, gainDb, enabled));
   }
 
   setOffset(offsetMs: number): void {
@@ -327,6 +339,11 @@ export class PartySync {
     } catch {
       // storage unavailable: only until the page closes
     }
+  }
+
+  /** For everybody in the party; 0 is off. */
+  async setCrossfade(seconds: number): Promise<void> {
+    await this.send({ type: "crossfade", seconds });
   }
 
   /** All pages that are speakers tick together, until somebody ends it. */
@@ -478,8 +495,17 @@ export class PartySync {
     },
     playNext: (tracks) => void this.add(tracks, true),
     addToQueue: (tracks) => void this.add(tracks),
-    toggleShuffle: () => {},
-    cycleRepeat: () => {},
+    // The commands name the new state, so that two people who press at once do not cancel each other.
+    toggleShuffle: () => {
+      const on = !usePlayer.getState().shuffle;
+      usePlayer.setState({ shuffle: on });
+      void this.send({ type: "shuffle", on });
+    },
+    cycleRepeat: () => {
+      const mode = nextRepeat(usePlayer.getState().repeat);
+      usePlayer.setState({ repeat: mode });
+      void this.send({ type: "repeat", mode });
+    },
     moveInQueue: (from, to) => {
       const { queue, index } = usePlayer.getState();
       const entryId = this.entryAt(from);

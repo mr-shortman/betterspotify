@@ -7,6 +7,7 @@ import { defineMessages, useT } from "../i18n";
 import { api } from "../lib/api";
 import { canSpeakInParty, clientId, deviceId, deviceType, useDeviceName } from "../lib/device";
 import type { Device, Party, PartySpeaker, Target } from "../lib/types";
+import { CrossfadeControl } from "../player/CrossfadeControl";
 import { DEVICE_ICONS } from "../player/deviceIcons";
 import { fill } from "../player/sliders";
 import { usePlayer } from "../player/store";
@@ -36,6 +37,8 @@ const messages = defineMessages({
     calibrate: "Match by ear",
     endCalibration: "Stop ticking",
     calibrateNeedsTwo: "Switch on a second device to match them.",
+    music: "Music",
+    crossfadeHint: "For everybody in the party. Speakers such as Chromecast or Sonos cannot fade.",
     people: "People",
     host: "Host",
     guest: "Anonymous guest",
@@ -70,6 +73,8 @@ const messages = defineMessages({
     calibrate: "Nach Gehör abgleichen",
     endCalibration: "Ticken beenden",
     calibrateNeedsTwo: "Schalte ein zweites Gerät ein, um sie abzugleichen.",
+    music: "Musik",
+    crossfadeHint: "Für alle in der Party. Lautsprecher wie Chromecast oder Sonos können nicht überblenden.",
     people: "Leute",
     host: "Gastgeber",
     guest: "Anonymer Gast",
@@ -245,6 +250,20 @@ function Speakers({ party, userId, isHost }: { party: Party; userId: number; isH
   );
 }
 
+function Music({ party }: { party: Party }) {
+  const t = useT(messages);
+  return (
+    <section className="mt-5 space-y-3 px-3.5">
+      <h3 className="text-sm text-text-muted">{t("music")}</h3>
+      <CrossfadeControl
+        hint={t("crossfadeHint")}
+        seconds={party.crossfade_s}
+        onChange={(seconds) => void partySync.setCrossfade(seconds)}
+      />
+    </section>
+  );
+}
+
 function PersonRow({ name, note, onRemove }: { name: string; note?: ReactNode; onRemove?: (() => void) | undefined }) {
   const t = useT(messages);
   return (
@@ -300,6 +319,7 @@ function OpenParty({ party, userId }: { party: Party; userId: number }) {
       </div>
 
       <Speakers party={party} userId={userId} isHost={isHost} />
+      <Music party={party} />
 
       <section className="mt-5">
         <h3 className="px-3.5 text-sm text-text-muted">{t("people")}</h3>
