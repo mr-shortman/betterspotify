@@ -39,7 +39,14 @@ struct PlaylistView: View {
                     if !list.isOwner { follow(list) }
                 }
                 .plainRow()
-                if entries.count > 1 { SortMenu(sort: $sort, keys: _sort.keys).plainRow() }
+                if entries.count > 1 {
+                    // Alone in a row it would be as wide as the row, but answer only on its text.
+                    HStack {
+                        SortMenu(sort: $sort, keys: _sort.keys)
+                        Spacer(minLength: 0)
+                    }
+                    .plainRow()
+                }
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                     TrackRow(track: entry.track, remove: entry.canRemove ? { remove([entry.track.id]) } : nil) {
                         account.sync.playContext(tracks, at: index, context: context)

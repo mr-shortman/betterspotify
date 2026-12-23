@@ -209,6 +209,12 @@ final class AppTests: XCTestCase {
         picture("09-album")
     }
 
+    private func openMenu(_ id: String, line: UInt = #line) {
+        let menu = app.buttons[id].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 40), "\(id) is missing", line: line)
+        if menu.exists { menu.tap() }
+    }
+
     /// An entry of the menu that just opened.
     private func choose(_ title: String, line: UInt = #line) {
         let entry = app.buttons[title].firstMatch
@@ -223,7 +229,7 @@ final class AppTests: XCTestCase {
         app.tabBars.buttons["Library"].tap()
         XCTAssertTrue(app.staticTexts["Morning Coffee"].waitForExistence(timeout: 40))
         app.staticTexts["Morning Coffee"].tap()
-        tap("sort-custom")
+        openMenu("sort-custom")
         choose("Title")
         func top(_ title: String) -> CGFloat { app.buttons["track-\(title)"].frame.minY }
         wait("sorted by title") { top("First Frost") > 0 && top("First Frost") < top("Glass Harbor") && top("Glass Harbor") < top("Letters Home") }
@@ -231,7 +237,7 @@ final class AppTests: XCTestCase {
         picture("17-playlist-sorted")
         app.navigationBars.buttons.firstMatch.tap()
         // The same for the list of playlists, which begins with the one that changed last.
-        tap("sort-updated")
+        openMenu("sort-updated")
         choose("Name")
         wait("playlists by name") {
             self.app.staticTexts["Morning Coffee"].frame.minY < self.app.staticTexts["Night Drive"].frame.minY
