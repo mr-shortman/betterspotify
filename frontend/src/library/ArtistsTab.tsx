@@ -6,6 +6,7 @@ import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { filterByText } from "../lib/text";
 import type { Artist } from "../lib/types";
+import { DuplicateArtists } from "../artists/DuplicateArtists";
 import { Spinner } from "../ui/Spinner";
 import { ListTools } from "./ListTools";
 
@@ -62,7 +63,9 @@ export function ArtistsTab() {
           { value: "track_count", label: t("trackCount") },
         ]}
         onSort={setSort}
-      />
+      >
+        <DuplicateArtists />
+      </ListTools>
 
       {query.isPending && <Spinner />}
       {query.isError && <p className="text-sm text-danger">{errorMessage(query.error, locale)}</p>}

@@ -196,6 +196,7 @@ describe("TrackMenu", () => {
     const state = usePlayer.getState();
     expect(state.queue.map((item) => item.id)).toEqual([1, 2]);
     expect(state.index).toBe(0);
+    expect(useToast.getState().messages.map((toast) => toast.message)).toEqual(["“Next” plays next"]);
   });
 
   it("add to queue appends at the end of the queue", () => {
@@ -208,6 +209,17 @@ describe("TrackMenu", () => {
     const state = usePlayer.getState();
     expect(state.queue.map((item) => item.id)).toEqual([1, 2]);
     expect(state.index).toBe(0);
+    expect(useToast.getState().messages.map((toast) => toast.message)).toEqual(["Added “Queued” to the queue"]);
+  });
+
+  it("leaves the message to the party", () => {
+    const add = vi.fn();
+    usePlayer.setState({ role: "party", addToQueue: add });
+    renderWithProviders(<TrackMenu track={track()} />);
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to queue" }));
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(useToast.getState().messages).toEqual([]);
   });
 
   it("opens YouTube in a new tab with noopener", () => {
@@ -396,6 +408,10 @@ describe("AddToPlaylistDialog", () => {
     expect([...calls].sort()).toEqual([`add 7 ${body}`, `add 8 ${body}`, `remove 9 ${body}`]);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect([/Mix 1/, /Mix 2/, /Mix 3/].map((name) => box(name).checked)).toEqual([true, true, false]);
+    expect(useToast.getState().messages.map((toast) => toast.message).sort()).toEqual([
+      "Added “Song A” to “Mix 1”",
+      "Added “Song A” to “Mix 2”",
+    ]);
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from betterspotify import paths
 from betterspotify.config import Settings
 from betterspotify.fuzzy import FuzzyQuery, closest, levenshtein, normalize_name
+from betterspotify.metadata import split_guests
 from betterspotify.models import Album, AlbumFavorite, Artist, Track
 from betterspotify.visibility import ID_CHUNK, visible_to
 
@@ -26,7 +27,9 @@ def _identity(name: str) -> str:
 
 
 def get_or_create_artist(db: Session, name: str) -> Artist:
-    """Match by normalized name; an existing artist's name never changes. Flushes so the id is set."""
+    """Match by normalized name; an existing artist's name never changes. Flushes so the id is set.
+    Guests (`A feat. B`) are no part of the artist: `metadata.title_with_guests` puts them into the title."""
+    name = split_guests(name)[0]
     normalized = _identity(name)
     if not normalized:
         raise ValueError(f"artist name is empty after normalization: {name!r}")

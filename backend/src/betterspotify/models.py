@@ -132,6 +132,16 @@ class Artist(Base):
     name_normalized: Mapped[str] = mapped_column(String, unique=True)
 
 
+class DistinctArtists(Base):
+    """Two artists with similar names that somebody called different (`artist_duplicates.py`)."""
+
+    __tablename__ = "distinct_artists"
+
+    # The smaller id comes first.
+    first_id: Mapped[int] = mapped_column(ForeignKey("artists.id", ondelete="CASCADE"), primary_key=True)
+    second_id: Mapped[int] = mapped_column(ForeignKey("artists.id", ondelete="CASCADE"), primary_key=True)
+
+
 class Album(Base):
     __tablename__ = "albums"
     __table_args__ = (UniqueConstraint("artist_id", "title_normalized", name="uq_albums_artist_title"),)

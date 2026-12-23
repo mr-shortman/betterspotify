@@ -30,6 +30,7 @@ from betterspotify.importer import (
     move_spotify_matches,
     refresh_job,
 )
+from betterspotify.metadata import title_with_guests
 from betterspotify.models import (
     Album,
     Artist,
@@ -336,6 +337,7 @@ def update_track(
         track.title = body.title
 
     if "artist" in fields and body.artist is not None:
+        track.title = title_with_guests(track.title, body.artist)
         new_artist = catalog.get_or_create_artist(db, body.artist)
         if new_artist.id != track.artist_id:
             old_album = track.album

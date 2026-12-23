@@ -48,6 +48,10 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Audio files are not backed up**, only the database. Own files are stored only as AAC; the original is gone after the conversion.
 - **Artists are merged by normalized name, albums by artist and normalized title.** That is why a single named like an album becomes
   `Title (Single)`.
+- **Guests are no part of an artist.** `A feat. B` becomes the artist A and the title `… (feat. B)` (`metadata.split_guests`), whatever the
+  source; `A & B` and `A x B` stay artists of their own, because nobody can tell them from the name of a duo.
+- **Similar artists are only suggested, never merged by themselves** (`artist_duplicates.py`): one typo can also be the difference
+  between two real names. "Not the same" counts for everybody, like the artists themselves.
 - **`youtube_id` is the id of the audio, not always of a video:** own files get one made from their SHA-256 in the same form, because
   covers, bridges and apps expect it. Replacing a source changes it, so stream URLs carry `?v={youtube_id}` and may be cached forever.
 - **A cut track has an id of its own** (`cuts.py`), made from the id of the whole audio and the times, so every cache and every download on a

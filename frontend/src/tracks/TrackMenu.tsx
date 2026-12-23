@@ -20,7 +20,7 @@ import { useNavigate } from "react-router";
 import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
-import { usePlayer } from "../player/store";
+import { queueTrack } from "../player/queueToast";
 import { youtubeWatchUrl } from "../lib/spotify";
 import type { Track } from "../lib/types";
 import { IconButton } from "../ui/Button";
@@ -102,8 +102,6 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const navigate = useNavigate();
-  const playNext = usePlayer((state) => state.playNext);
-  const addToQueue = usePlayer((state) => state.addToQueue);
   const like = useLikeTrack();
   const remove = useDeleteTrack();
   const setPrivate = useSetPrivate();
@@ -134,13 +132,13 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
     {
       label: t("playNext"),
       icon: <SkipForward size={16} aria-hidden="true" />,
-      onSelect: () => playNext([track]),
+      onSelect: () => queueTrack(track, "playNext"),
       disabled: !ready,
     },
     {
       label: t("addToQueue"),
       icon: <ListEnd size={16} aria-hidden="true" />,
-      onSelect: () => addToQueue([track]),
+      onSelect: () => queueTrack(track, "addToQueue"),
       disabled: !ready,
     },
     {

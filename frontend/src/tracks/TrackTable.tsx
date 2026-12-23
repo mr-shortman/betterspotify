@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { CircleArrowDown, Heart, Pause, Play } from "lucide-react";
+import { CircleArrowDown, Heart, ListEnd, Pause, Play } from "lucide-react";
 import { Link } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -16,12 +16,14 @@ import { isTouchDevice } from "../lib/platform";
 import { usePlayable } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import type { Track } from "../lib/types";
+import { queueTrack } from "../player/queueToast";
 import { usePlayer } from "../player/store";
 import { trackStatusLabel } from "../import/statusLabels";
 import { useLikeTrack } from "./mutations";
 import { Cover } from "./Cover";
 import { PrivateMark } from "./PrivateMark";
 import { TrackMenu } from "./TrackMenu";
+import { useSwipeToQueue } from "./useSwipeToQueue";
 import type { MenuItem } from "../ui/Menu";
 
 const messages = defineMessages({
@@ -81,6 +83,18 @@ function LikeButton({ track }: { track: Track }) {
     >
       <Heart size={16} fill={track.liked ? "currentColor" : "none"} aria-hidden="true" />
     </button>
+  );
+}
+
+/** Comes in from the left while the row is swiped, in accent color once letting go queues the track. */
+function SwipeMark() {
+  return (
+    <span
+      aria-hidden="true"
+      className="absolute inset-y-1 right-full mr-2 hidden w-16 items-center justify-center rounded-2xl bg-surface-raised text-text-muted transition-colors group-data-swipe:flex group-data-[swipe=ready]:bg-accent group-data-[swipe=ready]:text-on-accent"
+    >
+      <ListEnd size={20} />
+    </span>
   );
 }
 
@@ -171,6 +185,7 @@ function TrackRow({
   const isPlaying = usePlayer((state) => isCurrent && state.isPlaying);
   const toggle = usePlayer((state) => state.toggle);
   const PlayIcon = isPlaying ? Pause : Play;
+  const swipe = useSwipeToQueue(ready, () => queueTrack(track, "addToQueue"));
 
   function playFromButton(event: MouseEvent<HTMLButtonElement>) {
     event.stopPropagation();
@@ -184,9 +199,10 @@ function TrackRow({
       ref={rowRef}
       style={rowStyle}
       tabIndex={0}
-      className={`group h-15 hover:bg-surface-raised focus-visible:bg-surface-raised [&>td:first-child]:rounded-l-2xl [&>td:last-child]:rounded-r-2xl ${
+      className={`group h-15 *:touch-pan-y hover:bg-surface-raised focus-visible:bg-surface-raised [&>td:first-child]:rounded-l-2xl [&>td:last-child]:rounded-r-2xl ${
         playable ? "" : "opacity-50"
       } ${rowClassName ?? ""}`}
+      {...swipe}
       onClick={(event) => {
         if (!isTouchDevice() || !playable || isInteractiveTarget(event.target)) return;
         onPlay(track, index);
@@ -206,7 +222,12 @@ function TrackRow({
         onOpenContextMenu(track.id, event.clientX, event.clientY);
       }}
     >
-      {dragHandle !== undefined && <td className="w-8 align-middle">{dragHandle}</td>}
+      {dragHandle !== undefined && (
+        <td className="relative w-8 align-middle">
+          <SwipeMark />
+          {dragHandle}
+        </td>
+      )}
       <td className="hidden w-11 py-1 pl-2 text-center text-text-muted tabular-nums md:table-cell">
         {/* Number and button share one fixed box, so that nothing moves on hover. */}
         <div className="mx-auto grid size-8 place-items-center *:col-start-1 *:row-start-1">
@@ -225,7 +246,8 @@ function TrackRow({
           )}
         </div>
       </td>
-      <td className="w-14 py-1 pr-1 md:pl-2">
+      <td className="relative w-14 py-1 pr-1 md:pl-2">
+        {dragHandle === undefined && <SwipeMark />}
         <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-11.5 max-w-none" />
       </td>
       <td className="w-full max-w-0 py-1 pr-2 pl-2 md:w-3/5">
@@ -332,44 +354,47 @@ export function TrackTable({
       />
     ));
 
+  // The clip keeps a swiped row from making the page wider.
   // `relative` holds the invisible, absolutely positioned head: without it a table below the fold makes the window scroll.
   return (
-    <table className="relative w-full border-separate border-spacing-0 text-left">
-      <thead className="sr-only">
-        <tr>
-          {dragColumn && <th />}
-          <th className="hidden md:table-cell">{t("number")}</th>
-          <th>{t("cover")}</th>
-          <th>{t("title")}</th>
-          {showAlbum && <th className="hidden md:table-cell">{t("album")}</th>}
-          {showAdded && <th className="hidden 2xl:table-cell">{t("added")}</th>}
-          <th className="hidden md:table-cell">{t("like")}</th>
-          <th>{t("duration")}</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        {tracks.map((track, index) => {
-          const row = (
-            <TrackRow
-              key={track.id}
-              track={track}
-              index={index}
-              number={startIndex + index + 1}
-              onPlay={onPlay}
-              currentTrackId={currentTrackId}
-              renderActions={renderRowActions}
-              showAlbum={showAlbum}
-              showAdded={showAdded}
-              addedAt={addedAt?.get(track.id) ?? track.added_at}
-              contextPoint={contextPoint?.trackId === track.id ? contextPoint : null}
-              onContextClose={closeContextMenu}
-              onOpenContextMenu={openContextMenu}
-            />
-          );
-          return rowWrapper ? rowWrapper(track, index, row) : row;
-        })}
-      </tbody>
-    </table>
+    <div className="pointer-coarse:overflow-x-clip">
+      <table className="relative w-full border-separate border-spacing-0 text-left">
+        <thead className="sr-only">
+          <tr>
+            {dragColumn && <th />}
+            <th className="hidden md:table-cell">{t("number")}</th>
+            <th>{t("cover")}</th>
+            <th>{t("title")}</th>
+            {showAlbum && <th className="hidden md:table-cell">{t("album")}</th>}
+            {showAdded && <th className="hidden 2xl:table-cell">{t("added")}</th>}
+            <th className="hidden md:table-cell">{t("like")}</th>
+            <th>{t("duration")}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {tracks.map((track, index) => {
+            const row = (
+              <TrackRow
+                key={track.id}
+                track={track}
+                index={index}
+                number={startIndex + index + 1}
+                onPlay={onPlay}
+                currentTrackId={currentTrackId}
+                renderActions={renderRowActions}
+                showAlbum={showAlbum}
+                showAdded={showAdded}
+                addedAt={addedAt?.get(track.id) ?? track.added_at}
+                contextPoint={contextPoint?.trackId === track.id ? contextPoint : null}
+                onContextClose={closeContextMenu}
+                onOpenContextMenu={openContextMenu}
+              />
+            );
+            return rowWrapper ? rowWrapper(track, index, row) : row;
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

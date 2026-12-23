@@ -143,7 +143,10 @@ struct PlayerView: View {
                 Menu {
                     TrackMenu(
                         track: track, addToPlaylist: { addsToPlaylist = true },
-                        addToQueue: { account.sync.addToQueue([track]) })
+                        addToQueue: {
+                            account.sync.addToQueue([track])
+                            account.toast = Toast(text: String(localized: "Added to the queue"))
+                        })
                 } label: {
                     Image(systemName: "ellipsis").font(.title3).frame(width: 44, height: 44).contentShape(.rect)
                 }

@@ -271,6 +271,44 @@ describe("ArtistsTab", () => {
     expect(sorted[0]?.textContent).toContain("Zebra");
     expect(sorted[0]?.getAttribute("href")).toBe("/artists/1");
   });
+
+  it("offers no duplicates when there are none", async () => {
+    mockFetch({ "GET /api/artists": () => [artist(1, "Zebra", 10)], "GET /api/artists/duplicates": () => [] });
+    renderLibrary("/library/artists");
+    await screen.findByRole("link", { name: /Zebra/ });
+    expect(screen.queryByRole("button", { name: /duplicates/ })).toBeNull();
+  });
+
+  it("merges a possible duplicate into the chosen name and keeps others apart", async () => {
+    let pairs = [
+      { artists: [artist(1, "Achtiver", 15), artist(2, "AchtVier", 9)] },
+      { artists: [artist(3, "Adele", 4), artist(4, "Adela", 1)] },
+    ];
+    const bodies: unknown[] = [];
+    mockFetch({
+      "GET /api/artists": () => pairs.flatMap((pair) => pair.artists),
+      "GET /api/artists/duplicates": () => pairs,
+      "POST /api/artists/1/merge": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        pairs = pairs.slice(1);
+        return artist(2, "AchtVier", 24);
+      },
+      "POST /api/artists/4/distinct": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        pairs = [];
+        return new Response(null, { status: 204 });
+      },
+    });
+    renderLibrary("/library/artists");
+    fireEvent.click(await screen.findByRole("button", { name: "Possible duplicates (2)" }));
+    expect((screen.getByRole("radio", { name: "Keep Achtiver" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "Keep AchtVier" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Merge" })[0]!);
+    await waitFor(() => expect(screen.queryByRole("radio", { name: "Keep AchtVier" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Not the same" }));
+    await screen.findByText("No more duplicates.");
+    expect(bodies).toEqual([{ into_id: 2 }, { other_id: 3 }]);
+  });
 });
 
 describe("LikedPage", () => {

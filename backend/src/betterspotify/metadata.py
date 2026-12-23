@@ -5,6 +5,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from betterspotify.fuzzy import normalize_name
+
 SEPARATORS = (" - ", " – ", " — ")  # noqa: RUF001
 NOISE_WORDS = frozenset(
     {
@@ -29,6 +31,10 @@ NOISE_WORDS = frozenset(
     }
 )
 _BRACKET_RE = re.compile(r"\(([^()]*)\)|\[[^[\]]*\]")
+_GUESTS_RE = re.compile(
+    r"^(?P<main>.*?\S)\s*(?P<open>[(\[])?\s*\b(?:feat|ft|featuring)\b(?:\.\s*|\s+)(?P<guests>[^\s&,;+/].*)$",
+    re.IGNORECASE,
+)
 _TOPIC_SUFFIX = " - Topic"
 _VEVO_SUFFIX = "VEVO"
 
@@ -61,6 +67,29 @@ def clean_channel(channel: str) -> str:
         name = name[: -len(_VEVO_SUFFIX)]
     name = _collapse(name)
     return name or channel.strip()
+
+
+def split_guests(name: str) -> tuple[str, str | None]:
+    """`A feat. B` and `A (ft. B)` are the artist A with the guest B; None without a guest."""
+    match = _GUESTS_RE.match(_collapse(name))
+    if match is None:
+        return name, None
+    main, guests = match["main"].rstrip(" ,;-"), match["guests"]
+    if match["open"]:
+        if guests[-1] not in ")]":
+            return name, None
+        guests = guests[:-1].rstrip()
+    if not normalize_name(main) or not normalize_name(guests):
+        return name, None
+    return main, guests
+
+
+def title_with_guests(title: str, artist: str) -> str:
+    """The title of a song by `artist`, with the guests: the library keeps only the main artist."""
+    guests = split_guests(artist)[1]
+    if guests is None or set(normalize_name(guests).split()) <= set(normalize_name(title).split()):
+        return title
+    return f"{title} (feat. {guests})"
 
 
 def _split_title(title: str) -> tuple[str, str] | None:
@@ -139,9 +168,10 @@ def _extract_year(info: Mapping[str, Any]) -> int | None:
 
 
 def extract_metadata(info: Mapping[str, Any]) -> TrackMetadata:
+    artist = _extract_artist(info)
     return TrackMetadata(
-        title=_extract_title(info),
-        artist=_extract_artist(info),
+        title=title_with_guests(_extract_title(info), artist),
+        artist=split_guests(artist)[0],
         album=_extract_album(info),
         year=_extract_year(info),
     )

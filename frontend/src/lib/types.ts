@@ -98,6 +98,11 @@ export interface Artist {
   track_count: number;
 }
 
+/** Two artists that are probably the same, the one with more tracks first. */
+export interface ArtistPair {
+  artists: [Artist, Artist];
+}
+
 export interface ArtistDetail extends Artist {
   albums: Album[];
   /** Albums of other artists with at least one track of this artist. */

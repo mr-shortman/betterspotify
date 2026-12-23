@@ -8,6 +8,7 @@ import type { Playlist, Track, TrackPlaylist } from "../lib/types";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
+import { useToast } from "../ui/Toast";
 import { useCreatePlaylist, useSetInPlaylist } from "./mutations";
 
 const messages = defineMessages({
@@ -20,6 +21,7 @@ const messages = defineMessages({
     newPlaylist: "New playlist",
     create: "Create",
     done: "Done",
+    added: "Added “{title}” to “{playlist}”",
   },
   de: {
     heading: "Playlists",
@@ -30,6 +32,7 @@ const messages = defineMessages({
     newPlaylist: "Neue Playlist",
     create: "Erstellen",
     done: "Fertig",
+    added: "„{title}“ zu „{playlist}“ hinzugefügt",
   },
 });
 
@@ -77,7 +80,7 @@ function OpenDialog({ onClose, track }: Omit<AddToPlaylistDialogProps, "open">) 
   const playlists = [...editable].sort((a, b) => positions.indexOf(a.id) - positions.indexOf(b.id));
   const members = new Map((membersQuery.data ?? []).map((entry) => [entry.playlist_id, entry]));
 
-  async function toggle(playlistId: number, wanted: boolean) {
+  async function toggle({ id: playlistId, name }: Playlist, wanted: boolean) {
     if (pending.has(playlistId)) return;
     setError(null);
     setPending((current) => new Map(current).set(playlistId, wanted));
@@ -89,6 +92,7 @@ function OpenDialog({ onClose, track }: Omit<AddToPlaylistDialogProps, "open">) 
         const others = current.filter((entry) => entry.playlist_id !== playlistId);
         return wanted ? [...others, { playlist_id: playlistId, can_remove: true }] : others;
       });
+      if (wanted) useToast.getState().show(t("added", { title: track.title, playlist: name }));
     } catch (failure) {
       setError(failure);
     } finally {
@@ -109,7 +113,7 @@ function OpenDialog({ onClose, track }: Omit<AddToPlaylistDialogProps, "open">) 
     try {
       const playlist = await create.mutateAsync(name);
       setNewName("");
-      await toggle(playlist.id, true);
+      await toggle(playlist, true);
     } catch (failure) {
       setError(failure);
     } finally {
@@ -153,7 +157,7 @@ function OpenDialog({ onClose, track }: Omit<AddToPlaylistDialogProps, "open">) 
                       className="size-5 shrink-0"
                       checked={pending.get(playlist.id) ?? member !== undefined}
                       disabled={locked}
-                      onChange={(event) => void toggle(playlist.id, event.target.checked)}
+                      onChange={(event) => void toggle(playlist, event.target.checked)}
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{playlist.name}</span>
