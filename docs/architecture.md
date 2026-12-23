@@ -41,7 +41,7 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Spotify imports are reviewed before anything is downloaded.** They are playlists and artists without a later re-sync. Links end at 500
   tracks, CSV files have no limit.
 - **Archiving, stopping and deleting an import never deletes a loaded song.** Only songs that never loaded go with it.
-- **Not wanted:** recommendations, video, splitting mixes by chapters, subscriptions, Subsonic API.
+- **Planned next:** recommendations. **Not wanted:** video, splitting mixes by chapters, subscriptions, Subsonic API.
 - **Ideas for later:** gapless playback, crossfade on iOS and speakers, counting plays made offline, downloading single tracks or albums
   to a device, desktop app for macOS, lyrics (LRCLIB), MusicBrainz, statistics per user.
 
