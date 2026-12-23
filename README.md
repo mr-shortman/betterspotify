@@ -26,7 +26,7 @@ cd backend && PUBLIC_URL=http://localhost:5173 DATA_DIR=./data uv run python -m 
 cd frontend && pnpm dev                                                                          # UI on :5173
 ```
 
-`PUBLIC_URL` must be the URL the browser uses (here the Vite dev server, which proxies `/api` to :8000), otherwise the
+The code for the first account is in the output of the server. `PUBLIC_URL` must be the URL the browser uses (here the Vite dev server, which proxies `/api` to :8000), otherwise the
 Origin check refuses requests.
 
 Checks (must be green before a change is done):
@@ -54,29 +54,68 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, deskt
 
 ## Deployment
 
-Requirements: Docker (with Compose) and a way to reach the server with HTTPS: Tailscale, as described here, or a
-[reverse proxy](#without-tailscale).
+Requirements: Docker (with Compose) and a way to reach the server with HTTPS: a domain ([on the internet](#on-the-internet)) or
+[Tailscale](#with-tailscale).
 
 1. Copy the example environment file and set `PUBLIC_URL` to the URL you will open and a random `SESSION_SECRET`:
 
    ```sh
-   cp .env.example .env
+   cp .env.example .env && chmod 600 .env
    openssl rand -hex 32   # paste into SESSION_SECRET
    ```
 
-2. Build and start the container:
+2. Start it as described in one of the next two sections.
+3. Open `PUBLIC_URL` and create the first account, which is the admin. The page asks for the setup code from the log, so that nobody
+   else can be faster:
 
    ```sh
-   docker compose up -d --build
+   docker compose logs betterspotify | grep "Setup code"
    ```
 
-3. Expose the app on your tailnet with HTTPS:
+Everybody else needs an invite link of an admin.
+
+### On the internet
+
+1. Point the DNS record of the domain (`A`, and `AAAA` if you have IPv6) to the server. At home, also forward the TCP ports 80 and
+   443 and the UDP port 443 of the router to it, and no others.
+2. Start the server together with [Caddy](https://caddyserver.com), which gets the certificate for `PUBLIC_URL` and renews it:
 
    ```sh
-   sudo tailscale serve --bg 8000
+   docker compose -f compose.yaml -f compose.caddy.yaml up -d --build
    ```
 
-4. Open `https://<host>.<tailnet>.ts.net`. The first account you create in the setup flow is the admin.
+   With `COMPOSE_FILE=compose.yaml:compose.caddy.yaml` in `.env`, plain `docker compose` commands use both files.
+
+If you prefer [Traefik](https://traefik.io), use `compose.traefik.yaml` instead of `compose.caddy.yaml`; it does the same. Only one
+program can have port 443: if the server was reachable with `tailscale serve` before, turn that off first
+(`sudo tailscale serve --https=443 off`).
+
+A reverse proxy that you already have works as well, without either file. It has to
+
+- forward to `127.0.0.1:8000`. Never publish port 8000 itself: it speaks HTTP without encryption;
+- send `X-Forwarded-For` with the address of the visitor, otherwise all of them share the limits for logins and party guests. When the proxy is not in a
+  private network, name it in `TRUSTED_PROXIES`;
+- not buffer `/api/events` and `/api/bridge/events` (server-sent events), and allow request bodies up to 1 GB for own music files,
+  also when they take long. Traefik stops after 60 seconds unless `respondingTimeouts.readTimeout` of the entry point is higher.
+
+What protects the server is described in [docs/architecture.md](docs/architecture.md#on-the-internet). What remains up to you:
+
+- Give accounts only to people you trust. Every user can edit the shared songs and fill the disk.
+- A public party opens a page without a login (`/party/…`) for everybody who has its link, until the host closes it: guests can search the
+  shared library and add songs, but not listen.
+- Use a password that you use nowhere else, above all for the admin.
+- Update regularly (below), also the operating system and Docker, and keep a copy of `data/` on another disk.
+
+### With Tailscale
+
+Only devices in your tailnet reach the server.
+
+```sh
+docker compose up -d --build
+sudo tailscale serve --bg 8000   # https://<host>.<tailnet>.ts.net
+```
+
+### Images and updates
 
 Multi-arch image build (linux/amd64 and linux/arm64):
 
@@ -88,19 +127,8 @@ docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
 Update to a newer version:
 
 ```sh
-git pull && docker compose up -d --build
+git pull && docker compose pull --ignore-buildable && docker compose build --pull && docker compose up -d
 ```
-
-### Without Tailscale
-
-The container listens on `127.0.0.1:8000`. Put a reverse proxy with HTTPS in front of it and set `PUBLIC_URL` to its address.
-The proxy has to pass on `X-Forwarded-For` and `X-Forwarded-Proto` and must not buffer `/api/events` (server-sent events).
-
-- **Create the first account before the server is reachable.** On an empty database whoever comes first becomes the admin.
-- The limits for logins and party guests count per address. When the proxy is not in a private network, name it in `TRUSTED_PROXIES`;
-  otherwise all visitors look like one.
-- Only invited people get an account. The one page without a login is the guest page of a party (`/party/…`), while a host has
-  opened it: guests can search the shared library and add songs, but not listen.
 
 ### Configuration
 
@@ -110,7 +138,7 @@ Environment variables of the server, in `.env`:
 |---|---|---|
 | `PUBLIC_URL` | `http://localhost:8000` | URL users open; used for the Origin check, `https://` turns on Secure cookies |
 | `TRUSTED_PROXIES` | private networks | Addresses of the reverse proxy, comma-separated, networks as `10.0.0.0/8`. Only their `X-Forwarded-For` is believed |
-| `SESSION_SECRET` | dev value | Key for the hashes of logins and tokens. With an https `PUBLIC_URL` the app refuses to start with the dev value |
+| `SESSION_SECRET` | dev value | Key for the hashes of logins and tokens. With an https `PUBLIC_URL` the app refuses to start with less than 32 characters. A new value logs everybody out and makes all tokens invalid |
 | `DATA_DIR` | `./data` (image: `/data`) | Database, audio, covers, backups |
 | `MAX_PARALLEL_DOWNLOADS` | `2` | Downloads at the same time |
 | `MAX_PARALLEL_UPLOADS` | `2` | Own music files converted at the same time, besides the downloads |
@@ -144,12 +172,12 @@ card of a Raspberry Pi, a small program runs in the home network: the bridge. It
 
 1. Choose a **Linux** computer that is always on, in the same network as the speakers, and install Docker. Docker Desktop
    on macOS or Windows does not work: finding speakers needs the real network of the host (`network_mode: host`).
-2. The bridge has to reach the server. With the deployment above that means: install Tailscale and join the same tailnet.
+2. The bridge has to reach the server. With Tailscale that means: install it and join the same tailnet.
 3. In the app open Settings → Devices, choose "Add bridge" and copy the token. It is shown only once. The page also shows a
    ready compose file; with the one of this repository instead, put the values into `.env` on the bridge computer:
 
    ```sh
-   SERVER_URL=https://<host>.<tailnet>.ts.net
+   SERVER_URL=https://music.example.com   # PUBLIC_URL of the server
    BRIDGE_TOKEN=bb_...
    ```
 

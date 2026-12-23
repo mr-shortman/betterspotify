@@ -83,7 +83,8 @@ async function send<T>(
       delete details.code;
       delete details.message;
     } catch {
-      // body was not JSON
+      // The body was not JSON: the size limit of the server or of a proxy in front of it.
+      if (response.status === 413) code = "too_large";
     }
     throw new ApiError(response.status, code, message, details);
   }

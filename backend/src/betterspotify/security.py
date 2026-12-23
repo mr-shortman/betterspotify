@@ -6,11 +6,17 @@ import hashlib
 import hmac
 import re
 import secrets
+import threading
+from collections.abc import Callable, Coroutine, Iterator
+from contextlib import contextmanager
 from datetime import timedelta
+from typing import Any
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Depends, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.routing import APIRoute
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -19,6 +25,7 @@ from betterspotify.db import get_db
 from betterspotify.errors import AppError
 from betterspotify.middleware import has_bearer
 from betterspotify.models import ApiToken, Bridge, User, UserSession, utcnow
+from betterspotify.ratelimit import too_many_attempts
 
 SESSION_COOKIE = "bs_session"
 # Native apps send the token of their login as a bearer token instead of a cookie.
@@ -26,19 +33,40 @@ APP_TOKEN_PREFIX = "ba_"
 SESSION_DAYS = 30
 SESSION_MAX_AGE = SESSION_DAYS * 24 * 60 * 60
 
-_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
+MAX_USERNAME_LENGTH = 32
+_USERNAME_RE = re.compile(rf"^[A-Za-z0-9_.-]{{3,{MAX_USERNAME_LENGTH}}}$")
 _hasher = PasswordHasher()
+# Every hash needs 64 MB and a core for a moment. Without a limit, a few dozen logins at once would take all
+# the memory of a small server.
+_hash_slots = threading.BoundedSemaphore(2)
+HASH_WAIT_S = 3
+MIN_PASSWORD_LENGTH = 10
+MAX_PASSWORD_LENGTH = 200
+
+
+@contextmanager
+def _hash_slot() -> Iterator[None]:
+    if not _hash_slots.acquire(timeout=HASH_WAIT_S):
+        raise too_many_attempts()
+    try:
+        yield
+    finally:
+        _hash_slots.release()
 
 
 def hash_password(password: str) -> str:
-    return _hasher.hash(password)
+    with _hash_slot():
+        return _hasher.hash(password)
 
 
 def verify_password(password_hash: str, password: str) -> bool:
-    try:
-        return _hasher.verify(password_hash, password)
-    except (InvalidHashError, VerificationError):
+    if len(password) > MAX_PASSWORD_LENGTH:
         return False
+    with _hash_slot():
+        try:
+            return _hasher.verify(password_hash, password)
+        except (InvalidHashError, VerificationError):
+            return False
 
 
 def validate_username(username: str) -> str:
@@ -53,8 +81,12 @@ def validate_username(username: str) -> str:
 
 
 def validate_password(password: str) -> None:
-    if len(password) < 8:
-        raise AppError(422, "password_too_short", "Password must be at least 8 characters")
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise AppError(
+            422, "password_too_short", f"Password must be at least {MIN_PASSWORD_LENGTH} characters"
+        )
+    if len(password) > MAX_PASSWORD_LENGTH:
+        raise AppError(422, "password_too_long", f"Password must be at most {MAX_PASSWORD_LENGTH} characters")
 
 
 def session_id_for(token: str, secret: str) -> str:
@@ -161,6 +193,25 @@ def current_user(session: UserSession = Depends(current_session), db: Session = 
     if user is None:
         raise AppError(401, "not_authenticated", "Not authenticated")
     return user
+
+
+class LoginFirstRoute(APIRoute):
+    """FastAPI reads the whole body before it checks the login. For uploaded forms, which may be large, this
+    checks it first."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        original = super().get_route_handler()
+
+        def check(request: Request) -> None:
+            with request.app.state.sessionmaker() as db:
+                current_session(request, db)
+
+        async def route_handler(request: Request) -> Response:
+            if request.headers.get("content-type", "").lower().startswith("multipart/"):
+                await run_in_threadpool(check, request)
+            return await original(request)
+
+        return route_handler
 
 
 def _bearer_token(request: Request) -> str | None:

@@ -26,6 +26,17 @@ const messages = defineMessages({
   },
 });
 
+/** A link to the login must not lead to another site afterwards; browsers also read `/\\host` as one. */
+export function ownPath(next: string | null): string {
+  if (next === null || !next.startsWith("/")) return "/";
+  try {
+    const url = new URL(next, window.location.origin);
+    return url.origin === window.location.origin ? url.pathname + url.search + url.hash : "/";
+  } catch {
+    return "/";
+  }
+}
+
 export function LoginPage() {
   const t = useT(messages);
   const locale = useLocale((s) => s.locale);
@@ -35,9 +46,7 @@ export function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
 
-  const nextParam = searchParams.get("next");
-  const next =
-    nextParam !== null && nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/";
+  const next = ownPath(searchParams.get("next"));
 
   const login = useMutation({
     mutationFn: (credentials: { username: string; password: string }) =>

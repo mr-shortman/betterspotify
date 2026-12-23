@@ -33,9 +33,9 @@ from betterspotify.playlists import (
     touch,
 )
 from betterspotify.schemas import ApiModel
-from betterspotify.security import current_user
+from betterspotify.security import LoginFirstRoute, current_user
 
-router = APIRouter(prefix="/api/playlists", tags=["playlists"])
+router = APIRouter(prefix="/api/playlists", tags=["playlists"], route_class=LoginFirstRoute)
 MAX_ID = 2**63 - 1
 Visibility = Literal["private", "shared", "collaborative"]
 
@@ -236,7 +236,7 @@ def get_playlist_cover(
     return FileResponse(file_path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
 
 
-@router.put("/{playlist_id}/cover", response_model=PlaylistOut)
+@router.put("/{playlist_id}/cover", response_model=PlaylistOut, max_body_size=2 * MAX_COVER_BYTES)
 async def upload_playlist_cover(
     request: Request,
     playlist_id: int = Path(..., ge=0, le=MAX_ID),

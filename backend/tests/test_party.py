@@ -522,6 +522,7 @@ def test_guests_join_by_link_and_add_songs(
     info = http.get("/api/party-guest/link", params={"link": party["link"]}).json()
     assert info["host_name"] == "alice"
     assert code(http.get("/api/party-guest/link?link=wrong")) == (404, "party_not_found")
+    assert code(http.get("/api/party-guest/link", params={"link": "ü"})) == (404, "party_not_found")
 
     http = guest(client, alice, "  Gast   Nummer  1 ")
     view = http.post("/api/party-guest/queue", json={"track_id": tracks[4]}).json()

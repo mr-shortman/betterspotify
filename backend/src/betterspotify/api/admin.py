@@ -24,10 +24,10 @@ from betterspotify.models import (
     set_server_state,
     utcnow,
 )
-from betterspotify.security import require_admin
+from betterspotify.security import LoginFirstRoute, require_admin
 from betterspotify.ytdlp_admin import RestartController, UpgradeResult, upgrade_ytdlp
 
-router = APIRouter(prefix="/api/admin", tags=["admin"])
+router = APIRouter(prefix="/api/admin", tags=["admin"], route_class=LoginFirstRoute)
 
 # 1 MB cookies.txt; one byte more means the upload is too large.
 MAX_COOKIES_BYTES = 1024 * 1024

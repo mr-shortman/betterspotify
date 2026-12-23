@@ -34,8 +34,11 @@ def client(app: FastAPI) -> Iterator[TestClient]:
 
 
 @pytest.fixture
-def admin_client(client: TestClient) -> TestClient:
-    response = client.post("/api/auth/setup", json={"username": "admin", "password": "adminpass1"})
+def admin_client(app: FastAPI, client: TestClient) -> TestClient:
+    response = client.post(
+        "/api/auth/setup",
+        json={"username": "admin", "password": "adminpass1", "code": app.state.setup_code.value},
+    )
     assert response.status_code == 201
     return client
 
