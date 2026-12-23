@@ -6,8 +6,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.config import Settings
-from betterspotify.models import ImportJob, Invite, Like, Playlist, Track, User, UserSession, utcnow
+from homejam.config import Settings
+from homejam.models import ImportJob, Invite, Like, Playlist, Track, User, UserSession, utcnow
 from tests.helpers import create_track, db_session
 
 

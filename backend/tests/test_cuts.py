@@ -11,12 +11,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify import media
-from betterspotify.config import Settings
-from betterspotify.cuts import Cut, checked_cut, cut_id
-from betterspotify.errors import AppError
-from betterspotify.models import SpotifyTrackMatch, Track, User, utcnow
-from betterspotify.visibility import existing_track_ids, usable_tracks
+from homejam import media
+from homejam.config import Settings
+from homejam.cuts import Cut, checked_cut, cut_id
+from homejam.errors import AppError
+from homejam.models import SpotifyTrackMatch, Track, User, utcnow
+from homejam.visibility import existing_track_ids, usable_tracks
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_track, db_session
 

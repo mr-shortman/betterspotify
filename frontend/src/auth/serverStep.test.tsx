@@ -16,7 +16,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  delete window.betterspotifyDesktop;
+  delete window.homejamDesktop;
   app.nativeApp = null;
   app.appMismatch = false;
 });
@@ -31,7 +31,7 @@ describe("the login as the second step of an app", () => {
 
   it("leads back to the server in the desktop app", () => {
     const changeServer = vi.fn();
-    window.betterspotifyDesktop = { changeServer } as unknown as DesktopShell;
+    window.homejamDesktop = { changeServer } as unknown as DesktopShell;
     renderWithProviders(<LoginPage />);
     expect(screen.getByText("Step 2 of 2")).toBeDefined();
     expect(screen.getByText(window.location.host)).toBeDefined();

@@ -10,7 +10,7 @@ const actions = () => ({ open: vi.fn(), quit: vi.fn(), player: vi.fn() });
 describe("trayTemplate", () => {
   it("only opens and quits while nothing is loaded", () => {
     const labels = trayTemplate(texts.de, { track: null, isPlaying: false }, actions()).map((item) => item.label);
-    expect(labels).toEqual(["betterspotify öffnen", "Beenden"]);
+    expect(labels).toEqual(["Homejam öffnen", "Beenden"]);
   });
 
   it("controls the player", () => {
@@ -23,7 +23,7 @@ describe("trayTemplate", () => {
       "Next track",
       "Previous track",
       undefined,
-      "Open betterspotify",
+      "Open Homejam",
       "Quit",
     ]);
     for (const item of playing.slice(1, 4)) (item.click as () => void)();

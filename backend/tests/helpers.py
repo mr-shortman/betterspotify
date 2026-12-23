@@ -7,10 +7,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from betterspotify import catalog, media, paths
-from betterspotify.config import Settings
-from betterspotify.models import Track, User, utcnow
-from betterspotify.security import hash_password
+from homejam import catalog, media, paths
+from homejam.config import Settings
+from homejam.models import Track, User, utcnow
+from homejam.security import hash_password
 from tests.media_helpers import make_image, make_tone
 
 

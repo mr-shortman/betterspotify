@@ -10,11 +10,11 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import select
 
-from betterspotify import setup_code
-from betterspotify.config import Settings
-from betterspotify.main import create_app
-from betterspotify.models import User, UserSession, utcnow
-from betterspotify.security import SESSION_COOKIE, require_admin, session_id_for
+from homejam import setup_code
+from homejam.config import Settings
+from homejam.main import create_app
+from homejam.models import User, UserSession, utcnow
+from homejam.security import SESSION_COOKIE, require_admin, session_id_for
 from tests.helpers import db_session
 
 

@@ -38,11 +38,11 @@ wins over both.
 
 | Path | Content |
 |---|---|
-| `backend/src/betterspotify/api/*.py` | One router per area. A module with `router` is included automatically |
-| `backend/src/betterspotify/models.py`, `schemas.py` | Tables; shared output models |
-| `backend/src/betterspotify/migrations/versions/` | Alembic migrations, numbered |
-| `backend/src/betterspotify/worker.py`, `importer.py`, `downloader.py`, `media.py` | Import pipeline: queue, jobs, yt-dlp, ffmpeg |
-| `backend/src/betterspotify/player.py`, `outputs.py`, `events.py` | Player session, speakers, live events |
+| `backend/src/homejam/api/*.py` | One router per area. A module with `router` is included automatically |
+| `backend/src/homejam/models.py`, `schemas.py` | Tables; shared output models |
+| `backend/src/homejam/migrations/versions/` | Alembic migrations, numbered |
+| `backend/src/homejam/worker.py`, `importer.py`, `downloader.py`, `media.py` | Import pipeline: queue, jobs, yt-dlp, ffmpeg |
+| `backend/src/homejam/player.py`, `outputs.py`, `events.py` | Player session, speakers, live events |
 | `frontend/src/lib/api.ts`, `lib/types.ts` | fetch wrapper, API types |
 | `frontend/src/ui/` | Shared components |
 | `frontend/src/<feature>/` | Pages and components per feature, texts next to them with `defineMessages` |
@@ -50,7 +50,7 @@ wins over both.
 
 ## Patterns
 
-- Errors: `raise AppError(status, code, message)` from `betterspotify.errors`. A new code also needs both translations in
+- Errors: `raise AppError(status, code, message)` from `homejam.errors`. A new code also needs both translations in
   `frontend/src/i18n/errors.ts`.
 - Query keys: `["tracks", params]`, `["track", id]`, `["jobs", scope]`, `["job", id]`, `["playlists", scope]`, `["playlist", id]`,
   `["artists"]`, `["artist", id]`, `["albums"]`, `["album", id]`, `["likes"]`, `["history"]`, `["home"]`, `["search", q]`, `["me"]`,

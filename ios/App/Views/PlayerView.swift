@@ -1,5 +1,5 @@
 import AVKit
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 /// Above the tab bar on every page.

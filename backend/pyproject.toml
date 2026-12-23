@@ -1,5 +1,5 @@
 [project]
-name = "betterspotify"
+name = "homejam"
 version = "0.1.0"
 description = "Self-hosted music streaming with YouTube links as the source"
 requires-python = ">=3.12,<3.13"
@@ -23,7 +23,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/betterspotify"]
+packages = ["src/homejam"]
 
 [tool.uv]
 # Only versions released at least two weeks before the skeleton was created.

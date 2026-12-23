@@ -47,7 +47,7 @@ def test_an_app_uses_its_token_for_everything(client: TestClient, phone: TestCli
     [track] = make_tracks(client, 1)
     assert phone.put(f"/api/likes/{track}").status_code == 204
     [session] = phone.get("/api/me/sessions").json()
-    assert session["user_agent"] == "betterspotify app (Pixel 9)"
+    assert session["user_agent"] == "Homejam app (Pixel 9)"
     assert session["current"] is True
     assert phone.post("/api/auth/logout").status_code == 204
     assert phone.get("/api/auth/me").status_code == 401

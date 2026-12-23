@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from betterspotify.matching import (
+from homejam.matching import (
     AUTO_SELECT_SCORE,
     GOOD_SCORE,
     KNOWN_SCORE,

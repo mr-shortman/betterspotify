@@ -1,6 +1,6 @@
 import pytest
 
-from betterspotify.paths import audio_rel_path, cover_rel_path, playlist_cover_rel_path
+from homejam.paths import audio_rel_path, cover_rel_path, playlist_cover_rel_path
 
 
 def test_paths() -> None:

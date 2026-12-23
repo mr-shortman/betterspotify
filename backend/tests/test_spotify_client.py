@@ -6,8 +6,8 @@ from urllib.error import URLError
 
 import pytest
 
-from betterspotify.config import Settings
-from betterspotify.spotify import SpotifyError, WebPlayerSpotifyClient
+from homejam.config import Settings
+from homejam.spotify import SpotifyError, WebPlayerSpotifyClient
 from tests.spotify_fakes import FakeSpotifyClient, fake_spotify_playlist, fake_spotify_track
 
 PLAYLIST_ID = "37i9dQZF1DX4UtSsGT1Sbe"

@@ -23,7 +23,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  delete window.betterspotifyDesktop;
+  delete window.homejamDesktop;
   app.nativeApp = null;
   app.appMismatch = false;
 });
@@ -77,7 +77,7 @@ describe("ServerSection", () => {
 
   it("lets the desktop app ask for the address", () => {
     const changeServer = vi.fn();
-    window.betterspotifyDesktop = { changeServer } as unknown as DesktopShell;
+    window.homejamDesktop = { changeServer } as unknown as DesktopShell;
     openDialog();
     expect(changeServer).toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();

@@ -5,8 +5,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from betterspotify.config import Settings
-from betterspotify.main import create_app
+from homejam.config import Settings
+from homejam.main import create_app
 from tests.helpers import create_user, db_session
 
 ORIGIN = {"Origin": "http://testserver"}

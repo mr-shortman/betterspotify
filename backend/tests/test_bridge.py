@@ -8,9 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.models import Output, PlayHistory, User, UserOutput, utcnow
-from betterspotify.outputs import BridgeConnection
-from betterspotify.player import PlayerHub
+from homejam.models import Output, PlayHistory, User, UserOutput, utcnow
+from homejam.outputs import BridgeConnection
+from homejam.player import PlayerHub
 from tests.helpers import create_track, db_session
 from tests.player_helpers import Browser, Player, drain, make_tracks, set_status
 

@@ -1,5 +1,5 @@
 /// The login of this app: which server, which user.
-import BetterspotifyCore
+import HomejamCore
 import Foundation
 import Observation
 import Security
@@ -40,7 +40,7 @@ final class AppModel {
         struct Body: Encodable { var username: String, password: String, deviceName: String }
         let login: Login = try await API(server: server, token: nil, clientId: randomId()).post(
             "/api/auth/app-login",
-            Body(username: username, password: password, deviceName: "betterspotify, \(UIDevice.current.model)"))
+            Body(username: username, password: password, deviceName: "Homejam, \(UIDevice.current.model)"))
         let saved = SavedLogin(server: server, token: login.token, user: login.user)
         Keychain.write(saved)
         let last = UserDefaults.standard.string(forKey: "server")
@@ -92,7 +92,7 @@ final class AppModel {
 /// The token gives full access to the account, so it lives in the keychain.
 enum Keychain {
     private static let query: [CFString: Any] = [
-        kSecClass: kSecClassGenericPassword, kSecAttrService: "app.betterspotify.login",
+        kSecClass: kSecClassGenericPassword, kSecAttrService: "app.homejam.login",
     ]
 
     static func read() -> SavedLogin? {
@@ -123,7 +123,7 @@ enum Keychain {
 enum Files {
     /// Everything this app stores; not in the backup, because the server has it all.
     static let root: URL = {
-        var url = URL.applicationSupportDirectory.appending(path: "betterspotify")
+        var url = URL.applicationSupportDirectory.appending(path: "homejam")
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true

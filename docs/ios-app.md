@@ -72,7 +72,7 @@ Once, with a cable:
 
 For every version:
 
-1. GitHub → Actions → "iOS app" → newest run → artifact `betterspotify.ipa` (needs a GitHub login).
+1. GitHub → Actions → "iOS app" → newest run → artifact `homejam.ipa` (needs a GitHub login).
 2. Connect LocalDevVPN, open the file in SideStore. Then connect Tailscale again: iOS runs only one VPN at a time.
 
 Every 7 days at the latest: connect LocalDevVPN, "Refresh All" in SideStore. Login and downloads stay.

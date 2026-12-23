@@ -18,7 +18,7 @@ const messages = defineMessages({
     change: "Change server",
     appMessage:
       "You can enter another address. The downloads on this device are deleted once you connect to another server.",
-    webMessage: "Opens betterspotify on another server. You need an account there. Your login and downloads here stay.",
+    webMessage: "Opens Homejam on another server. You need an account there. Your login and downloads here stay.",
     installed:
       "The installed app always starts with {server}. For the other server, open its address in the browser and install the app from there.",
     address: "Server address",
@@ -33,7 +33,7 @@ const messages = defineMessages({
     appMessage:
       "Du kannst eine andere Adresse eingeben. Sobald du dich mit einem anderen Server verbindest, werden die Downloads auf diesem Gerät gelöscht.",
     webMessage:
-      "Öffnet betterspotify auf einem anderen Server. Du brauchst dort ein Konto. Deine Anmeldung und deine Downloads hier bleiben.",
+      "Öffnet Homejam auf einem anderen Server. Du brauchst dort ein Konto. Deine Anmeldung und deine Downloads hier bleiben.",
     installed:
       "Die installierte App startet immer mit {server}. Öffne für den anderen Server dessen Adresse im Browser und installiere die App von dort.",
     address: "Serveradresse",

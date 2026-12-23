@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 struct HomeView: View {

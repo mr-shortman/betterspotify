@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from betterspotify.fuzzy import FuzzyQuery, closest, typo_cost
+from homejam.fuzzy import FuzzyQuery, closest, typo_cost
 
 CASES: list[dict[str, Any]] = json.loads(
     (Path(__file__).parents[2] / "shared" / "search-cases.json").read_text(encoding="utf-8")

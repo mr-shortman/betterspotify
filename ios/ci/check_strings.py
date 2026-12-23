@@ -33,10 +33,10 @@ def used() -> set[str]:
         source = re.sub(rf"verbatim: *{STRING}", "", source)
         for pattern in PATTERNS:
             found |= {normal(match) for match in re.findall(pattern, source)}
-    # Symbols, ids and formats have no capital letter at the start, names of fonts have a hyphen.
+    # Symbols, ids and formats have no capital letter at the start, names of fonts have a hyphen. The name of the app stays.
     return {
         text
-        for text in found - {"Instrument Sans"}
+        for text in found - {"Instrument Sans", "Homejam, %"}
         if re.match(r"(?!\w+-\w+$|[A-Z]+$)([A-Z][A-Za-z]|“|% [a-z])", text)
     }
 

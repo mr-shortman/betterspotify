@@ -18,7 +18,7 @@ cd android
 ./gradlew assembleDebug                  # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug app has its own id (`app.betterspotify.debug`) and can be installed next to the release.
+The debug app has its own id (`app.homejam.debug`) and can be installed next to the release.
 
 ## Release
 
@@ -27,11 +27,11 @@ has to uninstall the app first and loses the downloads.
 
 ```sh
 cd android
-keytool -genkeypair -keystore release.jks -alias betterspotify -keyalg RSA -keysize 4096 -validity 10000
+keytool -genkeypair -keystore release.jks -alias homejam -keyalg RSA -keysize 4096 -validity 10000
 cat > keystore.properties <<EOF
 storeFile=release.jks
 storePassword=...
-keyAlias=betterspotify
+keyAlias=homejam
 EOF
 ./gradlew assembleRelease                # app/build/outputs/apk/release/app-release.apk
 ```

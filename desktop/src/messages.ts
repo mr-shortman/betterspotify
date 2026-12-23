@@ -1,7 +1,7 @@
 /** Texts outside the web app: tray, menu and the page that asks for the server. */
 
 const en = {
-  open: "Open betterspotify",
+  open: "Open Homejam",
   play: "Play",
   pause: "Pause",
   next: "Next track",
@@ -33,14 +33,14 @@ const en = {
   waitingTitle: "Server not reachable",
   waitingHint: "The app connects as soon as the server answers.",
   invalid: "This is not a valid address.",
-  unreachable: "No betterspotify server answers at this address.",
+  unreachable: "No Homejam server answers at this address.",
 };
 
 export type Texts = typeof en;
 export type Locale = "en" | "de";
 
 const de: Texts = {
-  open: "betterspotify öffnen",
+  open: "Homejam öffnen",
   play: "Wiedergabe",
   pause: "Pause",
   next: "Nächster Titel",
@@ -72,7 +72,7 @@ const de: Texts = {
   waitingTitle: "Server nicht erreichbar",
   waitingHint: "Die App verbindet sich, sobald der Server antwortet.",
   invalid: "Das ist keine gültige Adresse.",
-  unreachable: "Unter dieser Adresse antwortet kein betterspotify-Server.",
+  unreachable: "Unter dieser Adresse antwortet kein Homejam-Server.",
 };
 
 export const texts: Record<Locale, Texts> = { en, de };

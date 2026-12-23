@@ -13,11 +13,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from betterspotify.config import Settings
-from betterspotify.db import make_engine
-from betterspotify.main import create_app
-from betterspotify.migrate import alembic_config
-from betterspotify.models import (
+from homejam.config import Settings
+from homejam.db import make_engine
+from homejam.main import create_app
+from homejam.migrate import alembic_config
+from homejam.models import (
     Artist,
     Base,
     ImportJob,
@@ -38,7 +38,7 @@ from betterspotify.models import (
     set_server_state,
     utcnow,
 )
-from betterspotify.schemas import MeOut, UserOut
+from homejam.schemas import MeOut, UserOut
 
 EXPECTED_TABLES = {
     "users",

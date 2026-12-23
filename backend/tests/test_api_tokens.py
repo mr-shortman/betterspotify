@@ -11,11 +11,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from starlette.requests import Request
 
-from betterspotify.db import make_engine
-from betterspotify.errors import AppError
-from betterspotify.migrate import alembic_config
-from betterspotify.models import ApiToken, User, utcnow
-from betterspotify.security import session_id_for, token_user
+from homejam.db import make_engine
+from homejam.errors import AppError
+from homejam.migrate import alembic_config
+from homejam.models import ApiToken, User, utcnow
+from homejam.security import session_id_for, token_user
 
 
 def _request(app: FastAPI, headers: dict[str, str]) -> Request:

@@ -5,4 +5,4 @@ if ! timeout 60 uv pip install --python /app/backend/.venv/bin/python --upgrade 
     echo "WARNING: yt-dlp upgrade failed; continuing with the installed version" >&2
 fi
 
-exec python -m betterspotify
+exec python -m homejam

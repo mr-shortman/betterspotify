@@ -63,7 +63,7 @@ beforeEach(() => {
   useNormalization.setState({ enabled: false });
   useCrossfade.setState({ seconds: 0 });
   port = new FakePort();
-  app = connectApp({ betterspotifyApp: config, betterspotifyBridge: port }) as NativeApp;
+  app = connectApp({ homejamApp: config, homejamBridge: port }) as NativeApp;
   engine = new NativeEngine(app);
 });
 
@@ -86,7 +86,7 @@ describe("connectApp", () => {
 
   it("is nothing in a browser and without a common protocol", () => {
     expect(connectApp({})).toBeNull();
-    expect(connectApp({ betterspotifyApp: { ...config, protocols: [99] }, betterspotifyBridge: port })).toBeNull();
+    expect(connectApp({ homejamApp: { ...config, protocols: [99] }, homejamBridge: port })).toBeNull();
   });
 });
 

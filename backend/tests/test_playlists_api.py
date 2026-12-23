@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from betterspotify.models import Playlist, PlaylistFollow, PlaylistTrack, User, utcnow
+from homejam.models import Playlist, PlaylistFollow, PlaylistTrack, User, utcnow
 from tests.helpers import create_track, db_session
 
 

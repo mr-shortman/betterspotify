@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 /// Shows the answer of a GET request: at once what was there last time, then the current one. Loads again when one of
@@ -89,7 +89,7 @@ func errorText(_ error: Error) -> String {
     case "offline": String(localized: "No connection to the server.")
     case "offline_mode": String(localized: "Not possible in offline mode.")
     case "invalid_server": String(localized: "That is not the address of a server.")
-    case "no_server": String(localized: "No betterspotify server answers at this address.")
+    case "no_server": String(localized: "No Homejam server answers at this address.")
     case "not_authenticated": String(localized: "Please log in.")
     case "invalid_credentials": String(localized: "Wrong username or password.")
     case "rate_limited": String(localized: "Too many attempts. Please wait a minute.")

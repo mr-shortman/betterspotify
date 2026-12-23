@@ -1,8 +1,8 @@
 /**
- * The Android app around this page. Before any script runs the app sets `betterspotifyApp`, and Chromium
- * offers `betterspotifyBridge` for messages; both exist only in the main frame of the server's own origin. In a browser,
+ * The Android app around this page. Before any script runs the app sets `homejamApp`, and Chromium
+ * offers `homejamBridge` for messages; both exist only in the main frame of the server's own origin. In a browser,
  * and in an app that speaks no common version of the protocol, `nativeApp` is null and the page plays by itself.
- * The other half is `android/app/src/main/kotlin/app/betterspotify/web/Protocol.kt`.
+ * The other half is `android/app/src/main/kotlin/app/homejam/web/Protocol.kt`.
  */
 import type { RepeatMode, Track } from "../lib/types";
 
@@ -201,12 +201,12 @@ export class NativeApp {
 }
 
 interface AppWindow {
-  betterspotifyApp?: AppConfig;
-  betterspotifyBridge?: AppPort;
+  homejamApp?: AppConfig;
+  homejamBridge?: AppPort;
 }
 
 export function connectApp(window: AppWindow): NativeApp | null {
-  const { betterspotifyApp: config, betterspotifyBridge: port } = window;
+  const { homejamApp: config, homejamBridge: port } = window;
   if (config === undefined || port === undefined) return null;
   const common = PROTOCOLS.filter((version) => config.protocols.includes(version));
   return common.length === 0 ? null : new NativeApp(config, port, Math.max(...common));
@@ -216,4 +216,4 @@ export const nativeApp: NativeApp | null = typeof window === "undefined" ? null 
 
 /** The page runs in an app that is too old or too new for it. */
 export const appMismatch: boolean =
-  nativeApp === null && typeof window !== "undefined" && (window as AppWindow).betterspotifyApp !== undefined;
+  nativeApp === null && typeof window !== "undefined" && (window as AppWindow).homejamApp !== undefined;

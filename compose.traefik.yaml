@@ -5,7 +5,7 @@ services:
     image: traefik:v3.8
     restart: unless-stopped
     depends_on:
-      - betterspotify
+      - homejam
     environment:
       PUBLIC_URL: ${PUBLIC_URL:?}
     command:

@@ -17,7 +17,7 @@ const messages = defineMessages({
     username: "Username",
     password: "Password",
     code: "Setup code",
-    codeHint: "It is in the log of the server: docker compose logs betterspotify",
+    codeHint: "It is in the log of the server: docker compose logs homejam",
     submit: "Create account",
   },
   de: {
@@ -26,7 +26,7 @@ const messages = defineMessages({
     username: "Benutzername",
     password: "Passwort",
     code: "Einrichtungscode",
-    codeHint: "Er steht im Log des Servers: docker compose logs betterspotify",
+    codeHint: "Er steht im Log des Servers: docker compose logs homejam",
     submit: "Konto erstellen",
   },
 });

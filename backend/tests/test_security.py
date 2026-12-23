@@ -15,13 +15,13 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from betterspotify import __main__ as server
-from betterspotify import api, security
-from betterspotify.api.party_guest import guest_token
-from betterspotify.config import Settings
-from betterspotify.main import MAX_BODY_BYTES, create_app
-from betterspotify.middleware import origin_of
-from betterspotify.ratelimit import ACCOUNT_LIMIT, RateLimiter, address_key
+from homejam import __main__ as server
+from homejam import api, security
+from homejam.api.party_guest import guest_token
+from homejam.config import Settings
+from homejam.main import MAX_BODY_BYTES, create_app
+from homejam.middleware import origin_of
+from homejam.ratelimit import ACCOUNT_LIMIT, RateLimiter, address_key
 from tests.helpers import create_user, db_session
 
 
@@ -102,7 +102,7 @@ def test_https_with_custom_secret_starts(tmp_path: Path) -> None:
             session_secret="s" * 32,
         )
     )
-    assert app.title == "betterspotify"
+    assert app.title == "Homejam"
 
 
 @pytest.mark.parametrize(
@@ -196,7 +196,7 @@ def test_address_key(host: str, expected: str) -> None:
 
 
 def test_rate_limiter_forgets_old_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("betterspotify.ratelimit.MAX_KEYS", 3)
+    monkeypatch.setattr("homejam.ratelimit.MAX_KEYS", 3)
     now = 0.0
     limiter = RateLimiter(clock=lambda: now)
     for key in "abc":

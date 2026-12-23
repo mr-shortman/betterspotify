@@ -7,10 +7,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from betterspotify.catalog import get_or_create_artist
-from betterspotify.downloader import DownloadError, PlaylistEntry, PlaylistInfo
-from betterspotify.importer import PLAYLIST_LIMIT, PreviewCache, get_playlist_info
-from betterspotify.models import Track, utcnow
+from homejam.catalog import get_or_create_artist
+from homejam.downloader import DownloadError, PlaylistEntry, PlaylistInfo
+from homejam.importer import PLAYLIST_LIMIT, PreviewCache, get_playlist_info
+from homejam.models import Track, utcnow
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import db_session
 

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from betterspotify.ytmusic import BULK_RESERVE, REQUEST_BURST, WebYtMusicClient, YtmRelease, YtMusicError
+from homejam.ytmusic import BULK_RESERVE, REQUEST_BURST, WebYtMusicClient, YtmRelease, YtMusicError
 
 ARTIST_ID = "UCRr1xG_2WIDs18a6cIiCxeA"
 ALBUM_ID = "MPREb_K8qWMWVqXGi"

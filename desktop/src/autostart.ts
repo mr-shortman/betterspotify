@@ -21,8 +21,8 @@ export function autostartEntry(command: readonly string[]): string {
   return [
     "[Desktop Entry]",
     "Type=Application",
-    "Name=betterspotify",
-    "Icon=betterspotify",
+    "Name=Homejam",
+    "Icon=homejam",
     `Exec=${[...command, HIDDEN_FLAG].map(quoted).join(" ")}`,
     "X-GNOME-Autostart-enabled=true",
     "",

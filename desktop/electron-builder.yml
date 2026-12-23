@@ -1,4 +1,4 @@
-appId: io.github.mr-shortman.betterspotify
+appId: io.github.mr-shortman.homejam
 artifactName: ${productName}-${version}-${arch}.${ext}
 directories:
   output: release
@@ -14,15 +14,16 @@ linux:
   target:
     - AppImage
     - pacman
-  executableName: betterspotify
+  executableName: homejam
   icon: ../frontend/public/icons/icon-512.png
   category: AudioVideo
-  maintainer: betterspotify
+  maintainer: Homejam
   desktop:
     entry:
-      StartupWMClass: betterspotify
+      StartupWMClass: Homejam
       Keywords: music;player;
 win:
+  executableName: homejam
   target:
     - target: nsis
       arch: x64
@@ -30,6 +31,8 @@ win:
 nsis:
   include: installer.nsh
 pacman:
+  # The package from before the app was called Homejam: pacman offers to remove it.
+  fpm: [--conflicts, betterspotify, --replaces, betterspotify]
   # The defaults name packages that Arch no longer has.
   depends:
     - alsa-lib

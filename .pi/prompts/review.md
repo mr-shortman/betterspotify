@@ -50,7 +50,7 @@ Under "## Review" replace the placeholder or append a new round:
 ```markdown
 ### Round N (DeepSeek, YYYY-MM-DD)
 Checks: scripts/check.sh green, backend 52 passed, frontend 14 passed
-- [ ] `backend/src/betterspotify/youtube_url.py:41` `parse_youtube_url`: <what is wrong>. Expected: <exact behavior or test case>. <How to fix, if not obvious>.
+- [ ] `backend/src/homejam/youtube_url.py:41` `parse_youtube_url`: <what is wrong>. Expected: <exact behavior or test case>. <How to fix, if not obvious>.
 ```
 
 Every finding names file, line or function, the expected behavior and if possible a concrete test case. Check checked-off

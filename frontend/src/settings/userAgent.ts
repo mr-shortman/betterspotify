@@ -8,7 +8,7 @@ export interface UserAgentInfo {
 // Order matters: the desktop app, the Android app (in the agent of its WebView) and Edge UAs also contain "Chrome", Android UAs
 // also contain "Linux", iPadOS UAs also contain "Mac OS X". The first match wins.
 const BROWSERS: ReadonlyArray<[RegExp, string]> = [
-  [/ Electron\/|betterspotify-android\//, "betterspotify"],
+  [/ Electron\/|Homejam-android\//, "Homejam"],
   [/Edg\/|Edge\//i, "Edge"],
   [/Firefox|FxiOS/i, "Firefox"],
   [/Chrome|CriOS/i, "Chrome"],
@@ -33,7 +33,7 @@ function match(patterns: ReadonlyArray<[RegExp, string]>, ua: string): string | 
 
 /** The device name a native app gave at its login. */
 export function appDeviceName(ua: string | null): string | null {
-  return /^betterspotify app \((.*)\)$/.exec(ua ?? "")?.[1] ?? null;
+  return /^Homejam app \((.*)\)$/.exec(ua ?? "")?.[1] ?? null;
 }
 
 /** `{ browser, os }` for a recognizable user agent, `null` for `null` or an unknown agent. */

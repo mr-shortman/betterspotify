@@ -11,6 +11,7 @@
     <color name="on_accent">#001929</color>
     <!-- The app icon (assets/icon.svg). -->
     <color name="icon_ground">#F9C737</color>
-    <color name="icon_note">#17191C</color>
-    <color name="icon_flag">#FFFAF0</color>
+    <color name="icon_dark">#17191C</color>
+    <color name="icon_glass">#FFFAF0</color>
+    <color name="icon_jam">#E2434F</color>
 </resources>

@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from betterspotify.downloader import (
+from homejam.downloader import (
     DownloadError,
     DownloadResult,
     PlaylistInfo,

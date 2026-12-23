@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from betterspotify.config import Settings
-from betterspotify.models import PlaylistTrack
+from homejam.config import Settings
+from homejam.models import PlaylistTrack
 from tests.helpers import db_session
 from tests.test_playlist_cover import cover_file, png_bytes, upload
 from tests.test_playlist_tracks import create_playlist, entries, make_tracks, track_order

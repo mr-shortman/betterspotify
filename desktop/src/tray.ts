@@ -53,7 +53,7 @@ export class AppTray {
   }
 
   update(texts: Texts, player: PlayerState): void {
-    this.tray.setToolTip(player.track ? trayTitle(player.track) : "betterspotify");
+    this.tray.setToolTip(player.track ? trayTitle(player.track) : "Homejam");
     // Linux only takes over changes with a new menu.
     this.tray.setContextMenu(Menu.buildFromTemplate(trayTemplate(texts, player, this.actions)));
   }

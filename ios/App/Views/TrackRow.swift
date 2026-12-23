@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 /// One track in a list. A tap plays the list from here; holding it, or the button, opens the menu.

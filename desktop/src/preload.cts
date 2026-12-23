@@ -11,7 +11,7 @@ if (location.protocol === "file:") {
 } else {
   // The web app; types in frontend/src/desktop/shell.ts. The server may be older or newer than the shell, so only add
   // to this object.
-  contextBridge.exposeInMainWorld("betterspotifyDesktop", {
+  contextBridge.exposeInMainWorld("homejamDesktop", {
     getAutostart: () => ipcRenderer.invoke("desktop:get-autostart"),
     setAutostart: (enabled: boolean) => ipcRenderer.invoke("desktop:set-autostart", enabled),
     changeServer: () => ipcRenderer.send("desktop:change-server"),

@@ -1,13 +1,13 @@
 {
-  "name": "betterspotify",
-  "productName": "betterspotify",
-  "description": "Desktop app for a betterspotify server",
-  "homepage": "https://github.com/mr-shortman/betterspotify",
+  "name": "homejam",
+  "productName": "Homejam",
+  "description": "Desktop app for a Homejam server",
+  "homepage": "https://github.com/mr-shortman/homejam",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "main": "dist/main.js",
-  "desktopName": "betterspotify.desktop",
+  "desktopName": "homejam.desktop",
   "scripts": {
     "build": "tsc && cp pages/* ../frontend/src/fonts/instrument-sans-latin.woff2 ../frontend/public/icons/icon-192.png dist/",
     "typecheck": "tsc --noEmit",

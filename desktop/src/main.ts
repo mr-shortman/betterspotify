@@ -5,6 +5,7 @@ import { app, BrowserWindow, ipcMain, net, session, shell, type IpcMainEvent, ty
 import { HIDDEN_FLAG, LinuxAutostart, WindowsAutostart, type Autostart } from "./autostart.js";
 import { addTextFieldMenu, setAppMenu } from "./menu.js";
 import { localeFrom, texts, type Locale } from "./messages.js";
+import { adoptAutostart, adoptUserData } from "./oldName.js";
 import { findServer, isFrom, probe } from "./server.js";
 import { SettingsFile } from "./settings.js";
 import { AppTray, type PlayerState } from "./tray.js";
@@ -18,13 +19,16 @@ const ICON = join(import.meta.dirname, "icon-192.png");
 const PERMISSIONS = ["clipboard-sanitized-write", "fullscreen", "persistent-storage"];
 
 /** `appId` of electron-builder.yml, which is also in the shortcuts of the installer: Windows compares them. */
-const APP_ID = "io.github.mr-shortman.betterspotify";
+const APP_ID = "io.github.mr-shortman.homejam";
 
 function createAutostart(): Autostart {
   const development = [process.execPath, app.getAppPath()] as const;
   if (process.platform === "win32") return new WindowsAutostart(app, app.isPackaged ? [process.execPath] : development);
+  const folder = join(app.getPath("appData"), "autostart");
+  const path = join(folder, "homejam.desktop");
+  adoptAutostart(folder, path);
   const autostart = new LinuxAutostart(
-    join(app.getPath("appData"), "autostart", "betterspotify.desktop"),
+    path,
     app.isPackaged ? [process.env.APPIMAGE ?? process.execPath] : development,
   );
   autostart.refresh();
@@ -220,6 +224,8 @@ function start(): void {
   else loadServer(knownServer);
 }
 
+// Before anything opens files in it.
+app.setPath("userData", adoptUserData(app.getPath("appData"), app.getPath("userData")));
 if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 if (app.requestSingleInstanceLock()) void app.whenReady().then(start);
 else app.quit();

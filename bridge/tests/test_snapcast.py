@@ -10,12 +10,12 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from betterspotify_bridge.audio import AudioServer
-from betterspotify_bridge.discovery import SNAPCAST_GONE_S, SnapcastWatch
-from betterspotify_bridge.outputs import pcm, snapcast
-from betterspotify_bridge.outputs.base import OutputError, Status
-from betterspotify_bridge.outputs.pcm import BYTES_PER_MS, CHUNK_BYTES, LEAD_S, PcmStream
-from betterspotify_bridge.outputs.snapcast import SnapcastOutput, Snapserver, scaled
+from homejam_bridge.audio import AudioServer
+from homejam_bridge.discovery import SNAPCAST_GONE_S, SnapcastWatch
+from homejam_bridge.outputs import pcm, snapcast
+from homejam_bridge.outputs.base import OutputError, Status
+from homejam_bridge.outputs.pcm import BYTES_PER_MS, CHUNK_BYTES, LEAD_S, PcmStream
+from homejam_bridge.outputs.snapcast import SnapcastOutput, Snapserver, scaled
 from tests.helpers import FakeClock, media, run, until
 
 # Track 404 is broken, 7 lasts 50 ms and a half sample, all others a minute. Every byte is the track number.
@@ -197,12 +197,12 @@ def test_two_speakers_play_different_music_at_once(audio: AudioServer) -> None:
             kitchen.load(media(audio, track_id=1), 0), bath.load(media(audio, track_id=2), 0)
         )
         await asyncio.gather(plays(kitchen), plays(bath))
-        assert fake.playing() == {"Kitchen": "betterspotify Kitchen", "Bath": "betterspotify Bath"}
+        assert fake.playing() == {"Kitchen": "Homejam Kitchen", "Bath": "Homejam Bath"}
         await until(lambda: all(len(data) > CHUNK_BYTES for data in fake.received.values()))
-        assert set(fake.received["betterspotify Kitchen"]) == {1}
-        assert set(fake.received["betterspotify Bath"]) == {2}
+        assert set(fake.received["Homejam Kitchen"]) == {1}
+        assert set(fake.received["Homejam Bath"]) == {2}
         await bath.stop()
-        assert fake.playing() == {"Kitchen": "betterspotify Kitchen", "Bath": "radio"}
+        assert fake.playing() == {"Kitchen": "Homejam Kitchen", "Bath": "radio"}
         assert (await kitchen.poll()).status is Status.PLAYING
         await kitchen.stop()
         assert fake.playing() == {"Kitchen": "default", "Bath": "radio"}
@@ -219,8 +219,8 @@ def test_speakers_with_the_same_name_get_different_streams(audio: AudioServer) -
         for output in setup.outputs.values():
             await output.load(media(audio), 0)
         assert sorted(setup.fake.playing().values()) == [
-            "betterspotify Küche & Bad",
-            "betterspotify Küche & Bad 2",
+            "Homejam Küche & Bad",
+            "Homejam Küche & Bad 2",
         ]
 
     snapcast_test(test)
@@ -236,7 +236,7 @@ def test_audio_is_sent_at_the_speed_of_the_music(audio: AudioServer) -> None:
         await asyncio.sleep(0.3)
         await kitchen.pause()
         elapsed_ms = (clock() - started) * 1000
-        sent = setup.fake.received["betterspotify Kitchen"]
+        sent = setup.fake.received["Homejam Kitchen"]
         snapshot = await kitchen.poll()
         assert snapshot.status is Status.PAUSED
         # Everything that was sent is still heard.
@@ -261,7 +261,7 @@ def test_the_position_is_what_can_be_heard(audio: AudioServer) -> None:
         await kitchen.load(media(audio, track_id=1), 20_000)
         await plays(kitchen)
         assert (await kitchen.poll()).position_ms == 20_000
-        received = setup.fake.received["betterspotify Kitchen"]
+        received = setup.fake.received["Homejam Kitchen"]
         await until(lambda: len(received) >= 500 * BYTES_PER_MS)
         heard_ms = (await kitchen.poll()).position_ms - 20_000
         assert heard_ms == pytest.approx(500 - 200 - LEAD_S * 1000, abs=3 * pcm.CHUNK_MS)
@@ -274,12 +274,12 @@ def test_the_end_of_a_track_and_broken_tracks(audio: AudioServer, monkeypatch: p
         fake, kitchen = setup.fake, setup.outputs["Kitchen"]
         await kitchen.load(media(audio, track_id=7), 0)
         await until(lambda: kitchen._stream is not None and kitchen._stream.status is Status.ENDED)
-        await until(lambda: len(fake.received["betterspotify Kitchen"]) == 3 * CHUNK_BYTES)
+        await until(lambda: len(fake.received["Homejam Kitchen"]) == 3 * CHUNK_BYTES)
         assert (await kitchen.poll()).status is Status.ENDED
         # The next track uses the same stream.
         await kitchen.load(media(audio, track_id=404), 0)
         await until(lambda: kitchen._stream is not None and kitchen._stream.status is Status.ERROR)
-        assert fake.playing()["Kitchen"] == "betterspotify Kitchen"
+        assert fake.playing()["Kitchen"] == "Homejam Kitchen"
         monkeypatch.setattr(snapcast, "IDLE_RELEASE_S", 0.02)
         assert (await kitchen.poll()).status is Status.ERROR
         await until(lambda: fake.playing()["Kitchen"] == "default")
@@ -300,7 +300,7 @@ def test_another_stream_takes_the_speaker_over(audio: AudioServer) -> None:
         assert (await kitchen.poll()).status is Status.TAKEN_OVER
         assert setup.fake.playing()["Kitchen"] == "radio"
         assert (await kitchen.poll()).status is None
-        assert "betterspotify Kitchen" not in setup.fake.streams
+        assert "Homejam Kitchen" not in setup.fake.streams
 
     snapcast_test(test)
 
@@ -316,7 +316,7 @@ def test_groups(audio: AudioServer) -> None:
         await plays(kitchen)
         await bath.load(media(audio, track_id=2), 0)
         assert (await kitchen.poll()).status is Status.TAKEN_OVER
-        assert fake.playing() == {"Kitchen": "betterspotify Bath"}
+        assert fake.playing() == {"Kitchen": "Homejam Bath"}
         await bath.stop()
         # Not the stream of the other speaker, but what played before both.
         assert fake.playing() == {"Kitchen": "default"}
@@ -375,8 +375,8 @@ def test_the_music_continues_after_a_restart_of_snapserver(audio: AudioServer) -
         await setup.watch.once()
         assert fake.playing()["Kitchen"] == "default"
         await plays(kitchen)
-        assert fake.playing()["Kitchen"] == "betterspotify Kitchen"
-        await until(lambda: len(fake.received["betterspotify Kitchen"]) > 0)
+        assert fake.playing()["Kitchen"] == "Homejam Kitchen"
+        await until(lambda: len(fake.received["Homejam Kitchen"]) > 0)
         assert not [event for event in setup.events if event.startswith("remove")]
 
     snapcast_test(test)
@@ -385,10 +385,10 @@ def test_the_music_continues_after_a_restart_of_snapserver(audio: AudioServer) -
 def test_leftovers_of_a_killed_bridge_are_removed() -> None:
     async def test(setup: Setup) -> None:
         fake = setup.fake
-        fake.streams |= {"betterspotify Old": "127.0.0.1:9", "betterspotify Other": "192.168.1.9:9"}
-        fake.groups["g-Bath"]["stream"] = "betterspotify Old"
+        fake.streams |= {"Homejam Old": "127.0.0.1:9", "Homejam Other": "192.168.1.9:9"}
+        fake.groups["g-Bath"]["stream"] = "Homejam Old"
         await setup.server.remove_leftovers()
-        assert list(fake.streams) == ["default", "radio", "betterspotify Other"]
+        assert list(fake.streams) == ["default", "radio", "Homejam Other"]
         assert fake.playing()["Bath"] == "default"
 
     snapcast_test(test)

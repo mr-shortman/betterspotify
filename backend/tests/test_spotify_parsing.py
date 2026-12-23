@@ -1,6 +1,6 @@
 import pytest
 
-from betterspotify.spotify import (
+from homejam.spotify import (
     SpotifyError,
     SpotifyTrack,
     canonical_artist_url,
@@ -9,7 +9,7 @@ from betterspotify.spotify import (
     parse_spotify_csv,
     parse_spotify_playlist_url,
 )
-from betterspotify.youtube_url import UrlError
+from homejam.youtube_url import UrlError
 
 PLAYLIST_ID = "37i9dQZF1DX4UtSsGT1Sbe"
 ARTIST_ID = "1Xyo4u8uXC1cM7sEhH4uY"

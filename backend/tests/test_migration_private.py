@@ -7,8 +7,8 @@ from alembic import command
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
-from betterspotify.db import make_engine
-from betterspotify.migrate import alembic_config
+from homejam.db import make_engine
+from homejam.migrate import alembic_config
 
 NOW = "2026-12-22 10:00:00.000000"
 TABLES = ("tracks", "likes", "play_history", "playlist_tracks", "tracks_fts")

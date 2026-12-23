@@ -4,8 +4,8 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from betterspotify_bridge.audio import AudioServer
-from betterspotify_bridge.outputs.base import Media, Output, Snapshot, Status
+from homejam_bridge.audio import AudioServer
+from homejam_bridge.outputs.base import Media, Output, Snapshot, Status
 
 
 class FakeOutput(Output):

@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from betterspotify.events import Subscriber
+from homejam.events import Subscriber
 from tests.player_helpers import Player, drain, make_tracks
 
 Factory = Callable[..., TestClient]

@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# betterspotify
+# Homejam
 
 Self-hosted Spotify-style music streaming for a household or circle of friends. Search YouTube Music and download songs,
 albums or whole artists, paste a YouTube link, or upload your own music files: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone (or only you, for private songs) can stream it in the browser, the installable PWA, the desktop app or the Android app.
@@ -22,7 +22,7 @@ cd frontend && pnpm install
 Run locally (two terminals):
 
 ```sh
-cd backend && PUBLIC_URL=http://localhost:5173 DATA_DIR=./data uv run python -m betterspotify   # API on :8000
+cd backend && PUBLIC_URL=http://localhost:5173 DATA_DIR=./data uv run python -m homejam   # API on :8000
 cd frontend && pnpm dev                                                                          # UI on :5173
 ```
 
@@ -40,7 +40,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, analy
 
 | Path | Content |
 |---|---|
-| `backend/` | FastAPI app (`src/betterspotify`), Alembic migrations, pytest tests |
+| `backend/` | FastAPI app (`src/homejam`), Alembic migrations, pytest tests |
 | `frontend/` | React + Vite SPA, PWA |
 | `desktop/` | Desktop app for Linux and Windows: Electron around the web app |
 | `ios/` | Native iOS app (SwiftUI), built on GitHub, installed with SideStore ([docs/ios-app.md](docs/ios-app.md)) |
@@ -71,7 +71,7 @@ Requirements: Docker (with Compose) and a way to reach the server with HTTPS: a 
    else can be faster:
 
    ```sh
-   docker compose logs betterspotify | grep "Setup code"
+   docker compose logs homejam | grep "Setup code"
    ```
 
 Everybody else needs an invite link of an admin.
@@ -123,7 +123,7 @@ Multi-arch image build (linux/amd64 and linux/arm64):
 
 ```sh
 docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
-  -t <registry>/betterspotify:latest --push .
+  -t <registry>/homejam:latest --push .
 ```
 
 Update to a newer version:
@@ -131,6 +131,11 @@ Update to a newer version:
 ```sh
 git pull && docker compose pull --ignore-buildable && docker compose build --pull && docker compose up -d
 ```
+
+From a version that was still called betterspotify: the service in the Compose file has a new name, so rename it in your own Compose files
+as well and add `--remove-orphans` to the first `docker compose up`, otherwise the old container keeps the port. The server renames its
+database and backups by itself at the first start; going back to the old version means renaming `data/homejam.db` back.
+The Android and iOS apps have new ids: install them anew, log in and delete the old ones.
 
 ### Configuration
 
@@ -159,8 +164,8 @@ An own window with tray, media keys and autostart. It loads the web app from the
 
 ```sh
 cd desktop && pnpm install && pnpm run package    # AppImage and pacman package in desktop/release/
-sudo pacman -U release/betterspotify-*.pacman     # Arch; elsewhere make the AppImage executable and start it
-pnpm run package:win                              # on Linux too (needs Wine): installer for Windows, betterspotify-*.exe
+sudo pacman -U release/Homejam-*.pacman     # Arch; elsewhere make the AppImage executable and start it
+pnpm run package:win                              # on Linux too (needs Wine): installer for Windows, Homejam-*.exe
 ```
 
 The Windows installer is not signed, so Windows warns at its first start: "More info" → "Run anyway". It needs no administrator.
@@ -247,12 +252,12 @@ has to be on for new songs; searching works without it. Everything stays on your
    docker compose -f compose.analyzer.yaml up -d --build
    ```
 
-   Or without Docker, with [uv](https://docs.astral.sh/uv/) and ffmpeg; `analyzer/betterspotify-analyzer.service` is an example for a
+   Or without Docker, with [uv](https://docs.astral.sh/uv/) and ffmpeg; `analyzer/homejam-analyzer.service` is an example for a
    systemd user service:
 
    ```sh
    cd analyzer && uv sync --extra models --no-dev
-   SERVER_URL=… ANALYZER_TOKEN=… DEVICE=cuda .venv/bin/python -m betterspotify_analyzer
+   SERVER_URL=… ANALYZER_TOKEN=… DEVICE=cuda .venv/bin/python -m homejam_analyzer
    ```
 
 It can be stopped at any time and goes on where it was. It runs with low priority; `THREADS` (default 4) limits the processor, and
@@ -273,4 +278,4 @@ Database backups are written daily to `data/backups/` (the 7 newest are kept); a
 Downloads can be loaded again, but keep your own copy of music files that you uploaded: the server only stores them as AAC.
 
 > Legal note: downloading YouTube content violates YouTube's terms of service and can be relevant under copyright law.
-> Run betterspotify exclusively for private use in a closed circle, and give accounts only to people you know.
+> Run Homejam exclusively for private use in a closed circle, and give accounts only to people you know.

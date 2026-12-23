@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from betterspotify.catalog import (
+from homejam.catalog import (
     delete_orphans,
     fts_query,
     fuzzy_distance,
@@ -23,7 +23,7 @@ from betterspotify.catalog import (
     search_track_ids,
     search_track_ids_fuzzy,
 )
-from betterspotify.models import Album, Artist, Track, utcnow
+from homejam.models import Album, Artist, Track, utcnow
 
 
 @pytest.fixture

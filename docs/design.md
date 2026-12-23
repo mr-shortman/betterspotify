@@ -1,6 +1,6 @@
 # Design system
 
-The look and the interaction rules of all betterspotify apps: the web app (implemented 2026-12-22), the desktop app (a shell
+The look and the interaction rules of all Homejam apps: the web app (implemented 2026-12-22), the desktop app (a shell
 around it) and the Android app (the web app in a WebView). This document says how it looks and behaves.
 Where a platform has its own way (system back gesture, share sheet), the platform wins.
 
@@ -133,11 +133,14 @@ Android: the first row on phones, the second on tablets and unfolded foldables.
 
 ## 8. Logo
 
-An eighth note made of simple shapes: a circle, a stem and a quarter circle as its flag (`frontend/src/ui/Logo.tsx`, 64 × 64 grid,
-centered around (32, 32): scale it there and do not shift it). Inside the apps it takes the accent color. The app icon is fixed and
-the only place with colors of its own: note `#17191c` and flag `#fffaf0` on honey yellow `#f9c737` (`assets/icon.svg`), the mark at 66 %,
-in the maskable icon at 54 %, in the adaptive icon of Android at 46 %. On Android the mark alone is the monochrome layer of the
-themed icon and the notification icon.
+A jam jar with headphones, an eighth note in the jam. It exists in two versions on the same 64 × 64 grid:
 
-After a change of `assets/icon.svg` run `scripts/icons.sh` (needs `rsvg-convert`) and copy the paths to `Logo.tsx`,
-`desktop/pages/setup.html` and the Android drawables `ic_launcher_foreground.xml` and `ic_notification.xml`.
+- **App icon** (`assets/icon.svg`), fixed and the only place with colors of its own: headphones and lid `#17191c`, glass and note
+  `#fffaf0`, jam `#e2434f` on honey yellow `#f9c737`. In the maskable icon the drawing is at 82 %, in the adaptive icon of Android at 66 %.
+- **Mark** in one color (`frontend/src/ui/Logo.tsx`): inside the apps it takes the accent color; on Android it is the monochrome layer
+  of the themed icon and the notification icon. The note is cut out of the jam and the headphones stand apart from the jar, so that
+  it stays readable at 24 px.
+
+After a change of `assets/icon.svg` run `scripts/icons.sh` (needs `rsvg-convert`) and copy the paths to the Android drawable
+`ic_launcher_foreground.xml`. The mark is drawn by hand: `Logo.tsx`, `desktop/pages/setup.html` and the Android drawables
+`ic_launcher_monochrome.xml` and `ic_notification.xml` have the same paths.

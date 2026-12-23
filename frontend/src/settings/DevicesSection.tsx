@@ -56,7 +56,7 @@ const messages = defineMessages({
     cancel: "Cancel",
     step1: "Choose a Linux computer that is always on at home, for example a Raspberry Pi, and install Docker.",
     step2: "It must reach this server. With Tailscale, connect it to the same tailnet.",
-    step3: "Get the betterspotify source code there and save this file in its main folder.",
+    step3: "Get the Homejam source code there and save this file in its main folder.",
     step4: "Start it: docker compose -f compose.bridge.yaml up -d --build",
     step5: "After a few seconds the bridge is online here. Then add your speakers above.",
   },
@@ -105,7 +105,7 @@ const messages = defineMessages({
     step1:
       "Nimm einen Linux-Rechner, der zu Hause immer läuft, zum Beispiel einen Raspberry Pi, und installiere Docker.",
     step2: "Er muss diesen Server erreichen. Mit Tailscale: Verbinde ihn mit demselben Tailnet.",
-    step3: "Hole dort den Quellcode von betterspotify und speichere diese Datei in seinem Hauptordner.",
+    step3: "Hole dort den Quellcode von Homejam und speichere diese Datei in seinem Hauptordner.",
     step4: "Starte sie: docker compose -f compose.bridge.yaml up -d --build",
     step5: "Nach wenigen Sekunden ist die Bridge hier online. Füge dann oben deine Lautsprecher hinzu.",
   },
@@ -128,7 +128,7 @@ export function composeFile(serverUrl: string, token: string): string {
     build:
       context: .
       dockerfile: docker/bridge.Dockerfile
-    image: betterspotify-bridge:latest
+    image: homejam-bridge:latest
     restart: unless-stopped
     network_mode: host
     environment:

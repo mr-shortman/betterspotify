@@ -7,7 +7,7 @@ from typing import Any, cast
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from betterspotify.models import Playlist, utcnow
+from homejam.models import Playlist, utcnow
 from tests.helpers import create_track, db_session
 
 

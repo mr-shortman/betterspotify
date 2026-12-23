@@ -1,7 +1,7 @@
 /// Makes this device a speaker of a party: plays what the timeline of the server says, at the time it says. It never
 /// changes the player; the server decides what plays. `AudioEngine` is for the own music and rests meanwhile.
 import AVFoundation
-import BetterspotifyCore
+import HomejamCore
 
 @MainActor
 final class PartySound {

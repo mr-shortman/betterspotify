@@ -8,9 +8,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.config import Settings
-from betterspotify.models import ImportJobItem, Playlist, Track
-from betterspotify.ytmusic import (
+from homejam.config import Settings
+from homejam.models import ImportJobItem, Playlist, Track
+from homejam.ytmusic import (
     ReleaseKind,
     YtmAlbum,
     YtmArtist,
@@ -20,7 +20,7 @@ from betterspotify.ytmusic import (
     YtmTrack,
     YtMusicError,
 )
-from betterspotify.ytmusic_import import plan_tracks
+from homejam.ytmusic_import import plan_tracks
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_track, db_session
 

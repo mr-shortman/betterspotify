@@ -16,10 +16,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify import media, uploads
-from betterspotify.config import Settings
-from betterspotify.downloader import DownloadResult, ProgressCallback
-from betterspotify.models import (
+from homejam import media, uploads
+from homejam.config import Settings
+from homejam.downloader import DownloadResult, ProgressCallback
+from homejam.models import (
     ImportJobItem,
     Like,
     SpotifyTrackMatch,
@@ -28,7 +28,7 @@ from betterspotify.models import (
     get_server_state,
     utcnow,
 )
-from betterspotify.uploads import read_metadata
+from homejam.uploads import read_metadata
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_track, db_session
 from tests.media_helpers import make_image, make_tone
@@ -178,7 +178,7 @@ def test_other_files_are_refused(
 def test_too_large_file(
     admin_client: TestClient, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("betterspotify.api.uploads.MAX_FILE_BYTES", 1000)
+    monkeypatch.setattr("homejam.api.uploads.MAX_FILE_BYTES", 1000)
     file = make_file(tmp_path / "a.flac")
     assert send(admin_client, file).status_code == 413
     # Without a Content-Length the size only shows while reading.

@@ -37,8 +37,8 @@ beforeEach(() => {
     },
   };
   emit = (event) => port.onmessage?.(new MessageEvent("message", { data: JSON.stringify(event) }));
-  vi.stubGlobal("betterspotifyApp", { protocols: [1], appVersion: "1", clientId: "app", deviceName: "Pixel" });
-  vi.stubGlobal("betterspotifyBridge", port);
+  vi.stubGlobal("homejamApp", { protocols: [1], appVersion: "1", clientId: "app", deviceName: "Pixel" });
+  vi.stubGlobal("homejamBridge", port);
   likes = () => [fakeTrack(1), fakeTrack(2)];
   mockFetch({ "GET /api/likes": () => likes(), "GET /api/playlists": () => [], "GET /api/health": () => ({}) });
 });

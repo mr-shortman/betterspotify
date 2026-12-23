@@ -12,15 +12,15 @@ import httpx
 import numpy as np
 import pytest
 
-from betterspotify_analyzer import analyzer as module
-from betterspotify_analyzer.analyzer import BATCH, Analyzer, duration
-from betterspotify_analyzer.audio import AudioError
-from betterspotify_analyzer.models import SOUND, WORDS, NotEnoughMemory, Result
-from betterspotify_analyzer.server import Refused, Server
+from homejam_analyzer import analyzer as module
+from homejam_analyzer.analyzer import BATCH, Analyzer, duration
+from homejam_analyzer.audio import AudioError
+from homejam_analyzer.models import SOUND, WORDS, NotEnoughMemory, Result
+from homejam_analyzer.server import Refused, Server
 
 
 class FakeServer:
-    """The protocol of `backend/src/betterspotify/api/analyzer.py`."""
+    """The protocol of `backend/src/homejam/api/analyzer.py`."""
 
     def __init__(self, songs: list[str]) -> None:
         self.songs = songs
@@ -281,21 +281,21 @@ def test_memory_goes_back_when_idle() -> None:
 
 
 def test_no_audio_is_left_in_the_temporary_folder() -> None:
-    before = set(Path(tempfile.gettempdir()).glob("betterspotify-*"))
+    before = set(Path(tempfile.gettempdir()).glob("homejam-*"))
     setup = Setup(2, SOUND)
     setup.models.errors = {"song1": RuntimeError("crash")}
     setup.run()
-    assert set(Path(tempfile.gettempdir()).glob("betterspotify-*")) <= before
+    assert set(Path(tempfile.gettempdir()).glob("homejam-*")) <= before
 
 
 def test_leftovers_of_a_killed_analyzer_are_deleted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     for name in ("999999999-a", f"{os.getpid()}-b", "1-c"):
-        (tmp_path / f"betterspotify-analyzer-{name}").mkdir()
+        (tmp_path / f"homejam-analyzer-{name}").mkdir()
     (tmp_path / "other").mkdir()
     module.delete_leftovers()
     # The first process of the computer still runs.
-    assert {path.name for path in tmp_path.iterdir()} == {"betterspotify-analyzer-1-c", "other"}
+    assert {path.name for path in tmp_path.iterdir()} == {"homejam-analyzer-1-c", "other"}
 
 
 def test_duration() -> None:

@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 

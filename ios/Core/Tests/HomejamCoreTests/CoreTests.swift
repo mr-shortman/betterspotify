@@ -1,0 +1,240 @@
+import Foundation
+import Testing
+
+@testable import HomejamCore
+
+@Test func parsesEventsInAnyPieces() {
+    let text = "id: likes:3\nevent: changed\ndata: {\"topic\":\"likes\"}\n\n: ping\r\n\r\nevent: ping\r\ndata: {}\r\n\r\ndata: a\ndata: ü\n\n"
+    for size in 1...7 {
+        var parser = EventParser()
+        let bytes = Array(text.utf8)
+        let events = stride(from: 0, to: bytes.count, by: size).flatMap {
+            parser.feed(bytes[$0..<min($0 + size, bytes.count)])
+        }
+        #expect(
+            events == [
+                ServerEvent(type: "changed", data: "{\"topic\":\"likes\"}", id: "likes:3"),
+                ServerEvent(type: "ping", data: "{}", id: "likes:3"),
+                ServerEvent(type: "message", data: "a\nü", id: "likes:3"),
+            ])
+    }
+}
+
+@Test func versionsTellWhatWasMissed() throws {
+    var versions = KnownVersions()
+    #expect(versions.sync(epoch: "a", versions: ["likes": 1, "spotify_imports": 0]) == [])
+    versions.see("likes:2")
+    #expect(versions.sync(epoch: "a", versions: ["likes": 2, "spotify_imports": 1]) == ["spotify_imports"])
+    #expect(versions.isCurrent(AliveAnswer(epoch: "a", seq: 0, versions: ["likes": 2])))
+    #expect(!versions.isCurrent(AliveAnswer(epoch: "a", seq: 0, versions: ["likes": 3])))
+    #expect(versions.sync(epoch: "b", versions: [:]) == nil)
+    let answer = try Json.decode(
+        AliveAnswer.self, from: Data(#"{"epoch":"b","seq":1,"versions":{"spotify_imports":4}}"#.utf8))
+    #expect(answer.versions == ["spotify_imports": 4])
+}
+
+@Test func serverAddresses() {
+    #expect(API.serverURL(from: " music.example.ts.net ")?.absoluteString == "https://music.example.ts.net")
+    #expect(API.serverURL(from: "http://10.0.0.2:8000/login?x=1")?.absoluteString == "http://10.0.0.2:8000")
+    #expect(API.serverURL(from: "") == nil)
+    #expect(API.serverURL(from: "ftp://example.com") == nil)
+}
+
+@Test func colorsAreReadableWithEveryHue() {
+    for dark in [true, false] {
+        for tint in [0.0, 0.5, 1.0] {
+            for hue in stride(from: 0.0, to: 360, by: 5) {
+                let palette = Palette(hue: hue, tint: tint, dark: dark)
+                let pairs: [(ColorRole, ColorRole)] = [
+                    (.text, .canvas), (.text, .surface), (.text, .raised), (.muted, .canvas), (.muted, .surface),
+                    (.muted, .raised), (.accent, .canvas), (.onAccent, .accent), (.text, .hero),
+                ]
+                for (front, back) in pairs {
+                    #expect(palette.rgb(front).contrast(to: palette.rgb(back)) >= 4.5, "\(front) on \(back), hue \(hue)")
+                }
+            }
+        }
+    }
+}
+
+@Test func knownColor() {
+    let white = RGB(lightness: 1, chroma: 0, hue: 0)
+    #expect(abs(white.red - 1) < 0.001 && abs(white.green - 1) < 0.001 && abs(white.blue - 1) < 0.001)
+    let palette = Palette(setting: "cover", cover: CoverColor(hue: 30, saturation: 0.5), dark: true)
+    #expect(palette.hue == 30 && palette.tint == 0.5)
+    #expect(Palette(setting: "honey", cover: CoverColor(hue: 30, saturation: 0.5), dark: true).hue == 85)
+}
+
+@Test func playsCountOnce() {
+    var counter = PlayCounter()
+    counter.start(track(1, seconds: 20))
+    #expect(counter.advance(toMs: 1000) == nil)
+    #expect(counter.advance(toMs: 9000) == nil, "a jump does not count")
+    var plays: [Play] = []
+    for ms in stride(from: 9500, through: 20000, by: 500) { counter.advance(toMs: ms).map { plays.append($0) } }
+    #expect(plays == [Play(trackId: 1, playedMs: 10000)])
+    counter.start(track(1, seconds: 20), takenOverAt: 12000)
+    #expect(counter.advance(toMs: 13000) == nil, "counted on the other device")
+}
+
+@Test func offlinePlan() {
+    var plan = OfflinePlan(userId: 1)
+    plan.set(OfflineSource(id: OfflineSource.liked, name: "Liked", tracks: [track(1), track(2, ready: false)]))
+    plan.set(OfflineSource(id: OfflineSource.playlist(7), name: "Mix", tracks: [track(1), track(3)]))
+    #expect(plan.wanted.map(\.id) == [1, 3])
+    #expect(plan.missing(stored: ["yt1", "yt9"]).map(\.id) == [3])
+    #expect(plan.unwanted(stored: ["yt1", "yt9"]) == ["yt9"])
+    plan.remove(OfflineSource.liked)
+    #expect(plan.wanted.map(\.id) == [1, 3])
+}
+
+@Test @MainActor func queuedTracksStandApart() {
+    let model = PlayerModel()
+    let rules = QueueRules()
+    var state = PlayState()
+    rules.playContext(&state, tracks: (1...3).map { track($0) }, index: 0, context: PlayerContext())
+    rules.addToQueue(&state, tracks: [track(8), track(9)])
+    model.state = state
+    #expect(model.upcoming.map(\.id) == [8, 9, 2, 3] && model.upcomingQueued == 2)
+    rules.clearUpcoming(&state, .queued)
+    model.state = state
+    #expect(model.upcoming.map(\.id) == [2, 3] && model.upcomingQueued == 0)
+    model.state = PlayState()
+    #expect(model.upcomingQueued == 0)
+}
+
+@Test func withoutConnectionOnlyDownloadedTracksPlay() {
+    let rules = QueueRules(online: false, isPlayable: { [1, 4].contains($0.id) })
+    var state = PlayState()
+    rules.playContext(&state, tracks: (1...4).map { track($0) }, index: 1, context: PlayerContext())
+    #expect(state.queue.map(\.id) == [1, 4])
+    state.queue = (1...4).map { track($0) }
+    state.index = 0
+    rules.ended(&state)
+    #expect(state.index == 3)
+}
+
+@Test func backOnlyToDownloadedTracks() {
+    let rules = QueueRules(online: false, isPlayable: { [1, 4].contains($0.id) })
+    var state = PlayState()
+    state.queue = (1...4).map { track($0) }
+    state.index = 3
+    rules.previous(&state)
+    #expect(state.index == 0)
+    rules.previous(&state)
+    #expect(state.index == 0)
+}
+
+/// Answers like a server, or like none.
+private final class FakeTransport: PlayerTransport, @unchecked Sendable {
+    var error: APIError?
+    var answers: [String: String] = [:]
+    var sent: [(path: String, body: String)] = []
+
+    func send(_ method: String, _ path: String, body: Data?) async throws -> Data {
+        if let error { throw error }
+        sent.append((path, body.map { String(decoding: $0, as: UTF8.self) } ?? ""))
+        return Data((answers[path] ?? "").utf8)
+    }
+}
+
+@Test @MainActor func playsWithoutConnectionArriveLater() async {
+    let transport = FakeTransport()
+    var saved: [WaitingPlay] = []
+    var time = Date(timeIntervalSince1970: 1_000_000)
+    let outbox = PlayOutbox(transport: transport, now: { time }, save: { saved = $0 })
+    transport.error = .offlineMode
+    await outbox.send(Play(trackId: 7, playedMs: 30000))
+    time += 60
+    await outbox.send(Play(trackId: 8, playedMs: 30000))
+    await outbox.sendWaiting()
+    #expect(saved.map(\.trackId) == [7, 8])
+    #expect(saved[0].playedAt == "1970-01-12T13:46:40.000Z")
+
+    // After a new start of the app.
+    let again = PlayOutbox(transport: transport, waiting: saved, save: { saved = $0 })
+    transport.error = nil
+    await again.sendWaiting()
+    #expect(transport.sent.map(\.path) == ["/api/history/batch"])
+    #expect(transport.sent[0].body.contains("\"played_at\""))
+    #expect(saved.isEmpty)
+    transport.error = APIError(status: 404, code: "track_not_found")
+    await again.send(Play(trackId: 9, playedMs: 30000))
+    #expect(again.waiting.isEmpty)
+}
+
+@Test func libraryOfTheDownloads() throws {
+    func song(_ id: Int, _ title: String, album: Int?) -> Track {
+        Track(
+            id: id, youtubeId: "yt\(id)", title: title, artist: ArtistRef(id: album ?? 9, name: album == nil ? "Beyoncé" : "Queen"),
+            album: album.map { AlbumRef(id: $0, title: "Opera") }, durationS: 100)
+    }
+    let detail = AlbumDetail(
+        id: 5, title: "Opera", year: 1975, artist: ArtistRef(id: 5, name: "Queen"), coverYoutubeId: nil,
+        tracks: [song(1, "Rhapsody", album: 5), song(2, "Not here", album: 5)], durationS: 200)
+    var plan = OfflinePlan(userId: 1)
+    plan.set(OfflineSource(detail))
+    plan.set(OfflineSource(track: song(3, "Halo", album: nil)))
+    plan.set(OfflineSource(track: song(4, "Under Pressure", album: 6)))
+    let library = OfflineLibrary(plan: plan, stored: ["yt1", "yt3", "yt4"])
+
+    func read<T: Decodable>(_ path: String, last: String? = nil, as type: T.Type = T.self) throws -> T {
+        try Json.decode(T.self, from: try #require(library.answer(path, last: last.map { Data($0.utf8) })))
+    }
+    #expect(try read("/api/tracks?sort=title&limit=2", as: Page<Track>.self).items.map(\.id) == [3, 1])
+    let second: Page<Track> = try read("/api/tracks?sort=title&limit=2&cursor=2")
+    #expect(second.items.map(\.id) == [4] && second.nextCursor == nil)
+    #expect(try read("/api/albums/5", as: AlbumDetail.self) == detail)
+    #expect(try read("/api/albums?sort=title", as: [Album].self).map(\.id).sorted() == [5, 6])
+    #expect(try read("/api/artists/9", as: ArtistDetail.self).tracks.map(\.id) == [3])
+    #expect(try read("/api/search?q=beyonce%20halo&limit=8", as: SearchResult.self).tracks.map(\.id) == [3])
+    #expect(try read("/api/home", as: HomeData.self).recentlyAdded.count == 3)
+    #expect(try read("/api/likes", last: "[]", as: [Track].self).isEmpty)
+    #expect(library.answer("/api/likes", last: nil) == nil)
+    #expect(library.answer("/api/party/users", last: nil) == nil)
+}
+
+@Test func sourcesAskForWhatTheyAre() async throws {
+    let transport = FakeTransport()
+    let json = String(decoding: try Json.encode(Page(items: [track(3)], nextCursor: nil)), as: UTF8.self)
+    transport.answers["/api/tracks?ids=3"] = json
+    transport.answers["/api/tracks?ids=4"] = "{\"items\": []}"
+    #expect(try await OfflineSource(track: track(3)).refreshed(from: transport).name == "Track 3")
+    #expect(try await OfflineSource(track: track(4)).refreshed(from: transport).tracks.isEmpty)
+}
+
+@Test @MainActor func offlineModeAsksNobody() async {
+    var probes = 0
+    let connectivity = Connectivity(retry: .milliseconds(5)) { await MainActor.run { probes += 1 }; return true }
+    var changes: [Bool] = []
+    connectivity.onChange { changes.append($0) }
+    connectivity.setOfflineMode(true)
+    #expect(await connectivity.check() == false)
+    try? await Task.sleep(for: .milliseconds(30))
+    #expect(probes == 0 && !connectivity.online)
+    connectivity.setOfflineMode(false)
+    #expect(await connectivity.check())
+    #expect(changes == [false, true])
+
+    let api = API(server: URL(string: "http://127.0.0.1:9")!, token: nil, clientId: "x", gate: NetworkGate(closed: true))
+    await #expect(throws: APIError.offlineMode) { try await api.send("GET", "/api/health") }
+}
+
+@Test func partyTracksOverlap() throws {
+    let next = PartyTimeline.Item(entryId: 2, track: .placeholder(2))
+    var line = PartyTimeline(
+        item: .init(entryId: 1, track: .placeholder(1)), durationMs: 60_000, playing: true, startAtMs: 1000, next: next)
+    #expect(line.following?.startAtMs == 61_000)
+    #expect(line.gains(afterMs: 0) == (1, 1))
+    line.overlapMs = 6000
+    let following = try #require(line.following)
+    #expect(following.startAtMs == 55_000 && following.item == next)
+    // The server repeats the old track: right as long as it still means the same next one.
+    #expect(line.leads(to: following))
+    var other = line
+    other.overlapMs = 0
+    #expect(!other.leads(to: following))
+    let middle = line.gains(afterMs: 3000)
+    #expect(abs(middle.outgoing - middle.incoming) < 0.001 && abs(middle.incoming - 0.7071) < 0.001)
+    #expect(line.gains(afterMs: -500) == (1, 0) && line.gains(afterMs: 9000).incoming == 1)
+}

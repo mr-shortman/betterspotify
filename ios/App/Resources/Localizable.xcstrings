@@ -1271,12 +1271,12 @@
         }
       }
     },
-    "No betterspotify server answers at this address.": {
+    "No Homejam server answers at this address.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unter dieser Adresse antwortet kein betterspotify-Server."
+            "value": "Unter dieser Adresse antwortet kein Homejam-Server."
           }
         }
       }

@@ -1,0 +1,20 @@
+# systemd user service, without Docker. Adapt the paths, then:
+#   cp analyzer/homejam-analyzer.service ~/.config/systemd/user/
+#   systemctl --user enable --now homejam-analyzer
+#   journalctl --user -fu homejam-analyzer
+[Unit]
+Description=Listens to the songs of Homejam
+
+[Service]
+WorkingDirectory=%h/homejam/analyzer
+# SERVER_URL=…, ANALYZER_TOKEN=…, DEVICE=cuda; readable only for you (chmod 600).
+EnvironmentFile=%h/.config/homejam-analyzer.env
+ExecStart=%h/homejam/analyzer/.venv/bin/python -m homejam_analyzer
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=60
+Nice=15
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target

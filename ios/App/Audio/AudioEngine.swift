@@ -1,7 +1,7 @@
 /// Makes the sound: follows `PlayerModel` and reports back through `PlayerSync`. The next track waits in the queue of
 /// the player, so one goes into the other without a gap.
 import AVFoundation
-import BetterspotifyCore
+import HomejamCore
 
 @MainActor
 final class AudioEngine {

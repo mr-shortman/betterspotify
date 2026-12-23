@@ -1,9 +1,9 @@
 services:
-  betterspotify:
+  homejam:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    image: betterspotify:latest
+    image: homejam:latest
     restart: unless-stopped
     env_file: .env
     ports:

@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from betterspotify_analyzer.audio import AudioError, decode
+from homejam_analyzer.audio import AudioError, decode
 
 
 def make_tone(path: Path, seconds: float) -> None:

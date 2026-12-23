@@ -243,7 +243,7 @@ The server cannot reach the speakers, and the speakers know neither the login no
 
 ## 7. Desktop app (`desktop/`)
 
-An Electron window around the web app of the server, which knows nothing about it except `window.betterspotifyDesktop`. That interface exists
+An Electron window around the web app of the server, which knows nothing about it except `window.homejamDesktop`. That interface exists
 only on pages of the server, and the main process checks the sender of every message. Closing the window only hides it, so the computer stays
 a device; quitting gives the device up at once. When Windows shuts down there may be no time for that, and the server notices the closed
 stream instead.
