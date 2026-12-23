@@ -82,15 +82,13 @@ describe("useDesktopShell", () => {
 });
 
 describe("DesktopSection", () => {
-  it("switches autostart and changes the server", async () => {
+  it("switches autostart", async () => {
     renderWithProviders(<DesktopSection />);
     const autostart = screen.getByRole<HTMLInputElement>("checkbox", { name: /Start when you log in/ });
     await waitFor(() => expect(autostart.disabled).toBe(false));
     fireEvent.click(autostart);
     expect(shell.setAutostart).toHaveBeenCalledWith(true);
     await waitFor(() => expect(autostart.checked).toBe(true));
-    fireEvent.click(screen.getByRole("button", { name: "Change server" }));
-    expect(shell.changeServer).toHaveBeenCalled();
   });
 
   it("is not there in a browser", () => {

@@ -234,6 +234,12 @@ them.
   visible. During a call it stays a speaker and catches up; when another app plays music it stops being one.
 - The app uses the session cookie of the page and sends it only to that server; no redirects are followed.
 
+### Changing the server
+
+Settings → Account in every app. Android and iOS delete their downloads and the last session once another server is connected, because ids
+of users, tracks and playlists mean something else there. The web app belongs to its server, so there it only opens the address of the other
+one: it cannot check it first (the page may talk only to its own server), and an installed PWA keeps starting with the old one.
+
 ## 9. Not yet tried on real devices
 
 - iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.

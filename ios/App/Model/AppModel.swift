@@ -30,6 +30,8 @@ final class AppModel {
             Body(username: username, password: password, deviceName: "betterspotify, \(UIDevice.current.model)"))
         let saved = SavedLogin(server: server, token: login.token, user: login.user)
         Keychain.write(saved)
+        let last = UserDefaults.standard.string(forKey: "server")
+        if last != nil && last != server.absoluteString { Files.forgetServer() }
         UserDefaults.standard.set(server.absoluteString, forKey: "server")
         message = nil
         open(saved)
@@ -40,6 +42,14 @@ final class AppModel {
         guard let account else { return }
         try? await account.api.run("POST", "/api/auth/logout")
         close()
+    }
+
+    /// The login page asks for the new address. The old server may be gone, so nobody waits for it.
+    func changeServer() {
+        guard let api = account?.api else { return }
+        message = nil
+        close()
+        Task { try? await api.run("POST", "/api/auth/logout") }
     }
 
     private func open(_ login: SavedLogin) {
@@ -104,6 +114,13 @@ enum Files {
         try? url.setResourceValues(values)
         return url
     }()
+
+    /// Ids of users, tracks and playlists mean something else on another server.
+    static func forgetServer() {
+        for name in ["downloads.json", "sessions"] {
+            try? FileManager.default.removeItem(at: root.appending(path: name))
+        }
+    }
 
     static func folder(_ name: String) -> URL {
         let url = root.appending(path: name)

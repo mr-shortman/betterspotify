@@ -351,6 +351,26 @@
         }
       }
     },
+    "Change server": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server wechseln"
+          }
+        }
+      }
+    },
+    "Change server?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server wechseln?"
+          }
+        }
+      }
+    },
     "Clear": {
       "localizations": {
         "de": {
@@ -2327,6 +2347,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Du bist schon in einer Party."
+          }
+        }
+      }
+    },
+    "You are logged out and can enter another address. The downloads on this device are deleted once you log in to another server.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du wirst abgemeldet und kannst eine andere Adresse eingeben. Sobald du dich bei einem anderen Server anmeldest, werden die Downloads auf diesem Gerät gelöscht."
           }
         }
       }
