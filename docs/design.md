@@ -86,6 +86,7 @@ Times and counts use tabular figures. Sentence case everywhere, no capitals for 
 | Color of the app | 700 ms, the short way around the color wheel |
 | Full-screen player | Slides up in 300 ms, closes with a swipe down |
 | Sheets on phones | Slide up in 220 ms |
+| Swiped track | Follows the finger, goes back in 200 ms |
 | Bars at the current track | Move while it plays, stand still when paused |
 
 With "reduce motion" in the system nothing moves; colors change at once.
@@ -109,6 +110,10 @@ With "reduce motion" in the system nothing moves; colors change at once.
 9. **Shuffle and repeat fill a circle with the accent color while they are on.** A colored icon alone is not enough: with gray
    covers the accent color is almost the text color. "Repeat one" also has a small 1 at the edge
    of the circle.
+
+10. **Swiping a track to the right adds it to the queue,** in all apps, only with a finger. The menu of the track can do the same.
+11. **What happens out of sight says so:** queueing and adding to a playlist show a short message above the player, at the top edge while
+   a dialog is open.
 
 ## 7. Layout by width
 

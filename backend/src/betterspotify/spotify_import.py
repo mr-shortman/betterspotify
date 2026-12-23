@@ -20,6 +20,7 @@ from betterspotify.matching import (
     default_query,
     score_candidate,
 )
+from betterspotify.metadata import title_with_guests
 from betterspotify.models import (
     ImportJob,
     ImportJobItem,
@@ -504,7 +505,7 @@ def confirm_spotify_import(
             duration_s = round(row.duration_ms / 1000) if row.duration_ms else candidate["duration_s"]
             track = Track(
                 youtube_id=youtube_id,
-                title=row.title,
+                title=title_with_guests(row.title, row.artists[0]),
                 artist=artist,
                 album=album,
                 year=row.year,

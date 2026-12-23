@@ -11,6 +11,7 @@ from betterspotify.catalog import get_or_create_album, get_or_create_artist, nor
 from betterspotify.errors import AppError
 from betterspotify.importer import refresh_job
 from betterspotify.matching import comparable_title
+from betterspotify.metadata import title_with_guests
 from betterspotify.models import ImportJob, ImportJobItem, Track, User, utcnow
 from betterspotify.visibility import usable_tracks
 from betterspotify.ytmusic import (
@@ -152,7 +153,7 @@ def _new_track(db: Session, user: User, entry: PlannedTrack, youtube_id: str, pr
     album_artist = get_or_create_artist(db, (release.artists or names)[0])
     track = Track(
         youtube_id=youtube_id,
-        title=source.title,
+        title=title_with_guests(source.title, names[0]),
         artist=get_or_create_artist(db, names[0]),
         album=get_or_create_album(db, album_artist, release.title, release.year),
         track_number=entry.number,

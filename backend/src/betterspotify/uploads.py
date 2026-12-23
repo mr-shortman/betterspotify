@@ -19,6 +19,7 @@ from betterspotify.config import Settings
 from betterspotify.errors import AppError
 from betterspotify.importer import detach_items, refresh_job
 from betterspotify.matching import comparable_title, strip_featuring
+from betterspotify.metadata import title_with_guests
 from betterspotify.models import Album, Artist, ImportJob, ImportJobItem, Track, Upload, User, utcnow
 from betterspotify.visibility import usable_tracks, visible_to
 
@@ -351,7 +352,7 @@ def _new_track(db: Session, user: User, upload: Upload, private: bool) -> Track:
     track = Track(
         youtube_id=upload.source_id,
         uploaded=True,
-        title=upload.title,
+        title=title_with_guests(upload.title, upload.artist),
         artist=artist,
         album=album,
         track_number=upload.track_number if album is not None else None,

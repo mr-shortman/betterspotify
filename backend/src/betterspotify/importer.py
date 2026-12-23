@@ -23,7 +23,7 @@ from betterspotify.downloader import (
 )
 from betterspotify.errors import AppError
 from betterspotify.events import Event
-from betterspotify.metadata import extract_metadata
+from betterspotify.metadata import extract_metadata, title_with_guests
 from betterspotify.models import (
     ImportJob,
     ImportJobItem,
@@ -482,8 +482,9 @@ def _create_single_track_import(
     track = usable_tracks(db, user.id, [audio_id], private, cuts=False).get(audio_id)
     created_or_reset: list[Track] = []
     if track is None:
-        title = _override(req.title) or metadata.title
-        artist = get_or_create_artist(db, _override(req.artist) or metadata.artist)
+        artist_name = _override(req.artist) or metadata.artist
+        title = title_with_guests(_override(req.title) or metadata.title, artist_name)
+        artist = get_or_create_artist(db, artist_name)
         album = get_or_create_album(db, artist, metadata.album, metadata.year) if metadata.album else None
         track = Track(
             youtube_id=audio_id,

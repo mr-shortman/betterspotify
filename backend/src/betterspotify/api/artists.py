@@ -4,16 +4,18 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Path, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import desc, func, nulls_last, select
+from sqlalchemy import Subquery, desc, func, nulls_last, select
 from sqlalchemy.orm import Session, selectinload
 
 from betterspotify import catalog
+from betterspotify.artist_duplicates import find_duplicates, mark_distinct
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
 from betterspotify.events import EventBus, publish_changed, track_event
 from betterspotify.models import Album, Artist, Track, User
 from betterspotify.schemas import (
     AlbumOut,
+    ApiModel,
     ArtistDetailOut,
     ArtistOut,
     album_outs,
@@ -46,11 +48,28 @@ class MergeRequest(BaseModel):
     into_id: int = Field(ge=0, le=MAX_ID)
 
 
+class DistinctRequest(BaseModel):
+    other_id: int = Field(ge=0, le=MAX_ID)
+
+
+class ArtistPairOut(ApiModel):
+    artists: list[ArtistOut]
+
+
 def _visible_artist(db: Session, artist_id: int, user: User) -> Artist:
     artist = db.get(Artist, artist_id)
     if artist is None or not is_artist_visible(db, artist_id, user.id):
         raise AppError(404, "artist_not_found", "Artist not found")
     return artist
+
+
+def _track_counts(user: User) -> Subquery:
+    return (
+        select(Track.artist_id, func.count(Track.id).label("track_count"))
+        .where(visible_to(user.id))
+        .group_by(Track.artist_id)
+        .subquery()
+    )
 
 
 @router.get("", response_model=list[ArtistOut])
@@ -59,12 +78,7 @@ def list_artists(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> list[ArtistOut]:
-    counts = (
-        select(Track.artist_id, func.count(Track.id).label("track_count"))
-        .where(visible_to(user.id))
-        .group_by(Track.artist_id)
-        .subquery()
-    )
+    counts = _track_counts(user)
     statement = select(Artist).join(counts, Artist.id == counts.c.artist_id)
     if sort == "track_count":
         statement = statement.order_by(desc(counts.c.track_count), Artist.name.collate("NOCASE"), Artist.id)
@@ -72,6 +86,19 @@ def list_artists(
         statement = statement.order_by(Artist.name.collate("NOCASE"), Artist.id)
     artists = list(db.scalars(statement))
     return artist_outs(db, artists, user)
+
+
+@router.get("/duplicates", response_model=list[ArtistPairOut])
+def list_duplicates(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[ArtistPairOut]:
+    """Pairs of the artist list that are probably the same; the one with more tracks comes first."""
+    counts = _track_counts(user)
+    artists = list(db.scalars(select(Artist).join(counts, Artist.id == counts.c.artist_id)))
+    pairs = find_duplicates(db, artists)
+    outs = {out.id: out for out in artist_outs(db, [artist for pair in pairs for artist in pair], user)}
+    return [
+        ArtistPairOut(artists=sorted((outs[a.id], outs[b.id]), key=lambda out: (-out.track_count, out.id)))
+        for a, b in pairs
+    ]
 
 
 @router.get("/{artist_id}", response_model=ArtistDetailOut)
@@ -176,3 +203,21 @@ def merge_artist(
         for track in tracks:
             bus.publish(track_event(track))
     return artist_outs(db, [target], user)[0]
+
+
+@router.post("/{artist_id}/distinct", status_code=204)
+def mark_artists_distinct(
+    body: DistinctRequest,
+    request: Request,
+    artist_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> None:
+    """The two are not the same: the pair is no longer suggested to anybody."""
+    artist = _visible_artist(db, artist_id, user)
+    other = _visible_artist(db, body.other_id, user)
+    if artist.id == other.id:
+        raise AppError(400, "merge_into_self", "Two different artists are needed")
+    mark_distinct(db, artist.id, other.id)
+    db.commit()
+    publish_changed(request, "library")
