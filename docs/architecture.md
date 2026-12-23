@@ -54,6 +54,8 @@ why. Names, fields and limits are in the code; when this document and the code d
 
 - **One process, on purpose.** Active device, presence, reports, topic versions, preview caches and rate limits are in memory, and the
   event bus is in-process. Several workers would break all of them. Blocking work (yt-dlp, ffmpeg) runs in threads.
+- **Files are sent without a database connection** (`files.send_file`). A player reads a song as slowly as it plays, and there are only
+  15 connections: a few open streams would stop everything, also the imports.
 - **Jobs are in the database.** After a restart `downloading` and `processing` items are queued again.
 - **AAC in m4a everywhere**, because Safari on iOS does not play Opus/WebM reliably. `+faststart` makes seeking fast there.
 - **Audio files are not backed up**, only the database. Own files are stored only as AAC; the original is gone after the conversion.
@@ -231,7 +233,8 @@ shows it.
   device is in charge: any phone may go to sleep or leave. Without a speaker the music pauses.
 - **Speakers follow, they never report.** A page measures the clock of the server (`clock.ts`) and corrects itself with small changes of
   the speed or, further away, a jump (`follower.ts`, `PartyPlayer.kt`, `PartySound.swift`). Speakers of a bridge only jump from 0.7 s on, so
-  they are less exact. The delay behind the browser (Bluetooth) cannot be measured, hence the slider per device. A delay that is the same for
+  they are less exact. A hidden page keeps to tiny changes of the speed: it may be put to sleep in the middle of one, and the music would run
+  away until somebody looks at it again. The delay behind the browser (Bluetooth) cannot be measured, hence the slider per device. A delay that is the same for
   all would not help: it moves everybody and leaves the difference.
 - **Matching by ear:** the music waits and every page that is a speaker ticks, each with its own slider. The ticks are an AAC file on the
   timeline of the party (`scripts/tick.sh`), not a generated beep: only what takes the way of the music also fits the music. The

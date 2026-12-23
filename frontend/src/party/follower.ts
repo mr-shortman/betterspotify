@@ -132,6 +132,7 @@ export class Follower {
     this.set(null);
     if (this.sampleTimer !== null) clearInterval(this.sampleTimer);
     this.sampleTimer = null;
+    document.removeEventListener("visibilitychange", this.handleVisibility);
     if (this.offsetTimer !== null) clearTimeout(this.offsetTimer);
     this.offsetTimer = null;
     for (const element of this.elements()) {
@@ -192,7 +193,10 @@ export class Follower {
       this.current.pause();
       return;
     }
-    this.sampleTimer ??= setInterval(() => this.sample(), SAMPLE_MS);
+    if (this.sampleTimer === null) {
+      this.sampleTimer = setInterval(() => this.sample(), SAMPLE_MS);
+      document.addEventListener("visibilitychange", this.handleVisibility);
+    }
     void this.begin(line);
   }
 
@@ -334,6 +338,14 @@ export class Follower {
     this.settle("seek");
   }
 
+  /** A hidden page may be put to sleep at any moment, and a changed speed would go on without an end. */
+  private handleVisibility = (): void => {
+    this.current.playbackRate = 1;
+    this.samples = [];
+    this.correcting = false;
+    this.previousError = null;
+  };
+
   private correct(audio: HTMLAudioElement, line: Timeline, error: number): void {
     if (this.learning !== null) {
       this.lead[this.learning] = clamp(this.lead[this.learning] - error * 0.7, MAX_LEAD_MS);
@@ -351,9 +363,8 @@ export class Follower {
       Math.min(Math.abs(before), Math.abs(error)) >= DEADBAND_MS;
     if (!this.correcting && !agree) return;
     this.correcting = Math.abs(error) > GOAL_MS;
-    audio.playbackRate = this.correcting
-      ? 1 - clamp(error / 1000, Math.abs(error) > FINE_BELOW_MS ? FAST : FINE)
-      : 1;
+    const fast = Math.abs(error) > FINE_BELOW_MS && document.visibilityState === "visible";
+    audio.playbackRate = this.correcting ? 1 - clamp(error / 1000, fast ? FAST : FINE) : 1;
   }
 
   /** The next track begins without waiting for the server, which announces the same a moment later. */
