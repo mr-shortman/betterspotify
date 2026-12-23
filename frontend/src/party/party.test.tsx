@@ -295,6 +295,32 @@ describe("party panels", () => {
     expect(useParty.getState().offsetMs).toBe(120);
   });
 
+  it("offers the other devices of the account, and says which need a newer app", async () => {
+    const device = (id: string, supported: boolean) => ({
+      kind: "client",
+      id,
+      device_id: `device-${id}`,
+      name: id,
+      type: "phone",
+      volume: 1,
+      online: true,
+      active: false,
+      is_group: false,
+      last_seen_at: null,
+      party: supported,
+    });
+    install({ "GET /api/devices": () => [device("new", true), device("old", false)] });
+    await join();
+    renderWithProviders(<PartyPanel />);
+    const old = await screen.findByRole<HTMLInputElement>("switch", { name: "Play on old" });
+    expect(old.disabled).toBe(true);
+    expect(screen.getAllByText("Update the app first")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("switch", { name: "Play on new" }));
+    await waitFor(() =>
+      expect(requests).toContainEqual({ path: "speakers", body: { kind: "client", id: "new", on: true } }),
+    );
+  });
+
   it("matches the devices by ear", async () => {
     const speaker = (id: string) =>
       ({ kind: "client", id, user_id: 1, name: id, type: "phone", volume: 1 }) as const;

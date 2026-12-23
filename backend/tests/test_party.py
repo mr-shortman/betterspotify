@@ -550,6 +550,18 @@ def test_speakers_are_switched_on_by_their_owner(alice: Page, bob: Page, tracks:
     assert code(response) == (409, "no_party_speaker")
 
 
+def test_two_devices_of_one_user_play_together(player: Player, alice: Page, tracks: list[int]) -> None:
+    phone = Page(player, alice.http, "alice", "phone")
+    alice.play(tracks)
+    start(alice)
+    assert alice.speaker(id="phone").status_code == 200
+    advance(player, 5)
+    assert [speaker["id"] for speaker in phone.party["speakers"]] == ["a", "phone"]
+    alice.speaker(on=False)
+    assert [speaker["id"] for speaker in phone.party["speakers"]] == ["phone"]
+    assert phone.party["is_playing"] is True
+
+
 def test_devices_that_cannot_take_part(player: Player, alice: Page) -> None:
     old = Browser(player, alice.http, "alice", "old")
     start(alice)
