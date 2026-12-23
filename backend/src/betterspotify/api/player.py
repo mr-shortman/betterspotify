@@ -41,7 +41,7 @@ def _reject_oversized_body(request: Request) -> None:
 
 router = APIRouter(prefix="/api/player", tags=["player"], route_class=_BodyLimitRoute)
 
-ContextType = Literal["playlist", "album", "artist", "liked", "tracks", "search"]
+ContextType = Literal["playlist", "album", "artist", "liked", "tracks", "search", "radio"]
 RepeatMode = Literal["off", "all", "one"]
 DeviceType = Literal["desktop", "phone", "tablet", "player", "cast", "sonos", "dlna", "snapcast"]
 TrackIds = list[int]

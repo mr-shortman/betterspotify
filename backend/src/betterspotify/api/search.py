@@ -26,7 +26,7 @@ from betterspotify.schemas import (
 from betterspotify.security import current_user
 from betterspotify.sound import SoundHub, has_text_half
 from betterspotify.text_encoder import TextEncoder
-from betterspotify.visibility import visible_to
+from betterspotify.visibility import in_library
 from betterspotify.youtube_url import UrlError, parse_youtube_url
 
 router = APIRouter(prefix="/api/search", tags=["search"])
@@ -90,7 +90,7 @@ def _search_tracks(db: Session, query: str, limit: int, user: User) -> list[Trac
 def _search_artists(db: Session, query: str, normalized: str, limit: int, user: User) -> list[ArtistOut]:
     counts = (
         select(Track.artist_id, func.count(Track.id).label("track_count"))
-        .where(visible_to(user.id))
+        .where(in_library(user.id))
         .group_by(Track.artist_id)
         .subquery()
     )
@@ -122,7 +122,7 @@ def _search_artists(db: Session, query: str, normalized: str, limit: int, user: 
 def _search_albums(db: Session, query: str, normalized: str, limit: int, user: User) -> list[AlbumOut]:
     counts = (
         select(Track.album_id, func.count(Track.id).label("track_count"))
-        .where(visible_to(user.id))
+        .where(in_library(user.id))
         .group_by(Track.album_id)
         .subquery()
     )

@@ -10,7 +10,7 @@ export type Visibility = "private" | "shared" | "collaborative";
 export type JobStatus = "queued" | "running" | "done" | "failed";
 export type JobItemStatus = "queued" | "downloading" | "processing" | "done" | "reused" | "failed" | "skipped";
 export type RepeatMode = "off" | "all" | "one";
-export type ContextType = "playlist" | "album" | "artist" | "liked" | "tracks" | "search";
+export type ContextType = "playlist" | "album" | "artist" | "liked" | "tracks" | "search" | "radio";
 
 export interface UserRef {
   id: number;
@@ -71,6 +71,8 @@ export interface Track {
   cut?: TrackCut | null;
   /** Nobody but the user sees it. */
   private: boolean;
+  /** Loaded by the radio; it disappears unless the user keeps it. Missing in tracks that a device stored earlier. */
+  temporary?: boolean;
   title: string;
   artist: ArtistRef;
   album: AlbumRef | null;
@@ -363,6 +365,32 @@ export interface YtMusicSearchResult {
 export interface HistoryEntry {
   track: Track;
   played_at: string;
+}
+
+export interface RadioEntry {
+  youtube_id: string;
+  title: string;
+  artists: string[];
+  duration_s: number | null;
+  thumbnail_url: string | null;
+  state: "waiting" | "loading" | "ready";
+  /** Not in the library when it was suggested. */
+  new: boolean;
+  result: "heard" | "skipped" | null;
+  /** As soon as the song can be played. */
+  track: Track | null;
+}
+
+/** `GET /api/radio`: the last radio of the user, or null. */
+export interface Radio {
+  /** The track it began with; also the id of the player context. */
+  seed_track_id: number;
+  title: string;
+  artist: string;
+  /** The suggestions are still being looked for. */
+  starting: boolean;
+  notice: "youtube_blocked" | "youtube_unavailable" | "no_match" | "no_songs" | null;
+  entries: RadioEntry[];
 }
 
 export interface PlayerContext {
@@ -744,7 +772,8 @@ export type Topic =
   | "devices"
   | "jobs"
   | "spotify_imports"
-  | "uploads";
+  | "uploads"
+  | "radio";
 
 /** How often each topic changed since the server started. */
 export type Versions = Partial<Record<Topic, number>>;

@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import {
   AudioLines,
+  BookmarkPlus,
   CircleArrowDown,
   CircleX,
   Disc3,
@@ -12,6 +13,7 @@ import {
   Lock,
   MoreHorizontal,
   Pencil,
+  Radio,
   Replace,
   Scissors,
   SkipForward,
@@ -32,6 +34,7 @@ import { offlineSupported, trackSource } from "../offline/files";
 import { usePlayable } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import { disableSource, enableSource } from "../offline/sync";
+import { useCanStartRadio, useKeepTrack, useStartRadio } from "../radio/actions";
 import { IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import { ContextMenu, Menu, type MenuItem } from "../ui/Menu";
@@ -63,6 +66,8 @@ const messages = defineMessages({
     goToArtist: "Go to artist",
     goToAlbum: "Go to album",
     similar: "Sounds similar",
+    radio: "Go to radio",
+    keep: "Keep",
     openOnYoutube: "Open on YouTube",
     openOnSoundcloud: "Open on SoundCloud",
     makePrivate: "Make private",
@@ -96,6 +101,8 @@ const messages = defineMessages({
     goToArtist: "Zum Künstler",
     goToAlbum: "Zum Album",
     similar: "Klingt ähnlich",
+    radio: "Zum Radio",
+    keep: "Behalten",
     openOnYoutube: "Auf YouTube öffnen",
     openOnSoundcloud: "Auf SoundCloud öffnen",
     makePrivate: "Privat machen",
@@ -140,6 +147,11 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
 
   const ready = track.status === "ready";
   const playable = usePlayable(track);
+  // Loaded by the radio: it may be gone in two days, so there is nothing to share or to download yet.
+  const temporary = track.temporary === true;
+  const canStartRadio = useCanStartRadio(track);
+  const startRadio = useStartRadio();
+  const keep = useKeepTrack();
   const online = useConnection((state) => state.online);
   const downloadKey = trackSource(track).key;
   const downloaded = useOffline((state) => state.sources.some((source) => source.key === downloadKey));
@@ -169,6 +181,16 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   }
 
   const items: MenuItem[] = [
+    ...(temporary
+      ? [
+          {
+            label: t("keep"),
+            icon: <BookmarkPlus size={16} aria-hidden="true" />,
+            onSelect: () => keep.mutate(track),
+            disabled: !online,
+          },
+        ]
+      : []),
     {
       label: t("playNext"),
       icon: <SkipForward size={16} aria-hidden="true" />,
@@ -193,7 +215,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       onSelect: () => like.mutate(track),
       disabled: !online,
     },
-    ...(offlineSupported()
+    ...(offlineSupported() && !temporary
       ? [
           {
             label: t(downloaded ? "removeDownload" : "download"),
@@ -209,7 +231,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       icon: <User size={16} aria-hidden="true" />,
       onSelect: () => navigate(`/artists/${track.artist.id}`),
     },
-    ...(album
+    ...(album && !temporary
       ? [
           {
             label: t("goToAlbum"),
@@ -218,6 +240,12 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
           },
         ]
       : []),
+    {
+      label: t("radio"),
+      icon: <Radio size={16} aria-hidden="true" />,
+      onSelect: () => startRadio(track),
+      disabled: !canStartRadio,
+    },
     {
       label: t("similar"),
       icon: <AudioLines size={16} aria-hidden="true" />,
@@ -243,7 +271,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       onSelect: () => setCutOpen(true),
       disabled: !online || !ready,
     },
-    ...(track.private || track.can_make_private
+    ...((track.private || track.can_make_private) && !temporary
       ? [
           {
             label: track.private ? t("share") : t("makePrivate"),

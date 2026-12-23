@@ -15,6 +15,7 @@ const LIBRARY_KEYS: QueryKey[] = [
   ["history"],
   ["home"],
   ["search"],
+  ["radio"],
 ];
 
 /** Every query that may show data of the topic. */
@@ -30,6 +31,7 @@ export const TOPIC_KEYS: Record<Topic, QueryKey[]> = {
   jobs: [["jobs"], ["job"]],
   spotify_imports: [["spotify-imports"], ["spotify-import"]],
   uploads: [["uploads"]],
+  radio: [["radio"]],
 };
 
 export class KnownVersions {

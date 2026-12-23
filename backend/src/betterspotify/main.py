@@ -19,13 +19,14 @@ from betterspotify.config import MIN_SECRET_LENGTH, Settings, get_settings
 from betterspotify.db import make_engine, make_sessionmaker
 from betterspotify.downloader import YtDlpDownloader
 from betterspotify.errors import install_error_handlers
-from betterspotify.events import EventBus
+from betterspotify.events import EventBus, publish_on_commit
 from betterspotify.importer import PreviewCache
 from betterspotify.logging_setup import setup_logging
 from betterspotify.middleware import OriginCheckMiddleware, SecurityHeadersMiddleware, origin_of
 from betterspotify.migrate import upgrade_to_head
 from betterspotify.party import measured_ms
 from betterspotify.player import PlayerHub
+from betterspotify.radio import RadioHub
 from betterspotify.ratelimit import ACCOUNT_LIMIT, ACCOUNT_WINDOW_S, RateLimiter
 from betterspotify.scheduler import Scheduler
 from betterspotify.setup_code import SetupCode
@@ -82,6 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         upgrade_to_head(app.state.engine)
         app.state.setup_code.announce(app.state.sessionmaker)
         app.state.player.start()
+        app.state.radio.load()
         app.state.worker.recover()
         tmp = paths.tmp_dir(settings)
         shutil.rmtree(tmp, ignore_errors=True)
@@ -99,6 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         scheduler_task: asyncio.Task[None] | None = None
         player_task: asyncio.Task[None] | None = None
         party_task: asyncio.Task[None] | None = None
+        radio_task: asyncio.Task[None] | None = None
         if settings.run_background_tasks:
             worker: Worker = app.state.worker
             worker_task = asyncio.create_task(worker.run())
@@ -106,6 +109,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             scheduler_task = asyncio.create_task(app.state.scheduler.run())
             player_task = asyncio.create_task(app.state.player.run())
             party_task = asyncio.create_task(app.state.player.party.run())
+            radio_task = asyncio.create_task(app.state.radio.run())
         yield
         if worker_task is not None:
             worker_task.cancel()
@@ -127,6 +131,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             party_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await party_task
+        if radio_task is not None:
+            radio_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await radio_task
         app.state.text_encoder.stop()
         app.state.engine.dispose()
 
@@ -140,6 +148,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.account_limiter = RateLimiter(limit=ACCOUNT_LIMIT, window_s=ACCOUNT_WINDOW_S)
     app.state.setup_code = SetupCode()
     app.state.events = EventBus()
+    publish_on_commit(app.state.sessionmaker, app.state.events)
     # Commands for bridges; here a "user id" is the id of a bridge.
     app.state.bridge_events = EventBus()
     app.state.player = PlayerHub(app.state.sessionmaker, app.state.events, app.state.bridge_events)
@@ -154,7 +163,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.spotify_client = WebPlayerSpotifyClient(settings)
     app.state.preview_cache = PreviewCache()
     app.state.restart = RestartController()
-    app.state.scheduler = Scheduler(app.state)
     # The downloader is fetched through the lambda per item, so tests can replace app.state.downloader.
     app.state.worker = Worker(
         app.state.sessionmaker,
@@ -168,6 +176,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lambda: app.state.downloader,
         app.state.events,
     )
+
+    app.state.radio = RadioHub(
+        settings,
+        app.state.sessionmaker,
+        app.state.player,
+        app.state.events,
+        music=lambda: app.state.ytmusic,
+        downloader=lambda: app.state.downloader,
+        sound=app.state.sound,
+        wake_worker=lambda: app.state.worker.wake(),
+    )
+    app.state.scheduler = Scheduler(app.state)
 
     install_error_handlers(app)
     app.add_middleware(OriginCheckMiddleware, allowed_origin=origin_of(settings.public_url))

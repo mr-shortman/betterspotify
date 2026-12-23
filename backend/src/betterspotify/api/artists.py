@@ -23,7 +23,7 @@ from betterspotify.schemas import (
     track_outs,
 )
 from betterspotify.security import current_user
-from betterspotify.visibility import is_artist_visible, visible_to
+from betterspotify.visibility import in_library, is_artist_visible
 
 router = APIRouter(prefix="/api/artists", tags=["artists"])
 
@@ -66,7 +66,7 @@ def _visible_artist(db: Session, artist_id: int, user: User) -> Artist:
 def _track_counts(user: User) -> Subquery:
     return (
         select(Track.artist_id, func.count(Track.id).label("track_count"))
-        .where(visible_to(user.id))
+        .where(in_library(user.id))
         .group_by(Track.artist_id)
         .subquery()
     )
@@ -111,7 +111,7 @@ def get_artist(
     tracks = list(
         db.scalars(
             select(Track)
-            .where(Track.artist_id == artist.id, visible_to(user.id))
+            .where(Track.artist_id == artist.id, in_library(user.id))
             .order_by(Track.added_at.asc(), Track.id.asc())
             .options(
                 selectinload(Track.artist),
@@ -124,7 +124,7 @@ def get_artist(
         db.scalars(
             select(Album)
             .where(
-                Album.artist_id == artist.id, Album.id.in_(select(Track.album_id).where(visible_to(user.id)))
+                Album.artist_id == artist.id, Album.id.in_(select(Track.album_id).where(in_library(user.id)))
             )
             .order_by(nulls_last(Album.year.asc()), Album.title.collate("NOCASE"), Album.id)
         )
@@ -134,7 +134,7 @@ def get_artist(
             select(Album)
             .where(
                 Album.artist_id != artist.id,
-                Album.id.in_(select(Track.album_id).where(Track.artist_id == artist.id, visible_to(user.id))),
+                Album.id.in_(select(Track.album_id).where(Track.artist_id == artist.id, in_library(user.id))),
             )
             .order_by(nulls_last(Album.year.asc()), Album.title.collate("NOCASE"), Album.id)
         )

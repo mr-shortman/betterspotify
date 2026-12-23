@@ -21,7 +21,7 @@ from betterspotify.importer import detach_items, refresh_job
 from betterspotify.matching import comparable_title, strip_featuring
 from betterspotify.metadata import title_with_guests
 from betterspotify.models import Album, Artist, ImportJob, ImportJobItem, Track, Upload, User, utcnow
-from betterspotify.visibility import usable_tracks, visible_to
+from betterspotify.visibility import in_library, usable_tracks, visible_to
 
 # `import_jobs.url` of an import of own files.
 UPLOAD_JOB_URL = "upload:"
@@ -250,7 +250,7 @@ class Song:
 
 
 class LibrarySongs:
-    """Finds library tracks the user sees that may be the same song as an upload: same title and artist,
+    """Finds tracks in the library of the user that may be the same song as an upload: same title and artist,
     nearly the same length."""
 
     def __init__(self, db: Session, user_id: int, uploads: Sequence[Upload | Song]) -> None:
@@ -260,7 +260,7 @@ class LibrarySongs:
         wanted = {key for upload in uploads for key in _artist_keys(upload.artist)}
         artists = db.execute(select(Artist.id, Artist.name)).all()
         ids = [artist_id for artist_id, name in artists if _artist_keys(name) & wanted]
-        query = select(Track).where(Track.artist_id.in_(ids), visible_to(user_id))
+        query = select(Track).where(Track.artist_id.in_(ids), in_library(user_id))
         for track in db.scalars(query.options(selectinload(Track.artist))):
             self.add(track)
 

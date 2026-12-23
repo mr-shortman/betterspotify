@@ -4,6 +4,7 @@ shortened copies of real responses; nothing touches the network."""
 import json
 import urllib.error
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -414,3 +415,55 @@ def test_bulk_requests_leave_room_for_searches() -> None:
     for n in range(BULK_RESERVE):
         client.search_songs(f"song {n}")
     assert fake_time.slept == slept
+
+
+# --- radio ----------------------------------------------------------------------------------------------
+
+
+def test_radio_reads_songs_and_music_videos_but_no_uploads_of_users() -> None:
+    page: dict[str, Any] = json.loads(
+        (Path(__file__).parent / "data" / "ytmusic_radio.json").read_text("utf-8")
+    )
+    api = FakeApi(lambda endpoint, body: page)
+    radio = client_for(api).radio("HOsxn6IkZ9Q")
+
+    [(endpoint, body, _)] = api.requests
+    assert endpoint == "next"
+    assert (body["videoId"], body["playlistId"]) == ("HOsxn6IkZ9Q", "RDAMVMHOsxn6IkZ9Q")
+    songs = [(song.track.title, song.track.artists, song.track.album, song.is_video) for song in radio.songs]
+    assert songs == [
+        ("Apostle's Warning", ("Mobb Deep",), "Hell On Earth", False),
+        ("The Enemy (feat. Fat Joe)", ("Big L",), "The Big Picture", False),
+        # The second line of a music video has its views where a song has the album.
+        ("Nichts mit euch zu tun haben", ("Waving The Guns",), None, True),
+        ("Licht für dich", ("Estikay", "Sido"), "Licht für dich", False),
+    ]
+    assert radio.songs[0].track.duration_s == 242
+    assert radio.songs[0].track.thumbnail_url == "https://img.test/HOsxn6IkZ9Q/226.jpg"
+    assert radio.next == ("next-songs", "fake-visitor")
+
+
+def test_radio_goes_on_with_the_same_visitor() -> None:
+    first: dict[str, Any] = json.loads(
+        (Path(__file__).parent / "data" / "ytmusic_radio.json").read_text("utf-8")
+    )
+    tab = first["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"]
+    content = tab["watchNextTabbedResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
+    panel = content["musicQueueRenderer"]["content"]["playlistPanelRenderer"]
+    more = {"contents": panel["contents"][:1]}
+
+    def reply(endpoint: str, body: dict[str, Any]) -> Reply:
+        return {"contents": {}, "continuationContents": {"playlistPanelContinuation": more}}
+
+    api = FakeApi(reply)
+    page = client_for(api).radio_page(("next-songs", "fake-visitor"))
+    [(_, body, headers)] = api.requests
+    assert body["continuation"] == "next-songs"
+    assert headers["X-Goog-Visitor-Id"] == "fake-visitor"
+    assert [song.track.title for song in page.songs] == ["Apostle's Warning"]
+    assert page.next is None
+
+
+def test_radio_reports_a_block_and_a_changed_format() -> None:
+    assert error_code(lambda: client_for(FakeApi(lambda *_: 429)).radio("x")) == "ytmusic_rate_limited"
+    assert error_code(lambda: client_for(FakeApi(lambda *_: {})).radio("x")) == "ytmusic_unavailable"

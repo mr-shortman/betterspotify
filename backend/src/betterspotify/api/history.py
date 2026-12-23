@@ -14,6 +14,7 @@ from betterspotify.db import get_db
 from betterspotify.errors import AppError
 from betterspotify.events import publish_changed
 from betterspotify.models import PlayHistory, Track, User, utcnow
+from betterspotify.player import PlayerHub
 from betterspotify.schemas import TrackOut, UtcDateTime, track_out
 from betterspotify.security import current_user
 from betterspotify.visibility import get_visible_track, visible_to
@@ -80,6 +81,11 @@ def _add_play(db: Session, user: User, play: HistoryIn, now: datetime) -> bool:
     return True
 
 
+def _player(request: Request) -> PlayerHub:
+    player: PlayerHub = request.app.state.player
+    return player
+
+
 def _track_options() -> tuple[Any, ...]:
     return (
         selectinload(Track.artist),
@@ -128,6 +134,7 @@ def create_history(
         raise AppError(400, "play_too_short", "Played time is below the counting threshold")
     if _add_play(db, user, body, utcnow()):
         db.commit()
+        _player(request).plays_counted(user.id, [(body.track_id, body.played_ms)])
         publish_changed(request, "history", user.id)
 
 
@@ -146,11 +153,13 @@ def create_history_batch(
         for track in db.scalars(select(Track).where(Track.id.in_(track_ids), visible_to(user.id)))
     }
     now = utcnow()
-    added = False
+    added: list[tuple[int, int]] = []
     for play in body.plays:
         track = tracks.get(play.track_id)
-        if track is not None and play.played_ms >= _play_threshold(track):
-            added = _add_play(db, user, play, now) or added
+        counts = track is not None and play.played_ms >= _play_threshold(track)
+        if counts and _add_play(db, user, play, now):
+            added.append((play.track_id, play.played_ms))
     if added:
         db.commit()
+        _player(request).plays_counted(user.id, added)
         publish_changed(request, "history", user.id)

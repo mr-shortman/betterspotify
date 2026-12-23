@@ -22,6 +22,8 @@ from typing import Any, Literal, Protocol
 
 from fastapi import Request
 from fastapi.sse import ServerSentEvent
+from sqlalchemy import event as sqlalchemy_event
+from sqlalchemy.orm import Session, sessionmaker
 
 from betterspotify.models import Track
 
@@ -33,9 +35,10 @@ PING_INTERVAL_S = 20
 # Internal event that ends the streams it is delivered to; never sent to a client.
 CLOSE_EVENT = "_close"
 CLIENT_ID_HEADER = "x-client-id"
+_WAITING = "events_after_commit"
 
 Topic = Literal[
-    "library", "playlists", "likes", "history", "me", "devices", "jobs", "spotify_imports", "uploads"
+    "library", "playlists", "likes", "history", "me", "devices", "jobs", "spotify_imports", "uploads", "radio"
 ]
 TOPICS: tuple[Topic, ...] = (
     "library",
@@ -47,6 +50,7 @@ TOPICS: tuple[Topic, ...] = (
     "jobs",
     "spotify_imports",
     "uploads",
+    "radio",
 )
 # Events that carry the changed data themselves.
 _TOPIC_OF_TYPE: dict[str, Topic] = {
@@ -105,6 +109,26 @@ def publish_changed(request: Request, topic: Topic, user_id: int | None = None, 
     """`changed` for a request; the client that sent it is named in `by`, it updated its data itself."""
     bus: EventBus = request.app.state.events
     bus.publish(changed(topic, user_id, request.headers.get(CLIENT_ID_HEADER), **extra))
+
+
+def publish_after_commit(db: Session, *events: Event) -> None:
+    """For changes that happen on the way of another one, like a song that is kept because it is liked:
+    whoever commits does not have to know about them."""
+    db.info.setdefault(_WAITING, []).extend(events)
+
+
+def publish_on_commit(factory: sessionmaker[Session], bus: EventPublisher) -> None:
+    """Make the sessions of `factory` publish what `publish_after_commit` left in them."""
+
+    def publish(db: Session) -> None:
+        for event in db.info.pop(_WAITING, ()):
+            bus.publish(event)
+
+    def forget(db: Session) -> None:
+        db.info.pop(_WAITING, None)
+
+    sqlalchemy_event.listen(factory, "after_commit", publish)
+    sqlalchemy_event.listen(factory, "after_rollback", forget)
 
 
 class EventPublisher(Protocol):

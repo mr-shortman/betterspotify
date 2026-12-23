@@ -40,6 +40,7 @@ ITEM_STATUSES = ("queued", "downloading", "processing", "done", "reused", "faile
 SPOTIFY_SOURCES = ("link", "csv")
 SPOTIFY_IMPORT_STATUSES = ("searching", "review", "imported")
 SEARCH_STATUSES = ("pending", "done", "failed")
+RADIO_RESULTS = ("heard", "skipped", "kept")
 OUTPUT_KINDS = ("local", "cast", "sonos", "dlna", "snapcast")
 
 
@@ -166,6 +167,7 @@ class Track(Base):
         Index("ix_tracks_album_id", "album_id"),
         Index("ix_tracks_soundcloud_url", "soundcloud_url"),
         Index("ix_tracks_source_id", "source_id"),
+        Index("ix_tracks_temporary_until", "temporary_until"),
         # Once in the shared library and once per user: nobody notices what others have in private.
         Index("uq_tracks_shared_source", "youtube_id", unique=True, sqlite_where=text("private_to IS NULL")),
         Index("uq_tracks_private_source", "youtube_id", "private_to", unique=True),
@@ -206,6 +208,9 @@ class Track(Base):
     added_at: Mapped[datetime] = mapped_column(DateTime)
     # The only user who sees the track (visibility.py); null = everybody.
     private_to: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # Loaded by the radio of `private_to` and not part of the library: deleted some time after this, unless
+    # the user keeps it (`temporary.py`).
+    temporary_until: Mapped[datetime | None] = mapped_column(DateTime)
 
     artist: Mapped[Artist] = relationship()
     album: Mapped[Album | None] = relationship()
@@ -295,6 +300,32 @@ class Party(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True)
     state: Mapped[dict[str, Any]] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Radio(Base):
+    """Copy of the radio of a user (`radio.py` holds the real one), so that it survives a restart."""
+
+    __tablename__ = "radios"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    state: Mapped[dict[str, Any]] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class RadioFeedback(Base):
+    """What a user did with a song of the radio, only for this user. It names the video and not the track,
+    because most of these tracks are deleted soon."""
+
+    __tablename__ = "radio_feedback"
+    __table_args__ = (_in_check("result", RADIO_RESULTS, "ck_radio_feedback_result"),)
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    youtube_id: Mapped[str] = mapped_column(String, primary_key=True)
+    # The video the radio began with.
+    seed_id: Mapped[str | None] = mapped_column(String)
+    result: Mapped[str] = mapped_column(String)
+    played_ms: Mapped[int] = mapped_column(Integer)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -397,6 +428,8 @@ class Upload(Base):
 
 # `error_code` of job items that the user cancelled; their status is `skipped`.
 CANCELLED = "cancelled"
+# `url` of the jobs that load songs for a radio. No list of imports shows them.
+RADIO_JOB_URL = "radio:"
 
 
 class ImportJob(Base):

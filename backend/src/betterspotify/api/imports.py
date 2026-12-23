@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from betterspotify.api.playlists import publish_playlist
@@ -35,7 +35,7 @@ from betterspotify.importer import (
     refresh_job,
 )
 from betterspotify.jobs import JobChanges, archive_done, cancel_job, delete_jobs, is_active
-from betterspotify.models import ImportJob, ImportJobItem, Playlist, Track, User, utcnow
+from betterspotify.models import RADIO_JOB_URL, ImportJob, ImportJobItem, Playlist, Track, User, utcnow
 from betterspotify.player import PlayerHub
 from betterspotify.security import current_user
 from betterspotify.uploads import UPLOAD_JOB_URL
@@ -110,12 +110,14 @@ def list_import_jobs(
     of others."""
     if scope == "all" and user.role != "admin":
         raise AppError(403, "forbidden", "Admin access required")
-    seen = or_(ImportJob.private.is_(False), ImportJob.user_id == user.id)
+    seen = and_(
+        or_(ImportJob.private.is_(False), ImportJob.user_id == user.id), ImportJob.url != RADIO_JOB_URL
+    )
     statement = select(ImportJob).where(seen).order_by(ImportJob.id.desc()).limit(100)
     if scope == "mine":
         statement = (
             select(ImportJob)
-            .where(ImportJob.user_id == user.id, ImportJob.archived_at.is_(None))
+            .where(seen, ImportJob.user_id == user.id, ImportJob.archived_at.is_(None))
             .order_by(ImportJob.id.desc())
         )
     return [job_out(job) for job in db.scalars(statement)]
@@ -147,7 +149,11 @@ def list_archive(
 ) -> list[JobOut]:
     statement = (
         select(ImportJob)
-        .where(ImportJob.user_id == user.id, ImportJob.archived_at.is_not(None))
+        .where(
+            ImportJob.user_id == user.id,
+            ImportJob.archived_at.is_not(None),
+            ImportJob.url != RADIO_JOB_URL,
+        )
         .order_by(ImportJob.id.desc())
         .limit(limit)
     )
@@ -187,7 +193,11 @@ def _get_job(db: Session, job_id: int, user: User) -> ImportJob:
         .where(ImportJob.id == job_id)
         .options(selectinload(ImportJob.items).selectinload(ImportJobItem.track))
     )
-    if job is None or (job.user_id != user.id and (job.private or user.role != "admin")):
+    if (
+        job is None
+        or job.url == RADIO_JOB_URL
+        or (job.user_id != user.id and (job.private or user.role != "admin"))
+    ):
         raise AppError(404, "job_not_found", "Import not found")
     return job
 

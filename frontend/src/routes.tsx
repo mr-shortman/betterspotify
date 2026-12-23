@@ -18,6 +18,7 @@ import { HomePage } from "./home/HomePage";
 import { ComingSoon } from "./pages/ComingSoon";
 import { GuestPage } from "./party/GuestPage";
 import { PlaylistPage } from "./playlists/PlaylistPage";
+import { RadioPage } from "./radio/RadioPage";
 import { SearchPage } from "./search/SearchPage";
 import { SharePage } from "./share/SharePage";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -49,6 +50,7 @@ export const routes: RouteObject[] = [
           { path: "playlists/:id", element: <PlaylistPage /> },
           { path: "artists/:id", element: <ArtistPage /> },
           { path: "albums/:id", element: <AlbumPage /> },
+          { path: "radio", element: <RadioPage /> },
           { path: "tracks/:id/similar", element: <SimilarPage /> },
           { path: "ytmusic/albums/:id", element: <YtMusicAlbumPage /> },
           { path: "ytmusic/artists/:id", element: <YtMusicArtistPage /> },

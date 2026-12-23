@@ -36,7 +36,7 @@ from betterspotify.models import (
 from betterspotify.playlists import add_tracks, can_add, get_visible_playlist
 from betterspotify.schemas import ApiModel, UserRefOut, UtcDateTime
 from betterspotify.soundcloud import SoundcloudRef, parse_soundcloud_url
-from betterspotify.visibility import existing_track_ids, usable_tracks, visible_to, wants_private
+from betterspotify.visibility import existing_track_ids, in_library, usable_tracks, wants_private
 from betterspotify.youtube_url import UrlError, YoutubeRef, parse_youtube_url, resolve_mode
 
 PLAYLIST_LIMIT = 500
@@ -167,7 +167,7 @@ def _video_preview(db: Session, user: User, info: VideoInfo) -> VideoPreviewOut:
     # A cut of the video does not count: whoever opens the link may want another part of it.
     existing = db.scalar(
         select(Track.id)
-        .where(Track.youtube_id == info.youtube_id, visible_to(user.id))
+        .where(Track.youtube_id == info.youtube_id, in_library(user.id))
         .order_by(Track.private_to.is_(None))
         .limit(1)
     )

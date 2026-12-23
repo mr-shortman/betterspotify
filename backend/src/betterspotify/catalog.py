@@ -18,7 +18,7 @@ from betterspotify.config import Settings
 from betterspotify.fuzzy import FuzzyQuery, closest, levenshtein, normalize_name
 from betterspotify.metadata import split_guests
 from betterspotify.models import Album, AlbumFavorite, Artist, Track
-from betterspotify.visibility import ID_CHUNK, visible_to
+from betterspotify.visibility import ID_CHUNK, in_library
 
 
 def _identity(name: str) -> str:
@@ -219,14 +219,15 @@ def fts_query(text: str) -> str | None:
 
 
 def search_track_ids(db: Session, user_id: int, text: str, limit: int) -> list[int]:
-    """Ids of the tracks matching the text that the user sees, best bm25 rank first."""
+    """Ids of the tracks in the library of the user matching the text, best bm25 rank first."""
     query = fts_query(text)
     if query is None:
         return []
     rows = db.execute(
         sqlalchemy.text(
             "SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH :query AND rowid NOT IN "
-            "(SELECT id FROM tracks WHERE private_to IS NOT NULL AND private_to != :user_id) "
+            "(SELECT id FROM tracks WHERE private_to IS NOT NULL AND private_to != :user_id "
+            "OR temporary_until IS NOT NULL) "
             "ORDER BY bm25(tracks_fts) LIMIT :limit"
         ),
         {"query": query, "user_id": user_id, "limit": limit},
@@ -242,7 +243,7 @@ def search_track_ids_fuzzy(
     exclude: Collection[int] = (),
     careful: bool = False,
 ) -> list[int]:
-    """Ids of the tracks the user sees whose title, artist and album match the text despite typos
+    """Ids of the tracks in the library of the user whose title, artist and album match the text despite typos
     (`fuzzy.FuzzyQuery`), closest first, then newest first; ids in `exclude` are skipped."""
     query = FuzzyQuery(text, careful)
     if not query.enabled or limit <= 0:
@@ -252,7 +253,7 @@ def search_track_ids_fuzzy(
         select(Track.id, Track.title, Artist.name, Album.title)
         .join(Artist, Artist.id == Track.artist_id)
         .outerjoin(Album, Album.id == Track.album_id)
-        .where(visible_to(user_id))
+        .where(in_library(user_id))
         .order_by(Track.added_at.desc(), Track.id.desc())
     )
     scored: list[tuple[int, int]] = []

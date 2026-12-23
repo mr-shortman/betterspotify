@@ -135,6 +135,42 @@ describe("TrackMenu", () => {
     expect(bodies).toEqual([{ private: true }, { private: true }]);
   });
 
+  it("starts a radio: the song plays at once and the server looks for more", async () => {
+    const bodies: unknown[] = [];
+    mockFetch({
+      "POST /api/radio": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return null;
+      },
+    });
+    renderWithProviders(<TrackMenu track={track()} />);
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Go to radio" }));
+    expect(usePlayer.getState()).toMatchObject({ isPlaying: true, context: { type: "radio", id: 1 } });
+    await waitFor(() => expect(bodies).toEqual([{ track_id: 1 }]));
+  });
+
+  it("offers no radio for private files and in a party", () => {
+    renderWithProviders(<TrackMenu track={track({ uploaded: true, private: true })} />);
+    openMenu();
+    expect(screen.getByRole("menuitem", { name: "Go to radio" }).hasAttribute("disabled")).toBe(true);
+    cleanup();
+    usePlayer.setState({ role: "party" });
+    renderWithProviders(<TrackMenu track={track()} />);
+    openMenu();
+    expect(screen.getByRole("menuitem", { name: "Go to radio" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("offers to keep a song of the radio before anything else can be done with it", async () => {
+    const kept = vi.fn(() => track());
+    mockFetch({ "POST /api/tracks/1/keep": kept });
+    renderWithProviders(<TrackMenu track={track({ temporary: true, private: true })} />);
+    openMenu();
+    expect(screen.queryByRole("menuitem", { name: /Share|Go to album|^Download/ })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Keep" }));
+    await waitFor(() => expect(kept).toHaveBeenCalledOnce());
+  });
+
   it("asks before it shares a private track", async () => {
     const bodies: unknown[] = [];
     mockFetch({

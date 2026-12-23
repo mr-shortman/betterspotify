@@ -493,6 +493,8 @@ export class PartySync {
       const track = tracks[startIndex];
       if (track !== undefined) void this.add([track]);
     },
+    // There is none in a party: its songs are private.
+    startRadio: () => {},
     playNext: (tracks) => void this.add(tracks, true),
     addToQueue: (tracks) => void this.add(tracks),
     // The commands name the new state, so that two people who press at once do not cancel each other.

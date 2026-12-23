@@ -12,7 +12,7 @@ from betterspotify.events import publish_changed
 from betterspotify.models import Album, AlbumFavorite, Artist, Track, User, utcnow
 from betterspotify.schemas import AlbumDetailOut, AlbumOut, album_outs, track_outs
 from betterspotify.security import current_user
-from betterspotify.visibility import visible_to
+from betterspotify.visibility import in_library
 
 router = APIRouter(prefix="/api/albums", tags=["albums"])
 
@@ -27,7 +27,7 @@ def list_albums(
 ) -> list[AlbumOut]:
     counts = (
         select(Track.album_id, func.count(Track.id).label("track_count"))
-        .where(Track.album_id.is_not(None), visible_to(user.id))
+        .where(Track.album_id.is_not(None), in_library(user.id))
         .group_by(Track.album_id)
         .subquery()
     )
@@ -59,7 +59,7 @@ def get_album(
     tracks = list(
         db.scalars(
             select(Track)
-            .where(Track.album_id == album.id, visible_to(user.id))
+            .where(Track.album_id == album.id, in_library(user.id))
             .order_by(nulls_last(Track.track_number.asc()), Track.added_at.asc(), Track.id.asc())
             .options(
                 selectinload(Track.artist),
@@ -86,7 +86,7 @@ def add_favorite(
     user: User = Depends(current_user),
 ) -> None:
     """Idempotent."""
-    seen = select(Track.id).where(Track.album_id == album_id, visible_to(user.id))
+    seen = select(Track.id).where(Track.album_id == album_id, in_library(user.id))
     if db.scalar(seen.limit(1)) is None:
         raise AppError(404, "album_not_found", "Album not found")
     if db.get(AlbumFavorite, (user.id, album_id)) is None:

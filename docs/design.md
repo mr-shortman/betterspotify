@@ -120,6 +120,8 @@ With "reduce motion" in the system nothing moves; colors change at once.
    a dialog is open.
 13. **Every app starts with the same two steps:** the address of the server, which has to answer before it goes on, then the login. The
    login shows the server and leads back to it. The web app is already at its server: it only has the login and shows no steps.
+14. **A song that will disappear says so and is kept with one tap:** songs of the radio are marked as new on its page, and "Keep"
+   stands next to them and in the full-screen player, not only in the menu.
 
 ## 7. Layout by width
 

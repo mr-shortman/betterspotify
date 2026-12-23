@@ -13,7 +13,7 @@ from betterspotify.events import publish_changed
 from betterspotify.models import Like, Track, User, utcnow
 from betterspotify.schemas import TrackOut, track_outs
 from betterspotify.security import current_user
-from betterspotify.visibility import get_visible_track, visible_to
+from betterspotify.visibility import get_visible_track, keep_track, visible_to
 
 router = APIRouter(prefix="/api/likes", tags=["likes"])
 MAX_ID = 2**63 - 1
@@ -51,11 +51,12 @@ def put_like(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> None:
-    """Like a track; idempotent, the first like time is kept."""
+    """Like a track; idempotent, the first like time is kept. A song of the radio stays because of it."""
     track = get_visible_track(db, track_id, user.id)
     like = db.get(Like, (user.id, track.id))
     if like is None:
         db.add(Like(user_id=user.id, track_id=track.id, created_at=utcnow()))
+        keep_track(db, track, user.import_private)
         db.commit()
         publish_changed(request, "likes", user.id, track_id=track_id, liked=True)
 

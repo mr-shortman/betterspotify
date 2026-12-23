@@ -615,6 +615,7 @@ class OutputHub:
                 user_id=session.user_id, track_id=track.id, played_at=utcnow(), played_ms=item.heard_ms
             )
         )
+        self.hub.heard(db, session, track.id, item.heard_ms)
         return True
 
 

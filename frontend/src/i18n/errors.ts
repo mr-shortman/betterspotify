@@ -108,6 +108,8 @@ export const errorMessages = defineMessages({
     not_a_guest: "Join the party first.",
     no_party_speaker: "Switch on a speaker first.",
     device_not_supported: "This device cannot play along in a party.",
+    radio_in_party: "There is no radio in a party.",
+    radio_private_file: "There is no radio for private files, because their titles are not sent to YouTube.",
   },
   de: {
     bad_request: "Die Anfrage war ungültig.",
@@ -213,6 +215,8 @@ export const errorMessages = defineMessages({
     not_a_guest: "Tritt der Party zuerst bei.",
     no_party_speaker: "Schalte zuerst einen Lautsprecher ein.",
     device_not_supported: "Dieses Gerät kann in einer Party nicht mitspielen.",
+    radio_in_party: "In einer Party gibt es kein Radio.",
+    radio_private_file: "Für private Dateien gibt es kein Radio, weil ihr Titel nicht an YouTube geht.",
   },
 });
 

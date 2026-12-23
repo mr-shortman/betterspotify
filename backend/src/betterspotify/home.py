@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from betterspotify.models import Like, PlayHistory, Playlist, PlaylistFollow, Track, User
 from betterspotify.playlists import PlaylistOut, playlist_outs
 from betterspotify.schemas import ApiModel, TrackOut, track_outs
-from betterspotify.visibility import visible_to
+from betterspotify.visibility import in_library, visible_to
 
 RECENTLY_PLAYED_LIMIT = 20
 RECENTLY_ADDED_LIMIT = 20
@@ -61,7 +61,7 @@ def _recently_added(db: Session, user: User) -> list[Track]:
     return list(
         db.scalars(
             select(Track)
-            .where(Track.status == "ready", visible_to(user.id))
+            .where(Track.status == "ready", in_library(user.id))
             .order_by(desc(Track.added_at), desc(Track.id))
             .limit(RECENTLY_ADDED_LIMIT)
             .options(*_track_options())
@@ -108,7 +108,7 @@ def _rediscover(db: Session, user: User, now: datetime) -> list[Track]:
             .join(likes, likes.c.track_id == Track.id, isouter=True)
             .where(
                 Track.status == "ready",
-                visible_to(user.id),
+                in_library(user.id),
                 or_(plays.c.play_count >= REDISCOVER_MIN_PLAYS, likes.c.track_id.isnot(None)),
                 or_(
                     plays.c.last_play < cutoff,

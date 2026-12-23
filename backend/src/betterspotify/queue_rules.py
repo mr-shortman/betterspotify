@@ -18,6 +18,8 @@ from typing import Any
 MAX_QUEUE = 1000
 KEEP_BEFORE = 100
 RESTART_AFTER_MS = 3000
+# A radio goes on for hours: this many songs of it stay in front of the current one.
+KEEP_PLAYED = 50
 
 Changes = dict[str, Any]
 
@@ -123,6 +125,24 @@ def play_next(state: QueueState, track_ids: list[int]) -> Changes:
 def add_to_queue(state: QueueState, track_ids: list[int]) -> Changes:
     """After what is already queued, before the context goes on."""
     return _enqueue(state, state.queued_end, track_ids)
+
+
+def extend_context(state: QueueState, track_ids: list[int]) -> Changes:
+    """The context goes on with more tracks (radio), and what played long ago leaves. Only the server does
+    this, so the apps have no copy of this rule."""
+    if not track_ids:
+        return {}
+    entries = state.entries
+    dropped = max(0, state.index - KEEP_PLAYED)
+    added: list[Entry] = [(track_id, False) for track_id in track_ids]
+    changes = _changes(*_limit([*entries[dropped:], *added], state.index - dropped))
+    if state.original_queue is not None:
+        original = list(state.original_queue)
+        for track_id in _context(entries[:dropped]):
+            if track_id in original:
+                original.remove(track_id)
+        changes["original_queue"] = [*original, *track_ids][-MAX_QUEUE:]
+    return changes
 
 
 def set_shuffle(state: QueueState, on: bool, rand: Callable[[], float] = random.random) -> Changes:

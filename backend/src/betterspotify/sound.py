@@ -34,7 +34,7 @@ from betterspotify.models import (
     set_server_state,
     utcnow,
 )
-from betterspotify.visibility import visible_to
+from betterspotify.visibility import in_library, visible_to
 
 Vector = npt.NDArray[np.float32]
 
@@ -90,11 +90,13 @@ def has_text_half(settings: Settings, key: str) -> bool:
 
 def analyzable_by(owner_id: int) -> ColumnElement[bool]:
     """Ready songs an analyzer of this user gets: the shared ones, the private ones of the user and those of
-    users who allow it. Whoever does not allow it stays invisible, in numbers as well."""
+    users who allow it. Whoever does not allow it stays invisible, in numbers as well.
+    Songs of a radio wait until somebody keeps them: most of them are deleted soon."""
     allowed = select(User.id).where(User.analyze_private.is_(True))
     return and_(
         Track.status == "ready",
         Track.file_path.is_not(None),
+        Track.temporary_until.is_(None),
         or_(visible_to(owner_id), Track.private_to.in_(allowed)),
     )
 
@@ -346,10 +348,10 @@ class SoundHub:
         limit: int,
         without: Collection[str] = (),
     ) -> list[int]:
-        """Ids of the songs the user sees that fit the vectors (one per model) best."""
+        """Ids of the songs in the library of the user that fit the vectors (one per model) best."""
         rows = db.execute(
             select(Track.id, Track.youtube_id)
-            .where(visible_to(user_id), Track.status == "ready")
+            .where(in_library(user_id), Track.status == "ready")
             .order_by(Track.private_to.is_not(None), Track.id)
         ).all()
         # The same audio can be there twice, shared and private.
