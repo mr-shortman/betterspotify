@@ -195,7 +195,8 @@ shows it.
 - **Private songs cannot be in a party,** not even for the user they belong to.
 - **A play counts for all users in the party,** also when their own device is silent; the server counts.
 - **A party survives a restart of the server.** Pages play on meanwhile and stay speakers when they come back within 45 s.
-- **The iOS app does not know parties.** It goes on controlling the own session. iPhones take part in the browser.
+- **The iOS app follows with its own port** (`PartySync.swift`, `PartySound.swift`, see [ios-app.md](ios-app.md)). It does not tick when speakers are
+  matched by ear: it is silent meanwhile, and only has the slider.
 
 ## 6. Bridge (`bridge/`)
 

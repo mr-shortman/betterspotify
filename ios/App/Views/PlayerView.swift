@@ -147,6 +147,8 @@ struct PlayerView: View {
                         track: track, addToPlaylist: { addsToPlaylist = true },
                         addToQueue: {
                             account.sync.addToQueue([track])
+                            // A party answers itself.
+                            if player.role == .party { return }
                             account.toast = Toast(text: String(localized: "Added to the queue"))
                         })
                 } label: {
