@@ -6,7 +6,6 @@ import { useConnection } from "../lib/connection";
 import { formatBytes } from "../lib/format";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
-import { nativeApp } from "../native/app";
 import { freeSpace, offlineSupported } from "./files";
 import { missingTracks, progressOf, useOffline } from "./store";
 import { clearOffline, disableSource } from "./sync";
@@ -30,7 +29,6 @@ const messages = defineMessages({
     removeConfirm: "Remove",
     empty: "Nothing downloaded. Use “Download” on a playlist, an album or your liked songs, or in the menu of a track.",
     hint: "Downloads run only while the app is open.",
-    hintApp: "Downloads also run while the app is closed.",
     deleteAll: "Delete all downloads",
     deleteAllMessage: "All downloaded tracks are deleted from this device.",
     deleteAllConfirm: "Delete all downloads",
@@ -54,7 +52,6 @@ const messages = defineMessages({
     empty:
       "Nichts heruntergeladen. Nutze „Herunterladen“ bei einer Playlist, einem Album oder deinen Lieblingssongs oder im Menü eines Titels.",
     hint: "Downloads laufen nur, solange die App offen ist.",
-    hintApp: "Downloads laufen auch weiter, wenn die App geschlossen ist.",
     deleteAll: "Alle Downloads löschen",
     deleteAllMessage: "Alle heruntergeladenen Titel werden von diesem Gerät gelöscht.",
     deleteAllConfirm: "Alle Downloads löschen",
@@ -171,7 +168,7 @@ function DownloadsContent() {
         </ul>
       )}
 
-      <p className="text-sm text-text-muted">{t(nativeApp === null ? "hint" : "hintApp")}</p>
+      <p className="text-sm text-text-muted">{t("hint")}</p>
       <Button variant="danger" onClick={() => setDeleteAllOpen(true)}>
         {t("deleteAll")}
       </Button>

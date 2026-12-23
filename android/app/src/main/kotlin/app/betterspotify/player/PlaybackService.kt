@@ -20,6 +20,7 @@ import app.betterspotify.App
 import app.betterspotify.MainActivity
 import app.betterspotify.R
 import app.betterspotify.net.Api
+import app.betterspotify.net.MediaPath
 import app.betterspotify.net.await
 import app.betterspotify.offline.OfflineFiles
 import com.google.common.util.concurrent.ListenableFuture
@@ -40,6 +41,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        app.open()
         val open = Intent(this, MainActivity::class.java)
         session = MediaSession.Builder(this, app.sessionPlayer)
             .setSessionActivity(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
@@ -66,7 +68,7 @@ class PlaybackService : MediaSessionService() {
 
     /** Swiped away: music plays on, a paused player goes. */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!app.core.state.playing) app.letGo()
+        if (!app.core.playing) app.account?.dismissed()
     }
 
     override fun onDestroy() {
@@ -107,7 +109,7 @@ private class CoverLoader(
         val youtubeId = uri.lastPathSegment.orEmpty()
         val file = files.cover(youtubeId, SIZE)
         if (file != null) return@future decode(file.readBytes())
-        val url = api.url("/api/covers/${Uri.encode(youtubeId)}?size=$SIZE")
+        val url = api.url(MediaPath.cover(youtubeId, SIZE))
         api.client.newCall(Request.Builder().url(url).build()).await {
             if (!it.isSuccessful) throw IOException("Cover: ${it.code}")
             decode(it.body.bytes())

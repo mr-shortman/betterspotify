@@ -1,9 +1,7 @@
-/** Offline downloads: in Cache Storage, in the Android app in its own files. */
+/** Offline downloads in Cache Storage. */
 import { ApiError } from "../lib/api";
 import type { Album, Playlist, Track } from "../lib/types";
-import { nativeApp } from "../native/app";
 import { trackUrl } from "../player/queue";
-import { readApp } from "./nativeFiles";
 
 export const AUDIO_CACHE = "bs-offline-audio";
 export const COVERS_CACHE = "bs-covers";
@@ -39,7 +37,6 @@ export function offlineAudioUrl(youtubeId: string): string {
 }
 
 export function offlineSupported(): boolean {
-  if (nativeApp !== null) return true;
   return (
     "caches" in globalThis &&
     globalThis.caches != null &&
@@ -69,7 +66,6 @@ function audioIdFromKey(url: string): string | null {
 }
 
 export async function storedIds(): Promise<Set<string>> {
-  if (nativeApp !== null) return new Set(Object.keys((await readApp(nativeApp)).stored));
   if (!hasCaches()) return new Set();
   const cache = await caches.open(AUDIO_CACHE);
   const keys = await cache.keys();
@@ -153,10 +149,6 @@ export async function saveTrack(track: Track, signal?: AbortSignal): Promise<num
 }
 
 export async function deleteTrack(youtubeId: string): Promise<void> {
-  if (nativeApp !== null) {
-    await nativeApp.request("offline_delete", { youtubeId });
-    return;
-  }
   if (!hasCaches()) return;
   const cache = await caches.open(AUDIO_CACHE);
   await cache.delete(offlineAudioUrl(youtubeId));
@@ -164,12 +156,6 @@ export async function deleteTrack(youtubeId: string): Promise<void> {
 
 export async function readState(): Promise<OfflineState | null> {
   try {
-    if (nativeApp !== null) {
-      const { state, stored } = await readApp(nativeApp);
-      const parsed = state === null ? null : parseState(JSON.parse(state));
-      // The app may have downloaded more since the page wrote its state.
-      return parsed && { ...parsed, bytes: stored };
-    }
     if (!hasCaches()) return null;
     const cache = await caches.open(META_CACHE);
     const response = await cache.match(STATE_PATH);
@@ -198,10 +184,6 @@ function parseState(parsed: unknown): OfflineState | null {
 }
 
 export async function writeState(state: OfflineState): Promise<void> {
-  if (nativeApp !== null) {
-    await nativeApp.request("offline_write", { state: JSON.stringify(state) });
-    return;
-  }
   if (!hasCaches()) return;
   const cache = await caches.open(META_CACHE);
   await cache.put(
@@ -215,7 +197,6 @@ export async function writeState(state: OfflineState): Promise<void> {
 /** Free space in bytes, null when nobody knows. */
 export async function freeSpace(): Promise<number | null> {
   try {
-    if (nativeApp !== null) return (await readApp(nativeApp)).freeBytes;
     if (typeof navigator.storage?.estimate !== "function") return null;
     const { quota, usage } = await navigator.storage.estimate();
     return typeof quota === "number" && typeof usage === "number" ? Math.max(0, quota - usage) : null;
@@ -225,12 +206,8 @@ export async function freeSpace(): Promise<number | null> {
 }
 
 export async function clearFiles(): Promise<void> {
-  if (hasCaches()) await caches.delete(COVERS_CACHE);
-  if (nativeApp !== null) {
-    await nativeApp.request("offline_clear", {});
-    return;
-  }
   if (!hasCaches()) return;
+  await caches.delete(COVERS_CACHE);
   await caches.delete(AUDIO_CACHE);
   await caches.delete(META_CACHE);
 }

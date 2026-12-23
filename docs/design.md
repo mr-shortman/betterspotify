@@ -1,7 +1,7 @@
 # Design system
 
 The look and the interaction rules of all betterspotify apps: the web app (implemented 2026-12-22), the desktop app (a shell
-around it) and the Android app (the web app in a WebView). This document says how it looks and behaves.
+around it), the iOS app and the Android app (both native). This document says how it looks and behaves.
 Where a platform has its own way (system back gesture, share sheet), the platform wins.
 
 ## 1. Idea
@@ -114,6 +114,8 @@ With "reduce motion" in the system nothing moves; colors change at once.
    of the circle.
 
 10. **Swiping a track to the right adds it to the queue,** in all apps, only with a finger. The menu of the track can do the same.
+    In the Android app swiping it to the left likes it, a finished import is swiped into the archive, and a row that can be removed
+    (queue, downloads) is swiped away. The mark behind the row takes the accent color, with a tick for the finger, once letting go is enough.
 11. **Without a connection a page shows what is on the device** and disables what needs the server. The banner says whether the
    connection is missing or the offline mode is on; only the latter has a button.
 12. **What happens out of sight says so:** queueing and adding to a playlist show a short message above the player, at the top edge while
@@ -131,7 +133,10 @@ With "reduce motion" in the system nothing moves; colors change at once.
 | 768 to 1023 px | Sidebar with icons only | Floating bar without shuffle and repeat (they are in the full-screen player) | Column on the right |
 | ≥ 1024 px | Sidebar with names | Floating bar; volume from 1440 px, always in the devices panel | Column on the right |
 
-Android: the first row on phones, the second on tablets and unfolded foldables.
+Android: the first row up to 720 dp, above that a rail with icons and the floating mini player.
+
+**The player of the Android app is one piece:** the small one grows into the large one under the finger, and its cover with it. Pulling down closes it,
+pulling up from the large one opens the queue. Swiping the cover, or the text of the small one, changes the track.
 
 ## 8. Logo
 

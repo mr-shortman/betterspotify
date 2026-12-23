@@ -5,7 +5,7 @@ import { Crown, LogOut, Metronome, QrCode as QrIcon, User, UserPlus, Volume2, X 
 import { useMe } from "../auth/useMe";
 import { defineMessages, useT } from "../i18n";
 import { api } from "../lib/api";
-import { canSpeakInParty, clientId, deviceId, deviceType, useDeviceName } from "../lib/device";
+import { clientId, deviceId, deviceType, useDeviceName } from "../lib/device";
 import type { Device, Party, PartySpeaker, Target } from "../lib/types";
 import { CrossfadeControl } from "../player/CrossfadeControl";
 import { DEVICE_ICONS } from "../player/deviceIcons";
@@ -196,9 +196,8 @@ function Speakers({ party, userId, isHost }: { party: Party; userId: number; isH
         <SpeakerRow
           type={deviceType()}
           name={t("thisDevice")}
-          hint={canSpeakInParty() ? thisName : t("outdated")}
+          hint={thisName}
           speaker={here}
-          disabled={!canSpeakInParty()}
           canChange
           onSwitch={change("client", clientId)}
         />

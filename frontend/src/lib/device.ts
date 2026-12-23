@@ -1,7 +1,6 @@
 /** Identity of this page and this browser as a playback device. */
 import { create } from "zustand";
 import { defineMessages, translator, useLocale } from "../i18n";
-import { nativeApp } from "../native/app";
 import { describeUserAgent } from "../settings/userAgent";
 import { clientId, randomId } from "./clientId";
 import { isIos } from "./platform";
@@ -56,7 +55,6 @@ export function deviceType(nav: Navigator = navigator): DeviceType {
 }
 
 export function defaultDeviceName(nav: Navigator = navigator): string {
-  if (nativeApp !== null) return nativeApp.config.deviceName.slice(0, MAX_DEVICE_NAME);
   if (isIos(nav)) return deviceType(nav) === "phone" ? "iPhone" : "iPad";
   const t = translator(messages, useLocale.getState().locale);
   const info = describeUserAgent(nav.userAgent);
@@ -66,11 +64,6 @@ export function defaultDeviceName(nav: Navigator = navigator): string {
 /** iOS does not let web apps set the volume. */
 export function supportsVolume(): boolean {
   return !isIos();
-}
-
-/** Older versions of the Android app only play the own queue. */
-export function canSpeakInParty(): boolean {
-  return nativeApp === null || (nativeApp.config.features?.includes("party") ?? false);
 }
 
 /** The volume belongs to the device, not to the session. */
@@ -108,6 +101,6 @@ export function registrationQuery(name: string, volume: number): string {
     type: deviceType(),
   });
   if (supportsVolume()) params.set("volume", String(volume));
-  if (canSpeakInParty()) params.set("party", "true");
+  params.set("party", "true");
   return `?${params.toString()}`;
 }

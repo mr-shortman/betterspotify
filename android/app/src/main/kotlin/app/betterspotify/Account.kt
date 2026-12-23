@@ -1,0 +1,552 @@
+package app.betterspotify
+
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.SystemClock
+import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.betterspotify.net.AliveAnswer
+import app.betterspotify.net.ApiJson
+import app.betterspotify.net.ChangedEvent
+import app.betterspotify.net.Connectivity
+import app.betterspotify.net.KnownVersions
+import app.betterspotify.net.Me
+import app.betterspotify.net.PartyView
+import app.betterspotify.net.PlayerSession
+import app.betterspotify.net.ServerStream
+import app.betterspotify.net.StreamEvent
+import app.betterspotify.net.SyncEvent
+import app.betterspotify.net.Track
+import app.betterspotify.net.escaped
+import app.betterspotify.net.get
+import app.betterspotify.net.isTemporary
+import app.betterspotify.net.request
+import app.betterspotify.offline.OfflineLibrary
+import app.betterspotify.party.PartyMessage
+import app.betterspotify.party.PartyPlayer
+import app.betterspotify.party.PartySync
+import app.betterspotify.party.ServerClock
+import app.betterspotify.player.LocalSession
+import app.betterspotify.player.PlayOutbox
+import app.betterspotify.player.PlayerEngine
+import app.betterspotify.player.PlayerModel
+import app.betterspotify.player.PlayerNotice
+import app.betterspotify.player.PlayerRole
+import app.betterspotify.player.PlayerSync
+import app.betterspotify.player.SoundSettings
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** A short message at the edge of the screen. */
+class Toast(val text: String, val action: ToastAction? = null)
+
+class ToastAction(@StringRes val label: Int, val run: () -> Unit)
+
+/** Everything that belongs to the logged-in user: player, live data, downloads. Main thread only. */
+class Account(private val app: App, me: Me) {
+    val scope: CoroutineScope = MainScope()
+    var me by mutableStateOf(me)
+        private set
+    val settings: Settings = app.settings
+    val api = app.api
+    val downloads = app.downloads
+    val answers = app.answers
+    val live = LiveData(scope)
+    val player = PlayerModel()
+    val connectivity = Connectivity(scope, settings.offlineMode) { api.isReachable() }
+    var toast by mutableStateOf<Toast?>(null)
+
+    /** The switch is on its way: saying goodbye to the server takes a moment. */
+    var goesOffline by mutableStateOf(false)
+        private set
+
+    /** Newer than what the loaded lists say. */
+    private val likes = mutableStateMapOf<Long, Boolean>()
+    private val disk = Dispatchers.IO.limitedParallelism(1)
+    private val sessionFile = File(app.sessions, "${me.id}.json")
+    private val plays = PlayOutbox(File(app.filesDir, "plays.json"), { this.me.id }, { path, body -> api.send("POST", path, body) })
+    private val clock: () -> Long = SystemClock::elapsedRealtime
+
+    val sync = PlayerSync(
+        model = player,
+        transport = api,
+        clientId = app.clientId,
+        connectivity = connectivity,
+        scope = scope,
+        clock = clock,
+        local = readSession(),
+        isDownloaded = downloads::has,
+        onNotice = ::showNotice,
+        save = ::saveSession,
+    )
+    val party = PartySync(player, sync, api, app.clientId, scope, clock, ::showPartyMessage)
+    val partyPlayer = PartyPlayer(
+        core = app.core,
+        scope = scope,
+        clock = ServerClock(scope, { SystemClock.elapsedRealtimeNanos() / 1e6 }) { api.get("/api/time") },
+        now = clock,
+        onLost = { attempt { party.setSpeaking(false) } },
+        offsetMs = settings.partyOffsetMs,
+        saveOffset = { settings.partyOffsetMs = it },
+    )
+    private val engine = PlayerEngine(
+        core = app.core,
+        sync = sync,
+        party = party,
+        partyPlayer = partyPlayer,
+        connectivity = connectivity,
+        settings = { SoundSettings(this.me.normalizeVolume, this.me.crossfadeS * 1000L) },
+        isDownloaded = downloads::has,
+        onMissingFile = downloads::lost,
+        onCount = { play -> scope.launch { plays.send(play) } },
+        onRelease = ::letGo,
+    )
+    private val versions = KnownVersions()
+    private val stream = ServerStream(scope, api, { api.events(streamPath()) }, clock, Handlers())
+    private var inFront = false
+    private var sleeping: Job? = null
+    private val farewell: Job?
+    private val network = app.getSystemService(ConnectivityManager::class.java)
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            scope.launch {
+                stream.wake(newNetwork = true)
+                if (!connectivity.online) connectivity.check()
+            }
+        }
+    }
+
+    init {
+        player.volume = settings.volume
+        downloads.open(me.id)
+        app.core.events = engine
+        player.onChange(::playerChanged)
+        connectivity.onChange { online ->
+            if (!online) return@onChange
+            stream.wake()
+            live.bump(LiveData.ALL)
+            downloads.refresh()
+            scope.launch { plays.sendWaiting() }
+        }
+        network.registerDefaultNetworkCallback(networkCallback)
+        farewell = sayGoodbye()
+        sync.start(streamed = true)
+        scope.launch { plays.sendWaiting() }
+    }
+
+    fun close() {
+        network.unregisterNetworkCallback(networkCallback)
+        stream.stop()
+        party.stop()
+        partyPlayer.stop()
+        sync.stop()
+        connectivity.stop()
+        scope.cancel()
+    }
+
+    // --- device --------------------------------------------------------------------------------------------
+
+    private fun streamPath(): String {
+        val type = if (app.resources.configuration.smallestScreenWidthDp >= TABLET_DP) "tablet" else "phone"
+        return "/api/events?client_id=${app.clientId}&device_id=${settings.deviceId}&name=${escaped(settings.deviceName)}" +
+            "&type=$type&volume=${player.volume}&party=true"
+    }
+
+    /** The server hears of it when the stream opens. */
+    fun rename(name: String) {
+        settings.rename(name)
+        if (!stream.running) return
+        stream.stop()
+        stream.start()
+    }
+
+    /** When the app was closed by force, the server still waits for that process and would send it what is tapped here. */
+    private fun sayGoodbye(): Job? {
+        val last = settings.lastClientId
+        settings.lastClientId = app.clientId
+        if (last == null || last == app.clientId) return null
+        return scope.launch {
+            try {
+                api.send("POST", "/api/player/leave", buildJsonObject { put("client_id", last) })
+            } catch (_: IOException) {
+                // The server notices by itself.
+            }
+        }
+    }
+
+    // --- in front and in the background --------------------------------------------------------------------
+
+    /** Whether the sound comes from this device, alone or together with others. */
+    val makesSound: Boolean
+        get() = player.role == PlayerRole.LOCAL || (player.role == PlayerRole.PARTY && party.speaking)
+
+    private val playsHere: Boolean get() = makesSound && player.isPlaying
+
+    fun appeared() {
+        inFront = true
+        if (stream.running) {
+            stayAwake()
+            stream.wake()
+        } else {
+            wakeUp()
+        }
+        downloads.refresh()
+        scope.launch { loadMe() }
+    }
+
+    fun disappeared() {
+        inFront = false
+        sync.saveLocal()
+        sleepSoon()
+    }
+
+    private fun stayAwake() {
+        sleeping?.cancel()
+        sleeping = null
+    }
+
+    private fun wakeUp() {
+        val goodnight = sleeping
+        stayAwake()
+        scope.launch {
+            farewell?.join()
+            // Arriving after the new stream, it would put this app to sleep again.
+            goodnight?.join()
+            startStream()
+        }
+    }
+
+    private fun startStream() {
+        if ((inFront || playsHere) && !connectivity.offlineMode) stream.start()
+    }
+
+    /** Nobody looks and nothing plays: the connection would only empty the battery. The other devices should know. */
+    private fun sleepSoon() {
+        if (inFront || playsHere || sleeping != null) return
+        // Paused music stays in the notification for a while, and other devices can start it again.
+        val paused = makesSound && player.current != null && app.core.entries.isNotEmpty()
+        sleeping = scope.launch {
+            delay(if (paused) RELEASE_MS else SLEEP_MS)
+            // The server keeps a sleeping phone in the list of devices for ten minutes. A paused one had them already.
+            if (!inFront && !playsHere) sleep(staysListed = !paused)
+            sleeping = null
+        }
+    }
+
+    private suspend fun sleep(staysListed: Boolean) {
+        stream.stop()
+        letGo()
+        withTimeoutOrNull(FAREWELL_MS) { sync.leave(sleeping = staysListed) }
+    }
+
+    /** The user swiped the app away while the music was paused. */
+    fun dismissed() {
+        stayAwake()
+        scope.launch { sleep(staysListed = false) }
+    }
+
+    /** Nothing to play any more: no notification, no service. */
+    private fun letGo() {
+        app.core.clear()
+        app.service.release()
+    }
+
+    private fun playerChanged() {
+        engine.update()
+        if (player.volume != settings.volume) settings.volume = player.volume
+        if (inFront) return
+        if (!playsHere) {
+            sleepSoon()
+        } else {
+            // Started from the notification or with the headphones.
+            if (stream.running) stayAwake() else wakeUp()
+        }
+    }
+
+    private fun readSession(): LocalSession? = try {
+        if (sessionFile.exists()) ApiJson.decodeFromString<LocalSession>(sessionFile.readText()) else null
+    } catch (_: IllegalArgumentException) {
+        null
+    } catch (_: IOException) {
+        null
+    }
+
+    /** Not in [scope]: the last one is written when the account closes. */
+    private fun saveSession(session: LocalSession) {
+        app.scope.launch(disk) {
+            try {
+                app.sessions.mkdirs()
+                val part = File(sessionFile.path + ".part")
+                part.writeText(ApiJson.encodeToString(session))
+                part.renameTo(sessionFile)
+            } catch (_: IOException) {
+                // The device is full.
+            }
+        }
+    }
+
+    // --- offline mode --------------------------------------------------------------------------------------
+
+    /** The switch belongs to this device: it uses no network and plays its downloads. */
+    fun setOfflineMode(on: Boolean) {
+        if (on == connectivity.offlineMode || goesOffline) return
+        if (!on) {
+            settings.offlineMode = false
+            connectivity.switchOfflineMode(false)
+            downloads.resume()
+            startStream()
+            return
+        }
+        goesOffline = true
+        scope.launch {
+            // Without an answer the switch must not hang.
+            if (connectivity.online) withTimeoutOrNull(FAREWELL_MS) { partyAndSessionGoodbye() }
+            settings.offlineMode = true
+            api.cancelAll()
+            stream.stop()
+            party.stop()
+            connectivity.switchOfflineMode(true)
+            downloads.pause()
+            app.core.connectionForbidden()
+            goesOffline = false
+        }
+    }
+
+    private suspend fun partyAndSessionGoodbye() {
+        try {
+            if (party.party != null) party.leave()
+        } catch (_: IOException) {
+            // The party notices by itself.
+        }
+        sync.part()
+    }
+
+    /** What this device can answer to a request that does not reach the server. */
+    suspend fun offlineAnswer(path: String): String? {
+        val plan = downloads.plan ?: return null
+        return OfflineLibrary(plan, downloads.stored.keys).answer(path, answers.read(path))
+    }
+
+    // --- events --------------------------------------------------------------------------------------------
+
+    @Serializable
+    private data class Volume(val volume: Float? = null, val seq: Long? = null)
+
+    @Serializable
+    private data class Transfer(val transferId: String)
+
+    @Serializable
+    private data class TrackStatus(val status: String = "")
+
+    private inner class Handlers : ServerStream.Handlers {
+        override fun onEvent(event: StreamEvent) = receive(event)
+
+        override fun isCurrent(answer: AliveAnswer) =
+            versions.isCurrent(answer) && sync.isCurrent(answer) && party.isCurrent(answer)
+
+        override fun onLoggedOut() = app.refused()
+
+        override fun onTrouble() {
+            scope.launch { connectivity.check() }
+        }
+    }
+
+    private fun receive(event: StreamEvent) {
+        if (event.id.isNotEmpty()) versions.see(event.id)
+        when (event.type) {
+            "sync" -> {
+                val state = ServerStream.read<SyncEvent>(event) ?: return
+                val topics = versions.sync(state.epoch, state.versions) ?: LiveData.ALL
+                if ("likes" in topics) likes.clear()
+                live.bump(topics + "devices")
+                // First the party: in one the own session waits.
+                state.party?.let(party::receive)
+                sync.receive(state.player)
+            }
+            "player" -> ServerStream.read<PlayerSession>(event)?.let(sync::receive)
+            "party" -> ServerStream.read<PartyView>(event)?.let(party::receive)
+            "player_volume" -> ServerStream.read<Volume>(event)?.let { sync.receiveVolume(it.volume, it.seq) }
+            "transfer_request" -> ServerStream.read<Transfer>(event)?.let {
+                scope.launch { sync.acceptTransfer(it.transferId) }
+            }
+            "changed" -> {
+                val change = ServerStream.read<ChangedEvent>(event) ?: return
+                when (change.topic) {
+                    "likes" -> {
+                        if (change.trackId != null && change.liked != null) setLiked(change.trackId, change.liked)
+                        downloads.refresh()
+                    }
+                    "me" -> scope.launch { loadMe() }
+                    "playlists" -> downloads.refresh()
+                    "library" -> downloads.refreshSoon()
+                }
+                live.bump(change.topic)
+            }
+            "track" -> {
+                if (ServerStream.read<TrackStatus>(event)?.status in setOf("ready", "deleted")) downloads.refreshSoon()
+                live.bump("library")
+            }
+            "job", "job_item" -> live.bump("jobs")
+        }
+    }
+
+    // --- user ----------------------------------------------------------------------------------------------
+
+    private suspend fun loadMe() {
+        try {
+            take(api.get("/api/auth/me"))
+        } catch (_: IOException) {
+            // What is known goes on.
+        }
+    }
+
+    private fun take(me: Me) {
+        this.me = me
+        settings.update(me)
+        engine.update()
+    }
+
+    /** Shows [me] at once and sends [changes]. */
+    fun change(me: Me, changes: JsonObjectBuilder.() -> Unit) {
+        val before = this.me
+        this.me = me
+        engine.update()
+        attempt(undo = { this.me = before }) { take(api.request("PATCH", "/api/me", buildJsonObject(changes))) }
+    }
+
+    // --- likes and the queue -------------------------------------------------------------------------------
+
+    fun isLiked(track: Track): Boolean = likes[track.id] ?: track.liked
+
+    private fun setLiked(id: Long, liked: Boolean) {
+        likes[id] = liked
+        player.updateTrack(id) { it.copy(liked = liked) }
+    }
+
+    fun toggleLike(track: Track) {
+        val liked = !isLiked(track)
+        setLiked(track.id, liked)
+        attempt(undo = { setLiked(track.id, !liked) }) {
+            api.send(if (liked) "PUT" else "DELETE", "/api/likes/${track.id}")
+        }
+    }
+
+    /** The queue is out of sight, so a message says that it worked. A party answers itself. */
+    fun addToQueue(tracks: List<Track>) {
+        sync.addToQueue(tracks)
+        if (player.role != PlayerRole.PARTY) say(R.string.queue_added, tracks.first().title)
+    }
+
+    fun playNext(track: Track) {
+        sync.playNext(listOf(track))
+        if (player.role != PlayerRole.PARTY) say(R.string.queue_next, track.title)
+    }
+
+    // --- requests ------------------------------------------------------------------------------------------
+
+    fun say(@StringRes text: Int, vararg values: Any) {
+        toast = Toast(app.getString(text, *values))
+    }
+
+    fun fail(error: IOException) {
+        toast = Toast(app.errorText(error))
+    }
+
+    /** Runs a change. When the server refuses it, [undo] takes it back and the user reads why. */
+    fun attempt(undo: () -> Unit = {}, run: suspend () -> Unit): Job = scope.launch {
+        try {
+            run()
+        } catch (e: IOException) {
+            undo()
+            fail(e)
+        }
+    }
+
+    /** For parts of a page: tries again until it is there, or null when the server refuses it. */
+    suspend inline fun <reified T> fetch(path: String): T? {
+        var pause = FIRST_PAUSE_MS
+        while (true) {
+            if (!connectivity.online) offlineAnswer(path)?.let { return ApiJson.decodeFromString<T>(it) }
+            // Whoever waits asks again when the connection is back.
+            if (connectivity.offlineMode) return null
+            try {
+                return api.get<T>(path)
+            } catch (e: IOException) {
+                if (!e.isTemporary) return null
+            }
+            delay(pause)
+            pause = minOf(pause * 2, MAX_PAUSE_MS)
+        }
+    }
+
+    /** The switch next to what can be imported; it begins as the user set it in the web app. */
+    var importsPrivate by mutableStateOf<Boolean?>(null)
+
+    /** [mode] is `video` or `playlist`. */
+    fun importLink(url: String, mode: String, title: String, undo: () -> Unit = {}) = import("/api/import", title, undo) {
+        put("url", url)
+        put("mode", mode)
+    }
+
+    fun import(path: String, title: String, undo: () -> Unit, body: JsonObjectBuilder.() -> Unit = {}) {
+        attempt(undo) {
+            api.send("POST", path, buildJsonObject {
+                body()
+                put("private", importsPrivate ?: me.importPrivate)
+            })
+            say(R.string.import_started, title)
+            live.bump("jobs")
+        }
+    }
+
+    // --- messages ------------------------------------------------------------------------------------------
+
+    private fun showNotice(notice: PlayerNotice) {
+        val name = notice.name ?: app.getString(R.string.notice_device)
+        toast = Toast(
+            when (notice.code) {
+                "target_lost" -> app.getString(R.string.notice_target_lost, name)
+                "taken_over" -> app.getString(R.string.notice_taken_over, name)
+                "play_blocked" -> app.getString(R.string.notice_play_blocked)
+                "tracks_failed" -> app.getString(R.string.notice_tracks_failed)
+                "not_downloaded" -> app.getString(R.string.notice_not_downloaded)
+                "transfer_failed" -> app.getString(R.string.notice_transfer_failed, name)
+                else -> app.getString(R.string.error_unknown)
+            },
+        )
+    }
+
+    private fun showPartyMessage(message: PartyMessage) = when (message) {
+        is PartyMessage.Added -> say(R.string.party_added, message.title)
+        is PartyMessage.AddedMany ->
+            toast = Toast(app.resources.getQuantityString(R.plurals.party_added_many, message.count, message.count))
+        PartyMessage.NotAdded -> say(R.string.party_not_added)
+        PartyMessage.Ended -> say(R.string.party_ended)
+        is PartyMessage.Failed -> fail(message.error)
+    }
+
+    companion object {
+        const val FIRST_PAUSE_MS = 2000L
+        const val MAX_PAUSE_MS = 30_000L
+        private const val TABLET_DP = 600
+        private const val SLEEP_MS = 8000L
+        private const val RELEASE_MS = 600_000L
+        private const val FAREWELL_MS = 2000L
+    }
+}

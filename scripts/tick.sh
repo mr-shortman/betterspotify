@@ -8,3 +8,4 @@ pitch='if(lt(mod(t\,4)\,1)\,1760\,1175)'
 ffmpeg -v error -y -f lavfi \
   -i "aevalsrc=0.8*exp(-80*mod(t\,1))*sin(2*PI*$pitch*mod(t\,1)):s=48000:d=180" \
   -ac 2 -c:a aac -b:a 96k -map_metadata -1 -movflags +faststart frontend/src/party/tick.m4a
+cp frontend/src/party/tick.m4a android/app/src/main/res/raw/tick.m4a

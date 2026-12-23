@@ -29,7 +29,6 @@ import { queueTrack } from "../player/queueToast";
 import { youtubeWatchUrl } from "../lib/spotify";
 import { useConnection } from "../lib/connection";
 import type { Track } from "../lib/types";
-import { nativeApp } from "../native/app";
 import { offlineSupported, trackSource } from "../offline/files";
 import { usePlayable } from "../offline/playable";
 import { useOffline } from "../offline/store";
@@ -57,7 +56,6 @@ const messages = defineMessages({
     download: "Download",
     removeDownload: "Remove download",
     downloading: "“{title}” is being downloaded. Keep the app open until it is done.",
-    downloadingApp: "“{title}” is being downloaded.",
     downloadRemoved: "“{title}” is no longer kept on this device.",
     stillDownloaded: "“{title}” stays on this device, because a downloaded playlist or album has it.",
     editDetails: "Edit details",
@@ -92,7 +90,6 @@ const messages = defineMessages({
     download: "Herunterladen",
     removeDownload: "Download entfernen",
     downloading: "„{title}“ wird heruntergeladen. Lass die App offen, bis es fertig ist.",
-    downloadingApp: "„{title}“ wird heruntergeladen.",
     downloadRemoved: "„{title}“ bleibt nicht mehr auf diesem Gerät.",
     stillDownloaded: "„{title}“ bleibt auf diesem Gerät, weil eine heruntergeladene Playlist oder ein Album den Titel hat.",
     editDetails: "Angaben bearbeiten",
@@ -169,7 +166,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
 
   function toggleDownload() {
     if (!downloaded) {
-      toast(t(nativeApp === null ? "downloading" : "downloadingApp", { title: track.title }));
+      toast(t("downloading", { title: track.title }));
       void enableSource(trackSource(track));
       return;
     }

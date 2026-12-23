@@ -63,7 +63,7 @@ export function AppLayout() {
   usePlayerPersistence(me.data?.id ?? null);
   usePlayHistory(me.data?.id ?? null);
   useOfflineSync(me.data?.id ?? null);
-  useOfflineMode(me.data?.id ?? null);
+  useOfflineMode();
 
   useEffect(() => {
     if (!me.data) return;

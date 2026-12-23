@@ -46,7 +46,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, analy
 | `ios/` | Native iOS app (SwiftUI), built on GitHub, installed by cable ([docs/ios-app.md](docs/ios-app.md)) |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
 | `analyzer/` | Program for a stronger computer that listens to the songs, for the search by sound (own Python package and image) |
-| `android/` | Android app: the web app with a native player and downloads ([android/README.md](android/README.md)) |
+| `android/` | Native Android app (Compose, Media3) ([android/README.md](android/README.md)) |
 | `docs/` | Architecture with its decisions, design system |
 | `tasks/` | Workflow for small local models: task files and scripts ([tasks/README.md](tasks/README.md)) |
 | `scripts/check.sh` | All checks |
@@ -322,8 +322,8 @@ non-commercial use only.
 
 ### Android app
 
-The app shows the web app of your server and plays with Android's own player, so music, notification and downloads also work
-while it is in the background or closed. It is not in a store: build the APK as described in
+A native app with gestures, notification, downloads that go on while it is closed, and all devices and parties. Administration, uploads and
+the review of Spotify imports are in the web app. It is not in a store: build the APK as described in
 [android/README.md](android/README.md) and copy it to the phone. On the first start it asks for the address of the server,
 the same one you open in the browser (`PUBLIC_URL`), and then for your login. With Tailscale the phone has to be in the tailnet.
 

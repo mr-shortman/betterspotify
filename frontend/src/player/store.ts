@@ -54,8 +54,6 @@ export interface PlayerStoreState {
   notice: PlayerNotice | null;
 }
 
-export type FollowChange = Partial<Pick<PlayerStoreState, "index" | "isPlaying" | "positionMs">>;
-
 export interface PlayerStore extends PlayerStoreState {
   playContext: (tracks: Track[], startIndex: number, context: PlayerContext) => void;
   /** The radio of a track begins with the track; when it plays already it goes on where it is. */
@@ -83,8 +81,6 @@ export interface PlayerStore extends PlayerStoreState {
   previous: () => void;
   ended: () => void;
   seek: (ms: number) => void;
-  /** The Android app did this by itself: a track ended (`trackEnded`), or a button of the notification was pressed. */
-  follow: (change: FollowChange, trackEnded?: boolean) => void;
   setVolume: (volume: number) => void;
   setPosition: (ms: number) => void;
   setDuration: (ms: number) => void;
@@ -138,8 +134,7 @@ type SharedAction =
   | "next"
   | "previous"
   | "ended"
-  | "seek"
-  | "follow";
+  | "seek";
 
 /** What the actions of the store do in a party. */
 export type PartyActions = Pick<PlayerStore, SharedAction>;
@@ -498,18 +493,6 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
   seek: shared("seek", (ms: number) => {
     const value = Math.max(0, ms);
     set({ seekRequest: value, positionMs: value });
-  }),
-
-  follow: shared("follow", (change: FollowChange, trackEnded = false) => {
-    const state = get();
-    const { index } = change;
-    if (index === undefined) {
-      set(change);
-      return;
-    }
-    // "Previous" also goes back, but only by one.
-    const wentRound = trackEnded || (state.index === state.queue.length - 1 && index < state.index - 1);
-    set({ ...change, ...(wentRound ? beginAgain(state, index) : {}), durationMs: 0, waitingForNetwork: false });
   }),
 
   setVolume: (volume) => set({ volume: Math.min(1, Math.max(0, volume)) }),

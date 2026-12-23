@@ -9,6 +9,9 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.system.ErrnoException
 import android.system.OsConstants
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -24,43 +27,126 @@ import app.betterspotify.App
 import app.betterspotify.MainActivity
 import app.betterspotify.R
 import app.betterspotify.net.ApiException
+import app.betterspotify.net.ApiJson
+import app.betterspotify.net.MediaPath
+import app.betterspotify.net.Track
+import app.betterspotify.net.Transport
 import app.betterspotify.net.await
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
 import okhttp3.Request
 
-/** As `OfflineStatus` in the web app. */
 enum class DownloadStatus { IDLE, SYNCING, PAUSED, FULL }
 
 /**
- * Downloads that go on when the app is closed. The page says which tracks should be here; WorkManager loads
- * them one by one, waits for the network and starts again after a restart of the phone.
+ * Music on this device: playlists, albums, single tracks and liked songs, kept in sync. [plan] says what should be here;
+ * WorkManager loads it one by one, also when the app is closed, waits for the network and starts again after a restart of the
+ * phone. Main thread only.
  */
 class Downloads(
     private val context: Context,
     private val files: OfflineFiles,
+    private val transport: Transport,
     private val scope: CoroutineScope,
     private val offlineMode: () -> Boolean,
 ) {
     private val work get() = WorkManager.getInstance(context)
 
-    /** For the open page; the files themselves are the truth. */
-    var onSaved: ((youtubeId: String, bytes: Long) -> Unit)? = null
-    var onStatus: ((DownloadStatus) -> Unit)? = null
-
-    var status = DownloadStatus.IDLE
+    /** Null while nobody is logged in; the files stay, because they belong to the device. */
+    var plan by mutableStateOf<OfflinePlan?>(null)
         private set
 
-    fun want(tracks: List<Download>): DownloadStatus {
-        files.writeWanted(tracks)
-        return go()
+    /** Size in bytes of everything that is here, by YouTube id. */
+    var stored by mutableStateOf(files.stored())
+        private set
+    var status by mutableStateOf(DownloadStatus.IDLE)
+        private set
+
+    /** One write after the other. */
+    private val disk = Dispatchers.IO.limitedParallelism(1)
+    private var refreshing = false
+    private var refreshAgain = false
+    private var refreshSoon: Job? = null
+
+    /** Downloads belong to a user; somebody else starts empty. */
+    fun open(userId: Long) {
+        val saved = readPlan()
+        plan = saved?.takeIf { it.userId == userId } ?: OfflinePlan(userId)
+        if (saved == null || saved.userId != userId) files.clear()
+        stored = files.stored()
+        reconcile()
     }
 
-    private fun go(): DownloadStatus {
+    fun close() {
+        work.cancelUniqueWork(WORK)
+        refreshSoon?.cancel()
+        refreshSoon = null
+        plan = null
+    }
+
+    private fun readPlan(): OfflinePlan? = try {
+        files.readState()?.let { ApiJson.decodeFromString<OfflinePlan>(it) }
+    } catch (_: IllegalArgumentException) {
+        null
+    } catch (_: IOException) {
+        null
+    }
+
+    fun has(track: Track): Boolean = track.youtubeId in stored
+
+    class Progress(val done: Int, val total: Int) {
+        val complete: Boolean get() = done >= total
+    }
+
+    /** How much of a downloaded list is there, or null when it is not downloaded. */
+    fun progress(key: String): Progress? {
+        val wanted = plan?.sources?.find { it.key == key }?.tracks?.filter(Track::isReady) ?: return null
+        return Progress(wanted.count(::has), wanted.size)
+    }
+
+    fun add(source: OfflineSource) = change { it.with(source) }
+
+    fun remove(key: String) = change { it.without(key) }
+
+    fun removeAll() = change { it.copy(sources = emptyList()) }
+
+    private fun change(edit: (OfflinePlan) -> OfflinePlan) {
+        val next = edit(plan ?: return)
+        if (next == plan) return
+        plan = next
+        reconcile()
+    }
+
+    /** Remembers the plan, deletes what no list wants any more and asks WorkManager for what is missing. */
+    private fun reconcile() {
+        scope.launch {
+            val next = plan ?: return@launch
+            val written = withContext(disk) {
+                try {
+                    files.writeState(ApiJson.encodeToString(next))
+                    val wanted = next.wanted
+                    files.writeWanted(wanted.map { Download(it.id, it.youtubeId, it.hasCover) })
+                    for (id in files.stored().keys - wanted.map(Track::youtubeId).toSet()) files.delete(id)
+                    true
+                } catch (_: IOException) {
+                    false
+                }
+            }
+            stored = files.stored()
+            if (written) go() else status = DownloadStatus.FULL
+        }
+    }
+
+    private fun go() {
         val missing = files.missing().isNotEmpty()
         status = when {
             !missing -> DownloadStatus.IDLE
@@ -68,48 +154,103 @@ class Downloads(
             else -> DownloadStatus.SYNCING
         }
         if (status == DownloadStatus.SYNCING) scope.launch { start() }
-        return status
+    }
+
+    private suspend fun start() {
+        val running = work.getWorkInfosForUniqueWorkFlow(WORK).first().any { it.state == WorkInfo.State.RUNNING }
+        // It reads the list again after every track.
+        if (running && files.missing().isEmpty()) return
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
+            .build()
+        // The one behind a running one catches what that no longer saw.
+        val policy = if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
+        work.enqueueUniqueWork(WORK, policy, request)
     }
 
     /** The offline mode begins. */
     fun pause() {
         work.cancelUniqueWork(WORK)
-        report(if (files.missing().isEmpty()) DownloadStatus.IDLE else DownloadStatus.PAUSED)
+        go()
     }
 
     /** The offline mode is over. */
     fun resume() {
-        report(go())
+        go()
+        refresh()
     }
 
-    private suspend fun start() {
-        val running = work.getWorkInfosForUniqueWorkFlow(WORK).first().any { it.state == WorkInfo.State.RUNNING }
-        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
-            .build()
-        // A running one reads the list again after every track; the one behind it catches what it no longer saw.
-        val policy = if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
-        work.enqueueUniqueWork(WORK, policy, request)
+    /** The file cannot be played: load it again. */
+    fun lost(youtubeId: String) {
+        stored = stored - youtubeId
+        reconcile()
     }
 
-    fun clear() {
-        work.cancelUniqueWork(WORK)
+    /** An import changes the library with every song. */
+    fun refreshSoon() {
+        if (refreshSoon != null) return
+        refreshSoon = scope.launch {
+            delay(SOON_MS)
+            refreshSoon = null
+            refresh()
+        }
+    }
+
+    /** Gets the current tracks of every downloaded list. */
+    fun refresh() {
+        if (offlineMode() || plan?.sources.isNullOrEmpty()) return
+        if (refreshing) {
+            refreshAgain = true
+            return
+        }
+        refreshing = true
+        scope.launch {
+            try {
+                do {
+                    refreshAgain = false
+                    val fresh = plan?.sources.orEmpty().map { it to refreshed(it) }
+                    // What the user removed meanwhile stays away.
+                    plan = fresh.filter { (old) -> plan?.contains(old.key) == true }.fold(plan ?: return@launch) { plan, (old, new) ->
+                        if (new == null) plan.without(old.key) else plan.with(new)
+                    }
+                } while (refreshAgain)
+            } finally {
+                refreshing = false
+            }
+            // Also tries again what failed before.
+            reconcile()
+        }
+    }
+
+    /** Null when it is gone, or not for this user any more. After any other trouble the list stays as it is. */
+    private suspend fun refreshed(source: OfflineSource): OfflineSource? = try {
+        source.refreshed(transport).takeUnless { it.isSingle && it.tracks.isEmpty() }
+    } catch (e: ApiException) {
+        source.takeUnless { e.status == 403 || e.status == 404 }
+    } catch (_: IOException) {
+        source
+    }
+
+    /** Another server: the ids mean something else there. */
+    fun forget() {
+        close()
         files.clear()
+        stored = emptyMap()
         status = DownloadStatus.IDLE
     }
 
-    fun report(next: DownloadStatus) = scope.launch {
-        status = next
-        onStatus?.invoke(next)
-    }
+    // --- from the worker -------------------------------------------------------------------------------------
+
+    fun report(next: DownloadStatus) = scope.launch { status = next }
 
     fun saved(youtubeId: String) = scope.launch {
-        files.stored()[youtubeId]?.let { onSaved?.invoke(youtubeId, it) }
+        files.stored()[youtubeId]?.let { stored = stored + (youtubeId to it) }
     }
 
     private companion object {
         const val WORK = "downloads"
+        const val SOON_MS = 30_000L
     }
 }
 
@@ -149,13 +290,13 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
     }
 
     private suspend fun load(track: Download) {
-        fetch("/api/tracks/${track.id}/stream?v=${track.youtubeId}") { write ->
+        fetch(MediaPath.stream(track.id, track.youtubeId)) { write ->
             files.saveAudio(track.youtubeId, write)
         }
         if (!track.hasCover) return
         for (size in OfflineFiles.COVER_SIZES) {
             try {
-                fetch("/api/covers/${track.youtubeId}?size=$size") { write ->
+                fetch(MediaPath.cover(track.youtubeId, size)) { write ->
                     files.saveCover(track.youtubeId, size, write)
                 }
             } catch (e: IOException) {

@@ -1,7 +1,15 @@
 # Android app
 
-The web app of your server in a WebView, with a native player (Media3), native downloads (WorkManager) and its own connection to
-the server while the page sleeps. How the parts work together: [docs/architecture.md](../docs/architecture.md). Android 8 or newer.
+A native app: Compose for the interface, Media3 for the music, WorkManager for the downloads. How the parts work together:
+[docs/architecture.md](../docs/architecture.md), section 9. Android 8 or newer.
+
+| Package | Content |
+|---|---|
+| `net/` | API, its types, event stream, whether the server is there |
+| `player/` | Queue rules, session with the server, Media3 player and its service |
+| `party/` | Party, clock of the server, this device as a speaker |
+| `offline/` | What should be on the device, the files, answers without a connection |
+| `ui/` | Pages, player, gestures, colors, icons (Lucide, as in the web app) |
 
 ## Tools
 
@@ -41,16 +49,22 @@ Both files are in `.gitignore`. Without them the result is `app-release-unsigned
 
 ## Trying it with a local server
 
+The demo server has invented music and needs no network (user `demo`, password `demodemo`):
+
 ```sh
-adb reverse tcp:8000 tcp:8000            # the phone reaches this computer as localhost
+cd backend && uv run python ../ios/ci/demo_server.py /tmp/demo    # http://localhost:8000
+adb reverse tcp:8000 tcp:8000                                     # the phone reaches this computer as localhost
 ```
 
-Start the backend with `PUBLIC_URL=http://localhost:8000` and `FRONTEND_DIST=../frontend/dist` and enter `http://localhost:8000`
-in the app. `localhost` counts as a secure address; with `http://<ip>` there is no service worker, so the page does not open
-without a connection. The page of the debug app can be inspected with `chrome://inspect`.
+Enter `http://localhost:8000` in the app. With `SERVER=http://localhost:8000` in the environment the unit tests also run two apps
+without a window against it (`ServerTest`).
 
-## Order of updates
+## Versions of the libraries
 
-The page comes from the server, so most changes need no new app. When the protocol between the two changes
-(`web/Protocol.kt`), a server without the app's version still works: the page then plays like in a browser, and Settings → Offline
-says so.
+Compose and Coil are one step behind on purpose: newer ones need Android platform 37.1 to compile.
+
+## Updating from version 1
+
+Version 1 was a window around the web app. The new one has the same id and replaces it when both are signed with the same key. Downloads stay,
+everybody logs in once more. The web app no longer supports the old version: it goes on in it like in a browser, so music stops in the
+background, and Settings says so. Therefore hand out the new app together with the update of the server.
