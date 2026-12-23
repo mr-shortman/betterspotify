@@ -92,16 +92,29 @@ class Worker:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wakeup = asyncio.Event()
         self.retry_delays = retry_delays
+        self.error_pause = 5.0
+        # Claimed items that a thread works on.
+        self._running: set[int] = set()
 
     async def run(self) -> None:
         """Process items until cancelled: fill the free slots, then wait for a finished item, `wake()` or
-        `poll_interval` seconds."""
+        `poll_interval` seconds. An error, such as a database that is busy for too long, only costs a pause:
+        without this loop no import would go on until the next restart."""
         self._loop = asyncio.get_running_loop()
         tasks: dict[asyncio.Task[None], bool] = {}
+        stranded = False
         try:
             while True:
                 self._wakeup.clear()
-                await self._start_items(tasks)
+                try:
+                    if stranded:
+                        await asyncio.to_thread(self.release_stranded)
+                        stranded = False
+                    await self._start_items(tasks)
+                except Exception:
+                    logger.exception("The worker could not start items")
+                    stranded = True
+                    await asyncio.sleep(self.error_pause)
                 self._maybe_exit(len(tasks))
                 wakeup = asyncio.create_task(self._wakeup.wait())
                 try:
@@ -115,6 +128,7 @@ class Worker:
                     exception = task.exception()
                     if exception is not None:
                         logger.error("Worker item task failed", exc_info=exception)
+                        stranded = True
                 self._maybe_exit(len(tasks))
         finally:
             for task in tasks:
@@ -168,6 +182,22 @@ class Worker:
             logger.info("Recovered %s interrupted job items after restart", len(items))
         return len(items)
 
+    def release_stranded(self) -> None:
+        """Items that were claimed, but that nobody works on after an error: they are tried again later like
+        after a transient error, or fail for good after the last attempt."""
+        with self._sessionmaker() as db:
+            items = db.scalars(
+                select(ImportJobItem).where(
+                    ImportJobItem.status.in_(("downloading", "processing")),
+                    ImportJobItem.id.not_in(self._running),
+                )
+            ).all()
+            for item in items:
+                job = db.get(ImportJob, item.job_id)
+                track = db.get(Track, item.track_id) if item.track_id is not None else None
+                if job is not None:
+                    self._fail(db, item, track, job, "unknown_error", "Unexpected worker error")
+
     def claim_next(self, own_files: bool | None = None) -> int | None:
         """Claim the next queued item in one transaction: item `downloading`, attempts + 1,
         progress 0, its track `downloading`, job `running`. Items of single-track jobs come before those of
@@ -212,6 +242,12 @@ class Worker:
             self._publish_item(job, item)
             self._publish_job(job)
             return item_id
+
+    def _process(self, item_id: int) -> None:
+        try:
+            self.process_item(item_id)
+        finally:
+            self._running.discard(item_id)
 
     def process_item(self, item_id: int) -> None:
         """Download and process one claimed item: m4a, loudness, covers, track `ready`. Items
@@ -390,7 +426,8 @@ class Worker:
                 item_id = await asyncio.to_thread(self.claim_next, is_own)
                 if item_id is None:
                     break
-                task = asyncio.create_task(asyncio.to_thread(self.process_item, item_id))
+                self._running.add(item_id)
+                task = asyncio.create_task(asyncio.to_thread(self._process, item_id))
                 tasks[task] = is_own
 
     def _progress_callback(self, item_id: int) -> ProgressCallback:

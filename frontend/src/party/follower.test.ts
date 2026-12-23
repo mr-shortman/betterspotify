@@ -170,6 +170,39 @@ describe("follower", () => {
     expect(Math.abs(error(audio!, timeline) - 100)).toBeLessThan(8);
   });
 
+  it("does not run away while the page sleeps in the middle of a correction", async () => {
+    let asleep = false;
+    const timer = globalThis.setInterval;
+    vi.stubGlobal("setInterval", (run: () => void, ms: number) => timer(() => void (asleep || run()), ms));
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    const show = (state: DocumentVisibilityState) => {
+      visibility.mockReturnValue(state);
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    const party = follower();
+    const now = line({ startAtMs: clock.now() - 60_000 });
+    party.set(now);
+    await vi.advanceTimersByTimeAsync(3000);
+    const audio = sounding()[0]!;
+    audio.currentTime -= 0.12;
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(audio.playbackRate).toBeGreaterThan(1);
+
+    show("hidden");
+    asleep = true;
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(Math.abs(error(audio, now))).toBeLessThan(150);
+    const before = audio.currentTime;
+    asleep = false;
+    show("visible");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(audio.currentTime - before).toBeGreaterThan(4.9);
+    expect(Math.abs(error(audio, now))).toBeLessThan(40);
+    party.stop();
+    visibility.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it("loads the track while the party is paused", () => {
     follower().set(line({ playing: false }));
     expect(audios.map((audio) => audio.src)).toEqual(["/a", "/b"]);

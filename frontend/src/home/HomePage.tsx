@@ -7,10 +7,11 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { useConnection } from "../lib/connection";
-import type { HomeData, Track } from "../lib/types";
+import type { HomeData, Playlist, Track } from "../lib/types";
 import { useContextLabel } from "../player/contextLabel";
 import { currentTrack, usePlayer } from "../player/store";
 import { PlaylistCover } from "../playlists/PlaylistCover";
+import { usePlaylistMenu } from "../playlists/PlaylistMenu";
 import { Cover } from "../tracks/Cover";
 import { Button } from "../ui/Button";
 import { Logo } from "../ui/Logo";
@@ -104,24 +105,35 @@ function Hero({ track }: { track: Track }) {
   );
 }
 
+const shortcutClass =
+  "flex h-14 min-w-0 items-center gap-2.5 overflow-hidden rounded-2xl bg-surface-raised pr-2 text-sm font-medium";
+
+function Shortcut({ playlist }: { playlist: Playlist }) {
+  const { onContextMenu, menu } = usePlaylistMenu(playlist);
+  return (
+    <>
+      <Link to={`/playlists/${playlist.id}`} className={shortcutClass} onContextMenu={onContextMenu}>
+        <PlaylistCover playlist={playlist} size={120} className="size-14 shrink-0 rounded-none" />
+        <span className="truncate">{playlist.name}</span>
+      </Link>
+      {menu}
+    </>
+  );
+}
+
 /** Two columns of playlists; only on phones, because wide windows have them in the sidebar. */
 function Shortcuts({ playlists }: { playlists: HomeData["playlists"] }) {
   const t = useT(messages);
-  const itemClass =
-    "flex h-14 min-w-0 items-center gap-2.5 overflow-hidden rounded-2xl bg-surface-raised pr-2 text-sm font-medium";
   return (
     <nav className="grid grid-cols-2 gap-2 md:hidden" aria-label="Playlists">
-      <Link to="/library/liked" className={itemClass}>
+      <Link to="/library/liked" className={shortcutClass}>
         <span className="hero flex size-14 shrink-0 items-center justify-center">
           <Heart size={20} fill="currentColor" aria-hidden="true" />
         </span>
         <span className="truncate">{t("liked")}</span>
       </Link>
       {playlists.slice(0, SHORTCUTS).map((playlist) => (
-        <Link key={playlist.id} to={`/playlists/${playlist.id}`} className={itemClass}>
-          <PlaylistCover playlist={playlist} size={120} className="size-14 shrink-0 rounded-none" />
-          <span className="truncate">{playlist.name}</span>
-        </Link>
+        <Shortcut key={playlist.id} playlist={playlist} />
       ))}
     </nav>
   );

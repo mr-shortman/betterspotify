@@ -18,6 +18,7 @@ from homejam.api.uploads import receive_body, upload_slot
 from homejam.config import Settings
 from homejam.db import get_db
 from homejam.errors import AppError
+from homejam.files import send_file
 from homejam.models import Analyzer, Track
 from homejam.security import token_analyzer
 from homejam.sound import (
@@ -123,7 +124,7 @@ def get_audio(
     path = paths.absolute(request.app.state.settings, track.file_path or "")
     if not path.is_file():
         raise AppError(404, "track_not_found", "The audio file is missing")
-    return FileResponse(path, media_type="audio/mp4")
+    return send_file(db, path, "audio/mp4")
 
 
 @router.post("/results", status_code=204)

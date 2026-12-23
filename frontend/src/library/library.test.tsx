@@ -4,7 +4,7 @@ import { useLocation } from "react-router";
 import { useLocale } from "../i18n";
 import { useSortChoices } from "../lib/sortChoice";
 import type { Album, Artist, Me, Playlist, Track } from "../lib/types";
-import { mockFetch, renderWithProviders } from "../test/render";
+import { mockFetch, renderWithProviders, sortBy } from "../test/render";
 import { Sidebar } from "../layout/Sidebar";
 import { LibraryPage } from "./LibraryPage";
 import { PlaylistCover } from "../playlists/PlaylistCover";
@@ -188,13 +188,12 @@ describe("LibraryPage", () => {
     renderLibrary("/library");
     await screen.findByRole("link", { name: /Chill/ });
     const names = () => screen.getAllByRole("link", { name: /Rock|Chill|Jazz/ }).map((link) => link.textContent);
-    const sortBy = (value: string) => fireEvent.change(screen.getByLabelText("Sort by"), { target: { value } });
     expect(names()).toEqual(["Chill", "Jazz", "Rock"]);
     fireEvent.click(screen.getByRole("button", { name: "Newest first" }));
     expect(names()).toEqual(["Rock", "Jazz", "Chill"]);
-    sortBy("created");
+    sortBy("Created");
     expect(names()).toEqual(["Rock", "Jazz", "Chill"]);
-    sortBy("name");
+    sortBy("Name");
     expect(names()).toEqual(["Chill", "Jazz", "Rock"]);
     fireEvent.click(screen.getByRole("button", { name: "A to Z" }));
     expect(names()).toEqual(["Rock", "Jazz", "Chill"]);
@@ -267,7 +266,7 @@ describe("ArtistsTab", () => {
     const links = screen.getAllByRole("link").filter((link) => /Zebra|Apple/.test(link.textContent ?? ""));
     expect(links[0]?.textContent).toContain("Apple");
 
-    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "track_count" } });
+    sortBy("Track count");
     const sorted = screen.getAllByRole("link").filter((link) => /Zebra|Apple/.test(link.textContent ?? ""));
     expect(sorted[0]?.textContent).toContain("Zebra");
     expect(sorted[0]?.getAttribute("href")).toBe("/artists/1");

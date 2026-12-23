@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import type { Playlist } from "../lib/types";
 import { NewPlaylistDialog } from "../playlists/NewPlaylistDialog";
 import { PlaylistCover } from "../playlists/PlaylistCover";
+import { usePlaylistMenu } from "../playlists/PlaylistMenu";
 import { IconButton } from "../ui/Button";
 import { Logo } from "../ui/Logo";
 
@@ -52,6 +53,24 @@ const playlistClass = ({ isActive }: { isActive: boolean }) =>
     isActive ? "bg-surface-raised" : ""
   }`;
 
+function PlaylistItem({ playlist }: { playlist: Playlist }) {
+  const { onContextMenu, menu } = usePlaylistMenu(playlist);
+  return (
+    <li>
+      <NavLink
+        to={`/playlists/${playlist.id}`}
+        className={playlistClass}
+        title={playlist.name}
+        onContextMenu={onContextMenu}
+      >
+        <PlaylistCover playlist={playlist} size={120} className="size-9 shrink-0 rounded-lg" />
+        <span className="min-w-0 flex-1 truncate max-lg:sr-only">{playlist.name}</span>
+      </NavLink>
+      {menu}
+    </li>
+  );
+}
+
 export function Sidebar() {
   const t = useT(messages);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -90,12 +109,7 @@ export function Sidebar() {
           </NavLink>
         </li>
         {(playlists.data ?? []).map((playlist) => (
-          <li key={playlist.id}>
-            <NavLink to={`/playlists/${playlist.id}`} className={playlistClass} title={playlist.name}>
-              <PlaylistCover playlist={playlist} size={120} className="size-9 shrink-0 rounded-lg" />
-              <span className="min-w-0 flex-1 truncate max-lg:sr-only">{playlist.name}</span>
-            </NavLink>
-          </li>
+          <PlaylistItem key={playlist.id} playlist={playlist} />
         ))}
       </ul>
       <NewPlaylistDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />

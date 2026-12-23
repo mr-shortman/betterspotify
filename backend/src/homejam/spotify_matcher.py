@@ -43,17 +43,23 @@ class SpotifyMatcher:
         self._poll_interval = poll_interval
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wakeup = asyncio.Event()
+        self.error_pause = 5.0
 
     async def run(self) -> None:
         """Search pending tracks forever; when nothing is pending wait for `wake()` or
-        `poll_interval` seconds."""
+        `poll_interval` seconds. An error only costs a pause, as in `Worker.run`."""
         self._loop = asyncio.get_running_loop()
         while True:
             self._wakeup.clear()
-            track_id = await asyncio.to_thread(self.next_pending)
-            if track_id is not None:
-                if not await asyncio.to_thread(self.search_one, track_id):
-                    await asyncio.sleep(RATE_LIMITED_RETRY_S)
+            try:
+                track_id = await asyncio.to_thread(self.next_pending)
+                if track_id is not None:
+                    if not await asyncio.to_thread(self.search_one, track_id):
+                        await asyncio.sleep(RATE_LIMITED_RETRY_S)
+                    continue
+            except Exception:
+                logger.exception("The search for a Spotify track failed")
+                await asyncio.sleep(self.error_pause)
                 continue
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wakeup.wait(), self._poll_interval)

@@ -12,6 +12,7 @@ from homejam import paths
 from homejam.config import Settings
 from homejam.db import get_db
 from homejam.errors import AppError
+from homejam.files import send_file
 from homejam.models import Track, User
 from homejam.security import current_user
 from homejam.visibility import visible_to
@@ -43,7 +44,7 @@ def cover_response(
     if not file_path.is_file():
         raise AppError(404, "cover_not_found", "Cover not found")
     cache = "private, no-store" if private else CACHE_CONTROL
-    return FileResponse(file_path, media_type="image/jpeg", headers={"Cache-Control": cache})
+    return send_file(db, file_path, "image/jpeg", cache)
 
 
 @router.get("/{youtube_id}")

@@ -9,22 +9,33 @@ struct MiniPlayer: View {
     @Environment(Navigator.self) private var navigator
     @Environment(\.palette) private var palette
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    @State private var swipe = TrackSwipe()
 
     var body: some View {
         HStack(spacing: 10) {
-            Button { if player.current != nil { navigator.showsPlayer = true } } label: {
+            Button { if player.current != nil && !swipe.isMoving { navigator.showsPlayer = true } } label: {
                 HStack(spacing: 10) {
                     if let track = player.current {
                         Cover(track, radius: 8).frame(width: 34, height: 34)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(track.title).font(.custom("Instrument Sans", size: 15, relativeTo: .body).weight(.semibold))
-                            if placement != .inline { PlaceLine(fallback: track.artist.name).style(.small) }
+                        TrackStrip(swipe: swipe, track: track) { shown, isCurrent in
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(shown.title).font(.custom("Instrument Sans", size: 15, relativeTo: .body).weight(.semibold))
+                                if placement != .inline {
+                                    if isCurrent {
+                                        PlaceLine(fallback: shown.artist.name).style(.small)
+                                    } else {
+                                        Text(shown.artist.name).style(.small).foregroundStyle(palette(.muted))
+                                    }
+                                }
+                            }
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .lineLimit(1)
+                        .clipped()
                     } else {
                         Text("Nothing is playing").style(.second).foregroundStyle(palette(.muted))
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
                 }
                 .contentShape(.rect)
             }
@@ -47,6 +58,9 @@ struct MiniPlayer: View {
         .buttonStyle(.plain)
         .foregroundStyle(palette(.text))
         .padding(.horizontal, 12)
+        .contentShape(.rect)
+        .gesture(swipe.pan(account.sync, player))
+        .sensoryFeedback(.selection, trigger: swipe.changes)
     }
 }
 
@@ -78,6 +92,7 @@ struct PlayerView: View {
     @Environment(\.palette) private var palette
     @State private var sheet: Sheet?
     @State private var addsToPlaylist = false
+    @State private var swipe = TrackSwipe()
 
     private enum Sheet: String, Identifiable {
         case queue, devices
@@ -90,11 +105,20 @@ struct PlayerView: View {
                 head
                 Spacer(minLength: 12)
                 if let track = player.current {
-                    Cover(track, large: true, radius: 24)
-                        .frame(maxWidth: min(480, screen.size.height * 0.48))
-                        .shadow(color: .black.opacity(0.35), radius: 24, y: 14)
-                        .scaleEffect(player.isPlaying ? 1 : 0.93)
-                        .animation(.spring(duration: 0.4), value: player.isPlaying)
+                    // The neighbors wait outside of the screen.
+                    TrackStrip(swipe: swipe, track: track, span: screen.size.width) { shown, _ in
+                        Cover(shown, large: true, radius: 24)
+                            .shadow(color: .black.opacity(0.35), radius: 24, y: 14)
+                    }
+                    .frame(maxWidth: min(480, screen.size.height * 0.48))
+                    .contentShape(.rect)
+                    .gesture(swipe.pan(account.sync, player))
+                    .sensoryFeedback(.selection, trigger: swipe.changes)
+                    .accessibilityElement()
+                    .accessibilityLabel(track.title)
+                    .accessibilityIdentifier("player-cover")
+                    .scaleEffect(player.isPlaying ? 1 : 0.93)
+                    .animation(.spring(duration: 0.4), value: player.isPlaying)
                     Spacer(minLength: 16)
                     title(track)
                     Scrubber().padding(.top, 18)

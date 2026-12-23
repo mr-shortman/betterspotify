@@ -79,6 +79,8 @@ export interface PlayerStore extends PlayerStoreState {
   toggle: () => void;
   next: () => void;
   previous: () => void;
+  /** The track before, also when the current one has played for a while. */
+  previousTrack: () => void;
   ended: () => void;
   seek: (ms: number) => void;
   setVolume: (volume: number) => void;
@@ -133,6 +135,7 @@ type SharedAction =
   | "toggle"
   | "next"
   | "previous"
+  | "previousTrack"
   | "ended"
   | "seek";
 
@@ -471,6 +474,11 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       return;
     }
     set({ positionMs: 0, seekRequest: 0 });
+  }),
+
+  previousTrack: shared("previousTrack", () => {
+    const previous = previousPlayable(get());
+    if (previous !== null) set({ index: previous, positionMs: 0, durationMs: 0, waitingForNetwork: false });
   }),
 
   ended: () =>

@@ -153,6 +153,23 @@ struct ServerTests {
         await #expect { let _: Me = try await wrong.get("/api/auth/me") } throws: { ($0 as? APIError)?.status == 401 }
     }
 
+    @Test func swipesBetweenTracks() async throws {
+        let phone = Phone("One", token: try await login("swipe"))
+        try await phone.startActive()
+        defer { phone.stop() }
+        let songs = Array(try await tracks(phone).prefix(3))
+        phone.sync.playContext(songs, at: 1, context: PlayerContext(type: "tracks"))
+        #expect(phone.sync.neighbors.before?.id == songs[0].id && phone.sync.neighbors.after?.id == songs[2].id)
+        phone.sync.setPosition(ms: 60000)
+        phone.sync.previousTrack()
+        #expect(phone.model.current?.id == songs[0].id, "not the beginning of the same track")
+        #expect(phone.sync.neighbors.before == nil)
+        phone.sync.jump(to: 2)
+        #expect(phone.sync.neighbors.after == nil)
+        phone.sync.setRepeat(.all)
+        #expect(phone.sync.neighbors.after?.id == songs[0].id)
+    }
+
     @Test func oneAppPlaysTheOtherControls() async throws {
         let token = try await login("control")
         let one = Phone("One", token: token), two = Phone("Two", token: token)

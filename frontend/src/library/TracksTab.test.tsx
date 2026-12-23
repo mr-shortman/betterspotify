@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
 import type { Track } from "../lib/types";
-import { renderWithProviders } from "../test/render";
+import { renderWithProviders, sortBy } from "../test/render";
 import { TracksTab } from "./TracksTab";
 import { resetPlayer, usePlayer } from "../player/store";
 
@@ -109,7 +109,7 @@ describe("TracksTab", () => {
     const urls = stubTracksFetch(() => ({ items: [track(1)], next_cursor: null }));
     renderWithProviders(<TracksTab />, { route: "/library" });
     await screen.findByText("Song 1");
-    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "title" } });
+    sortBy("Title");
     await waitFor(() => expect(urls.length).toBe(2));
     expect(urls[1]).toBe("/api/tracks?sort=title&order=asc&limit=50");
   });

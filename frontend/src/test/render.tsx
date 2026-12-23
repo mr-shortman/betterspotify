@@ -1,5 +1,5 @@
 /** Test toolkit for component tests: render with providers and a stubbed fetch (AGENTS.md). */
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -54,4 +54,9 @@ export function mockFetch(handlers: Record<string, Handler>) {
       });
     },
   );
+}
+/** Picks a criterion in the menu of `ListTools`. */
+export function sortBy(label: string): void {
+  fireEvent.click(screen.getByRole("button", { name: /^Sort by: / }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: label }));
 }

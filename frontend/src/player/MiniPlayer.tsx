@@ -1,5 +1,5 @@
 /** Mini player of phones: floats above the tab bar, only with a current track. Tap or swipe up opens the full-screen
- * player, a tap on the artist the artist page. */
+ * player, a swipe to the side changes the track, a tap on the artist opens the artist page. */
 import {
   useEffect,
   useRef,
@@ -14,6 +14,7 @@ import { PlayPauseButton } from "./Controls";
 import { usePanels } from "./panelStore";
 import { currentTrack, usePlayer } from "./store";
 import { swipeDirection } from "./swipe";
+import { TrackStrip, useTrackSwipe } from "./TrackSwipe";
 import { WaitingHint } from "./WaitingHint";
 
 const SWIPE_THRESHOLD = 40;
@@ -39,6 +40,10 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
   const durationMs = usePlayer((state) => state.durationMs);
   const [swiping, setSwiping] = useState(false);
   const swipeStartY = useRef<number | null>(null);
+  const trackSwipe = useTrackSwipe(() => {
+    swipeStartY.current = null;
+    setSwiping(false);
+  });
 
   useEffect(() => {
     if (!swiping) return;
@@ -70,6 +75,7 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if ((event.target as HTMLElement).closest("button")) return;
+    trackSwipe.handlers.onPointerDown(event);
     swipeStartY.current = event.clientY;
     setSwiping(true);
   }
@@ -86,6 +92,7 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
       tabIndex={0}
       className="relative flex h-16.5 cursor-pointer touch-none items-center gap-3 overflow-hidden rounded-3xl bg-[color-mix(in_oklab,var(--color-accent)_24%,var(--color-surface))] pr-1.5 pl-2 shadow-float"
       onClick={onOpen}
+      {...trackSwipe.handlers}
       onPointerDown={handlePointerDown}
       onKeyDown={handleKeyDown}
     >
@@ -95,7 +102,16 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
         size={120}
         className="size-12.5 shrink-0 rounded-2xl"
       />
-      <div className="min-w-0 flex-1">
+      <TrackStrip
+        swipe={trackSwipe}
+        className="min-w-0 flex-1 overflow-hidden"
+        neighbor={(other) => (
+          <>
+            <div className="truncate font-semibold">{other.title}</div>
+            <div className="truncate text-sm text-text/80">{other.artist.name}</div>
+          </>
+        )}
+      >
         <div className="truncate font-semibold">{track.title}</div>
         {waiting ? (
           <WaitingHint />
@@ -125,7 +141,7 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
             )}
           </div>
         )}
-      </div>
+      </TrackStrip>
       <PlayPauseButton plain />
       <div className="absolute inset-x-5.5 bottom-0 h-0.75" aria-hidden="true">
         <div className="h-full rounded-full bg-accent" style={{ width: `${progress}%` }} />

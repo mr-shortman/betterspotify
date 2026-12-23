@@ -223,6 +223,25 @@ describe("AudioEngine", () => {
     engine.stop();
   });
 
+  it("does not go back when the length of a preloaded track is corrected while the page was asleep", () => {
+    const { audios, engine } = setupEngine();
+    const [first, second] = audios;
+    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+    first!.duration = 100;
+    first!.currentTime = 90;
+    first!.dispatch("timeupdate");
+    usePlayer.getState().next();
+    expect(second!.playCalls).toBe(1);
+    second!.currentTime = 5;
+    second!.dispatch("timeupdate");
+    // Nothing told the page about these 40 seconds.
+    second!.currentTime = 45;
+    second!.duration = 181;
+    second!.dispatch("durationchange");
+    expect(second!.currentTime).toBe(45);
+    engine.stop();
+  });
+
   it("seeks to the restored position after loadedmetadata and stays paused", () => {
     const { audios, engine } = setupEngine();
     const current = audios[0]!;

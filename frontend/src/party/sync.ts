@@ -534,6 +534,7 @@ export class PartySync {
     },
     next: () => this.onCurrent((entryId) => ({ type: "next", entry_id: entryId })),
     previous: () => this.onCurrent((entryId) => ({ type: "previous", entry_id: entryId })),
+    previousTrack: () => this.actions.playFromQueue(usePlayer.getState().index - 1),
     seek: (ms) => {
       const positionMs = Math.max(0, Math.round(ms));
       this.anchor = { positionMs, at: performance.now() };

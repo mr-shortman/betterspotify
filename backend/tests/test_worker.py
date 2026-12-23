@@ -3,11 +3,14 @@
 import asyncio
 import contextlib
 import time
-from typing import cast
+from collections.abc import Callable
+from typing import Any, cast
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from homejam.config import Settings
 from homejam.downloader import DownloadError
@@ -202,6 +205,50 @@ def test_run_loop_claims_wake_and_processes(admin_client: TestClient) -> None:
         track = db.scalar(select(Track).where(Track.youtube_id == VIDEO_ID))
         assert track is not None
         assert track.status == "ready"
+
+
+def test_run_loop_survives_a_busy_database(admin_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One error while claiming, and one that leaves an item behind: the import goes on by itself."""
+    fake = FakeDownloader()
+    app = app_for(admin_client)
+    worker = app.state.worker
+    worker.error_pause = 0.01
+    worker.retry_delays = (0, 0)
+    errors = {"claim": 1, "process": 1}
+
+    def failing(name: str, original: Callable[..., Any]) -> Callable[..., Any]:
+        def call(*args: Any) -> Any:
+            if errors[name] > 0:
+                errors[name] -= 1
+                raise OperationalError("UPDATE", {}, Exception("database is locked"))
+            return original(*args)
+
+        return call
+
+    monkeypatch.setattr(worker, "claim_next", failing("claim", worker.claim_next))
+    monkeypatch.setattr(worker, "process_item", failing("process", worker.process_item))
+    job = import_video(admin_client, fake)
+
+    async def scenario() -> None:
+        task = asyncio.create_task(worker.run())
+        try:
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                with db_session(admin_client) as db:
+                    item = db.scalar(select(ImportJobItem).where(ImportJobItem.job_id == job["id"]))
+                if item is not None and item.status == "done":
+                    assert item.attempts == 2
+                    return
+                assert not task.done()
+                await asyncio.sleep(0.05)
+            raise AssertionError("the worker never finished the item")
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    asyncio.run(scenario())
+    assert errors == {"claim": 0, "process": 0}
 
 
 def test_worker_publishes_item_track_and_job_events(admin_client: TestClient, settings: Settings) -> None:

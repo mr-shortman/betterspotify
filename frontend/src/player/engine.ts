@@ -175,8 +175,9 @@ export class AudioEngine {
           if (this.upcomingFade !== null) this.beginFade(this.upcomingFade);
           else oldCurrent.pause();
           if (this.current.currentTime > 0) this.current.currentTime = 0;
-          // Its metadata arrived while it was the spare element.
+          // Its metadata arrived while it was the spare element. A corrected length later is no reason to seek.
           this.takeDuration();
+          this.restoredSeekFor = trackId;
           if (state.isPlaying) this.startDelay.measure(this.current);
         } else {
           this.current.src = url;

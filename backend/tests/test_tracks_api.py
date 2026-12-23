@@ -4,10 +4,11 @@ import base64
 import logging
 from collections.abc import Iterator
 from datetime import timedelta
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -362,6 +363,26 @@ def test_stream_ready_track(admin_client: TestClient, db: Session) -> None:
     assert response.headers["accept-ranges"] == "bytes"
     assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
     assert len(response.content) > 0
+
+
+def test_files_are_sent_without_a_database_connection(
+    admin_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A player reads a song for minutes. With a connection each, a few of them would stop the server."""
+    app = app_for(admin_client)
+    track = create_track(db, app.state.settings, yid(1))
+    db.close()
+    in_use: list[int] = []
+    send = FileResponse.__call__
+
+    async def watched(self: FileResponse, *args: Any) -> None:
+        in_use.append(app.state.engine.pool.checkedout())
+        await send(self, *args)
+
+    monkeypatch.setattr(FileResponse, "__call__", watched)
+    assert admin_client.get(f"/api/tracks/{track.id}/stream").status_code == 200
+    assert admin_client.get(f"/api/covers/{yid(1)}").status_code == 200
+    assert in_use == [0, 0]
 
 
 def test_stream_range_request(admin_client: TestClient, db: Session) -> None:
