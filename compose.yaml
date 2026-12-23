@@ -7,6 +7,11 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
+      # Only this computer: from outside the way leads through the proxy with HTTPS. Docker opens ports past ufw.
       - "127.0.0.1:8000:8000"
     volumes:
       - ./data:/data
+    # It opens files and pages from strangers with ffmpeg, yt-dlp and Deno.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 1000

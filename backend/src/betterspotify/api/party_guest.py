@@ -19,7 +19,7 @@ from betterspotify.db import get_db
 from betterspotify.errors import AppError
 from betterspotify.models import Track
 from betterspotify.party import MAX_GUEST_NAME, PartyHub
-from betterspotify.ratelimit import RateLimiter
+from betterspotify.ratelimit import RateLimiter, address_key
 
 router = APIRouter(prefix="/api/party-guest", tags=["party"])
 
@@ -80,7 +80,7 @@ def _limit(limiter: RateLimiter, key: str) -> None:
 
 
 def _address(request: Request) -> str:
-    return request.client.host if request.client is not None else "unknown"
+    return address_key(request.client.host) if request.client is not None else "unknown"
 
 
 def join_limit(request: Request) -> None:

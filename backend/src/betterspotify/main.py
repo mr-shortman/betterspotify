@@ -15,24 +15,28 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from betterspotify import api, paths
-from betterspotify.config import Settings, get_settings
+from betterspotify.config import MIN_SECRET_LENGTH, Settings, get_settings
 from betterspotify.db import make_engine, make_sessionmaker
 from betterspotify.downloader import YtDlpDownloader
 from betterspotify.errors import install_error_handlers
 from betterspotify.events import EventBus
 from betterspotify.importer import PreviewCache
 from betterspotify.logging_setup import setup_logging
-from betterspotify.middleware import OriginCheckMiddleware, origin_of
+from betterspotify.middleware import OriginCheckMiddleware, SecurityHeadersMiddleware, origin_of
 from betterspotify.migrate import upgrade_to_head
 from betterspotify.party import measured_ms
 from betterspotify.player import PlayerHub
-from betterspotify.ratelimit import RateLimiter
+from betterspotify.ratelimit import ACCOUNT_LIMIT, ACCOUNT_WINDOW_S, RateLimiter
 from betterspotify.scheduler import Scheduler
+from betterspotify.setup_code import SetupCode
 from betterspotify.spotify import WebPlayerSpotifyClient
 from betterspotify.spotify_matcher import SpotifyMatcher
 from betterspotify.worker import Worker
 from betterspotify.ytdlp_admin import RestartController
 from betterspotify.ytmusic import WebYtMusicClient
+
+# Enough for a list of more than 100,000 track ids.
+MAX_BODY_BYTES = 2 * 1024 * 1024
 
 
 def _include_routers(app: FastAPI) -> None:
@@ -62,8 +66,11 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
-    if settings.public_url.startswith("https://") and settings.session_secret == "dev-insecure-change-me":
-        raise RuntimeError("SESSION_SECRET must be changed when PUBLIC_URL is https")
+    if settings.secure_cookies and settings.secret_is_weak:
+        raise RuntimeError(
+            f"SESSION_SECRET needs at least {MIN_SECRET_LENGTH} random characters when PUBLIC_URL is https, "
+            "for example from `openssl rand -hex 32`"
+        )
     setup_logging(settings.log_level)
 
     @asynccontextmanager
@@ -71,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.events.bind_loop(asyncio.get_running_loop())
         app.state.bridge_events.bind_loop(asyncio.get_running_loop())
         upgrade_to_head(app.state.engine)
+        app.state.setup_code.announce(app.state.sessionmaker)
         app.state.player.start()
         app.state.worker.recover()
         tmp = paths.tmp_dir(settings)
@@ -118,11 +126,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await party_task
         app.state.engine.dispose()
 
-    app = FastAPI(title="betterspotify", lifespan=lifespan)
+    # No description of the API for strangers. Bodies are read before the login is checked, so they are small
+    # unless an endpoint sets a limit of its own.
+    app = FastAPI(title="betterspotify", lifespan=lifespan, openapi_url=None, max_body_size=MAX_BODY_BYTES)
     app.state.settings = settings
     app.state.engine = make_engine(settings.db_path)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
     app.state.login_limiter = RateLimiter()
+    app.state.account_limiter = RateLimiter(limit=ACCOUNT_LIMIT, window_s=ACCOUNT_WINDOW_S)
+    app.state.setup_code = SetupCode()
     app.state.events = EventBus()
     # Commands for bridges; here a "user id" is the id of a bridge.
     app.state.bridge_events = EventBus()
@@ -153,6 +165,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     install_error_handlers(app)
     app.add_middleware(OriginCheckMiddleware, allowed_origin=origin_of(settings.public_url))
+    app.add_middleware(SecurityHeadersMiddleware, https=settings.secure_cookies)
     _include_routers(app)
     if settings.frontend_dist is not None and (settings.frontend_dist / "index.html").is_file():
         _mount_frontend(app, settings.frontend_dist)

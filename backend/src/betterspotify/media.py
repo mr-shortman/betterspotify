@@ -37,6 +37,17 @@ def _run(binary: str, args: list[str], timeout: float) -> subprocess.CompletedPr
     return proc
 
 
+# The server only opens files on its own disk; nothing inside them may make ffmpeg fetch another address.
+_ONLY_FILES = ("-protocol_whitelist", "file,pipe,fd")
+# ffmpeg recognizes files by their content. Playlist formats (HLS, concat, …) would let an uploaded text file
+# read other files of the server, so only real audio containers are opened.
+UPLOAD_FORMATS = "mp3,flac,ogg,wav,w64,aiff,aac,mov,matroska,asf,ape,wv,mpc,mpc8,tta,dsf,caf"
+# What yt-dlp may leave behind as well.
+_SOURCE_FORMATS = f"{UPLOAD_FORMATS},mpegts,flv"
+# A small picture file can unpack to gigabytes.
+_MAX_PIXELS = ("-max_pixels", "50000000")
+
+
 def run_ffmpeg(args: list[str], timeout: float = 900) -> subprocess.CompletedProcess[str]:
     """Run ffmpeg with the standard flags; non-zero exit or timeout raises MediaError."""
     return _run("ffmpeg", ["-hide_banner", "-nostdin", "-y", *args], timeout)
@@ -49,6 +60,9 @@ def probe_audio(path: Path) -> AudioInfo:
         [
             "-v",
             "error",
+            *_ONLY_FILES,
+            "-format_whitelist",
+            _SOURCE_FORMATS,
             "-select_streams",
             "a:0",
             "-show_entries",
@@ -85,11 +99,6 @@ def probe_audio(path: Path) -> AudioInfo:
     )
 
 
-# ffmpeg recognizes files by their content. Playlist formats (HLS, concat, …) would let an uploaded text file
-# read other files of the server, so only real audio containers are opened.
-UPLOAD_FORMATS = "mp3,flac,ogg,wav,w64,aiff,aac,mov,matroska,asf,ape,wv,mpc,mpc8,tta,dsf,caf"
-
-
 @dataclass(frozen=True)
 class UploadInfo:
     duration_s: int
@@ -104,6 +113,7 @@ def probe_upload(path: Path) -> UploadInfo:
         [
             "-v",
             "error",
+            *_ONLY_FILES,
             "-format_whitelist",
             UPLOAD_FORMATS,
             "-show_entries",
@@ -141,7 +151,10 @@ def probe_upload(path: Path) -> UploadInfo:
 
 def extract_cover(src: Path, stream: int, dest: Path) -> None:
     """Write the embedded cover of `src` to `dest` (.png)."""
-    run_ffmpeg(["-i", str(src), "-map", f"0:{stream}", "-frames:v", "1", "-update", "1", str(dest)], 60)
+    limits = [*_ONLY_FILES, *_MAX_PIXELS, "-format_whitelist", UPLOAD_FORMATS]
+    run_ffmpeg(
+        [*limits, "-i", str(src), "-map", f"0:{stream}", "-frames:v", "1", "-update", "1", str(dest)], 60
+    )
 
 
 def to_m4a(src: Path, dest: Path, bitrate_kbps: int = 160) -> None:
@@ -168,6 +181,9 @@ def to_m4a(src: Path, dest: Path, bitrate_kbps: int = 160) -> None:
     try:
         run_ffmpeg(
             [
+                *_ONLY_FILES,
+                "-format_whitelist",
+                _SOURCE_FORMATS,
                 "-i",
                 str(src),
                 *codec_args,
@@ -265,6 +281,8 @@ def square_jpeg(src: Path, dest: Path, size: int) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     run_ffmpeg(
         [
+            *_ONLY_FILES,
+            *_MAX_PIXELS,
             "-i",
             str(src),
             "-vf",

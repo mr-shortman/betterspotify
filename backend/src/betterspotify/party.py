@@ -862,7 +862,11 @@ class PartyHub:
 
     def _by_link(self, link: str) -> Party:
         party = next(
-            (p for p in self.parties.values() if p.link is not None and secrets.compare_digest(p.link, link)),
+            (
+                p
+                for p in self.parties.values()
+                if p.link is not None and secrets.compare_digest(p.link.encode(), link.encode())
+            ),
             None,
         )
         if party is None:

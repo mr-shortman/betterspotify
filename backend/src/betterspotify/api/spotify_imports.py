@@ -14,7 +14,7 @@ from betterspotify.errors import AppError
 from betterspotify.events import EventPublisher, publish_changed
 from betterspotify.importer import JobDetailOut, PreviewCache, job_detail_out
 from betterspotify.models import Playlist, SpotifyImport, SpotifyImportTrack, User
-from betterspotify.security import current_user
+from betterspotify.security import LoginFirstRoute, current_user
 from betterspotify.spotify import (
     SpotifyClient,
     SpotifyError,
@@ -50,7 +50,7 @@ from betterspotify.spotify_import import (
 from betterspotify.visibility import wants_private
 from betterspotify.youtube_url import UrlError
 
-router = APIRouter(prefix="/api/spotify-imports", tags=["spotify-imports"])
+router = APIRouter(prefix="/api/spotify-imports", tags=["spotify-imports"], route_class=LoginFirstRoute)
 
 # No limit for playlists (that is more than 100,000 tracks), only for files that are something else.
 MAX_CSV_BYTES = 50 * 1024 * 1024
@@ -112,7 +112,7 @@ def create_spotify_import_from_link(
     return import_detail_out(db, imp)
 
 
-@router.post("/csv", response_model=SpotifyImportDetailOut, status_code=201)
+@router.post("/csv", response_model=SpotifyImportDetailOut, status_code=201, max_body_size=2 * MAX_CSV_BYTES)
 async def create_spotify_import_from_csv(
     request: Request,
     file: UploadFile = File(...),

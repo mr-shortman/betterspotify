@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocation, useRoutes } from "react-router";
 import { useLocale } from "../i18n";
 import type { Me } from "../lib/types";
+import { ownPath } from "./LoginPage";
 import { routes } from "../routes";
 import { mockFetch, renderWithProviders } from "../test/render";
 
@@ -193,9 +194,24 @@ describe("SetupPage", () => {
     await screen.findByRole("heading", { name: "Create your account" });
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "ada" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.change(screen.getByLabelText("Setup code"), { target: { value: "0123abcd" } });
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/"));
     expect(queryClient.getQueryData(["me"])).toEqual(me());
     expect(queryClient.getQueryData(["auth-status"])).toEqual({ setup_required: false });
+  });
+});
+
+describe("ownPath", () => {
+  it.each([
+    ["/playlists/3?x=1#y", "/playlists/3?x=1#y"],
+    [null, "/"],
+    ["https://evil.example/", "/"],
+    ["//evil.example/", "/"],
+    ["/\\evil.example/", "/"],
+    ["/\t/evil.example/", "/"],
+    ["javascript:alert(1)", "/"],
+  ])("%s → %s", (next, expected) => {
+    expect(ownPath(next)).toBe(expected);
   });
 });

@@ -156,7 +156,7 @@ describe("SettingsPage", () => {
     renderSection("account");
     await screen.findByRole("heading", { name: "Settings" });
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "secret1" } });
-    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "abcdefgh" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "abcdefghij" } });
     fireEvent.change(screen.getByLabelText("Repeat new password"), { target: { value: "abcdefg" } });
     fireEvent.click(screen.getByRole("button", { name: "Change password" }));
     expect((await screen.findByRole("alert")).textContent).toBe("The new passwords do not match.");
@@ -182,8 +182,8 @@ describe("SettingsPage", () => {
     renderSection("account");
     await screen.findByRole("heading", { name: "Settings" });
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "wrong" } });
-    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "abcdefgh" } });
-    fireEvent.change(screen.getByLabelText("Repeat new password"), { target: { value: "abcdefgh" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "abcdefghij" } });
+    fireEvent.change(screen.getByLabelText("Repeat new password"), { target: { value: "abcdefghij" } });
     fireEvent.click(screen.getByRole("button", { name: "Change password" }));
     expect(await screen.findByText("The current password is wrong.")).toBeDefined();
 

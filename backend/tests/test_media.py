@@ -7,10 +7,12 @@ import pytest
 
 from betterspotify.media import (
     MediaError,
+    extract_cover,
     gain_for,
     make_covers,
     measure_loudness,
     probe_audio,
+    probe_upload,
     run_ffmpeg,
     to_m4a,
 )
@@ -124,3 +126,39 @@ def test_run_ffmpeg_missing_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", "")
     with pytest.raises(MediaError):
         run_ffmpeg(["-version"])
+
+
+def test_playlist_files_are_not_opened(tmp_path: Path) -> None:
+    """ffmpeg would read the files a playlist names, wherever they are on the server."""
+    make_tone(tmp_path / "secret.m4a", seconds=1)
+    hls = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nsecret.m4a\n#EXT-X-ENDLIST\n"
+    for name, text in (("hls", hls), ("concat", "ffconcat version 1.0\nfile secret.m4a\n")):
+        playlist = tmp_path / name
+        playlist.write_text(text)
+        with pytest.raises(MediaError):
+            probe_upload(playlist)
+        with pytest.raises(MediaError):
+            probe_audio(playlist)
+        with pytest.raises(MediaError):
+            to_m4a(playlist, tmp_path / "out.m4a")
+    assert not (tmp_path / "out.m4a").exists()
+
+
+def test_huge_pictures_are_refused(tmp_path: Path) -> None:
+    small = make_image(tmp_path / "small.png", 640, 360)
+    huge = make_image(tmp_path / "huge.png", 9000, 9000)
+    make_covers(small, tmp_path / "600.jpg", tmp_path / "120.jpg")
+    with pytest.raises(MediaError):
+        make_covers(huge, tmp_path / "huge600.jpg", tmp_path / "huge120.jpg")
+
+
+def test_embedded_cover_is_extracted_within_the_limits(tmp_path: Path) -> None:
+    tone = make_tone(tmp_path / "tone.flac", seconds=1, codec="flac")
+    picture = make_image(tmp_path / "picture.png", 300, 300)
+    song = tmp_path / "song.flac"
+    maps = ["-map", "0:a", "-map", "1:v", "-c", "copy", "-disposition:v", "attached_pic"]
+    run_ffmpeg(["-i", str(tone), "-i", str(picture), *maps, str(song)])
+    stream = probe_upload(song).cover_stream
+    assert stream is not None
+    extract_cover(song, stream, tmp_path / "cover.png")
+    assert image_size(tmp_path / "cover.png") == (300, 300)

@@ -13,6 +13,7 @@ from betterspotify.db import get_db
 from betterspotify.errors import AppError
 from betterspotify.events import EventBus, publish_changed
 from betterspotify.models import User, UserSession, utcnow
+from betterspotify.ratelimit import RateLimiter, too_many_attempts
 from betterspotify.schemas import ApiModel, MeOut, UtcDateTime
 from betterspotify.security import (
     current_session,
@@ -90,7 +91,13 @@ def change_password(
     db: Session = Depends(get_db),
 ) -> None:
     """Set the new hash and end all other sessions."""
+    # Somebody at an open browser must not try out the password.
+    limiter: RateLimiter = request.app.state.account_limiter
+    account = user.username.lower()
+    if limiter.is_exhausted(account):
+        raise too_many_attempts()
     if not verify_password(user.password_hash, body.current_password):
+        limiter.hit(account)
         raise AppError(403, "wrong_password", "Current password is wrong")
     validate_password(body.new_password)
     user.password_hash = hash_password(body.new_password)

@@ -6,8 +6,8 @@ why. Names, fields and limits are in the code; when this document and the code d
 ## 1. Product decisions
 
 - **For a closed circle.** Downloading from YouTube violates its terms of service, so nobody gets in without an invite and audio is only
-  served to logged-in users. The server may be reachable without a VPN (decided 2026-12-23), behind a reverse proxy with HTTPS that the
-  owner sets up. The only thing for people without an account is the guest page of a public party (§5): no audio, no private tracks, no
+  served to logged-in users. The server may be reachable without a VPN (decided 2026-12-23), behind a reverse proxy with HTTPS
+  (`compose.caddy.yaml`, `compose.traefik.yaml` or the owner's own). The only thing for people without an account is the guest page of a public party (§5): no audio, no private tracks, no
   imports.
 - **One shared library, plus private tracks.** Everybody sees every shared track and may edit its metadata or replace its source.
   Deleting is for the importer and admins. Playlists, likes, favorite albums, history, queue and settings are per user.
@@ -68,6 +68,25 @@ why. Names, fields and limits are in the code; when this document and the code d
 | `bb_` (bridge) | only `/api/bridge/` | no |
 
 The database stores only HMACs of them. Event streams end together with their login.
+
+### On the internet
+
+- **The first account needs a code from the log** (`setup_code.py`), because on an empty server whoever comes first becomes the admin.
+- **Two limits for logins:** per address (IPv6 per /64), and failed ones per account over all addresses. The second one lets a stranger
+  who knows a name block new logins for a while. That is accepted: nobody who is logged in notices it.
+- **Only the proxy may name the address of a visitor** (`TRUSTED_PROXIES`). Private networks are trusted by default, because Docker gives
+  the proxy such an address.
+- **Only two passwords are checked at the same time,** the others wait briefly and are then refused: each check takes 64 MB.
+- **FastAPI reads the body before it checks the login.** Therefore a small limit counts everywhere, and an endpoint that takes more
+  (`max_body_size`) needs `LoginFirstRoute` or has to read the body itself after the check.
+- **`test_every_other_endpoint_needs_a_login` lists what is public.** A new public endpoint has to be added there on purpose.
+- **The page loads scripts only from the server itself** (`middleware.py`). Inline scripts, `eval` and foreign hosts are blocked, in the
+  browser only: tests do not notice it.
+- **ffmpeg opens uploads only as audio containers,** never as a playlist, which could name other files of the server.
+- **Traefik gets its route from a file,** not from labels: for labels it needs the socket of Docker, which gives all rights on the
+  computer to whoever takes over the proxy.
+- **yt-dlp updates itself without a review.** That is a risk, but without it downloads break within weeks. The container has no
+  rights beyond its own files.
 
 ## 3. Sources that can break
 
@@ -167,7 +186,7 @@ shows it.
 
 ## 6. Bridge (`bridge/`)
 
-The server cannot reach the speakers, and the speakers know neither the login nor Tailscale. The bridge runs at home, connects
+The server cannot reach the speakers, and the speakers know neither the login nor a VPN. The bridge runs at home, connects
 **outwards** and passes the audio on under secret, expiring addresses.
 
 - Every `load` has a new `play_id`; reports with an old one are ignored, so a late "ended" cannot skip a track. For some seconds after a

@@ -131,7 +131,8 @@ async def _receive(request: Request, target: Path) -> None:
         raise
 
 
-@router.post("", response_model=UploadOut, status_code=201)
+# `_receive` has the real limit; it reads the body only after the login was checked.
+@router.post("", response_model=UploadOut, status_code=201, max_body_size=2 * MAX_FILE_BYTES)
 async def upload_file(
     request: Request,
     file_name: Annotated[str, Query(min_length=1, max_length=255)],

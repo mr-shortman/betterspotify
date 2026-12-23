@@ -7,6 +7,7 @@ import { useMe } from "../auth/useMe";
 import { useLogout } from "../auth/useLogout";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
+import { MIN_PASSWORD_LENGTH } from "../lib/password";
 import { api } from "../lib/api";
 import { formatRelative } from "../lib/format";
 import { DownloadsSection } from "../offline/DownloadsSection";
@@ -34,7 +35,7 @@ const messages = defineMessages({
     repeatPassword: "Repeat new password",
     changePassword: "Change password",
     passwordMismatch: "The new passwords do not match.",
-    passwordTooShort: "The password needs at least 8 characters.",
+    passwordTooShort: "The password needs at least 10 characters.",
     passwordChanged: "Password changed.",
     sessions: "Active sessions",
     thisDevice: "This device",
@@ -53,7 +54,7 @@ const messages = defineMessages({
     repeatPassword: "Neues Passwort wiederholen",
     changePassword: "Passwort ändern",
     passwordMismatch: "Die neuen Passwörter stimmen nicht überein.",
-    passwordTooShort: "Das Passwort braucht mindestens 8 Zeichen.",
+    passwordTooShort: "Das Passwort braucht mindestens 10 Zeichen.",
     passwordChanged: "Passwort geändert.",
     sessions: "Aktive Sitzungen",
     thisDevice: "Dieses Gerät",
@@ -122,7 +123,7 @@ export function SettingsPage() {
       setPasswordError(t("passwordMismatch"));
       return;
     }
-    if (newPassword.length < 8) {
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
       setPasswordError(t("passwordTooShort"));
       return;
     }
