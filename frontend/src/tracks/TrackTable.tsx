@@ -117,6 +117,7 @@ export interface TrackRowProps extends TrackRowDragProps {
   renderActions: (track: Track, index: number, context: TrackActionsContext) => ReactNode;
   showAlbum: boolean;
   showAdded: boolean;
+  addedAt: string;
   contextPoint: ContextMenuPoint | null;
   onContextClose: () => void;
   onOpenContextMenu: (trackId: number, x: number, y: number) => void;
@@ -130,6 +131,8 @@ interface TrackTableProps {
   extraItems?: (track: Track) => MenuItem[];
   showAlbum?: boolean;
   showAdded?: boolean;
+  /** When each track came into this list; without it the date it came into the library is shown. */
+  addedAt?: ReadonlyMap<number, string>;
   startIndex?: number;
   /** Wraps every rendered row; SortableTrackTable uses it to attach dnd-kit props. */
   rowWrapper?: (track: Track, index: number, row: ReactElement<TrackRowProps>) => ReactElement;
@@ -150,6 +153,7 @@ function TrackRow({
   renderActions,
   showAlbum,
   showAdded,
+  addedAt,
   contextPoint,
   onContextClose,
   onOpenContextMenu,
@@ -262,7 +266,7 @@ function TrackRow({
       )}
       {showAdded && (
         <td className="hidden px-2 py-1 text-sm whitespace-nowrap text-text-muted 2xl:table-cell">
-          {formatRelative(track.added_at, locale)}
+          {formatRelative(addedAt, locale)}
         </td>
       )}
       <td className="hidden w-11 py-1 text-right md:table-cell">
@@ -299,6 +303,7 @@ export function TrackTable({
   extraItems,
   showAlbum = true,
   showAdded = true,
+  addedAt,
   startIndex = 0,
   rowWrapper,
   dragColumn = false,
@@ -356,6 +361,7 @@ export function TrackTable({
               renderActions={renderRowActions}
               showAlbum={showAlbum}
               showAdded={showAdded}
+              addedAt={addedAt?.get(track.id) ?? track.added_at}
               contextPoint={contextPoint?.trackId === track.id ? contextPoint : null}
               onContextClose={closeContextMenu}
               onOpenContextMenu={openContextMenu}

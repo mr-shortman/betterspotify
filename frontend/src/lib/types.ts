@@ -158,6 +158,13 @@ export interface PlaylistDetail extends Playlist {
   entries: PlaylistEntry[];
 }
 
+export interface PlaylistMerge {
+  playlist: Playlist;
+  added: number;
+  /** Tracks that were already there or in several of the merged playlists. */
+  skipped: number;
+}
+
 export interface JobItem {
   id: number;
   position: number;

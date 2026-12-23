@@ -67,6 +67,7 @@ interface SortableTrackTableProps {
   onPlay: (track: Track, index: number) => void;
   /** Called with the row indices when a drag ends on a different row. */
   onReorder: (from: number, to: number) => void;
+  addedAt?: ReadonlyMap<number, string>;
   extraItems?: (track: Track) => MenuItem[];
 }
 
@@ -75,6 +76,7 @@ export function SortableTrackTable({
   currentTrackId = null,
   onPlay,
   onReorder,
+  addedAt,
   extraItems,
 }: SortableTrackTableProps) {
   const t = useT(messages);
@@ -109,6 +111,7 @@ export function SortableTrackTable({
           tracks={entries.map((entry) => entry.track)}
           onPlay={onPlay}
           currentTrackId={currentTrackId}
+          addedAt={addedAt}
           extraItems={extraItems}
           rowWrapper={rowWrapper}
           dragColumn

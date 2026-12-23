@@ -126,6 +126,27 @@ def add_tracks(
     return len(new_ids), skipped
 
 
+def add_from_playlists(
+    db: Session, target: Playlist, sources: Sequence[Playlist], user: User
+) -> tuple[int, int]:
+    """Appends what the user sees of the sources, in their order. The tracks keep the dates they were added
+    at, so that sorting by date still means something; of several dates the first source counts."""
+    track_ids: list[int] = []
+    dates: list[datetime] = []
+    for source in sources:
+        rows = db.execute(
+            select(PlaylistTrack.track_id, PlaylistTrack.added_at)
+            .join(Track, Track.id == PlaylistTrack.track_id)
+            .where(PlaylistTrack.playlist_id == source.id, visible_to(user.id))
+            .order_by(PlaylistTrack.position.asc(), PlaylistTrack.track_id.asc())
+        )
+        for track_id, added_at in rows:
+            track_ids.append(track_id)
+            dates.append(added_at)
+    added, _ = add_tracks(db, target, track_ids, user, added_at=dates)
+    return added, len(track_ids) - added
+
+
 def remove_tracks(db: Session, playlist: Playlist, track_ids: list[int], user: User) -> None:
     ids = set(track_ids)
     if not ids:

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocation } from "react-router";
 import { useLocale } from "../i18n";
+import { useSortChoices } from "../lib/sortChoice";
 import type { Album, Artist, Me, Playlist, Track } from "../lib/types";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { Sidebar } from "../layout/Sidebar";
@@ -121,6 +122,8 @@ function renderLibrary(route: string) {
 
 beforeEach(() => {
   useLocale.setState({ locale: "en" });
+  localStorage.clear();
+  useSortChoices.setState({ choices: {} });
 });
 
 afterEach(() => {
@@ -170,6 +173,40 @@ describe("LibraryPage", () => {
     fireEvent.change(screen.getByLabelText("Filter"), { target: { value: "cafe" } });
     expect(screen.getByRole("link", { name: /Café Chill/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Rock/ })).toBeNull();
+  });
+
+  it("sorts the playlists by change, creation and name in both directions", async () => {
+    stubPlaylists(
+      [
+        playlist(1, { name: "Rock", created_at: "2026-01-03T00:00:00Z", updated_at: "2026-02-01T00:00:00Z" }),
+        playlist(2, { name: "Chill", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-02-03T00:00:00Z" }),
+        playlist(3, { name: "Jazz", created_at: "2026-01-02T00:00:00Z", updated_at: "2026-02-02T00:00:00Z" }),
+      ],
+      [],
+    );
+    renderLibrary("/library");
+    await screen.findByRole("link", { name: /Chill/ });
+    const names = () => screen.getAllByRole("link", { name: /Rock|Chill|Jazz/ }).map((link) => link.textContent);
+    const sortBy = (value: string) => fireEvent.change(screen.getByLabelText("Sort by"), { target: { value } });
+    expect(names()).toEqual(["Chill", "Jazz", "Rock"]);
+    fireEvent.click(screen.getByRole("button", { name: "Newest first" }));
+    expect(names()).toEqual(["Rock", "Jazz", "Chill"]);
+    sortBy("created");
+    expect(names()).toEqual(["Rock", "Jazz", "Chill"]);
+    sortBy("name");
+    expect(names()).toEqual(["Chill", "Jazz", "Rock"]);
+    fireEvent.click(screen.getByRole("button", { name: "A to Z" }));
+    expect(names()).toEqual(["Rock", "Jazz", "Chill"]);
+  });
+
+  it("turns the liked songs around", async () => {
+    mockFetch({ "GET /api/likes": () => [track(1, { title: "Last" }), track(2, { title: "First" })] });
+    renderLibrary("/library/liked");
+    await screen.findByText("Last");
+    const titles = () => screen.getAllByText(/^(Last|First)$/).map((element) => element.textContent);
+    expect(titles()).toEqual(["Last", "First"]);
+    fireEvent.click(screen.getByRole("button", { name: "Newest first" }));
+    expect(titles()).toEqual(["First", "Last"]);
   });
 
   it("renders album covers with title, artist and year and filters them", async () => {
