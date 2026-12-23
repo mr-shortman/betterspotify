@@ -5,9 +5,11 @@ import contextlib
 import time
 from typing import cast
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from homejam.config import Settings
 from homejam.downloader import DownloadError, VideoInfo
@@ -423,6 +425,27 @@ def test_create_api_wakes_matcher(admin_client: TestClient) -> None:
     )
     assert response.status_code == 201
     assert fake_matcher.wakes == 2
+
+
+def test_run_loop_survives_an_error(admin_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    matcher = app_for(admin_client).state.matcher
+    matcher.error_pause = 0
+    calls: list[None] = []
+
+    def next_pending() -> None:
+        calls.append(None)
+        if len(calls) == 1:
+            raise OperationalError("SELECT", {}, Exception("database is locked"))
+        matcher.wake()
+
+    monkeypatch.setattr(matcher, "next_pending", next_pending)
+
+    async def scenario() -> None:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(matcher.run(), 0.3)
+
+    asyncio.run(scenario())
+    assert len(calls) > 1
 
 
 def test_run_loop_wakes_via_api_and_searches(admin_client: TestClient) -> None:

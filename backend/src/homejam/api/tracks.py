@@ -22,6 +22,7 @@ from homejam.db import get_db
 from homejam.downloader import Downloader, DownloadError
 from homejam.errors import AppError
 from homejam.events import EventBus, track_deleted_event, track_event
+from homejam.files import send_file
 from homejam.importer import (
     PreviewCache,
     detach_items,
@@ -332,7 +333,7 @@ def stream_response(
         logger.error("Track %s file is missing: %s", track_id, file_path)
         raise AppError(404, "track_not_found", "Track file not found")
     cache = "private, no-store" if track.private_to is not None else STREAM_CACHE_CONTROL
-    return FileResponse(file_path, media_type="audio/mp4", headers={"Cache-Control": cache})
+    return send_file(db, file_path, "audio/mp4", cache)
 
 
 @router.get("/{track_id}/stream")

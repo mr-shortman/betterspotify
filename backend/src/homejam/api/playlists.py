@@ -17,6 +17,7 @@ from homejam.config import Settings
 from homejam.db import get_db
 from homejam.errors import AppError
 from homejam.events import publish_changed
+from homejam.files import send_file
 from homejam.media import MediaError, square_jpeg
 from homejam.models import Playlist, PlaylistFollow, User, utcnow
 from homejam.playlists import (
@@ -319,7 +320,7 @@ def get_playlist_cover(
     if not file_path.is_file():
         raise AppError(404, "cover_not_found", "Playlist has no custom cover")
     cache = "private, no-store" if playlist.visibility == "private" else "private, no-cache"
-    return FileResponse(file_path, media_type="image/jpeg", headers={"Cache-Control": cache})
+    return send_file(db, file_path, "image/jpeg", cache)
 
 
 @router.put("/{playlist_id}/cover", response_model=PlaylistOut, max_body_size=2 * MAX_COVER_BYTES)
