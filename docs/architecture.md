@@ -171,7 +171,12 @@ shows it.
   device is in charge: any phone may go to sleep or leave. Without a speaker the music pauses.
 - **Speakers follow, they never report.** A page measures the clock of the server (`clock.ts`) and corrects itself with small changes of
   the speed or, further away, a jump (`follower.ts`). Speakers of a bridge and the Android app only jump from 0.7 s on, so they
-  are less exact. The delay behind the browser (Bluetooth) cannot be measured, hence the slider per device.
+  are less exact. The delay behind the browser (Bluetooth) cannot be measured, hence the slider per device. A delay that is the same for
+  all would not help: it moves everybody and leaves the difference.
+- **Matching by ear:** the music waits and every page that is a speaker ticks, each with its own slider. The ticks are an AAC file on the
+  timeline of the party (`scripts/tick.sh`), not a generated beep: only what takes the way of the music also fits the music. In the
+  Android app the page ticks and the app plays, so there only the delay of the speaker is matched, not how exactly the app starts.
+  Speakers of a bridge do not tick.
 - **`currentTime` of Firefox moves in steps of about 30 ms,** so the upper end of many samples counts, not their average. In a test
   with two browsers on one computer the sound was usually less than 20 ms apart, and up to 65 ms right after a start.
 - **In the web app the player store shows the party** (`role: "party"`), so every part of the player works unchanged. The actions of the

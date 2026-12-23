@@ -60,6 +60,8 @@ export interface Handover {
   actionAgeMs: number;
   /** This device is a speaker of a party, and the app follows that instead of the session. */
   party?: boolean;
+  /** Only in a party: how much earlier this device has to play. */
+  offsetMs?: number;
 }
 
 export type PageMessage =

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from betterspotify.models import Party, PlayHistory, Track, UserOutput
-from betterspotify.party import START_LEAD_S, PartyHub
+from betterspotify.party import CALIBRATION_S, START_LEAD_S, PartyHub
 from betterspotify.player import PlayerHub, Registration
 from tests.conftest import ORIGIN
 from tests.helpers import create_track, db_session
@@ -425,6 +425,45 @@ def test_the_answer_to_a_ping_tells_what_is_missing(alice: Page) -> None:
     start(alice)
     assert alice.alive()["party_seq"] == alice.view["seq"] > before
     assert alice.http.get("/api/time").json()["epoch"] == alice.view["epoch"]
+
+
+def test_calibration_ticks_and_the_music_goes_on_afterwards(
+    player: Player, alice: Page, bob: Page, tracks: list[int]
+) -> None:
+    alice.play(tracks)
+    start(alice, bob)
+    bob.speaker()
+    advance(player, 30)
+    bob.do("calibrate", on=True)
+    party = alice.party
+    assert party["calibration_at_ms"] == pytest.approx((player.clock() + START_LEAD_S) * 1000)
+    assert (party["is_playing"], party["position_ms"]) == (False, 30_000)
+    advance(player, 20)
+    alice.do("calibrate", on=True)  # Already ticking: nobody loses the beat.
+    assert alice.party["calibration_at_ms"] == party["calibration_at_ms"]
+    alice.do("calibrate", on=False)
+    advance(player, START_LEAD_S + 1)
+    party = bob.party
+    assert (party["calibration_at_ms"], party["is_playing"]) == (None, True)
+    assert party["position_ms"] == pytest.approx(31_000, abs=1)
+
+
+def test_calibration_ends_by_itself(player: Player, alice: Page, tracks: list[int]) -> None:
+    alice.play(tracks)
+    start(alice)
+    alice.do("pause")
+    alice.do("calibrate", on=True)
+    advance(player, CALIBRATION_S + 1)
+    # It was paused before, so it stays paused.
+    assert (alice.party["calibration_at_ms"], alice.party["is_playing"]) == (None, False)
+    alice.do("calibrate", on=True)
+    alice.do("play")
+    assert (alice.party["calibration_at_ms"], alice.party["is_playing"]) == (None, True)
+    alice.do("calibrate", on=True)
+    alice.speaker(on=False)
+    assert (alice.party["calibration_at_ms"], alice.party["is_playing"]) == (None, False)
+    response = alice.http.post("/api/party/command", json={"command": {"type": "calibrate", "on": True}})
+    assert code(response) == (409, "no_party_speaker")
 
 
 def kitchen_party(player: Player, page: Page, queue: list[int]) -> tuple[FakeBridge, str]:

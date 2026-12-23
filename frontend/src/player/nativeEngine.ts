@@ -7,7 +7,7 @@
 import { nativeApp, toAppTrack, type AppEvents, type AppPlayerState, type NativeApp, type TakeBack } from "../native/app";
 import type { RepeatMode, Track } from "../lib/types";
 import { useCrossfade } from "./crossfade";
-import { partySync } from "../party/sync";
+import { partySync, useParty } from "../party/sync";
 import { clientId } from "../lib/clientId";
 import { useNormalization } from "./normalization";
 import { playerSync } from "./session";
@@ -61,6 +61,8 @@ export class NativeEngine {
   /** In a party: when the app was at `shown.positionMs`, when it was last told a position, and the common start. */
   private shownAt = 0;
   private toldAt = -Infinity;
+  /** The offset of the slider that the app has got. */
+  private toldOffset = 0;
   private startTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly app: NativeApp) {}
@@ -71,6 +73,9 @@ export class NativeEngine {
       usePlayer.subscribe((state) => this.sync(state)),
       useNormalization.subscribe(() => this.sync(usePlayer.getState())),
       useCrossfade.subscribe(() => this.sync(usePlayer.getState())),
+      useParty.subscribe((state, before) => {
+        if (state.offsetMs !== before.offsetMs) this.sync(usePlayer.getState());
+      }),
       this.app.on("welcome", (event) => this.begin(event)),
       this.app.on("resume", (event) => void this.resume(event)),
       this.app.on("suspend", () => this.suspend()),
@@ -101,7 +106,10 @@ export class NativeEngine {
   private suspend(): void {
     this.attached = false;
     const { role, speaking } = usePlayer.getState();
-    this.app.send({ type: "handover", session: { ...playerSync.suspend(), party: role === "party" && speaking } });
+    this.app.send({
+      type: "handover",
+      session: { ...playerSync.suspend(), party: role === "party" && speaking, offsetMs: useParty.getState().offsetMs },
+    });
   }
 
   private async resume(event: TakeBack): Promise<void> {
@@ -225,7 +233,8 @@ export class NativeEngine {
     }
     if (this.startTimer !== null) clearTimeout(this.startTimer);
     this.startTimer = null;
-    const wanted = partySync.rawPosition();
+    const { offsetMs } = useParty.getState();
+    const wanted = partySync.rawPosition() + offsetMs;
     // Everybody starts at the same moment.
     const early = state.isPlaying && wanted < 0;
     if (early) this.startTimer = setTimeout(() => this.sync(usePlayer.getState()), -wanted);
@@ -237,6 +246,7 @@ export class NativeEngine {
     const at = this.shown.positionMs + (this.shown.playing ? now - this.shownAt : 0);
     const far = Math.abs(Math.max(0, wanted) - at) > PARTY_TOLERANCE_MS && now - this.toldAt > PARTY_SETTLE_MS;
     const started = playing !== this.shown.playing;
+    const shifted = playing && offsetMs !== this.toldOffset;
     const settings = {
       repeat: "off" as const,
       volume: state.volume,
@@ -249,13 +259,15 @@ export class NativeEngine {
       !entered &&
       !far &&
       !started &&
+      !shifted &&
       sent?.repeat === settings.repeat &&
       sent.crossfadeMs === settings.crossfadeMs &&
       sent.volume === settings.volume &&
       sent.normalize === settings.normalize;
     if (same) return;
     this.sentQueue = state.queue;
-    const move = entered || far || started;
+    const move = entered || far || started || shifted;
+    if (move) this.toldOffset = offsetMs;
     const positionMs = Math.round(Math.max(0, wanted));
     this.seq += 1;
     this.app.send({

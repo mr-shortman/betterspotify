@@ -84,6 +84,7 @@ class BackgroundParty(
     private var seq = -1L
     private var known: Party? = null
     private var receivedAt = 0L
+    private var offsetMs = 0L
 
     /** The entries of the player by their place, and the queue they belong to. */
     private var entryIds: List<Long> = emptyList()
@@ -97,8 +98,9 @@ class BackgroundParty(
     private var pausedSince = 0L
     private val listener: (Change) -> Unit = ::onChange
 
-    fun start(registration: String) {
+    fun start(registration: String, offsetMs: Long = 0) {
         if (job != null) return
+        this.offsetMs = offsetMs
         epoch = null
         seq = -1
         known = null
@@ -159,10 +161,10 @@ class BackgroundParty(
         wake.trySend(Unit)
     }
 
-    /** Where the party is now; negative before the common start. */
+    /** Where this device should be now; negative before the common start. */
     private fun position(party: Party): Long =
         if (party.startAtMs == null) party.positionMs
-        else (party.nowMs - party.startAtMs).toLong() + clock() - receivedAt
+        else (party.nowMs - party.startAtMs).toLong() + clock() - receivedAt + offsetMs
 
     // --- one request at a time -------------------------------------------------------------------------------
 
@@ -193,7 +195,7 @@ class BackgroundParty(
 
     private suspend fun follow(party: Party) {
         due = false
-        if (party.isPlaying && position(party) >= (party.durationMs ?: Long.MAX_VALUE)) {
+        if (party.isPlaying && position(party) - offsetMs >= (party.durationMs ?: Long.MAX_VALUE)) {
             // The next track began, here as well, and the server has not told it yet.
             val view = api.party()
             if (view.party?.entryId != party.entryId) receive(view)

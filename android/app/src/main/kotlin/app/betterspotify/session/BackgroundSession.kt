@@ -39,6 +39,8 @@ data class Handover(
     val actionAgeMs: Long = 0,
     /** The music is the one of a party: `BackgroundParty` takes over instead. */
     val party: Boolean = false,
+    /** Only in a party: how much earlier this device has to play, because it is heard too late. */
+    val offsetMs: Long = 0,
 )
 
 /**

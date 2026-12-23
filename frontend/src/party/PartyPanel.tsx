@@ -1,7 +1,7 @@
 /** Content of the "Party" panel: who is there, who may come and where the music is heard. */
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Crown, LogOut, QrCode as QrIcon, User, UserPlus, Volume2, X } from "lucide-react";
+import { Crown, LogOut, Metronome, QrCode as QrIcon, User, UserPlus, Volume2, X } from "lucide-react";
 import { useMe } from "../auth/useMe";
 import { defineMessages, useT } from "../i18n";
 import { api } from "../lib/api";
@@ -13,8 +13,9 @@ import { usePlayer } from "../player/store";
 import { Button, IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import { InviteDialog } from "./InviteDialog";
+import { OffsetSlider } from "./OffsetSlider";
 import { ShareDialog } from "./ShareDialog";
-import { MAX_OFFSET_MS, partyOf, partySync, useParty } from "./sync";
+import { partyOf, partySync, useParty } from "./sync";
 import { useAction } from "./useAction";
 
 const messages = defineMessages({
@@ -31,8 +32,10 @@ const messages = defineMessages({
     of: "from {name}",
     switchOff: "Switch off {name}",
     offline: "Not reachable",
-    offset: "Sound delay of this device",
-    offsetHint: "Move it when this device is not in time with the others, for example with Bluetooth.",
+    offsetHint: "For a device that is not in time with the others, for example with Bluetooth.",
+    calibrate: "Match by ear",
+    endCalibration: "Stop ticking",
+    calibrateNeedsTwo: "Switch on a second device to match them.",
     people: "People",
     host: "Host",
     guest: "Anonymous guest",
@@ -63,8 +66,10 @@ const messages = defineMessages({
     of: "von {name}",
     switchOff: "{name} ausschalten",
     offline: "Nicht erreichbar",
-    offset: "Tonverzögerung dieses Geräts",
-    offsetHint: "Verschiebe den Regler, wenn dieses Gerät nicht im Takt der anderen ist, zum Beispiel mit Bluetooth.",
+    offsetHint: "Für ein Gerät, das nicht im Takt der anderen ist, zum Beispiel mit Bluetooth.",
+    calibrate: "Nach Gehör abgleichen",
+    endCalibration: "Ticken beenden",
+    calibrateNeedsTwo: "Schalte ein zweites Gerät ein, um sie abzugleichen.",
     people: "Leute",
     host: "Gastgeber",
     guest: "Anonymer Gast",
@@ -153,7 +158,6 @@ function Speakers({ party, userId, isHost }: { party: Party; userId: number; isH
   const t = useT(messages);
   const { run } = useAction();
   const thisName = useDeviceName((state) => state.name);
-  const offsetMs = useParty((state) => state.offsetMs);
   const devices = useQuery({
     queryKey: ["devices"],
     queryFn: () => api.get<Device[]>("/api/devices"),
@@ -172,6 +176,8 @@ function Speakers({ party, userId, isHost }: { party: Party; userId: number; isH
     (speaker) => !listed.has(`${speaker.kind}-${speaker.id}`) && !(speaker.kind === "client" && speaker.id === clientId),
   );
   const here = find("client", clientId);
+  const calibrating = party.calibration_at_ms !== null;
+  const ticking = party.speakers.filter((speaker) => speaker.kind === "client").length;
   const change = (kind: PartySpeaker["kind"], id: string) => (on: boolean) =>
     void run(() => partySync.setSpeaker(kind, id, on));
   const nameOf = (id: number) => party.members.find((member) => member.id === id)?.username ?? "";
@@ -225,23 +231,15 @@ function Speakers({ party, userId, isHost }: { party: Party; userId: number; isH
         ))}
       </ul>
       {here !== undefined && (
-        <label className="mt-2 block px-3.5">
-          <span className="flex justify-between gap-3 text-sm">
-            <span>{t("offset")}</span>
-            <span className="tabular-nums">{offsetMs} ms</span>
-          </span>
-          <input
-            type="range"
-            min={-MAX_OFFSET_MS}
-            max={MAX_OFFSET_MS}
-            step={5}
-            value={offsetMs}
-            style={fill((offsetMs + MAX_OFFSET_MS) / (2 * MAX_OFFSET_MS))}
-            className="slider w-full"
-            onChange={(event) => partySync.setOffset(Number(event.target.value))}
-          />
-          <span className="block text-sm text-text-muted">{t("offsetHint")}</span>
-        </label>
+        <div className="mt-2 px-3.5">
+          <OffsetSlider />
+          <p className="text-sm text-text-muted">{t("offsetHint")}</p>
+          <Button className="mt-2.5" disabled={ticking < 2} onClick={() => void partySync.calibrate(!calibrating)}>
+            <Metronome size={18} aria-hidden="true" />
+            {t(calibrating ? "endCalibration" : "calibrate")}
+          </Button>
+          {ticking < 2 && <p className="mt-1.5 text-sm text-text-muted">{t("calibrateNeedsTwo")}</p>}
+        </div>
       )}
     </section>
   );

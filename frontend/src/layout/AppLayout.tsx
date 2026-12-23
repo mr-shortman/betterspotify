@@ -19,6 +19,7 @@ import { MiniPlayer } from "../player/MiniPlayer";
 import { useNormalization } from "../player/normalization";
 import { usePlayerPersistence } from "../player/persistence";
 import { usePanels } from "../player/panelStore";
+import { CalibrationDialog } from "../party/CalibrationDialog";
 import { PartyInvitations } from "../party/PartyInvitations";
 import { usePartySync } from "../party/sync";
 import { PlayerBar } from "../player/PlayerBar";
@@ -111,6 +112,7 @@ export function AppLayout() {
       </div>
       <FullscreenPlayer open={fullOpen} onClose={closeFull} />
       <PlayerNotices />
+      <CalibrationDialog />
       <OfflineToasts />
       <ToastViewport />
     </div>

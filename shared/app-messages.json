@@ -7,7 +7,7 @@
     {"type": "player", "seq": 4, "index": 1, "playing": true, "positionMs": 4200, "repeat": "off", "volume": 1, "normalize": true, "crossfadeMs": 0, "takeover": false, "party": true},
     {"type": "release", "seq": 3},
     {"type": "handover", "session": {"revision": 7, "positionRevision": 6, "queueRevision": 5, "originalQueue": [1, 2], "queued": [1], "context": {"type": "playlist", "id": 4}, "shuffle": true, "clean": true, "actionAgeMs": 1200}},
-    {"type": "handover", "session": {"revision": -1, "positionRevision": -1, "queueRevision": null, "originalQueue": null, "context": {"type": null, "id": null}, "shuffle": false, "clean": false, "actionAgeMs": 0, "party": true}},
+    {"type": "handover", "session": {"revision": -1, "positionRevision": -1, "queueRevision": null, "originalQueue": null, "context": {"type": null, "id": null}, "shuffle": false, "clean": false, "actionAgeMs": 0, "party": true, "offsetMs": 180}},
     {"type": "leave"},
     {"type": "theme", "light": true},
     {"type": "change_server"},

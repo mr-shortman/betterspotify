@@ -42,6 +42,8 @@ SPEAKER_GONE_S = 45
 # A party in which nothing plays and nobody does anything ends.
 IDLE_END_S = 12 * 3600
 SAVE_EVERY_S = 10
+# Length of `frontend/src/party/tick.m4a`: ticking that nobody ends stops by itself.
+CALIBRATION_S = 180
 # After a longer interruption of the server the music does not go on by itself.
 RESUME_WITHIN_S = 120
 MAX_UPCOMING = 1000
@@ -116,6 +118,10 @@ class Party:
     start_at: float = 0.0
     duration_ms: int = UNKNOWN_DURATION_MS
     speakers: list[Speaker] = field(default_factory=list)
+    # The devices tick together from this moment on, so that people can match them by ear; the music waits.
+    calibration_at: float | None = None
+    # The music played before the calibration and goes on after it.
+    resume: bool = False
     queue_revision: int = 0
     # Changes when the timeline is moved on purpose, not when one track follows the other.
     line: int = 0
@@ -234,6 +240,9 @@ class PartyHub:
                     # Exactly one after the other, no matter when this runs.
                     self._advance(db, party, party.start_at + party.duration_ms / 1000)
                     changed_now = True
+                if party.calibration_at is not None and now >= party.calibration_at + CALIBRATION_S:
+                    self._end_calibration(party)
+                    changed_now = True
                 if party.is_playing:
                     party.last_action_at = now
                 elif now - party.last_action_at >= IDLE_END_S:
@@ -334,6 +343,8 @@ class PartyHub:
     def _start(self, party: Party, position_ms: float) -> None:
         """All speakers begin at the same moment, a little later."""
         party.is_playing = True
+        party.calibration_at = None
+        party.resume = False
         party.waiting = False
         party.start_at = self.hub.clock() + START_LEAD_S - position_ms / 1000
         party.line += 1
@@ -341,6 +352,23 @@ class PartyHub:
     def _stop(self, party: Party) -> None:
         party.position_ms = party.position(self.hub.clock())
         party.is_playing = False
+
+    def _calibrate(self, party: Party) -> None:
+        if party.calibration_at is not None:
+            return
+        if not _can_tick(party):
+            raise AppError(409, "no_party_speaker", "Switch on a speaker first")
+        party.resume = party.is_playing
+        if party.is_playing:
+            self._stop(party)
+        party.calibration_at = self.hub.clock() + START_LEAD_S
+
+    def _end_calibration(self, party: Party) -> None:
+        resume = party.resume and bool(party.speakers) and party.current is not None
+        party.calibration_at = None
+        party.resume = False
+        if resume:
+            self._start(party, party.position_ms)
 
     def _jump(self, db: Session, party: Party, index: int) -> None:
         self._enter(db, party, index, 0)
@@ -394,6 +422,7 @@ class PartyHub:
             "position_ms": party.position(now),
             "start_at_ms": party.start_at * 1000 if party.is_playing else None,
             "now_ms": now * 1000,
+            "calibration_at_ms": party.calibration_at * 1000 if party.calibration_at is not None else None,
             "duration_ms": party.duration_ms if current is not None else None,
             "speakers": [self._speaker_out(speaker) for speaker in party.speakers],
         }
@@ -437,6 +466,8 @@ class PartyHub:
 
     def _commit(self, db: Session, party: Party, others: tuple[int, ...] = ()) -> None:
         """Something changed: the speakers, the database and everybody who sees the party follow."""
+        if party.calibration_at is not None and not _can_tick(party):
+            self._end_calibration(party)
         if party.is_playing and not party.speakers:
             self._stop(party)
         self.speakers.drive(db, party)
@@ -757,6 +788,11 @@ class PartyHub:
                     self._jump(db, party, following)
                 elif current is not None:
                     self._start(party, 0 if party.waiting else party.position_ms)
+            case "calibrate":
+                if values["on"]:
+                    self._calibrate(party)
+                elif party.calibration_at is not None:
+                    self._end_calibration(party)
             case "pause" if party.is_playing:
                 self._stop(party)
             case "seek" if is_current:
@@ -945,6 +981,11 @@ class PartyHub:
             self._commit(db, party)
 
 
+def _can_tick(party: Party) -> bool:
+    """Speakers of a bridge only play tracks of the library."""
+    return any(speaker.kind == "client" for speaker in party.speakers)
+
+
 def _is_by(entry: Entry, guest: Guest) -> bool:
     by = entry.added_by
     return by is not None and by["kind"] == "guest" and by["id"] == guest.id
@@ -973,7 +1014,7 @@ def _stored(party: Party, now: float) -> dict[str, Any]:
         "link": party.link,
         "queue": [[entry.id, entry.track_id, entry.added_by] for entry in party.queue],
         "index": party.index,
-        "is_playing": party.is_playing,
+        "is_playing": party.is_playing or party.resume,
         "waiting": party.waiting,
         "position_ms": party.position(now),
         "duration_ms": party.duration_ms,
