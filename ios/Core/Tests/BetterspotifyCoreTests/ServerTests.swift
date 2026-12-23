@@ -117,6 +117,12 @@ struct ServerTests {
         return page.items
     }
 
+    @Test func findsOnlyARealServer() async throws {
+        #expect(try await API.findServer(server!.absoluteString + "/login") == server)
+        await #expect(throws: APIError(status: 0, code: "no_server")) { try await API.findServer("http://localhost:1") }
+        await #expect(throws: APIError(status: 400, code: "invalid_server")) { try await API.findServer("no address") }
+    }
+
     @Test func everyAnswerCanBeRead() async throws {
         let api = API(server: server!, token: try await login("demo"), clientId: "x")
         let _: Me = try await api.get("/api/auth/me")

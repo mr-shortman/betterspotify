@@ -114,6 +114,8 @@ With "reduce motion" in the system nothing moves; colors change at once.
 10. **Swiping a track to the right adds it to the queue,** in all apps, only with a finger. The menu of the track can do the same.
 11. **What happens out of sight says so:** queueing and adding to a playlist show a short message above the player, at the top edge while
    a dialog is open.
+12. **Every app starts with the same two steps:** the address of the server, which has to answer before it goes on, then the login. The
+   login shows the server and leads back to it. The web app is already at its server: it only has the login and shows no steps.
 
 ## 7. Layout by width
 

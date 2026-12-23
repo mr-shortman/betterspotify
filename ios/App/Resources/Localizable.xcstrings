@@ -351,6 +351,16 @@
         }
       }
     },
+    "Change": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ändern"
+          }
+        }
+      }
+    },
     "Clear": {
       "localizations": {
         "de": {
@@ -377,6 +387,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Farbe"
+          }
+        }
+      }
+    },
+    "Connect to your server": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit deinem Server verbinden"
           }
         }
       }
@@ -1011,12 +1031,12 @@
         }
       }
     },
-    "Log in to your server.": {
+    "Log in with your account.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Melde dich bei deinem Server an."
+            "value": "Melde dich mit deinem Konto an."
           }
         }
       }
@@ -1131,6 +1151,16 @@
         }
       }
     },
+    "Next": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter"
+          }
+        }
+      }
+    },
     "Next track": {
       "localizations": {
         "de": {
@@ -1147,6 +1177,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Als Nächstes"
+          }
+        }
+      }
+    },
+    "No betterspotify server answers at this address.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unter dieser Adresse antwortet kein betterspotify-Server."
           }
         }
       }
@@ -1831,6 +1871,16 @@
         }
       }
     },
+    "Step %lld of 2": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schritt %lld von 2"
+          }
+        }
+      }
+    },
     "Switch on a speaker first.": {
       "localizations": {
         "de": {
@@ -1867,6 +1917,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Das ist keine Server-Adresse."
+          }
+        }
+      }
+    },
+    "The address you open in the browser.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Adresse, die du im Browser öffnest."
           }
         }
       }

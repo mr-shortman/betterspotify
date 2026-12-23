@@ -75,6 +75,21 @@ public final class API: PlayerTransport, Sendable {
         return root.url
     }
 
+    /// The server behind what somebody typed, once it has answered. After a redirect, e.g. from http to https, it is the
+    /// one that really answers: a login would not survive the redirect.
+    public static func findServer(_ text: String) async throws -> URL {
+        guard let server = serverURL(from: text) else { throw APIError(status: 400, code: "invalid_server") }
+        struct Health: Decodable { var status: String }
+        let api = API(server: server, token: nil, clientId: "")
+        var request = api.request("GET", "/api/health")
+        request.timeoutInterval = 10
+        guard let (data, response) = try? await api.session.data(for: request),
+            (response as? HTTPURLResponse)?.statusCode == 200,
+            (try? Json.decode(Health.self, from: data))?.status == "ok"
+        else { throw APIError(status: 0, code: "no_server") }
+        return response.url.flatMap { serverURL(from: $0.absoluteString) } ?? server
+    }
+
     public func url(_ path: String) -> URL {
         URL(string: path, relativeTo: server)!.absoluteURL
     }

@@ -164,7 +164,7 @@ pnpm run package:win                              # on Linux too (needs Wine): i
 The Windows installer is not signed, so Windows warns at its first start: "More info" → "Run anyway". It needs no administrator.
 To update, run a newer installer.
 
-The first start asks for the address of the server (`PUBLIC_URL`). Closing the window keeps the music playing; "Quit" is in
+The first start asks for the address of the server (`PUBLIC_URL`) and then for your login. Closing the window keeps the music playing; "Quit" is in
 the tray menu, or Ctrl+Q. Autostart is under Settings → Devices. GNOME shows tray icons only with the extension
 "AppIndicator and KStatusNotifierItem Support"; without it, start the app again to get the window back.
 
@@ -222,7 +222,7 @@ answers to the search (UDP, mDNS port 5353 and SSDP) are blocked. A speaker is f
 The app shows the web app of your server and plays with Android's own player, so music, notification and downloads also work
 while it is in the background or closed. It is not in a store: build the APK as described in
 [android/README.md](android/README.md) and copy it to the phone. On the first start it asks for the address of the server,
-the same one you open in the browser (`PUBLIC_URL`). With Tailscale the phone has to be in the tailnet.
+the same one you open in the browser (`PUBLIC_URL`), and then for your login. With Tailscale the phone has to be in the tailnet.
 
 Database backups are written daily to `data/backups/` (the 7 newest are kept); audio files are not backed up.
 Downloads can be loaded again, but keep your own copy of music files that you uploaded: the server only stores them as AAC.
