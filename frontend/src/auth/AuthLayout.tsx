@@ -1,9 +1,11 @@
 /** Frame of the pages before the app: log in, register and the first setup. */
 import type { ReactNode } from "react";
+import { useNoOfflineMode } from "../offline/mode";
 import { Logo } from "../ui/Logo";
 import { StatusBarInset } from "../ui/StatusBarInset";
 
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+  useNoOfflineMode();
   return (
     <main className="flex min-h-dvh items-center justify-center bg-linear-to-b from-hero to-canvas to-75% px-6 py-10">
       <div className="fixed inset-x-0 top-0">

@@ -160,6 +160,8 @@ export class PlayerSync {
   private suspended = false;
   /** The page shows a party; the own session waits. */
   private held = false;
+  /** The offline mode is about to begin: what the server says from now on is too late. */
+  private parting = false;
   private reporting = false;
   private reportAgain = false;
   private lastActionAt = performance.now();
@@ -185,7 +187,7 @@ export class PlayerSync {
     this.suspended = nativeApp?.suspended ?? false;
     this.userId = userId;
     this.phase = "starting";
-    if (streamed) this.syncTimer = setTimeout(() => this.load(), SYNC_WAIT_MS);
+    if (streamed && useConnection.getState().online) this.syncTimer = setTimeout(() => this.load(), SYNC_WAIT_MS);
     else this.needsLoad = true;
     const local = readLocal(userId);
     updateLocalMeta(userId, {
@@ -201,8 +203,9 @@ export class PlayerSync {
     const ticker = setInterval(() => this.tick(), 1000);
     const unsubscribe = useConnection.subscribe((state, previous) => {
       if (previous.online && !state.online) {
+        this.parting = false;
         // Still waiting for the first session: loading it fails and falls back to the local copy.
-        if (this.syncTimer !== null) this.load();
+        if (this.syncTimer !== null || this.phase === "starting") void this.load();
         else this.goOffline();
       }
       if (!previous.online && state.online) this.load();
@@ -235,6 +238,7 @@ export class PlayerSync {
     this.pending = [];
     this.positionSet = false;
     this.dirty = false;
+    this.parting = false;
     this.incoming = null;
     this.needsLoad = false;
     this.noticeKey = null;
@@ -307,7 +311,7 @@ export class PlayerSync {
   }
 
   private get resting(): boolean {
-    return this.suspended || this.held;
+    return this.suspended || this.held || this.parting;
   }
 
   private stopWaiting(): void {
@@ -353,9 +357,29 @@ export class PlayerSync {
     this.activeIsMe = false;
   }
 
+  /**
+   * The user switches the offline mode on. The server gives this device up at once instead of after 45 s without a sign,
+   * and this page remembers that state, so that what is heard until it comes back counts as its successor.
+   */
+  async part(): Promise<void> {
+    if (this.userId === null || this.resting || this.phase !== "synced") return;
+    await this.report();
+    this.parting = true;
+    this.goOffline();
+    try {
+      await api.post("/api/player/leave", { client_id: this.clientId });
+      const session = await api.getFresh<PlayerSession>("/api/player");
+      if (!this.parting || this.base === null || session.active !== null) return;
+      this.base.revision = session.revision;
+      this.saveMeta();
+    } catch {
+      // The server notices by itself.
+    }
+  }
+
   /** The page closes. */
   leave(): void {
-    if (this.userId === null) return;
+    if (this.userId === null || useConnection.getState().offlineMode) return;
     this.loggedOut();
     void fetch("/api/player/leave", {
       method: "POST",

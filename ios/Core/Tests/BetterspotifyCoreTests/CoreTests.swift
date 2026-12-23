@@ -84,7 +84,6 @@ import Testing
     #expect(plan.wanted.map(\.id) == [1, 3])
     #expect(plan.missing(stored: ["yt1", "yt9"]).map(\.id) == [3])
     #expect(plan.unwanted(stored: ["yt1", "yt9"]) == ["yt9"])
-    #expect(plan.sources[1].path == "/api/playlists/7")
     plan.remove(OfflineSource.liked)
     #expect(plan.wanted.map(\.id) == [1, 3])
 }
@@ -113,4 +112,110 @@ import Testing
     state.index = 0
     rules.ended(&state)
     #expect(state.index == 3)
+}
+
+@Test func backOnlyToDownloadedTracks() {
+    let rules = QueueRules(online: false, isPlayable: { [1, 4].contains($0.id) })
+    var state = PlayState()
+    state.queue = (1...4).map { track($0) }
+    state.index = 3
+    rules.previous(&state)
+    #expect(state.index == 0)
+    rules.previous(&state)
+    #expect(state.index == 0)
+}
+
+/// Answers like a server, or like none.
+private final class FakeTransport: PlayerTransport, @unchecked Sendable {
+    var error: APIError?
+    var answers: [String: String] = [:]
+    var sent: [(path: String, body: String)] = []
+
+    func send(_ method: String, _ path: String, body: Data?) async throws -> Data {
+        if let error { throw error }
+        sent.append((path, body.map { String(decoding: $0, as: UTF8.self) } ?? ""))
+        return Data((answers[path] ?? "").utf8)
+    }
+}
+
+@Test @MainActor func playsWithoutConnectionArriveLater() async {
+    let transport = FakeTransport()
+    var saved: [WaitingPlay] = []
+    var time = Date(timeIntervalSince1970: 1_000_000)
+    let outbox = PlayOutbox(transport: transport, now: { time }, save: { saved = $0 })
+    transport.error = .offlineMode
+    await outbox.send(Play(trackId: 7, playedMs: 30000))
+    time += 60
+    await outbox.send(Play(trackId: 8, playedMs: 30000))
+    await outbox.sendWaiting()
+    #expect(saved.map(\.trackId) == [7, 8])
+    #expect(saved[0].playedAt == "1970-01-12T13:46:40.000Z")
+
+    // After a new start of the app.
+    let again = PlayOutbox(transport: transport, waiting: saved, save: { saved = $0 })
+    transport.error = nil
+    await again.sendWaiting()
+    #expect(transport.sent.map(\.path) == ["/api/history/batch"])
+    #expect(transport.sent[0].body.contains("\"played_at\""))
+    #expect(saved.isEmpty)
+    transport.error = APIError(status: 404, code: "track_not_found")
+    await again.send(Play(trackId: 9, playedMs: 30000))
+    #expect(again.waiting.isEmpty)
+}
+
+@Test func libraryOfTheDownloads() throws {
+    func song(_ id: Int, _ title: String, album: Int?) -> Track {
+        Track(
+            id: id, youtubeId: "yt\(id)", title: title, artist: ArtistRef(id: album ?? 9, name: album == nil ? "Beyoncé" : "Queen"),
+            album: album.map { AlbumRef(id: $0, title: "Opera") }, durationS: 100)
+    }
+    let detail = AlbumDetail(
+        id: 5, title: "Opera", year: 1975, artist: ArtistRef(id: 5, name: "Queen"), coverYoutubeId: nil,
+        tracks: [song(1, "Rhapsody", album: 5), song(2, "Not here", album: 5)], durationS: 200)
+    var plan = OfflinePlan(userId: 1)
+    plan.set(OfflineSource(detail))
+    plan.set(OfflineSource(track: song(3, "Halo", album: nil)))
+    plan.set(OfflineSource(track: song(4, "Under Pressure", album: 6)))
+    let library = OfflineLibrary(plan: plan, stored: ["yt1", "yt3", "yt4"])
+
+    func read<T: Decodable>(_ path: String, last: String? = nil, as type: T.Type = T.self) throws -> T {
+        try Json.decode(T.self, from: try #require(library.answer(path, last: last.map { Data($0.utf8) })))
+    }
+    #expect(try read("/api/tracks?sort=title&limit=2", as: Page<Track>.self).items.map(\.id) == [3, 1])
+    let second: Page<Track> = try read("/api/tracks?sort=title&limit=2&cursor=2")
+    #expect(second.items.map(\.id) == [4] && second.nextCursor == nil)
+    #expect(try read("/api/albums/5", as: AlbumDetail.self) == detail)
+    #expect(try read("/api/albums?sort=title", as: [Album].self).map(\.id).sorted() == [5, 6])
+    #expect(try read("/api/artists/9", as: ArtistDetail.self).tracks.map(\.id) == [3])
+    #expect(try read("/api/search?q=beyonce%20halo&limit=8", as: SearchResult.self).tracks.map(\.id) == [3])
+    #expect(try read("/api/home", as: HomeData.self).recentlyAdded.count == 3)
+    #expect(try read("/api/likes", last: "[]", as: [Track].self).isEmpty)
+    #expect(library.answer("/api/likes", last: nil) == nil)
+    #expect(library.answer("/api/party/users", last: nil) == nil)
+}
+
+@Test func sourcesAskForWhatTheyAre() async throws {
+    let transport = FakeTransport()
+    let json = String(decoding: try Json.encode(Page(items: [track(3)], nextCursor: nil)), as: UTF8.self)
+    transport.answers["/api/tracks?ids=3"] = json
+    transport.answers["/api/tracks?ids=4"] = "{\"items\": []}"
+    #expect(try await OfflineSource(track: track(3)).refreshed(from: transport).name == "Track 3")
+    #expect(try await OfflineSource(track: track(4)).refreshed(from: transport).tracks.isEmpty)
+}
+
+@Test @MainActor func offlineModeAsksNobody() async {
+    var probes = 0
+    let connectivity = Connectivity(retry: .milliseconds(5)) { await MainActor.run { probes += 1 }; return true }
+    var changes: [Bool] = []
+    connectivity.onChange { changes.append($0) }
+    connectivity.setOfflineMode(true)
+    #expect(await connectivity.check() == false)
+    try? await Task.sleep(for: .milliseconds(30))
+    #expect(probes == 0 && !connectivity.online)
+    connectivity.setOfflineMode(false)
+    #expect(await connectivity.check())
+    #expect(changes == [false, true])
+
+    let api = API(server: URL(string: "http://127.0.0.1:9")!, token: nil, clientId: "x", gate: NetworkGate(closed: true))
+    await #expect(throws: APIError.offlineMode) { try await api.send("GET", "/api/health") }
 }

@@ -6,6 +6,7 @@ import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
+import { useConnection } from "../lib/connection";
 import type { HomeData, Track } from "../lib/types";
 import { useContextLabel } from "../player/contextLabel";
 import { currentTrack, usePlayer } from "../player/store";
@@ -37,6 +38,8 @@ const messages = defineMessages({
     welcomeTitle: "Nothing here yet",
     welcomeBody: "Search for your first album or paste a link from YouTube or Spotify.",
     findMusic: "Find music",
+    offlineTitle: "Nothing on this device",
+    offlineBody: "With a connection you can download playlists, albums and single tracks and hear them offline.",
   },
   de: {
     morning: "Guten Morgen",
@@ -56,6 +59,8 @@ const messages = defineMessages({
     welcomeTitle: "Hier ist noch Platz",
     welcomeBody: "Such dir dein erstes Album oder füge einen Link von YouTube oder Spotify ein.",
     findMusic: "Musik finden",
+    offlineTitle: "Nichts auf diesem Gerät",
+    offlineBody: "Mit Verbindung kannst du Playlists, Alben und einzelne Titel herunterladen und offline hören.",
   },
 });
 
@@ -148,6 +153,7 @@ export function HomePage() {
     queryKey: ["home"],
     queryFn: () => api.get<HomeData>("/api/home"),
   });
+  const online = useConnection((state) => state.online);
   const data = home.data;
 
   function playRow(tracks: Track[], index: number) {
@@ -168,12 +174,14 @@ export function HomePage() {
     return (
       <div className="page mx-auto max-w-md pt-14! text-center">
         <Logo className="mx-auto h-20 w-20 text-accent" />
-        <h1>{t("welcomeTitle")}</h1>
-        <p className="text-text-muted">{t("welcomeBody")}</p>
-        <Button variant="primary" size="lg" onClick={() => navigate("/search")}>
-          <Search size={20} aria-hidden="true" />
-          {t("findMusic")}
-        </Button>
+        <h1>{t(online ? "welcomeTitle" : "offlineTitle")}</h1>
+        <p className="text-text-muted">{t(online ? "welcomeBody" : "offlineBody")}</p>
+        {online && (
+          <Button variant="primary" size="lg" onClick={() => navigate("/search")}>
+            <Search size={20} aria-hidden="true" />
+            {t("findMusic")}
+          </Button>
+        )}
       </div>
     );
   }

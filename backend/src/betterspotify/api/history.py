@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -21,12 +22,20 @@ router = APIRouter(prefix="/api/history", tags=["history"])
 MAX_ID = 2**63 - 1
 # A play counts when at least 30 s or 50 % of the track were heard, whichever comes first.
 MIN_PLAY_MS = 30000
+# As in `player/playOutbox.ts`, `PlayOutbox.kt` and `PlayOutbox.swift`.
+MAX_BATCH = 500
 
 
 class HistoryIn(BaseModel):
     track_id: int = Field(ge=0, le=MAX_ID)
     # Negative values stay valid here so they reach the 400 `play_too_short` check.
     played_ms: int = Field(le=MAX_ID)
+    # When the client counted it. The same play sent twice, because the answer got lost, counts once.
+    played_at: datetime | None = None
+
+
+class HistoryBatchIn(BaseModel):
+    plays: list[HistoryIn] = Field(max_length=MAX_BATCH)
 
 
 class HistoryEntryOut(BaseModel):
@@ -39,6 +48,36 @@ def _play_threshold(track: Track) -> int:
     if track.duration_s is None:
         return MIN_PLAY_MS
     return min(MIN_PLAY_MS, track.duration_s * 500)
+
+
+def _played_at(value: datetime | None, now: datetime) -> datetime:
+    """Naive UTC like everything in the database; the clock of a device may be ahead."""
+    if value is None:
+        return now
+    if value.tzinfo is not None:
+        try:
+            value = value.astimezone(UTC).replace(tzinfo=None)
+        except OverflowError:
+            return now
+    return min(value, now)
+
+
+def _add_play(db: Session, user: User, play: HistoryIn, now: datetime) -> bool:
+    """False when the play is known already."""
+    played_at = _played_at(play.played_at, now)
+    if play.played_at is not None:
+        known = select(PlayHistory.id).where(
+            PlayHistory.user_id == user.id,
+            PlayHistory.played_at == played_at,
+            PlayHistory.track_id == play.track_id,
+        )
+        if db.scalar(known.limit(1)) is not None:
+            return False
+    db.add(
+        PlayHistory(user_id=user.id, track_id=play.track_id, played_at=played_at, played_ms=play.played_ms)
+    )
+    db.flush()
+    return True
 
 
 def _track_options() -> tuple[Any, ...]:
@@ -87,6 +126,31 @@ def create_history(
     track = get_visible_track(db, body.track_id, user.id)
     if body.played_ms < _play_threshold(track):
         raise AppError(400, "play_too_short", "Played time is below the counting threshold")
-    db.add(PlayHistory(user_id=user.id, track_id=track.id, played_at=utcnow(), played_ms=body.played_ms))
-    db.commit()
-    publish_changed(request, "history", user.id)
+    if _add_play(db, user, body, utcnow()):
+        db.commit()
+        publish_changed(request, "history", user.id)
+
+
+@router.post("/batch", status_code=204)
+def create_history_batch(
+    body: HistoryBatchIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> None:
+    """Plays of a device that had no connection. What does not count (any more) is left out without an error,
+    because the device could not do anything about it."""
+    track_ids = {play.track_id for play in body.plays}
+    tracks = {
+        track.id: track
+        for track in db.scalars(select(Track).where(Track.id.in_(track_ids), visible_to(user.id)))
+    }
+    now = utcnow()
+    added = False
+    for play in body.plays:
+        track = tracks.get(play.track_id)
+        if track is not None and play.played_ms >= _play_threshold(track):
+            added = _add_play(db, user, play, now) or added
+    if added:
+        db.commit()
+        publish_changed(request, "history", user.id)

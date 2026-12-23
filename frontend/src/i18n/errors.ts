@@ -1,5 +1,6 @@
 /** Translations for every error code of the API. Use `errorMessage(err, locale)` to show an error. */
 import { ApiError } from "../lib/api";
+import { useConnection } from "../lib/connection";
 import { defineMessages, translator, type Locale } from "./index";
 
 export const errorMessages = defineMessages({
@@ -14,6 +15,7 @@ export const errorMessages = defineMessages({
     not_found: "Not found.",
     rate_limited: "Too many attempts. Please wait a minute.",
     offline: "No connection to the server.",
+    offline_mode: "Not possible in offline mode.",
     too_large: "The file is too large.",
     setup_done: "Setup has already been completed.",
     invalid_username: "Usernames have 3–32 characters: letters, digits, _ . -",
@@ -112,6 +114,7 @@ export const errorMessages = defineMessages({
     not_found: "Nicht gefunden.",
     rate_limited: "Zu viele Versuche. Bitte warte eine Minute.",
     offline: "Keine Verbindung zum Server.",
+    offline_mode: "Im Offlinemodus nicht möglich.",
     too_large: "Die Datei ist zu groß.",
     setup_done: "Die Einrichtung ist schon abgeschlossen.",
     invalid_username: "Benutzernamen haben 3–32 Zeichen: Buchstaben, Ziffern, _ . -",
@@ -205,6 +208,9 @@ export type ErrorCode = keyof (typeof errorMessages)["en"];
 
 export function errorMessage(error: unknown, locale: Locale): string {
   const t = translator(errorMessages, locale);
+  if (error instanceof ApiError && error.code === "offline" && useConnection.getState().offlineMode) {
+    return t("offline_mode");
+  }
   if (error instanceof ApiError && error.code in errorMessages.en) return t(error.code as ErrorCode);
   if (typeof error === "string" && error in errorMessages.en) return t(error as ErrorCode);
   return t("unknown_error");

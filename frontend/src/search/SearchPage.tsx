@@ -10,6 +10,7 @@ import { LinkCards } from "../import/LinkCards";
 import { PrivateSwitch } from "../import/PrivateSwitch";
 import { useLinkImport } from "../import/useLinkImport";
 import { api } from "../lib/api";
+import { useConnection } from "../lib/connection";
 import { looksLikeSpotifyUrl } from "../lib/spotify";
 import type { SearchResult } from "../lib/types";
 import { useDebounced } from "../lib/useDebounced";
@@ -36,6 +37,9 @@ const messages = defineMessages({
     albums: "Albums",
     playlists: "Playlists",
     inLibrary: "In your library",
+    onDevice: "On this device",
+    noDownloads: 'Nothing downloaded for "{q}"',
+    onlineOffline: "YouTube Music and YouTube can only be searched with a connection.",
     source: "Search on",
     ytmusic: "YouTube Music",
     youtube: "YouTube",
@@ -59,6 +63,9 @@ const messages = defineMessages({
     albums: "Alben",
     playlists: "Playlists",
     inLibrary: "In deiner Bibliothek",
+    onDevice: "Auf diesem Gerät",
+    noDownloads: "Nichts Heruntergeladenes zu „{q}“",
+    onlineOffline: "YouTube Music und YouTube lassen sich nur mit Verbindung durchsuchen.",
     source: "Suchen auf",
     ytmusic: "YouTube Music",
     youtube: "YouTube",
@@ -194,6 +201,8 @@ function Results({ query }: { query: string }) {
     placeholderData: keepPreviousData,
   });
 
+  const online = useConnection((state) => state.online);
+  const libraryTitle = t(online ? "inLibrary" : "onDevice");
   const shows = (kind: SearchFilter) => filter === "all" || filter === kind;
   const result = search.data;
   const tracks = shows("tracks") ? (result?.tracks ?? []).slice(0, filter === "all" ? TRACKS_SHORT : TRACKS_LONG) : [];
@@ -214,11 +223,11 @@ function Results({ query }: { query: string }) {
         }))}
       />
 
-      <section className="space-y-5" aria-label={t("inLibrary")}>
-        <h2>{t("inLibrary")}</h2>
+      <section className="space-y-5" aria-label={libraryTitle}>
+        <h2>{libraryTitle}</h2>
         {search.isPending && <Spinner />}
         {search.isError && <p className="text-sm text-danger">{errorMessage(search.error, locale)}</p>}
-        {result && empty && <p className="text-text-muted">{t("noResults", { q: query })}</p>}
+        {result && empty && <p className="text-text-muted">{t(online ? "noResults" : "noDownloads", { q: query })}</p>}
         {tracks.length > 0 && (
           <TrackTable
             tracks={tracks}
@@ -254,7 +263,8 @@ function Results({ query }: { query: string }) {
         )}
       </section>
 
-      {filter !== "playlists" && (
+      {!online && filter !== "playlists" && <p className="text-sm text-text-muted">{t("onlineOffline")}</p>}
+      {online && filter !== "playlists" && (
         <section className="space-y-5" aria-label={onlineTitle}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2>{onlineTitle}</h2>

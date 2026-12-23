@@ -78,6 +78,8 @@ public final class PlayerSync {
     /// The party that takes the actions while the own session waits.
     private weak var party: PartySync?
     private var held = false
+    /// The offline mode is about to begin: what the server says from now on is too late.
+    private var parting = false
     private var phase = Phase.starting
     private var base: Base?
     private var activeIsMe = false
@@ -125,7 +127,7 @@ public final class PlayerSync {
     /// With `streamed` the event stream delivers the first session.
     public func start(streamed: Bool) {
         started = true
-        if streamed {
+        if streamed && connectivity.online {
             syncTask = Task { [weak self, settings] in
                 try? await Task.sleep(for: settings.syncWait)
                 if !Task.isCancelled { self?.load() }
@@ -142,7 +144,8 @@ public final class PlayerSync {
         ]
         connectivity.onChange { [weak self] online in
             guard let self, self.started else { return }
-            if online || self.syncTask != nil { self.load() } else { self.goOffline() }
+            self.parting = false
+            if online || self.syncTask != nil || self.phase == .starting { self.load() } else { self.goOffline() }
         }
         pump()
     }
@@ -203,7 +206,7 @@ public final class PlayerSync {
 
     /// A session from an event or an answer.
     public func receive(_ session: PlayerSession) {
-        guard started, !held, note(session), session.revision > blockedRevision else { return }
+        guard started, !held, !parting, note(session), session.revision > blockedRevision else { return }
         stopWaiting()
         // Now and not when it is applied: the next session may replace this one before.
         showNotice(session)
@@ -237,6 +240,22 @@ public final class PlayerSync {
             saveLocal()
         }
         try? await run("POST", "/api/player/leave", ["client_id": clientId])
+    }
+
+    /// The user switches the offline mode on. The server gives this device up at once instead of after 45 s without a
+    /// sign, and this app remembers that state, so that what is heard until it comes back counts as its successor.
+    public func part() async {
+        guard started, !held, !parting, phase == .synced else { return }
+        await report()
+        parting = true
+        goOffline()
+        do {
+            try await run("POST", "/api/player/leave", ["client_id": clientId])
+            let session: PlayerSession = try await transport.get("/api/player")
+            guard parting, session.active == nil else { return }
+            base?.revision = session.revision
+            saveLocal()
+        } catch {}  // The server notices by itself.
     }
 
     // MARK: - Actions of the user
@@ -496,6 +515,12 @@ public final class PlayerSync {
         model.notice = PlayerNotice(code: "tracks_failed", name: nil, key: randomId())
     }
 
+    /// The offline mode is on, and neither this track nor one after it is on the device.
+    public func notDownloaded() {
+        pause()
+        model.notice = PlayerNotice(code: "not_downloaded", name: nil, key: randomId())
+    }
+
     public func setLiked(_ trackId: Int, _ liked: Bool) {
         model.setLiked(trackId, liked)
     }
@@ -543,11 +568,11 @@ public final class PlayerSync {
     // MARK: - Synchronization
 
     private func pump() {
-        guard !pumping, !transferring, !held else { return }
+        guard !pumping, !transferring, !held, !parting else { return }
         pumping = true
         Task {
             do {
-                while started && !transferring && !held {
+                while started && !transferring && !held && !parting {
                     if needsLoad {
                         needsLoad = false
                         let session: PlayerSession = try await transport.get("/api/player")

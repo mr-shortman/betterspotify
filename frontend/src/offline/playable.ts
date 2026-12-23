@@ -55,6 +55,15 @@ export function firstPlayable(state: {
   return null;
 }
 
+/** The entry before, skipping tracks that are not downloaded while offline; null at the beginning. */
+export function previousPlayable({ queue, index }: { queue: Track[]; index: number }): number | null {
+  for (let position = index - 1; position >= 0; position -= 1) {
+    const track = queue[position];
+    if (useConnection.getState().online || (track && isPlayable(track))) return position;
+  }
+  return null;
+}
+
 /** Next index, skipping tracks that are not downloaded while offline. */
 export function nextPlayable(state: {
   queue: Track[];

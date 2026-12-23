@@ -3,13 +3,15 @@ import { useEffect } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
+import { useConnection } from "../lib/connection";
+import { switchOfflineMode } from "../offline/mode";
 import { Button } from "../ui/Button";
 import { useAppearance } from "../theme/appearance";
 import { useAuthStatus, useMe } from "./useMe";
 
 const messages = defineMessages({
-  en: { tryAgain: "Try again" },
-  de: { tryAgain: "Erneut versuchen" },
+  en: { tryAgain: "Try again", offlineMode: "Offline mode is on.", switchOff: "Switch off" },
+  de: { tryAgain: "Erneut versuchen", offlineMode: "Der Offlinemodus ist an.", switchOff: "Ausschalten" },
 });
 
 export function AuthGate() {
@@ -18,6 +20,7 @@ export function AuthGate() {
   const location = useLocation();
   const status = useAuthStatus();
   const me = useMe();
+  const offlineMode = useConnection((state) => state.offlineMode);
   useAppearance(me.data);
 
   useEffect(() => {
@@ -36,15 +39,17 @@ export function AuthGate() {
   if (!me.data && me.isError) {
     return (
       <div className="flex h-dvh flex-col items-center justify-center gap-3 p-4">
-        <p className="text-sm text-text-muted">{errorMessage("offline", locale)}</p>
+        <p className="text-sm text-text-muted">{offlineMode ? t("offlineMode") : errorMessage("offline", locale)}</p>
         <Button
           variant="primary"
           onClick={() => {
-            void me.refetch();
-            void status.refetch();
+            void switchOfflineMode(false).then(() => {
+              void me.refetch();
+              void status.refetch();
+            });
           }}
         >
-          {t("tryAgain")}
+          {offlineMode ? t("switchOff") : t("tryAgain")}
         </Button>
       </div>
     );

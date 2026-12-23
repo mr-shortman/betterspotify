@@ -41,14 +41,23 @@ fun originOf(input: String): String? {
         .toString().removeSuffix("/")
 }
 
+/** The offline mode is on. For everything that asks the server it is the same as having no connection. */
+class OfflineModeException : IOException("The offline mode is on")
+
 data class StreamEvent(val type: String, val data: String)
 
 /**
  * Requests to the server with the login of the page: [cookies] reads them from the WebView. They go only to [origin],
- * redirects are not followed.
+ * redirects are not followed. Every request of the app goes through [client], so [offline] stops all of them.
  */
-class Api(private val origin: () -> String?, private val cookies: () -> String?, private val clientId: String) {
+class Api(
+    private val origin: () -> String?,
+    private val cookies: () -> String?,
+    private val clientId: String,
+    private val offline: () -> Boolean = { false },
+) {
     private val login = Interceptor { chain ->
+        if (offline()) throw OfflineModeException()
         val request = chain.request()
         val own = origin()
         if (own == null || originOf(request.url.toString()) != own) return@Interceptor chain.proceed(request)
@@ -70,6 +79,9 @@ class Api(private val origin: () -> String?, private val cookies: () -> String?,
 
     /** The server pings every 20 s; 40 s of silence mean that the connection is dead. */
     private val streams = client.newBuilder().readTimeout(SILENCE_S, TimeUnit.SECONDS).build()
+
+    /** Also the ones that run for long: the music, downloads and the event stream. */
+    fun cancelAll() = client.dispatcher.cancelAll()
 
     fun url(path: String): String = (origin() ?: throw IOException("No server")) + path
 

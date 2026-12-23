@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { useConnection } from "../lib/connection";
 import type { PlayerContext, PlayerNoticeCode, RepeatMode, Target, Track } from "../lib/types";
-import { firstPlayable, isPlayable, nextPlayable } from "../offline/playable";
+import { firstPlayable, isPlayable, nextPlayable, previousPlayable } from "../offline/playable";
 import {
   beginAgain,
   contextOnly,
@@ -19,7 +19,8 @@ import {
 
 /** Something the user should know about the active device; `key` tells repeated notices apart. */
 export interface PlayerNotice {
-  code: PlayerNoticeCode;
+  /** `not_downloaded` only comes from this page. */
+  code: PlayerNoticeCode | "not_downloaded";
   name: string | null;
   key: string;
 }
@@ -440,8 +441,9 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       set({ positionMs: 0, seekRequest: 0 });
       return;
     }
-    if (state.index > 0) {
-      set({ index: state.index - 1, positionMs: 0, durationMs: 0, waitingForNetwork: false });
+    const previous = previousPlayable(state);
+    if (previous !== null) {
+      set({ index: previous, positionMs: 0, durationMs: 0, waitingForNetwork: false });
       return;
     }
     set({ positionMs: 0, seekRequest: 0 });

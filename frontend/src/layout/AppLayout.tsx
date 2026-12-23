@@ -9,6 +9,7 @@ import { usePasteImport } from "../import/usePasteImport";
 import { useConnection, useConnectionMonitor } from "../lib/connection";
 import { registrationQuery, useDeviceName } from "../lib/device";
 import { OfflineToasts } from "../offline/OfflineToasts";
+import { useOfflineMode } from "../offline/mode";
 import { useOfflineSync } from "../offline/sync";
 import { useCrossfade } from "../player/crossfade";
 import { useAudioEngine } from "../player/engine";
@@ -60,8 +61,9 @@ export function AppLayout() {
   usePasteImport();
   useDropImport();
   usePlayerPersistence(me.data?.id ?? null);
-  usePlayHistory();
+  usePlayHistory(me.data?.id ?? null);
   useOfflineSync(me.data?.id ?? null);
+  useOfflineMode(me.data?.id ?? null);
 
   useEffect(() => {
     if (!me.data) return;
@@ -73,6 +75,12 @@ export function AppLayout() {
     if (!wasOnline.current && online) void queryClient.invalidateQueries();
     wasOnline.current = online;
   }, [online, queryClient]);
+
+  // From now on the pages show what is on this device.
+  const offlineMode = useConnection((state) => state.offlineMode);
+  useEffect(() => {
+    if (offlineMode) void queryClient.invalidateQueries();
+  }, [offlineMode, queryClient]);
 
   const hasTrack = usePlayer((state) => currentTrack(state) !== null);
   const fullOpen = usePanels((state) => state.fullOpen);

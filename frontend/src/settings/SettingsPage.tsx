@@ -10,7 +10,9 @@ import { errorMessage } from "../i18n/errors";
 import { MIN_PASSWORD_LENGTH } from "../lib/password";
 import { api } from "../lib/api";
 import { formatRelative } from "../lib/format";
+import { useConnection } from "../lib/connection";
 import { DownloadsSection } from "../offline/DownloadsSection";
+import { OfflineModeSetting } from "../offline/OfflineModeSetting";
 import type { Me, SessionInfo } from "../lib/types";
 import { desktopShell } from "../desktop/shell";
 import { AppearanceSection } from "./AppearanceSection";
@@ -79,6 +81,7 @@ export function SettingsPage() {
   const { section: param } = useParams<{ section?: string }>();
   const section = isSection(param) ? param : "appearance";
   const { logout, pending } = useLogout();
+  const offlineMode = useConnection((state) => state.offlineMode);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [repeatPassword, setRepeatPassword] = useState("");
@@ -169,6 +172,7 @@ export function SettingsPage() {
       )}
       {section === "offline" && (
         <>
+          <OfflineModeSetting />
           <DownloadsSection />
           {!desktopShell() && <AppSection />}
         </>
@@ -183,7 +187,7 @@ export function SettingsPage() {
               {user.username.slice(0, 1)}
             </span>
             <span className="min-w-0 flex-1 truncate text-lg font-semibold">{user.username}</span>
-            <Button disabled={pending} onClick={() => void logout()}>
+            <Button disabled={pending || offlineMode} onClick={() => void logout()}>
               <LogOut size={18} aria-hidden="true" />
               {t("logout")}
             </Button>

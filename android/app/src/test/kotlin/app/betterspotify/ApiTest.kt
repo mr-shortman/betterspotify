@@ -82,6 +82,20 @@ class ApiTest {
     }
 
     @Test
+    fun `asks nobody in the offline mode`() = runBlocking {
+        var offline = true
+        val origin = originOf(server.url("/").toString())
+        val quiet = Api({ origin }, { null }, "client") { offline }
+        assertFalse(quiet.isReachable())
+        assertTrue(runCatching { quiet.send("GET", "/api/player") }.exceptionOrNull() is java.io.IOException)
+        assertTrue(runCatching { quiet.events("/api/events").toList() }.isFailure)
+        assertEquals(0, server.requestCount)
+        offline = false
+        server.enqueue(MockResponse(body = "ok"))
+        assertTrue(quiet.isReachable())
+    }
+
+    @Test
     fun `reads events`() = runBlocking {
         val body = "event: ping\ndata: {}\nid: 1\n\n: comment\n\nevent: player\ndata: {\"a\":\ndata: 1}\n\n"
         server.enqueue(MockResponse(body = body))

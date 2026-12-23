@@ -36,7 +36,9 @@ installed without a paid Apple developer account.
 - **Without gaps:** the next track waits in the `AVQueuePlayer` from the middle of the current one.
 - **Volume:** belongs to the buttons of the phone (`volume` is `null`); loud tracks are turned down in the app.
 - **Downloads** go on while the app is closed (background `URLSession`). They are stored outside of the iCloud backup.
-- **Pages** show the last answer at once and also without a connection.
+- **Pages** show the last answer at once. Without a connection they show the downloads (`OfflineLibrary`, a port of
+  `frontend/src/offline/answers.ts`, without the search for typos).
+- **Offline mode:** closes `NetworkGate`, which every request asks, and cancels the background downloads.
 - **The token** is stored in the keychain and sent only to the own server, never to the picture servers of YouTube.
 
 - **Party:** the app shows a party and can be one of its speakers (`PartySync` is a port of `frontend/src/party/sync.ts`).
@@ -85,6 +87,8 @@ The simulator cannot show these:
 - [ ] A call pauses the music and it goes on afterwards; unplugging headphones pauses
 - [ ] Change between Wi-Fi and mobile network while playing
 - [ ] Flight mode: a downloaded playlist plays, afterwards the server knows the position
+- [ ] Offline mode: switch it on while a song that is not downloaded plays; the next downloaded one follows, and the plays appear on the
+      server after switching it off
 - [ ] Party: two devices are in time, also with a locked iPhone; Bluetooth with the delay slider
 - [ ] AirPlay and Bluetooth
 - [ ] Login and downloads are still there after "Refresh All"

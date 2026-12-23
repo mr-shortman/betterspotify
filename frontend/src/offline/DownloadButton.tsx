@@ -1,4 +1,4 @@
-/** Switch for downloading a playlist or the liked songs. */
+/** Switch for downloading a playlist, an album or the liked songs. */
 import { useEffect, useRef, useState } from "react";
 import { Check, CircleArrowDown } from "lucide-react";
 import { defineMessages, useT } from "../i18n";
@@ -8,7 +8,7 @@ import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import { useToast } from "../ui/Toast";
 import { offlineSupported, type OfflineSource } from "./files";
-import { useOffline } from "./store";
+import { progressOf, useOffline } from "./store";
 import { disableSource, enableSource, syncOffline } from "./sync";
 
 const messages = defineMessages({
@@ -20,7 +20,7 @@ const messages = defineMessages({
     started: "Downloading. Keep the app open until it is done.",
     startedApp: "Downloading. This goes on when you close the app.",
     removeTitle: "Remove download",
-    removeMessage: "The tracks are deleted from this device. The playlist stays.",
+    removeMessage: "The tracks are deleted from this device. They stay in the library.",
     removeConfirm: "Remove",
   },
   de: {
@@ -31,7 +31,7 @@ const messages = defineMessages({
     started: "Wird heruntergeladen. Lass die App offen, bis es fertig ist.",
     startedApp: "Wird heruntergeladen. Das läuft weiter, wenn du die App schließt.",
     removeTitle: "Download entfernen",
-    removeMessage: "Die Titel werden von diesem Gerät gelöscht. Die Playlist bleibt.",
+    removeMessage: "Die Titel werden von diesem Gerät gelöscht. In der Bibliothek bleiben sie.",
     removeConfirm: "Entfernen",
   },
 });
@@ -50,8 +50,7 @@ function DownloadControl({ source }: { source: OfflineSource }) {
 
   const on = sources.some((candidate) => candidate.key === source.key);
   const ready = source.tracks.filter((track) => track.status === "ready");
-  const done = ready.filter((track) => available.has(track.youtube_id)).length;
-  const total = ready.length;
+  const { done, total } = progressOf(source, available);
   const complete = on && done === total;
   const readyIds = ready.map((track) => track.youtube_id).join("\n");
 

@@ -67,7 +67,7 @@ public enum StreamMessage: Sendable {
 extension API {
     /// Whether `request` gets an answer that is not an error page.
     func answers(_ request: URLRequest) async -> Bool {
-        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
+        guard !gate.isClosed, let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
         return ((response as? HTTPURLResponse)?.statusCode ?? 500) < 500
     }
 
@@ -78,6 +78,10 @@ extension API {
         // The server pings every 20 s.
         request.timeoutInterval = 60
         return AsyncStream { continuation in
+            if gate.isClosed {
+                continuation.yield(.closed(status: nil))
+                return continuation.finish()
+            }
             let reader = StreamReader(continuation)
             let configuration = URLSessionConfiguration.ephemeral
             configuration.urlCache = nil

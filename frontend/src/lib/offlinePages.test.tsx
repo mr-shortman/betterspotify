@@ -69,6 +69,7 @@ describe("pwaCaching", () => {
       "/api/playlists",
       "/api/playlists/3",
       "/api/likes",
+      "/api/home",
       "/api/auth/me",
       "/api/auth/status",
     ]) {
@@ -93,7 +94,7 @@ describe("pwaCaching", () => {
       }[];
     };
     const options = pwaCaching[2]?.options as Options;
-    const fetchDidSucceed = options.plugins?.[0]?.fetchDidSucceed;
+    const fetchDidSucceed = options.plugins?.[1]?.fetchDidSucceed;
     expect(fetchDidSucceed).toBeTypeOf("function");
 
     const request = new Request("https://app.example/api/likes");
@@ -112,7 +113,7 @@ describe("answers from the cache of the service worker", () => {
     type Plugin = {
       cachedResponseWillBeUsed?: (options: { cachedResponse?: Response }) => Promise<Response | undefined>;
     };
-    const plugin = (pwaCaching[2]?.options as { plugins?: Plugin[] }).plugins?.[0];
+    const plugin = (pwaCaching[2]?.options as { plugins?: Plugin[] }).plugins?.[1];
     const stored = new Response("[1]", { headers: { "Content-Type": "application/json" } });
     const used = await plugin?.cachedResponseWillBeUsed?.({ cachedResponse: stored });
     expect(used?.headers.get("X-BS-Cached")).toBe("1");
@@ -169,6 +170,7 @@ describe("AuthGate without a connection", () => {
   it("shows the offline message and Try again in English, and retries", async () => {
     let reachable = false;
     mockFetch({
+      "GET /api/health": () => ({ status: "ok" }),
       "GET /api/auth/status": () =>
         reachable ? { setup_required: false } : errorResponse(503, "offline", "down"),
       "GET /api/auth/me": () => (reachable ? me() : errorResponse(503, "offline", "down")),

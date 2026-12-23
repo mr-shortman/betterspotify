@@ -25,8 +25,7 @@ struct PlaylistView: View {
                     PlaylistCover(list, radius: 16)
                 } actions: {
                     PlayButtons(tracks: tracks, context: context)
-                    DownloadButton(
-                        source: OfflineSource(id: OfflineSource.playlist(id), name: list.name, tracks: tracks))
+                    DownloadButton(source: OfflineSource(list))
                     if !list.isOwner { follow(list) }
                 }
                 .plainRow()

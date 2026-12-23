@@ -89,6 +89,8 @@ export type PageMessage =
   | { type: "handover"; session: Handover }
   | { type: "leave" }
   | { type: "theme"; light: boolean }
+  /** With `on` the app uses no network either. The plays it counts belong to the user. */
+  | { type: "offline_mode"; on: boolean; userId: number }
   | { type: "change_server" };
 
 export interface AppRequests {

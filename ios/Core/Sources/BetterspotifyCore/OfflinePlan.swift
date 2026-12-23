@@ -1,24 +1,80 @@
-/// What has to be on the device: downloaded playlists and liked songs.
+/// What has to be on the device: downloaded playlists, albums, single tracks and liked songs.
 import Foundation
 
 public struct OfflineSource: Codable, Hashable, Identifiable, Sendable {
-    /// `playlist:{id}` or `liked`.
+    /// `liked`, or `playlist:{id}`, `album:{id}` and `track:{id}`.
     public var id: String
     public var name: String
     public var tracks: [Track]
+    /// What the pages show of it without a connection; missing until the first refresh.
+    public var playlist: Playlist?
+    public var album: Album?
 
-    public init(id: String, name: String, tracks: [Track]) {
+    public init(id: String, name: String, tracks: [Track], playlist: Playlist? = nil, album: Album? = nil) {
         self.id = id
         self.name = name
         self.tracks = tracks
+        self.playlist = playlist
+        self.album = album
+    }
+
+    public init(track: Track) {
+        self.init(id: Self.track(track.id), name: track.title, tracks: [track])
+    }
+
+    public init(_ detail: PlaylistDetail) {
+        self.init(id: Self.playlist(detail.id), name: detail.name, tracks: detail.tracks, playlist: detail.playlist)
+    }
+
+    public init(_ detail: AlbumDetail) {
+        self.init(id: Self.album(detail.id), name: detail.title, tracks: detail.tracks, album: detail.album)
     }
 
     public static let liked = "liked"
     public static func playlist(_ id: Int) -> String { "playlist:\(id)" }
+    public static func album(_ id: Int) -> String { "album:\(id)" }
+    public static func track(_ id: Int) -> String { "track:\(id)" }
 
-    /// Where the current tracks come from.
-    public var path: String {
-        id == Self.liked ? "/api/likes" : "/api/playlists/" + id.dropFirst("playlist:".count)
+    public var isSingle: Bool { id.hasPrefix("track:") }
+
+    /// Asks the server what it contains now; an empty list of a single track means that the track is gone.
+    public func refreshed(from transport: PlayerTransport) async throws -> OfflineSource {
+        let number = id.drop { $0 != ":" }.dropFirst()
+        if id == Self.liked { return OfflineSource(id: id, name: name, tracks: try await transport.get("/api/likes")) }
+        if id.hasPrefix("album:") { return OfflineSource(try await transport.get("/api/albums/\(number)", as: AlbumDetail.self)) }
+        if isSingle {
+            let page: Page<Track> = try await transport.get("/api/tracks?ids=\(number)")
+            return page.items.first.map(OfflineSource.init(track:)) ?? OfflineSource(id: id, name: name, tracks: [])
+        }
+        return OfflineSource(try await transport.get("/api/playlists/\(number)", as: PlaylistDetail.self))
+    }
+
+    var albumDetail: AlbumDetail? {
+        album.map {
+            AlbumDetail(
+                id: $0.id, title: $0.title, year: $0.year, artist: $0.artist, coverYoutubeId: $0.coverYoutubeId,
+                tracks: tracks, durationS: tracks.reduce(0) { $0 + ($1.durationS ?? 0) })
+        }
+    }
+
+    var playlistDetail: PlaylistDetail? {
+        playlist.map {
+            PlaylistDetail(
+                id: $0.id, name: $0.name, description: $0.description, visibility: $0.visibility, owner: $0.owner,
+                trackCount: $0.trackCount, durationS: $0.durationS, coverYoutubeIds: $0.coverYoutubeIds,
+                hasCustomCover: $0.hasCustomCover, followed: $0.followed, isOwner: $0.isOwner, canAdd: false,
+                canReorder: false, updatedAt: $0.updatedAt,
+                entries: tracks.enumerated().map { PlaylistEntry(track: $1, position: $0, canRemove: false) })
+        }
+    }
+}
+
+extension PlaylistDetail {
+    var playlist: Playlist {
+        Playlist(
+            id: id, name: name, description: description, visibility: visibility, owner: owner, trackCount: trackCount,
+            durationS: durationS, coverYoutubeIds: coverYoutubeIds, hasCustomCover: hasCustomCover, followed: followed,
+            isOwner: isOwner, canAdd: canAdd, canReorder: canReorder, updatedAt: updatedAt)
     }
 }
 

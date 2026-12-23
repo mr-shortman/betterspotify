@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(\.palette) private var palette
     @State private var asksLogout = false
     @State private var asksClear = false
+    @State private var asksParty = false
 
     var body: some View {
         @Bindable var account = account
@@ -47,12 +48,15 @@ struct SettingsView: View {
                 Text("Your other devices show this name.").foregroundStyle(palette(.muted))
             }
             .listRowBackground(palette(.raised))
+            offlineMode.listRowBackground(palette(.raised))
             offline.listRowBackground(palette(.raised))
             Section("Account") {
                 LabeledContent("Username", value: account.me.username)
                 LabeledContent("Server", value: account.server.host() ?? "")
                 Link("Open the web app", destination: account.server)
-                Button("Log out", role: .destructive) { asksLogout = true }.accessibilityIdentifier("logout")
+                Button("Log out", role: .destructive) { asksLogout = true }
+                    .disabled(account.connectivity.offlineMode)
+                    .accessibilityIdentifier("logout")
             }
             .listRowBackground(palette(.raised))
             Section {
@@ -68,6 +72,11 @@ struct SettingsView: View {
         } message: {
             Text("Downloads stay on this device.")
         }
+        .confirmationDialog("Leave the party?", isPresented: $asksParty, titleVisibility: .visible) {
+            Button("Leave and go offline", role: .destructive) { account.setOfflineMode(true) }
+        } message: {
+            Text("In offline mode this device cannot be part of a party.")
+        }
         .confirmationDialog("Delete all downloads?", isPresented: $asksClear, titleVisibility: .visible) {
             Button("Delete all downloads", role: .destructive) { downloads.clear() }
         } message: {
@@ -75,13 +84,36 @@ struct SettingsView: View {
         }
     }
 
+    private var offlineMode: some View {
+        Section {
+            Toggle(
+                "Offline mode",
+                isOn: Binding { account.connectivity.offlineMode || account.goesOffline } set: { on in
+                    if on && account.party.party != nil { asksParty = true } else { account.setOfflineMode(on) }
+                }
+            )
+            .disabled(account.goesOffline)
+            .accessibilityIdentifier("offline-mode")
+        } footer: {
+            Text("This device uses no internet and only plays what is downloaded on it. Other devices cannot control it meanwhile.")
+                .foregroundStyle(palette(.muted))
+        }
+    }
+
+    private var lists: [OfflineSource] { downloads.plan.sources.filter { !$0.isSingle } }
+    private var singles: [OfflineSource] { downloads.plan.sources.filter(\.isSingle) }
+
+    private func remove(_ sources: [OfflineSource], _ offsets: IndexSet) {
+        for source in offsets.map({ sources[$0] }) { downloads.set(source, on: false) }
+    }
+
     private var offline: some View {
         Section("Downloads on this device") {
             if downloads.plan.sources.isEmpty {
-                Text("Nothing downloaded. Use the arrow on a playlist or your liked songs.")
+                Text("Nothing downloaded. Use the arrow on a playlist, an album or your liked songs, or the menu of a track.")
                     .style(.second).foregroundStyle(palette(.muted))
             }
-            ForEach(downloads.plan.sources) { source in
+            ForEach(lists) { source in
                 let progress = downloads.progress(source.id)
                 LabeledContent {
                     Text(verbatim: "\(progress?.done ?? 0) / \(progress?.total ?? 0)").monospacedDigit()
@@ -89,8 +121,14 @@ struct SettingsView: View {
                     source.id == OfflineSource.liked ? Text("Liked songs") : Text(verbatim: source.name)
                 }
             }
-            .onDelete { offsets in
-                for source in offsets.map({ downloads.plan.sources[$0] }) { downloads.set(source, on: false) }
+            .onDelete { remove(lists, $0) }
+            if !singles.isEmpty {
+                DisclosureGroup {
+                    ForEach(singles) { source in Text(verbatim: source.name) }
+                        .onDelete { remove(singles, $0) }
+                } label: {
+                    LabeledContent("Single tracks", value: "\(singles.count)")
+                }
             }
             if !downloads.stored.isEmpty {
                 LabeledContent("Used space", value: Int64(downloads.usedBytes).formatted(.byteCount(style: .file)))

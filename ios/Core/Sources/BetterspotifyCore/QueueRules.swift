@@ -226,7 +226,11 @@ public struct QueueRules {
     }
 
     public func previous(_ state: inout PlayState) {
-        if state.positionMs <= Self.restartAfterMs && state.index > 0 { state.index -= 1 }
+        if state.positionMs <= Self.restartAfterMs && state.index > 0,
+            let index = state.queue[..<state.index].lastIndex(where: { online || isPlayable($0) })
+        {
+            state.index = index
+        }
         restart(&state)
     }
 

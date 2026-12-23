@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Music, Plus, Search, X } from "lucide-react";
 import { useNavigate, useParams } from "react-router";
 import { AuthLayout } from "../auth/AuthLayout";
+import { useNoOfflineMode } from "../offline/mode";
 import { useMe } from "../auth/useMe";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -86,6 +87,7 @@ const REFRESH_MS = 4000;
 const VIEW_KEY = ["party-guest"];
 
 export function GuestPage() {
+  useNoOfflineMode();
   const { link = "" } = useParams();
   const info = useQuery({
     queryKey: ["party-guest", "link", link],

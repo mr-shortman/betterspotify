@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
+import { useConnection } from "../lib/connection";
 import { filterByText } from "../lib/text";
 import type { Artist } from "../lib/types";
 import { DuplicateArtists } from "../artists/DuplicateArtists";
@@ -16,6 +17,7 @@ const messages = defineMessages({
     trackCount: "Track count",
     tracks: "{count} tracks",
     empty: "No artists yet.",
+    noDownloads: "No downloaded artists.",
     noMatches: "No matches.",
   },
   de: {
@@ -23,6 +25,7 @@ const messages = defineMessages({
     trackCount: "Titelanzahl",
     tracks: "{count} Titel",
     empty: "Noch keine Künstler.",
+    noDownloads: "Keine heruntergeladenen Künstler.",
     noMatches: "Keine Treffer.",
   },
 });
@@ -35,6 +38,8 @@ export function ArtistsTab() {
   const locale = useLocale((state) => state.locale);
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<ArtistSort>("name");
+
+  const online = useConnection((state) => state.online);
 
   const query = useQuery({
     queryKey: ["artists"],
@@ -70,7 +75,7 @@ export function ArtistsTab() {
       {query.isPending && <Spinner />}
       {query.isError && <p className="text-sm text-danger">{errorMessage(query.error, locale)}</p>}
       {query.data && artists.length === 0 && (
-        <p className="text-text-muted">{filter === "" ? t("empty") : t("noMatches")}</p>
+        <p className="text-text-muted">{t(filter !== "" ? "noMatches" : online ? "empty" : "noDownloads")}</p>
       )}
       {artists.length > 0 && (
         <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 xl:grid-cols-3">

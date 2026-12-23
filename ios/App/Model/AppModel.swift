@@ -52,6 +52,8 @@ final class AppModel {
     private func close() {
         account?.close()
         account = nil
+        // Whoever logs in next needs the server.
+        UserDefaults.standard.removeObject(forKey: Account.offlineModeKey)
         Keychain.delete()
     }
 

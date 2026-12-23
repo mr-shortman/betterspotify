@@ -2,13 +2,14 @@
 import { useEffect, useRef } from "react";
 import { ApiError, api } from "../lib/api";
 import { checkConnection, useConnection } from "../lib/connection";
-import type { Playlist, PlaylistDetail, Track } from "../lib/types";
+import type { AlbumDetail, Playlist, PlaylistDetail, Track } from "../lib/types";
 import { nativeApp } from "../native/app";
 import {
   clearFiles,
   deleteTrack,
   offlineSupported,
   readState,
+  savePlaylistCover,
   saveTrack,
   storedIds,
   writeState,
@@ -16,13 +17,25 @@ import {
   type OfflineState,
 } from "./files";
 import { downloadInApp, followApp } from "./nativeFiles";
-import { missingTracks, useOffline, wantedTracks, type OfflineStatus } from "./store";
+import {
+  missingTracks,
+  setOfflineLoading,
+  useOffline,
+  wantedTracks,
+  type OfflineStatus,
+} from "./store";
 
 const LOCK_NAME = "bs-offline-sync";
+/** As the server allows for `ids`. */
+const MAX_IDS = 1000;
+/** An import changes the library with every song. */
+const LIBRARY_DELAY_MS = 30_000;
 
 let activeRun: Promise<void> | null = null;
 let rerunRequested = false;
 let waiters: (() => void)[] = [];
+let download: AbortController | null = null;
+let libraryTimer: ReturnType<typeof setTimeout> | null = null;
 
 function isOfflineError(error: unknown): boolean {
   return error instanceof ApiError && (error.code === "offline" || error.status === 0);
@@ -55,8 +68,6 @@ async function saveStateSafe(): Promise<void> {
     // A failed state write must not abort the sync; the cache is the source of truth.
   }
 }
-
-let loadDone: Promise<void> = Promise.resolve();
 
 async function runLoadOffline(userId: number): Promise<void> {
   if (!offlineSupported()) return;
@@ -99,20 +110,11 @@ async function runLoadOffline(userId: number): Promise<void> {
 export function loadOffline(userId: number): Promise<void> {
   if (!offlineSupported()) return Promise.resolve();
   const promise = runLoadOffline(userId);
-  loadDone = promise.then(
-    () => undefined,
-    () => undefined,
-  );
+  setOfflineLoading(promise);
   return promise;
 }
 
-/** Resolves once the current offline state load has finished; at once without offline support. */
-export function waitForOffline(): Promise<void> {
-  if (!offlineSupported()) return Promise.resolve();
-  return loadDone;
-}
-
-function updateSource(key: string, update: Partial<Pick<OfflineSource, "name" | "tracks">>): void {
+function updateSource(key: string, update: Partial<Omit<OfflineSource, "key" | "type" | "id">>): void {
   const sources = useOffline
     .getState()
     .sources.map((source) => (source.key === key ? { ...source, ...update } : source));
@@ -154,7 +156,8 @@ async function downloadMissing(): Promise<OfflineStatus | null> {
     );
     if (!track) break;
     try {
-      const size = await saveTrack(track);
+      download = new AbortController();
+      const size = await saveTrack(track, download.signal);
       const current = useOffline.getState();
       const nextAvailable = new Set(current.available);
       nextAvailable.add(track.youtube_id);
@@ -176,26 +179,55 @@ async function downloadMissing(): Promise<OfflineStatus | null> {
   return null;
 }
 
+/** Ask the server what a source contains now. */
+async function refreshSource(source: OfflineSource): Promise<void> {
+  if (source.type === "playlist") {
+    const { entries, ...playlist } = await api.getFresh<PlaylistDetail>(`/api/playlists/${source.id}`);
+    updateSource(source.key, { name: playlist.name, tracks: entries.map((entry) => entry.track), playlist });
+    // The app keeps only the covers of songs.
+    if (nativeApp === null) await savePlaylistCover(playlist);
+  } else if (source.type === "album") {
+    const { tracks, duration_s: _, ...album } = await api.getFresh<AlbumDetail>(`/api/albums/${source.id}`);
+    updateSource(source.key, { name: album.title, tracks, album });
+  } else if (source.type === "liked") {
+    updateSource(source.key, { tracks: await api.getFresh<Track[]>("/api/likes") });
+  }
+}
+
+/** All single songs with one request. */
+async function refreshSingles(sources: OfflineSource[]): Promise<void> {
+  for (let start = 0; start < sources.length; start += MAX_IDS) {
+    const part = sources.slice(start, start + MAX_IDS);
+    const page = await api.getFresh<{ items: Track[] }>(`/api/tracks?ids=${part.map(({ id }) => id).join(",")}`);
+    const tracks = new Map(page.items.map((track) => [track.id, track]));
+    for (const { key, id } of part) {
+      const track = tracks.get(id ?? -1);
+      // Deleted, or somebody made it private.
+      if (track === undefined) removeSource(key);
+      else updateSource(key, { name: track.title, tracks: [track] });
+    }
+  }
+}
+
 async function runOnce(): Promise<void> {
   if (useOffline.getState().userId === null) return;
+  if (useConnection.getState().offlineMode) {
+    const { sources, available } = useOffline.getState();
+    useOffline.setState({ status: missingTracks(sources, available).length > 0 ? "paused" : "idle" });
+    return;
+  }
   useOffline.setState({ status: "syncing" });
   let stopped: OfflineStatus | null = null;
   try {
-    const keys = useOffline.getState().sources.map((source) => source.key);
-    for (const key of keys) {
-      const source = useOffline.getState().sources.find((candidate) => candidate.key === key);
-      if (!source) continue;
+    const { sources } = useOffline.getState();
+    const singles = sources.filter((source) => source.type === "track");
+    const lists = sources.filter((source) => source.type !== "track");
+    const refreshes = lists.map((source) => ({ key: source.key, run: () => refreshSource(source) }));
+    if (singles.length > 0) refreshes.push({ key: "", run: () => refreshSingles(singles) });
+    for (const { key, run } of refreshes) {
+      if (key !== "" && !useOffline.getState().sources.some((source) => source.key === key)) continue;
       try {
-        if (source.type === "playlist" && source.id !== null) {
-          const detail = await api.get<PlaylistDetail>(`/api/playlists/${source.id}`);
-          updateSource(key, {
-            name: detail.name,
-            tracks: detail.entries.map((entry) => entry.track),
-          });
-        } else if (source.type === "liked") {
-          const tracks = await api.get<Track[]>("/api/likes");
-          updateSource(key, { tracks });
-        }
+        await run();
       } catch (error) {
         if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
           removeSource(key);
@@ -210,7 +242,7 @@ async function runOnce(): Promise<void> {
     }
     if (stopped === null) {
       try {
-        await api.get<Playlist[]>("/api/playlists?scope=library");
+        await api.getFresh<Playlist[]>("/api/playlists?scope=library");
       } catch {
         // Only warms the service worker cache.
       }
@@ -263,6 +295,20 @@ export function syncOffline(): Promise<void> {
   })();
   activeRun = run;
   return run;
+}
+
+/** Songs were edited, replaced or deleted, or an album got another one. */
+export function syncAfterLibraryChange(): void {
+  if (libraryTimer !== null || useOffline.getState().sources.length === 0) return;
+  libraryTimer = setTimeout(() => {
+    libraryTimer = null;
+    void syncOffline();
+  }, LIBRARY_DELAY_MS);
+}
+
+/** The offline mode is on: no byte more. The next sync begins the current song again. */
+export function stopDownloads(): void {
+  download?.abort();
 }
 
 export async function enableSource(source: OfflineSource): Promise<void> {

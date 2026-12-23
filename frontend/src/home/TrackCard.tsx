@@ -1,5 +1,6 @@
 import { ArtistLink } from "../artists/ArtistLink";
 import type { Track } from "../lib/types";
+import { usePlayable } from "../offline/playable";
 import { Cover } from "../tracks/Cover";
 import { PrivateMark } from "../tracks/PrivateMark";
 import { TrackMenu } from "../tracks/TrackMenu";
@@ -14,8 +15,9 @@ interface TrackCardProps {
 
 /** Track card for the home rows; with a mouse the menu appears on hover. */
 export function TrackCard({ track, onPlay }: TrackCardProps) {
+  const playable = usePlayable(track);
   return (
-    <div className={`group/card relative ${rowCardClass}`}>
+    <div className={`group/card relative ${rowCardClass} ${playable ? "" : "opacity-45"}`}>
       <CoverButton
         onClick={onPlay}
         cover={

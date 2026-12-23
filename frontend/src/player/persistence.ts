@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { writeDeviceVolume } from "../lib/device";
 import type { PlayerState, Track } from "../lib/types";
 import { offlineTracks } from "../offline/playable";
-import { waitForOffline } from "../offline/sync";
+import { waitForOffline } from "../offline/store";
 import { queuedPositions, withQueued, type QueueTrack } from "./queue";
 import { usePlayer, type PlayerStoreState } from "./store";
 
