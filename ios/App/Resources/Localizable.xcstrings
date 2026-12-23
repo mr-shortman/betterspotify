@@ -2451,6 +2451,16 @@
         }
       }
     },
+    "Update the app first": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erst die App aktualisieren"
+          }
+        }
+      }
+    },
     "Used space": {
       "localizations": {
         "de": {

@@ -221,7 +221,7 @@ private struct OtherSpeakers: View {
 
     var body: some View {
         let mine = devices.filter {
-            $0.party == true && $0.id != account.api.clientId && $0.deviceId != Account.deviceId
+            $0.party != nil && $0.id != account.api.clientId && $0.deviceId != Account.deviceId
                 && ($0.online || isOn($0.kind, $0.id) != nil)
         }
         let listed = Set(mine.map { "\($0.kind)-\($0.id)" } + ["client-\(account.api.clientId)"])
@@ -229,7 +229,7 @@ private struct OtherSpeakers: View {
         Group {
             ForEach(mine) { device in
                 let speaker = isOn(device.kind, device.id)
-                row(device.name, device.type, device.kind, device.id, speaker)
+                row(device.name, device.type, device.kind, device.id, speaker, outdated: device.party == false)
             }
             ForEach(foreign) { speaker in row(speaker.name, speaker.type, speaker.kind, speaker.id, speaker) }
             // Always there, so that the devices load.
@@ -243,12 +243,12 @@ private struct OtherSpeakers: View {
         party.speakers.first { $0.kind == kind && $0.id == id }
     }
 
-    private func row(_ name: String, _ type: String, _ kind: String, _ id: String, _ speaker: PartySpeaker?) -> some View {
+    private func row(_ name: String, _ type: String, _ kind: String, _ id: String, _ speaker: PartySpeaker?, outdated: Bool = false) -> some View {
         let owner = speaker.flatMap { speaker in party.members.first { $0.id == speaker.userId } }
         let isMine = owner == nil || owner?.id == account.me.id
         return SpeakerRow(
-            name: name, note: isMine ? nil : owner?.username, symbol: deviceSymbol(type), speaker: speaker,
-            enabled: isMine || isHost
+            name: name, note: outdated ? String(localized: "Update the app first") : isMine ? nil : owner?.username,
+            symbol: deviceSymbol(type), speaker: speaker, enabled: !outdated && (isMine || isHost)
         ) { on in account.attempt { try await account.party.setSpeaker(kind: kind, id: id, on: on) } }
     }
 }

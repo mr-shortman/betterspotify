@@ -33,6 +33,7 @@ const messages = defineMessages({
     of: "from {name}",
     switchOff: "Switch off {name}",
     offline: "Not reachable",
+    outdated: "Update the app first",
     offsetHint: "For a device that is not in time with the others, for example with Bluetooth.",
     calibrate: "Match by ear",
     endCalibration: "Stop ticking",
@@ -69,6 +70,7 @@ const messages = defineMessages({
     of: "von {name}",
     switchOff: "{name} ausschalten",
     offline: "Nicht erreichbar",
+    outdated: "Erst die App aktualisieren",
     offsetHint: "Für ein Gerät, das nicht im Takt der anderen ist, zum Beispiel mit Bluetooth.",
     calibrate: "Nach Gehör abgleichen",
     endCalibration: "Ticken beenden",
@@ -173,8 +175,7 @@ function Speakers({ party, userId, isHost }: { party: Party; userId: number; isH
     party.speakers.find((speaker) => speaker.kind === kind && speaker.id === id);
   const others = (devices.data ?? []).filter(
     (device) =>
-      device.party &&
-      (device.kind === "output" || (device.online && device.id !== clientId && device.device_id !== deviceId)),
+      device.kind === "output" || (device.online && device.id !== clientId && device.device_id !== deviceId),
   );
   const listed = new Set(others.map((device) => `${device.kind}-${device.id}`));
   const foreign = party.speakers.filter(
@@ -192,16 +193,15 @@ function Speakers({ party, userId, isHost }: { party: Party; userId: number; isH
       <h3 className="px-3.5 text-sm text-text-muted">{t("speakers")}</h3>
       {party.speakers.length === 0 && <p className="px-3.5 pt-1 text-sm">{t("noSpeaker")}</p>}
       <ul className="mt-1">
-        {canSpeakInParty() && (
-          <SpeakerRow
-            type={deviceType()}
-            name={t("thisDevice")}
-            hint={thisName}
-            speaker={here}
-            canChange
-            onSwitch={change("client", clientId)}
-          />
-        )}
+        <SpeakerRow
+          type={deviceType()}
+          name={t("thisDevice")}
+          hint={canSpeakInParty() ? thisName : t("outdated")}
+          speaker={here}
+          disabled={!canSpeakInParty()}
+          canChange
+          onSwitch={change("client", clientId)}
+        />
         {others.map((device) => {
           const speaker = find(device.kind, device.id);
           return (
@@ -212,12 +212,14 @@ function Speakers({ party, userId, isHost }: { party: Party; userId: number; isH
               hint={
                 !device.online
                   ? t("offline")
-                  : speaker && speaker.user_id !== userId
-                    ? t("of", { name: nameOf(speaker.user_id) })
-                    : undefined
+                  : !device.party
+                    ? t("outdated")
+                    : speaker && speaker.user_id !== userId
+                      ? t("of", { name: nameOf(speaker.user_id) })
+                      : undefined
               }
               speaker={speaker}
-              disabled={!device.online && speaker === undefined}
+              disabled={(!device.online || !device.party) && speaker === undefined}
               canChange={speaker === undefined || speaker.user_id === userId || isHost}
               onSwitch={change(device.kind, device.id)}
             />
