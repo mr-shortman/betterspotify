@@ -24,8 +24,10 @@ import { useToast } from "../ui/Toast";
 import { YoutubeResults } from "../youtube/YoutubeResults";
 import { YtMusicResults } from "../ytmusic/YtMusicResults";
 import { useRecentSearches } from "./recentSearches";
-import { searchPath } from "./SearchField";
+import { SearchBy } from "./SearchBy";
+import { isBySound, searchPath } from "./SearchField";
 import { useSearchSource } from "./searchSource";
+import { SoundSearch } from "./SoundSearch";
 
 const messages = defineMessages({
   en: {
@@ -88,8 +90,9 @@ const TRACKS_LONG = 20;
 export function SearchPage() {
   const [searchParams] = useSearchParams();
   const query = (searchParams.get("q") ?? "").trim();
-  if (query === "") return <SearchStart />;
   if (looksLikeYoutubeUrl(query) || looksLikeSpotifyUrl(query)) return <LinkResult key={query} url={query} />;
+  if (isBySound(searchParams)) return <SoundSearch query={query} />;
+  if (query === "") return <SearchStart />;
   return <Results query={query} />;
 }
 
@@ -99,6 +102,7 @@ function SearchStart() {
   const { entries, clear } = useRecentSearches();
   return (
     <div className="page">
+      <SearchBy query="" bySound={false} />
       {entries.length > 0 && (
         <section>
           <div className="mb-3 flex items-center justify-between">
@@ -204,6 +208,7 @@ function Results({ query }: { query: string }) {
 
   return (
     <div className="page">
+      <SearchBy query={query} bySound={false} />
       <Chips
         label={t("filter")}
         value={filter}

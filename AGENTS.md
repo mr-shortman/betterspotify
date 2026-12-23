@@ -13,14 +13,14 @@ The code is the specification. What it cannot tell you is in:
 
 ## Checks
 
-`scripts/check.sh [backend|frontend|bridge|desktop|android]` runs format check, lint, types, tests and build; without an
+`scripts/check.sh [backend|frontend|bridge|analyzer|desktop|android]` runs format check, lint, types, tests and build; without an
 argument all parts. The parts you touched must be green before you are done. Never run `pytest -m network`: it hits YouTube.
 After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.py`; the app itself is built only on GitHub.
 
 ## Conventions
 
 - Everything in the repo is English. UI texts are English **and** German through `defineMessages`.
-- Ask before you add a dependency. Dependencies of `bridge/`, `desktop/` and `android/` stay in their own package.
+- Ask before you add a dependency. Dependencies of `bridge/`, `analyzer/`, `desktop/` and `android/` stay in their own package.
 - Never edit a merged Alembic migration, add a new one. `data/` and `.env` are real user data.
 - Colors only through the roles of `index.css` (`bg-surface`, `text-accent`, …): the whole app changes its hue with the cover.
 - Dialogs, menus and buttons come from `frontend/src/ui/`; no `alert`, `confirm` or `prompt`.
@@ -43,6 +43,9 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Party in the Android app: `syncParty` in `player/nativeEngine.ts` | `BackgroundParty.kt` (same job while the page sleeps) |
 | Crossfade: `player/crossfade.ts` | `Crossfade.kt` |
 | `desktop/src/preload.cts` | `frontend/src/desktop/shell.ts` (only extend: shell and server are updated separately) |
+| Models of the search by sound, or how they are used: `sound.MODELS` | `analyzer/…/models.py`: a new key in both, all songs are then analyzed again |
+| Protocol of the analyzer: `api/analyzer.py` | `analyzer/…/server.py` and `FakeServer` in its tests |
+| Compose file of the analyzer: `compose.analyzer.yaml` | `analyzerComposeFile` in `admin/AnalyzersSection.tsx` |
 | Topics: `events.TOPICS` | `frontend/src/events/topics.ts` |
 
 ## Docs and branches

@@ -148,7 +148,13 @@ PUBLIC_ENDPOINTS = {
     "/api/party-guest/link",
     "/api/party-guest/join",
 }
-LOGIN_CHECKS = {security.current_session, security.token_user, security.token_bridge, guest_token}
+LOGIN_CHECKS = {
+    security.current_session,
+    security.token_user,
+    security.token_bridge,
+    security.token_analyzer,
+    guest_token,
+}
 
 
 def _calls(dependant: Dependant) -> Iterator[object]:

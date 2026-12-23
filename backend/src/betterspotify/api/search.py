@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from betterspotify import catalog
+from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.fuzzy import FuzzyQuery, closest
 from betterspotify.models import Album, Artist, Playlist, Track, User
@@ -23,6 +24,8 @@ from betterspotify.schemas import (
     track_outs,
 )
 from betterspotify.security import current_user
+from betterspotify.sound import SoundHub, has_text_half
+from betterspotify.text_encoder import TextEncoder
 from betterspotify.visibility import visible_to
 from betterspotify.youtube_url import UrlError, parse_youtube_url
 
@@ -46,6 +49,13 @@ class SearchOut(ApiModel):
     playlists: list[PlaylistOut]
 
 
+class SoundSearchOut(ApiModel):
+    # not_analyzed: no song has a fingerprint yet; not_ready: the analyzer has not brought the text half;
+    # off: switched off on this server.
+    status: Literal["ready", "not_analyzed", "not_ready", "off"]
+    tracks: list[TrackOut]
+
+
 def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -58,18 +68,23 @@ def _track_options() -> tuple[Any, ...]:
     )
 
 
-def _search_tracks(db: Session, query: str, limit: int, user: User) -> list[TrackOut]:
-    ids = catalog.search_track_ids(db, user.id, query, limit)
-    if len(ids) < limit:
-        ids += catalog.search_track_ids_fuzzy(
-            db, user.id, query, limit - len(ids), exclude=ids, careful=bool(ids)
-        )
+def ranked_outs(db: Session, ids: list[int], user: User) -> list[TrackOut]:
+    """The tracks in the order of the ids."""
     if not ids:
         return []
     tracks = list(db.scalars(select(Track).where(Track.id.in_(ids)).options(*_track_options())))
     rank = {track_id: index for index, track_id in enumerate(ids)}
     tracks.sort(key=lambda track: rank[track.id])
     return track_outs(db, tracks, user)
+
+
+def _search_tracks(db: Session, query: str, limit: int, user: User) -> list[TrackOut]:
+    ids = catalog.search_track_ids(db, user.id, query, limit)
+    if len(ids) < limit:
+        ids += catalog.search_track_ids_fuzzy(
+            db, user.id, query, limit - len(ids), exclude=ids, careful=bool(ids)
+        )
+    return ranked_outs(db, ids, user)
 
 
 def _search_artists(db: Session, query: str, normalized: str, limit: int, user: User) -> list[ArtistOut]:
@@ -195,3 +210,32 @@ def search(
         albums=_search_albums(db, query, normalized, limit, user) if normalized else [],
         playlists=_search_playlists(db, query, limit, user),
     )
+
+
+@router.get("/sound", response_model=SoundSearchOut)
+def search_sound(
+    request: Request,
+    q: str = Query("", max_length=300),
+    limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> SoundSearchOut:
+    """Songs that sound like the description, the best first. Text and results stay on the server."""
+    settings: Settings = request.app.state.settings
+    hub: SoundHub = request.app.state.sound
+    encoder: TextEncoder = request.app.state.text_encoder
+    if not settings.sound_search:
+        return SoundSearchOut(status="off", tracks=[])
+    active = hub.active(db)
+    if not active:
+        return SoundSearchOut(status="not_analyzed", tracks=[])
+    models = [model for model in active if has_text_half(settings, model.key)]
+    if not models:
+        return SoundSearchOut(status="not_ready", tracks=[])
+    text = " ".join(q.split())
+    if not text:
+        return SoundSearchOut(status="ready", tracks=[])
+    # Loading the models takes seconds; gives the database connection back for that time.
+    db.commit()
+    targets = encoder.encode(text, models)
+    return SoundSearchOut(status="ready", tracks=ranked_outs(db, hub.rank(db, user.id, targets, limit), user))

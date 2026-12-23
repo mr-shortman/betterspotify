@@ -48,6 +48,7 @@ from betterspotify.playlists import can_remove_entry
 from betterspotify.schemas import TrackOut, track_out, track_outs
 from betterspotify.security import current_user
 from betterspotify.sharing import make_private, make_shared
+from betterspotify.sound import SoundHub
 from betterspotify.visibility import get_visible_track, visible_to
 from betterspotify.worker import Worker
 from betterspotify.youtube_url import UrlError, YoutubeRef, parse_youtube_url
@@ -68,6 +69,12 @@ STREAM_CACHE_CONTROL = "private, max-age=31536000, immutable"
 class TrackPage(BaseModel):
     items: list[TrackOut]
     next_cursor: str | None
+
+
+class SimilarOut(BaseModel):
+    # False: nothing to compare with yet.
+    analyzed: bool
+    items: list[TrackOut]
 
 
 class SourceBody(BaseModel):
@@ -246,6 +253,23 @@ def _list_by_ids(db: Session, ids: str, user: User) -> TrackPage:
     by_id = {track.id: track for track in tracks}
     ordered = [by_id[track_id] for track_id in track_ids if track_id in by_id]
     return TrackPage(items=track_outs(db, ordered, user), next_cursor=None)
+
+
+@router.get("/{track_id}/similar", response_model=SimilarOut)
+def similar_tracks(
+    request: Request,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    limit: int = Query(default=30, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> SimilarOut:
+    """Songs of the library that sound like this one, the most similar first."""
+    hub: SoundHub = request.app.state.sound
+    ids = hub.similar(db, user.id, get_visible_track(db, track_id, user.id), limit)
+    if ids is None:
+        return SimilarOut(analyzed=False, items=[])
+    tracks = {t.id: t for t in db.scalars(select(Track).where(Track.id.in_(ids)).options(*_track_options()))}
+    return SimilarOut(analyzed=True, items=track_outs(db, [tracks[i] for i in ids if i in tracks], user))
 
 
 @router.get("/{track_id}", response_model=TrackOut)
@@ -458,6 +482,7 @@ def replace_track_source(
 
     if track.private_to is None:
         move_spotify_matches(db, old_youtube_id, video_id)
+    catalog.delete_fingerprints(db)
 
     job = ImportJob(
         user_id=user.id,

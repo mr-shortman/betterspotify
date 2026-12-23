@@ -13,6 +13,7 @@ import { formatRelative } from "../lib/format";
 import { DownloadsSection } from "../offline/DownloadsSection";
 import type { Me, SessionInfo } from "../lib/types";
 import { desktopShell } from "../desktop/shell";
+import { AnalyzePrivateSetting } from "./AnalyzePrivateSetting";
 import { AppearanceSection } from "./AppearanceSection";
 import { AppSection } from "./AppSection";
 import { CrossfadeSetting } from "./CrossfadeSetting";
@@ -189,6 +190,7 @@ export function SettingsPage() {
             </Button>
           </section>
           <PrivateImportSetting user={user} />
+          <AnalyzePrivateSetting user={user} />
           <section className="space-y-3">
             <h2>{t("password")}</h2>
             <form className="max-w-sm space-y-3" onSubmit={handlePasswordSubmit}>

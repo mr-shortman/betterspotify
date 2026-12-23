@@ -31,6 +31,8 @@ export interface Me extends User {
   crossfade_s: number;
   /** Whether the switch "private" of an import is on from the start. */
   import_private: boolean;
+  /** Whether analyzers of admins get the private songs as well. */
+  analyze_private: boolean;
 }
 
 export interface ArtistRef {
@@ -477,6 +479,36 @@ export interface Bridge {
 
 export interface BridgeCreated extends Bridge {
   token: string;
+}
+
+/** A program on a stronger computer that listens to the songs. */
+export interface Analyzer {
+  id: number;
+  name: string;
+  online: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+}
+
+export interface AnalyzerCreated extends Analyzer {
+  token: string;
+}
+
+export interface Analyzers {
+  analyzers: Analyzer[];
+  /** `sound` is what a song sounds like, `words` a description of it. */
+  progress: Array<{ kind: "sound" | "words"; done: number; failed: number; total: number }>;
+}
+
+export interface SoundSearchResult {
+  /** not_analyzed: no song was analyzed yet; not_ready: the part for search texts is missing; off: switched off. */
+  status: "ready" | "not_analyzed" | "not_ready" | "off";
+  tracks: Track[];
+}
+
+export interface SimilarTracks {
+  analyzed: boolean;
+  items: Track[];
 }
 
 export interface SessionInfo {

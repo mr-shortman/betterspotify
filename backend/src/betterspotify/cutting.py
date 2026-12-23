@@ -76,6 +76,7 @@ def cut_track(db: Session, settings: Settings, track: Track, cut: Cut) -> None:
     track.loudness_lufs = loudness
     track.gain_db = media.gain_for(loudness)
     set_cover_color(settings, track)
+    catalog.delete_fingerprints(db)
     db.commit()
     for file in set(old_files) - set(catalog.own_files(db, settings, [track])):
         file.unlink(missing_ok=True)

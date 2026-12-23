@@ -1,0 +1,33 @@
+# Analyzer for the search by sound, runs on a stronger computer and not on the server (README, "Search by sound").
+# Set SERVER_URL and ANALYZER_TOKEN here or in .env; the admin page of the app shows both.
+services:
+  analyzer:
+    build:
+      context: .
+      dockerfile: docker/analyzer.Dockerfile
+    image: betterspotify-analyzer:latest
+    restart: unless-stopped
+    environment:
+      SERVER_URL: ${SERVER_URL:?}
+      ANALYZER_TOKEN: ${ANALYZER_TOKEN:?}
+      # cuda also writes descriptions of the songs and needs 10.3 GB of free memory on the graphics card.
+      DEVICE: ${DEVICE:-cpu}
+      THREADS: ${THREADS:-4}
+      DESCRIPTIONS: ${DESCRIPTIONS:-}
+    volumes:
+      # About 23 GB with descriptions, 5 GB without.
+      - analyzer-models:/models
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # It finishes the song it listens to.
+    stop_grace_period: 60s
+    # For DEVICE=cuda, with the NVIDIA Container Toolkit:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+volumes:
+  analyzer-models:

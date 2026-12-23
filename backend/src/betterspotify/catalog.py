@@ -100,9 +100,18 @@ def remove_from_index(db: Session, track_ids: Iterable[int]) -> None:
     _remove_fts_rows(db, ids)
 
 
-def delete_orphans(db: Session) -> None:
-    """Delete albums without tracks, then artists without tracks and without albums."""
+def delete_fingerprints(db: Session) -> None:
+    """Delete what is known about the sound of audio that no track has any more."""
     db.flush()
+    for table in ("fingerprints", "fingerprint_failures"):
+        db.execute(
+            sqlalchemy.text(f"DELETE FROM {table} WHERE audio_id NOT IN (SELECT youtube_id FROM tracks)")
+        )
+
+
+def delete_orphans(db: Session) -> None:
+    """Delete albums without tracks, then artists without tracks and without albums, and fingerprints."""
+    delete_fingerprints(db)
     db.execute(
         sqlalchemy.text(
             "DELETE FROM albums WHERE id NOT IN (SELECT album_id FROM tracks WHERE album_id IS NOT NULL)"

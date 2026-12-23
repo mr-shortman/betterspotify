@@ -29,8 +29,10 @@ from betterspotify.player import PlayerHub
 from betterspotify.ratelimit import ACCOUNT_LIMIT, ACCOUNT_WINDOW_S, RateLimiter
 from betterspotify.scheduler import Scheduler
 from betterspotify.setup_code import SetupCode
+from betterspotify.sound import SoundHub
 from betterspotify.spotify import WebPlayerSpotifyClient
 from betterspotify.spotify_matcher import SpotifyMatcher
+from betterspotify.text_encoder import TextEncoder
 from betterspotify.worker import Worker
 from betterspotify.ytdlp_admin import RestartController
 from betterspotify.ytmusic import WebYtMusicClient
@@ -89,6 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.covers_dir,
             settings.uploads_dir,
             settings.backups_dir,
+            settings.models_dir,
         ):
             directory.mkdir(parents=True, exist_ok=True)
         worker_task: asyncio.Task[None] | None = None
@@ -124,6 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             party_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await party_task
+        app.state.text_encoder.stop()
         app.state.engine.dispose()
 
     # No description of the API for strangers. Bodies are read before the login is checked, so they are small
@@ -143,6 +147,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # High: the guests of a party share the address of its Wi-Fi, and the links cannot be guessed.
     app.state.party_limiter = RateLimiter(limit=300)
     app.state.party_search_limiter = RateLimiter(limit=60)
+    app.state.sound = SoundHub(settings)
+    app.state.text_encoder = TextEncoder(settings)
     app.state.ytmusic = WebYtMusicClient()
     app.state.downloader = YtDlpDownloader(settings, app.state.ytmusic)
     app.state.spotify_client = WebPlayerSpotifyClient(settings)

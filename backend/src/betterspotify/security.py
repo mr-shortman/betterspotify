@@ -24,7 +24,7 @@ from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
 from betterspotify.middleware import has_bearer
-from betterspotify.models import ApiToken, Bridge, User, UserSession, utcnow
+from betterspotify.models import Analyzer, ApiToken, Bridge, User, UserSession, utcnow
 from betterspotify.ratelimit import too_many_attempts
 
 SESSION_COOKIE = "bs_session"
@@ -139,6 +139,19 @@ def create_bridge(db: Session, settings: Settings, owner: User, name: str) -> tu
     return bridge, token
 
 
+def create_analyzer(db: Session, settings: Settings, owner: User, name: str) -> tuple[Analyzer, str]:
+    token = "bn_" + secrets.token_urlsafe(32)
+    analyzer = Analyzer(
+        owner_id=owner.id,
+        name=name,
+        token_hash=session_id_for(token, settings.session_secret),
+        created_at=utcnow(),
+    )
+    db.add(analyzer)
+    db.commit()
+    return analyzer, token
+
+
 def set_session_cookie(response: Response, settings: Settings, token: str) -> None:
     response.set_cookie(
         key=SESSION_COOKIE,
@@ -236,6 +249,27 @@ def token_bridge(request: Request, db: Session = Depends(get_db)) -> Bridge:
         bridge.last_seen_at = now
         db.commit()
     return bridge
+
+
+def token_analyzer(request: Request, db: Session = Depends(get_db)) -> Analyzer:
+    """The analyzer of the bearer token; cookies are ignored. Its results count for everybody, so it stops
+    working when its owner is no longer an admin."""
+    token = _bearer_token(request)
+    analyzer: Analyzer | None = None
+    if token is not None:
+        token_hash = session_id_for(token, _settings(request).session_secret)
+        analyzer = db.scalar(
+            select(Analyzer)
+            .join(User, User.id == Analyzer.owner_id)
+            .where(Analyzer.token_hash == token_hash, User.role == "admin")
+        )
+    if analyzer is None:
+        raise AppError(401, "invalid_analyzer_token", "Unknown analyzer token")
+    now = utcnow()
+    if analyzer.last_seen_at is None or analyzer.last_seen_at < now - timedelta(seconds=30):
+        analyzer.last_seen_at = now
+        db.commit()
+    return analyzer
 
 
 def token_user(request: Request, db: Session = Depends(get_db)) -> User:

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from betterspotify import media, paths
 from betterspotify.catalog import (
+    delete_fingerprints,
     delete_orphans,
     get_or_create_album,
     get_or_create_artist,
@@ -362,6 +363,7 @@ class Worker:
         if track.private_to is None:
             move_spotify_matches(db, track.youtube_id, item.youtube_id)
         set_cut(track, item.youtube_id, None)
+        delete_fingerprints(db)
         track.soundcloud_url = None
         track.uploaded = True
         track.needs_metadata = False

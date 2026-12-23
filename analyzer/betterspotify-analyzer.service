@@ -1,0 +1,20 @@
+# systemd user service, without Docker. Adapt the paths, then:
+#   cp analyzer/betterspotify-analyzer.service ~/.config/systemd/user/
+#   systemctl --user enable --now betterspotify-analyzer
+#   journalctl --user -fu betterspotify-analyzer
+[Unit]
+Description=Listens to the songs of betterspotify
+
+[Service]
+WorkingDirectory=%h/betterspotify/analyzer
+# SERVER_URL=…, ANALYZER_TOKEN=…, DEVICE=cuda; readable only for you (chmod 600).
+EnvironmentFile=%h/.config/betterspotify-analyzer.env
+ExecStart=%h/betterspotify/analyzer/.venv/bin/python -m betterspotify_analyzer
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=60
+Nice=15
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target
