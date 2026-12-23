@@ -50,6 +50,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, deskt
 | `tasks/` | Workflow for small local models: task files and scripts ([tasks/README.md](tasks/README.md)) |
 | `scripts/check.sh` | All checks |
 | `scripts/icons.sh` | Renders the PNG icons from `assets/icon.svg` |
+| `scripts/tick.sh` | Makes the sound for matching the speakers of a party |
 | `.pi/` | pi commands of that workflow, and extra rules that only small models get |
 
 ## Deployment

@@ -621,6 +621,8 @@ export interface Party {
   start_at_ms: number | null;
   /** The same clock when this was sent. */
   now_ms: number;
+  /** The devices tick together from this moment on, and the music waits; null otherwise. */
+  calibration_at_ms: number | null;
   duration_ms: number | null;
   speakers: PartySpeaker[];
 }
@@ -650,6 +652,7 @@ export type PartyCommand =
   | { type: "move"; entry_id: number; to_entry_id: number }
   | { type: "seek"; entry_id: number; position_ms: number }
   | { type: "clear"; part: "all" | "queued" | "context" }
+  | { type: "calibrate"; on: boolean }
   | { type: "play" | "pause" };
 
 export interface GuestTrack {

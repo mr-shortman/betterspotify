@@ -108,6 +108,19 @@ class BackgroundPartyTest {
     }
 
     @Test
+    fun `plays earlier when it is heard too late`() = runTest {
+        val server = FakeParty { currentTime }
+        val party = BackgroundParty(music, server, backgroundScope, { currentTime }, { released = true })
+        server.publish { startAt = 600 }
+        party.start("?client_id=$PHONE", offsetMs = 200)
+        runCurrent()
+        assertFalse(music.state.playing)
+        advanceTimeBy(401)
+        assertTrue(music.state.playing)
+        party.stop()
+    }
+
+    @Test
     fun `starts together with the others`() = test { server ->
         music.calls.clear()
         server.publish {

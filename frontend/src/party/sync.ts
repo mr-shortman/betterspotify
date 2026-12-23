@@ -26,6 +26,7 @@ import { currentTrack, setPartyActions, usePlayer, type PartyActions } from "../
 import { useToast } from "../ui/Toast";
 import { ServerClock } from "./clock";
 import { Follower, type Timeline } from "./follower";
+import tickUrl from "./tick.m4a?url";
 
 const messages = defineMessages({
   en: {
@@ -72,6 +73,11 @@ export function partyOf({ view }: PartyState): Party | null {
   return view?.party ?? null;
 }
 
+/** The ticks take the way of the music, so that what was matched with them also fits the music. */
+function tickLine(startAtMs: number | null): Timeline {
+  return { entryId: -1, url: tickUrl, durationMs: Infinity, playing: true, startAtMs: startAtMs ?? 0, next: null };
+}
+
 function isThisPage(speaker: Pick<PartySpeaker, "kind" | "id">): boolean {
   return speaker.kind === "client" && speaker.id === clientId;
 }
@@ -116,7 +122,7 @@ export class PartySync {
         if (state.volume !== before.volume || state.index !== before.index) this.applyVolume();
       }),
       useParty.subscribe((state) => {
-        if (this.follower !== null) this.follower.offsetMs = state.offsetMs;
+        this.follower?.setOffset(state.offsetMs);
       }),
       onVisible(() => this.follower?.retry()),
     ];
@@ -255,7 +261,9 @@ export class PartySync {
     if (mine.volume !== null && supportsVolume() && performance.now() - this.volumeSetAt > VOLUME_ECHO_MS) {
       state.setVolume(mine.volume);
     }
-    this.speak()?.set(this.timeline(party));
+    const calibrating = party.calibration_at_ms !== null;
+    if (nativeApp !== null && !calibrating) this.stopFollower();
+    else this.speak().set(calibrating ? tickLine(party.calibration_at_ms) : this.timeline(party));
   }
 
   private timeline(party: Party): Timeline | null {
@@ -279,26 +287,29 @@ export class PartySync {
 
   // --- this page as a speaker ------------------------------------------------------------------------
 
-  /** Null in the Android app, which plays by itself (`player/nativeEngine.ts`). */
-  private speak(): Follower | null {
-    if (nativeApp !== null) return null;
+  /** The Android app plays the music by itself (`player/nativeEngine.ts`); there the page only ticks. */
+  private speak(): Follower {
     if (this.follower === null) {
       this.follower = this.createFollower(this.clock, () => {
         usePlayer.setState({
           notice: { code: "play_blocked", name: null, key: `blocked:${performance.now()}` },
         });
       });
-      this.follower.offsetMs = useParty.getState().offsetMs;
+      this.follower.setOffset(useParty.getState().offsetMs);
       this.applyVolume();
       void this.clock.start();
     }
     return this.follower;
   }
 
-  private silence(): void {
+  private stopFollower(): void {
     this.follower?.stop();
     this.follower = null;
     this.clock.stop();
+  }
+
+  private silence(): void {
+    this.stopFollower();
     if (usePlayer.getState().speaking) usePlayer.setState({ speaking: false });
   }
 
@@ -318,11 +329,16 @@ export class PartySync {
     }
   }
 
+  /** All pages that are speakers tick together, until somebody ends it. */
+  async calibrate(on: boolean): Promise<void> {
+    await this.send({ type: "calibrate", on });
+  }
+
   /** Switch a device on or off as a speaker. */
   async setSpeaker(kind: PartySpeaker["kind"], id: string, on: boolean): Promise<void> {
-    if (on && isThisPage({ kind, id })) {
+    if (on && nativeApp === null && isThisPage({ kind, id })) {
       const party = partyOf(useParty.getState());
-      this.speak()?.unlock(party === null ? null : this.timeline(party));
+      this.speak().unlock(party === null ? null : this.timeline(party));
     }
     try {
       this.receive(await api.put<PartyView>("/api/party/speakers", { kind, id, on }));

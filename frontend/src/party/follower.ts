@@ -30,6 +30,8 @@ const FINE = 0.004;
 const FINE_BELOW_MS = 25;
 /** After a start or jump the position is not reliable for a moment. */
 const SETTLE_MS = 350;
+/** The slider moves in many small steps; only where it rests is worth a jump. */
+const OFFSET_PAUSE_MS = 120;
 /** Joining while it plays: time to load and seek before the sound begins. */
 const JOIN_LEAD_MS = 200;
 const MAX_LEAD_MS = 500;
@@ -47,8 +49,8 @@ function clamp(value: number, limit: number): number {
 }
 
 export class Follower {
-  /** Above 0: this device is heard too late (Bluetooth), so it plays earlier. */
-  offsetMs = 0;
+  private offsetMs = 0;
+  private offsetTimer: ReturnType<typeof setTimeout> | null = null;
   private current: HTMLAudioElement;
   /** iOS plays without a tap only on an element that was started by one, so there is no second one. */
   private spare: HTMLAudioElement | null;
@@ -100,6 +102,8 @@ export class Follower {
     this.set(null);
     if (this.sampleTimer !== null) clearInterval(this.sampleTimer);
     this.sampleTimer = null;
+    if (this.offsetTimer !== null) clearTimeout(this.offsetTimer);
+    this.offsetTimer = null;
     for (const element of this.elements()) {
       element.removeAttribute("src");
       element.load();
@@ -108,6 +112,18 @@ export class Follower {
 
   setVolume(volume: number): void {
     for (const element of this.elements()) element.volume = volume;
+  }
+
+  /** Above 0: this device is heard too late (Bluetooth), so it plays earlier. Heard at once, not step by step. */
+  setOffset(offsetMs: number): void {
+    if (offsetMs === this.offsetMs) return;
+    this.offsetMs = offsetMs;
+    if (this.offsetTimer !== null) clearTimeout(this.offsetTimer);
+    this.offsetTimer = setTimeout(() => {
+      this.offsetTimer = null;
+      const { current: audio, line } = this;
+      if (line?.playing === true && !audio.paused && !audio.ended) this.jump(audio, line);
+    }, OFFSET_PAUSE_MS);
   }
 
   /** The server announced something; `null` is silence. */
@@ -228,17 +244,21 @@ export class Follower {
     this.correct(audio, line, error);
   }
 
+  private jump(audio: HTMLAudioElement, line: Timeline): void {
+    const to = (this.wanted(line) ?? 0) + this.lead.seek;
+    if (to >= line.durationMs) return;
+    audio.playbackRate = 1;
+    audio.currentTime = Math.max(0, to) / 1000;
+    this.settle("seek");
+  }
+
   private correct(audio: HTMLAudioElement, line: Timeline, error: number): void {
     if (this.learning !== null) {
       this.lead[this.learning] = clamp(this.lead[this.learning] - error * 0.7, MAX_LEAD_MS);
       this.learning = null;
     }
     if (Math.abs(error) > JUMP_MS) {
-      const to = (this.wanted(line) ?? 0) + this.lead.seek;
-      if (to >= line.durationMs) return;
-      audio.playbackRate = 1;
-      audio.currentTime = Math.max(0, to) / 1000;
-      this.settle("seek");
+      this.jump(audio, line);
       return;
     }
     const before = this.previousError;

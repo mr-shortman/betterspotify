@@ -10,7 +10,7 @@ import { useCrossfade } from "./crossfade";
 import { useNormalization } from "./normalization";
 import { usePanels } from "./panelStore";
 import { playerSync } from "./session";
-import { partySync } from "../party/sync";
+import { partySync, useParty } from "../party/sync";
 import { resetPlayer, setPartyActions, usePlayer, type PartyActions } from "./store";
 
 type Message = Record<string, unknown> & { type: string };
@@ -333,6 +333,7 @@ describe("NativeEngine in a party", () => {
 
   afterEach(() => {
     setPartyActions(null);
+    useParty.setState({ offsetMs: 0 });
     vi.clearAllMocks();
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -357,6 +358,16 @@ describe("NativeEngine in a party", () => {
     port.emit("tick", state(0, true, 22_000));
     usePlayer.getState().setPosition(24_100);
     expect(port.take()).toEqual([]);
+  });
+
+  it("plays earlier with the offset of the slider, also in the background", () => {
+    port.take();
+    useParty.setState({ offsetMs: 180 });
+    expect(port.take()).toMatchObject([{ positionMs: 20_180 }]);
+    usePlayer.getState().setPosition(20_000);
+    expect(port.take()).toEqual([]);
+    port.emit("suspend");
+    expect(port.take()).toMatchObject([{ type: "handover", session: { party: true, offsetMs: 180 } }]);
   });
 
   it("waits for the common start", () => {

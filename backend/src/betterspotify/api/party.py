@@ -57,6 +57,8 @@ class PartyOut(BaseModel):
     start_at_ms: float | None
     # The same clock when this was sent, for apps that do not need to be exact.
     now_ms: float
+    # The devices tick together from this moment on, and the music waits; None otherwise.
+    calibration_at_ms: float | None
     duration_ms: int | None
     speakers: list[SpeakerOut]
 
@@ -156,12 +158,19 @@ class ClearIn(BaseModel):
     part: Literal["all", "queued", "context"] = "all"
 
 
+class CalibrateIn(BaseModel):
+    type: Literal["calibrate"]
+    on: bool
+
+
 class SimpleIn(BaseModel):
     type: Literal["play", "pause"]
 
 
 class CommandIn(BaseModel):
-    command: Annotated[AddIn | EntryIn | MoveIn | SeekIn | ClearIn | SimpleIn, Field(discriminator="type")]
+    command: Annotated[
+        AddIn | EntryIn | MoveIn | SeekIn | ClearIn | CalibrateIn | SimpleIn, Field(discriminator="type")
+    ]
 
 
 class TimeOut(BaseModel):

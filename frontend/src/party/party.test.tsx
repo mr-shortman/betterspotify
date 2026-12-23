@@ -11,6 +11,7 @@ import { currentTrack, makesSound, resetPlayer, setActionRecorder, usePlayer } f
 import { FakePlayerServer, fakeTrack } from "../test/fakePlayerServer";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { useToast } from "../ui/Toast";
+import { CalibrationDialog } from "./CalibrationDialog";
 import { GuestPage } from "./GuestPage";
 import { PartyInvitations } from "./PartyInvitations";
 import { PartyPanel } from "./PartyPanel";
@@ -115,6 +116,7 @@ beforeEach(() => {
     position_ms: 30_000,
     start_at_ms: 0,
     now_ms: 30_000,
+    calibration_at_ms: null,
     duration_ms: 180_000,
     speakers: [],
   };
@@ -262,6 +264,36 @@ describe("party panels", () => {
     const offset = await screen.findByRole("slider", { name: /Sound delay/ });
     fireEvent.change(offset, { target: { value: "120" } });
     expect(useParty.getState().offsetMs).toBe(120);
+  });
+
+  it("matches the devices by ear", async () => {
+    const speaker = (id: string) =>
+      ({ kind: "client", id, user_id: 1, name: id, type: "phone", volume: 1 }) as const;
+    party = { ...party!, speakers: [speaker(clientId)] };
+    await join();
+    renderWithProviders(
+      <>
+        <PartyPanel />
+        <CalibrationDialog />
+      </>,
+    );
+    const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Match by ear" });
+    expect(button.disabled).toBe(true);
+    party = { ...party, speakers: [speaker(clientId), speaker("other")] };
+    act(() => partySync.receive(view()));
+    fireEvent.click(button);
+    await waitFor(() => expect(commands()).toEqual([{ type: "calibrate", on: true }]));
+
+    party = { ...party, is_playing: false, start_at_ms: null, calibration_at_ms: 40_000 };
+    act(() => partySync.receive(view()));
+    const dialog = screen.getByRole("dialog", { name: "Match by ear" });
+    fireEvent.change(within(dialog).getByRole("slider"), { target: { value: "180" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "5 ms more" }));
+    expect(useParty.getState().offsetMs).toBe(185);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Stop ticking" }));
+    await waitFor(() => expect(commands().at(-1)).toEqual({ type: "calibrate", on: false }));
   });
 
   it("only the host sees what only the host may do", async () => {

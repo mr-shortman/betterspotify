@@ -131,7 +131,7 @@ class WebBridge(private val app: App, private val origin: String, private val wi
     private fun handOver(session: Handover) {
         patience?.cancel()
         if (visible || registration.isEmpty() || core.entries.isEmpty()) return
-        if (session.party) app.backgroundParty.start(registration) else app.background.start(session, registration)
+        if (session.party) app.backgroundParty.start(registration, session.offsetMs) else app.background.start(session, registration)
     }
 
     private fun giveBack(type: String) {

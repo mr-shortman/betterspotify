@@ -146,11 +146,26 @@ describe("follower", () => {
 
   it("plays earlier with an offset", async () => {
     const speaker = follower();
-    speaker.offsetMs = 200;
+    speaker.setOffset(200);
     const timeline = line({ startAtMs: clock.now() - 5000 });
     speaker.set(timeline);
     await vi.advanceTimersByTimeAsync(12_000);
     expect(error(sounding()[0]!, timeline)).toBeCloseTo(200, -1);
+  });
+
+  it("follows the slider at once, but only where it rests", async () => {
+    const speaker = follower();
+    const timeline = line({ startAtMs: clock.now() - 5000 });
+    speaker.set(timeline);
+    await vi.advanceTimersByTimeAsync(8000);
+    const [audio] = sounding();
+    const jumps = vi.spyOn(audio!, "currentTime", "set");
+    for (let offset = 5; offset <= 100; offset += 5) speaker.setOffset(offset);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(jumps).toHaveBeenCalledTimes(1);
+    expect(error(audio!, timeline)).toBeGreaterThan(40);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(Math.abs(error(audio!, timeline) - 100)).toBeLessThan(8);
   });
 
   it("loads the track while the party is paused", () => {
