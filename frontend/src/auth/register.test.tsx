@@ -16,6 +16,9 @@ function registeredUser(overrides: Partial<Me> = {}): Me {
     theme: "dark",
     color: "cover",
     normalize_volume: true,
+    crossfade_s: 0,
+    import_private: false,
+    analyze_private: false,
     ...overrides,
   };
 }
@@ -80,12 +83,12 @@ describe("RegisterPage", () => {
     renderRegister("/register?token=good");
     await screen.findByRole("heading", { name: "Create account" });
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "carol" } });
-    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "secret12" } });
-    fireEvent.change(await screen.findByLabelText("Repeat password"), { target: { value: "secret12" } });
+    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "secret1234" } });
+    fireEvent.change(await screen.findByLabelText("Repeat password"), { target: { value: "secret1234" } });
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
 
     await screen.findByRole("heading", { name: "Home" });
-    expect(posts).toEqual([{ username: "carol", password: "secret12" }]);
+    expect(posts).toEqual([{ username: "carol", password: "secret1234" }]);
   });
 
   it("mismatching passwords show an error and post nothing", async () => {
@@ -97,7 +100,7 @@ describe("RegisterPage", () => {
     renderRegister("/register?token=good");
     await screen.findByRole("heading", { name: "Create account" });
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "carol" } });
-    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "secret12" } });
+    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "secret1234" } });
     fireEvent.change(await screen.findByLabelText("Repeat password"), { target: { value: "secret13" } });
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
     expect((await screen.findByRole("alert")).textContent).toContain("The passwords do not match.");

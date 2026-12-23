@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
@@ -22,6 +22,8 @@ struct PartyPanel: View {
     @State private var asksEnd = false
     @State private var asksGuests = false
     @State private var offset = 0.0
+    /// While the slider moves.
+    @State private var crossfade: Double?
 
     private enum Sheet: String, Identifiable {
         case invite, share
@@ -53,6 +55,7 @@ struct PartyPanel: View {
             .background(palette.hero, in: .rect(cornerRadius: 24))
             .plainRow()
             speakers
+            if let seconds = party.crossfadeS { music(seconds) }
             peopleRows
             HStack(spacing: 10) {
                 if people > 1 {
@@ -135,6 +138,33 @@ struct PartyPanel: View {
         OtherSpeakers(party: party, isHost: isHost)
     }
 
+    // MARK: Music
+
+    @ViewBuilder private func music(_ seconds: Int) -> some View {
+        head("Music")
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding { seconds > 0 } set: { account.party.setCrossfade(seconds: $0 ? 5 : 0) }) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Crossfade songs").style(.title)
+                    Text("For everybody in the party. Speakers such as Chromecast or Sonos cannot fade.")
+                        .style(.second).foregroundStyle(palette(.muted))
+                }
+            }
+            if seconds > 0 {
+                HStack(spacing: 12) {
+                    Slider(value: Binding { crossfade ?? Double(seconds) } set: { crossfade = $0 }, in: 1...12, step: 1) { editing in
+                        guard !editing, let chosen = crossfade else { return }
+                        crossfade = nil
+                        account.party.setCrossfade(seconds: Int(chosen))
+                    }
+                    .accessibilityLabel("Length of the crossfade")
+                    Text(verbatim: "\(Int(crossfade ?? Double(seconds))) s").style(.second).monospacedDigit()
+                }
+            }
+        }
+        .plainRow()
+    }
+
     // MARK: People
 
     @ViewBuilder private var peopleRows: some View {
@@ -191,7 +221,7 @@ private struct OtherSpeakers: View {
 
     var body: some View {
         let mine = devices.filter {
-            $0.party == true && $0.id != account.api.clientId && $0.deviceId != Account.deviceId
+            $0.party != nil && $0.id != account.api.clientId && $0.deviceId != Account.deviceId
                 && ($0.online || isOn($0.kind, $0.id) != nil)
         }
         let listed = Set(mine.map { "\($0.kind)-\($0.id)" } + ["client-\(account.api.clientId)"])
@@ -199,7 +229,7 @@ private struct OtherSpeakers: View {
         Group {
             ForEach(mine) { device in
                 let speaker = isOn(device.kind, device.id)
-                row(device.name, device.type, device.kind, device.id, speaker)
+                row(device.name, device.type, device.kind, device.id, speaker, outdated: device.party == false)
             }
             ForEach(foreign) { speaker in row(speaker.name, speaker.type, speaker.kind, speaker.id, speaker) }
             // Always there, so that the devices load.
@@ -213,12 +243,12 @@ private struct OtherSpeakers: View {
         party.speakers.first { $0.kind == kind && $0.id == id }
     }
 
-    private func row(_ name: String, _ type: String, _ kind: String, _ id: String, _ speaker: PartySpeaker?) -> some View {
+    private func row(_ name: String, _ type: String, _ kind: String, _ id: String, _ speaker: PartySpeaker?, outdated: Bool = false) -> some View {
         let owner = speaker.flatMap { speaker in party.members.first { $0.id == speaker.userId } }
         let isMine = owner == nil || owner?.id == account.me.id
         return SpeakerRow(
-            name: name, note: isMine ? nil : owner?.username, symbol: deviceSymbol(type), speaker: speaker,
-            enabled: isMine || isHost
+            name: name, note: outdated ? String(localized: "Update the app first") : isMine ? nil : owner?.username,
+            symbol: deviceSymbol(type), speaker: speaker, enabled: !outdated && (isMine || isHost)
         ) { on in account.attempt { try await account.party.setSpeaker(kind: kind, id: id, on: on) } }
     }
 }

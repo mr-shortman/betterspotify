@@ -1,4 +1,4 @@
-/** Register page (SPEC §2, appendix B "Auth"): checks the invite token, then creates the account. */
+/** Register page: checks the invite token, then creates the account. */
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -7,6 +7,7 @@ import { errorMessage } from "../i18n/errors";
 import { AuthLayout } from "./AuthLayout";
 import { api } from "../lib/api";
 import { clearApiCache } from "../lib/apiCache";
+import { MIN_PASSWORD_LENGTH } from "../lib/password";
 import type { Me } from "../lib/types";
 import { Spinner } from "../ui/Spinner";
 
@@ -19,7 +20,7 @@ const messages = defineMessages({
     repeatPassword: "Repeat password",
     submit: "Register",
     passwordMismatch: "The passwords do not match.",
-    passwordTooShort: "The password needs at least 8 characters.",
+    passwordTooShort: "The password needs at least 10 characters.",
     invalidInvite: "This invite link is invalid, used or expired.",
     toLogin: "Go to login",
   },
@@ -31,7 +32,7 @@ const messages = defineMessages({
     repeatPassword: "Passwort wiederholen",
     submit: "Registrieren",
     passwordMismatch: "Die Passwörter stimmen nicht überein.",
-    passwordTooShort: "Das Passwort braucht mindestens 8 Zeichen.",
+    passwordTooShort: "Das Passwort braucht mindestens 10 Zeichen.",
     invalidInvite: "Dieser Einladungslink ist ungültig, benutzt oder abgelaufen.",
     toLogin: "zur Anmeldung",
   },
@@ -77,7 +78,7 @@ export function RegisterPage() {
       setFormError(t("passwordMismatch"));
       return;
     }
-    if (password.length < 8) {
+    if (password.length < MIN_PASSWORD_LENGTH) {
       setFormError(t("passwordTooShort"));
       return;
     }

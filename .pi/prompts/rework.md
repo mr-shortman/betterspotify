@@ -2,7 +2,7 @@
 description: Work off the review findings of a task
 argument-hint: "<NNN>"
 ---
-Work off the review findings of task $1. Follow AGENTS.md.
+Work off the review findings of task $1. Follow AGENTS.md and the guardrails.
 
 1. `git status --porcelain` must be empty. Otherwise abort and list the uncommitted changes.
 2. Get the branch and bring it up to date with develop:

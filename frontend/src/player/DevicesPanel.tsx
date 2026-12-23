@@ -1,4 +1,4 @@
-/** Content of the "Devices" panel (SPEC §6.1): where the music plays, its volume and where it can go. */
+/** Content of the "Devices" panel: where the music plays, its volume and where it can go. */
 import { useQuery } from "@tanstack/react-query";
 import { Check, Settings, Volume2 } from "lucide-react";
 import { Link } from "react-router";
@@ -9,6 +9,7 @@ import { clientId, deviceId, deviceType } from "../lib/device";
 import { formatRelative } from "../lib/format";
 import type { Device, Target } from "../lib/types";
 import { useToast } from "../ui/Toast";
+import { StartParty } from "../party/StartParty";
 import { DEVICE_ICONS } from "./deviceIcons";
 import { usePanels } from "./panelStore";
 import { playerSync } from "./session";
@@ -156,6 +157,8 @@ export function DevicesPanel() {
           <p className="px-3.5 py-2 text-sm text-text-muted">{t("noOthers")}</p>
         )}
       </section>
+
+      <StartParty />
 
       <Link
         to="/settings/devices"

@@ -2,12 +2,16 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet } from "react-router";
 import { useMe } from "../auth/useMe";
+import { useDesktopShell } from "../desktop/shell";
 import { useServerEvents } from "../events/useServerEvents";
+import { useDropImport } from "../import/useDropImport";
 import { usePasteImport } from "../import/usePasteImport";
 import { useConnection, useConnectionMonitor } from "../lib/connection";
 import { registrationQuery, useDeviceName } from "../lib/device";
 import { OfflineToasts } from "../offline/OfflineToasts";
+import { useOfflineMode } from "../offline/mode";
 import { useOfflineSync } from "../offline/sync";
+import { useCrossfade } from "../player/crossfade";
 import { useAudioEngine } from "../player/engine";
 import { FullscreenPlayer } from "../player/FullscreenPlayer";
 import { usePlayHistory } from "../player/history";
@@ -16,6 +20,9 @@ import { MiniPlayer } from "../player/MiniPlayer";
 import { useNormalization } from "../player/normalization";
 import { usePlayerPersistence } from "../player/persistence";
 import { usePanels } from "../player/panelStore";
+import { CalibrationDialog } from "../party/CalibrationDialog";
+import { PartyInvitations } from "../party/PartyInvitations";
+import { usePartySync } from "../party/sync";
 import { PlayerBar } from "../player/PlayerBar";
 import { PlayerNotices } from "../player/PlayerNotices";
 import { usePlayerSync } from "../player/session";
@@ -44,24 +51,36 @@ export function AppLayout() {
     [deviceName],
   );
   usePlayerSync(me.data?.id ?? null);
+  usePartySync(me.data?.id ?? null);
   useServerEvents(registration, Boolean(me.data));
   useConnectionMonitor();
   useAudioEngine();
   useMediaSession();
+  useDesktopShell();
   useKeyboardShortcuts();
   usePasteImport();
+  useDropImport();
   usePlayerPersistence(me.data?.id ?? null);
-  usePlayHistory();
+  usePlayHistory(me.data?.id ?? null);
   useOfflineSync(me.data?.id ?? null);
+  useOfflineMode();
 
   useEffect(() => {
-    if (me.data) useNormalization.getState().setEnabled(me.data.normalize_volume);
+    if (!me.data) return;
+    useNormalization.getState().setEnabled(me.data.normalize_volume);
+    useCrossfade.getState().setSeconds(me.data.crossfade_s);
   }, [me.data]);
 
   useEffect(() => {
     if (!wasOnline.current && online) void queryClient.invalidateQueries();
     wasOnline.current = online;
   }, [online, queryClient]);
+
+  // From now on the pages show what is on this device.
+  const offlineMode = useConnection((state) => state.offlineMode);
+  useEffect(() => {
+    if (offlineMode) void queryClient.invalidateQueries();
+  }, [offlineMode, queryClient]);
 
   const hasTrack = usePlayer((state) => currentTrack(state) !== null);
   const fullOpen = usePanels((state) => state.fullOpen);
@@ -77,6 +96,7 @@ export function AppLayout() {
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden md:rounded-3xl md:bg-surface">
           <TopBar />
           <OfflineBanner />
+          <PartyInvitations />
           <main
             ref={content}
             className={`min-h-0 flex-1 overflow-y-auto md:pb-32 ${
@@ -100,6 +120,7 @@ export function AppLayout() {
       </div>
       <FullscreenPlayer open={fullOpen} onClose={closeFull} />
       <PlayerNotices />
+      <CalibrationDialog />
       <OfflineToasts />
       <ToastViewport />
     </div>

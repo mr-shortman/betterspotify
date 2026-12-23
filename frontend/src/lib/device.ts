@@ -1,4 +1,4 @@
-/** Identity of this page and this browser as a playback device (SPEC §5.2). */
+/** Identity of this page and this browser as a playback device. */
 import { create } from "zustand";
 import { defineMessages, translator, useLocale } from "../i18n";
 import { describeUserAgent } from "../settings/userAgent";
@@ -101,5 +101,6 @@ export function registrationQuery(name: string, volume: number): string {
     type: deviceType(),
   });
   if (supportsVolume()) params.set("volume", String(volume));
+  params.set("party", "true");
   return `?${params.toString()}`;
 }

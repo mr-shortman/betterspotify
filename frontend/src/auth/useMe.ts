@@ -1,4 +1,4 @@
-/** Auth queries (SPEC appendix B "Auth"): the current user and the setup status. */
+/** Auth queries: the current user and the setup status. */
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, api } from "../lib/api";
 import type { Me } from "../lib/types";

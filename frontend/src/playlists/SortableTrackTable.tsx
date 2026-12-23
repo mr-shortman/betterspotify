@@ -1,4 +1,4 @@
-/** Sortable playlist track table (task 033): dnd-kit rows with a drag handle and an optimistic reorder mutation. */
+/** Sortable playlist track table: dnd-kit rows with a drag handle and an optimistic reorder mutation. */
 import { useCallback, useMemo, type ReactElement } from "react";
 import { cloneElement } from "react";
 import { GripVertical } from "lucide-react";
@@ -51,6 +51,7 @@ function SortableRow({ trackId, row, label, hint }: SortableRowProps) {
         type="button"
         aria-label={label}
         title={hint}
+        data-drag-handle
         className="flex h-11 w-8 cursor-grab touch-none items-center justify-center rounded-full text-text-muted hover:text-text"
         {...attributes}
         {...listeners}
@@ -67,6 +68,7 @@ interface SortableTrackTableProps {
   onPlay: (track: Track, index: number) => void;
   /** Called with the row indices when a drag ends on a different row. */
   onReorder: (from: number, to: number) => void;
+  addedAt?: ReadonlyMap<number, string>;
   extraItems?: (track: Track) => MenuItem[];
 }
 
@@ -75,6 +77,7 @@ export function SortableTrackTable({
   currentTrackId = null,
   onPlay,
   onReorder,
+  addedAt,
   extraItems,
 }: SortableTrackTableProps) {
   const t = useT(messages);
@@ -109,6 +112,7 @@ export function SortableTrackTable({
           tracks={entries.map((entry) => entry.track)}
           onPlay={onPlay}
           currentTrackId={currentTrackId}
+          addedAt={addedAt}
           extraItems={extraItems}
           rowWrapper={rowWrapper}
           dragColumn

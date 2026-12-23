@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 struct LibraryView: View {
@@ -202,6 +202,7 @@ struct AlbumView: View {
                     Cover(youtubeId: album.coverYoutubeId, large: true, radius: 16)
                 } actions: {
                     PlayButtons(tracks: album.tracks, context: context)
+                    DownloadButton(source: OfflineSource(album))
                     RouteButton(route: .artist(album.artist.id)) { Image(systemName: "person") }
                         .buttonStyle(QuietButtonStyle())
                         .accessibilityLabel("Go to artist")
@@ -315,7 +316,7 @@ struct AllTracksView: View {
     @State private var error: Error?
     @State private var sort = "added_at"
 
-    private struct Key: Hashable { var changes: Int, sort: String }
+    private struct Key: Hashable { var changes: Int, sort: String, online: Bool }
 
     var body: some View {
         List {
@@ -343,12 +344,14 @@ struct AllTracksView: View {
                 }
             }
         }
-        .task(id: Key(changes: account.live.count(["library"]), sort: sort)) { await reload() }
+        .task(id: Key(changes: account.live.count(["library"]), sort: sort, online: account.connectivity.online)) { await reload() }
     }
 
     private func page(_ cursor: String?, limit: Int) async throws -> Page<Track> {
         let next = cursor.map { "&cursor=\(escaped($0))" } ?? ""
-        return try await account.api.get("/api/tracks?sort=\(sort)&limit=\(limit)\(next)")
+        let path = "/api/tracks?sort=\(sort)&limit=\(limit)\(next)"
+        if !account.connectivity.online, let answer: Page<Track> = account.offlineAnswer(path) { return answer }
+        return try await account.api.get(path)
     }
 
     /// As many as were shown before, so that the list does not jump.

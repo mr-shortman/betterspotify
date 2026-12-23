@@ -20,6 +20,8 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     id,
     youtube_id: `vid0000000${id}`,
     soundcloud_url: null,
+    uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -35,6 +37,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -82,6 +85,7 @@ describe("toPlayerState", () => {
     expect(state).toEqual({
       queue: [3, 9, 4],
       original_queue: null,
+      queued: [],
       index: 1,
       position_ms: 0,
       context: { type: "tracks", id: null },
@@ -96,6 +100,15 @@ describe("restorePlayerState", () => {
   function store(overrides: Partial<PlayerState> = {}) {
     writeLocal(7, { state: playerState(overrides), updated_at: "2026-01-03T00:00:00Z" });
   }
+
+  it("restores what was queued, also when a track is in the queue twice", async () => {
+    store({ queue: [9, 4, 3, 4], queued: [3], index: 2 });
+    mockFetch({ "GET /api/tracks": () => ({ items: [track(3), track(4)], next_cursor: null }) });
+    await restorePlayerState(7);
+    const state = usePlayer.getState();
+    expect(state.queue.map((item) => [item.id, item.queued ?? false])).toEqual([[4, false], [3, false], [4, true]]);
+    expect(state.index).toBe(1);
+  });
 
   it("drops missing ids, adjusts the index and restores paused", async () => {
     store();

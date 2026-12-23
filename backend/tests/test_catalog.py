@@ -1,4 +1,4 @@
-"""Catalog tests: normalization, get-or-create, the FTS index and orphan cleanup (SPEC §4, appendix A)."""
+"""Catalog tests: normalization, get-or-create, the FTS index and orphan cleanup."""
 
 from collections.abc import Iterator
 from datetime import timedelta
@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from betterspotify.catalog import (
+from homejam.catalog import (
     delete_orphans,
     fts_query,
     fuzzy_distance,
@@ -23,7 +23,7 @@ from betterspotify.catalog import (
     search_track_ids,
     search_track_ids_fuzzy,
 )
-from betterspotify.models import Album, Artist, Track, utcnow
+from homejam.models import Album, Artist, Track, utcnow
 
 
 @pytest.fixture
@@ -107,7 +107,7 @@ def test_search_finds_track_by_artist_and_title(db: Session) -> None:
     track = make_track(db, "halo", "Halo", beyonce, album)
     db.commit()
     reindex_tracks(db, [track.id])
-    assert search_track_ids(db, "beyo hal", 10) == [track.id]
+    assert search_track_ids(db, 1, "beyo hal", 10) == [track.id]
     assert db.scalar(text("SELECT album FROM tracks_fts WHERE rowid = :id"), {"id": track.id}) == "Beyoncé"
 
 
@@ -116,7 +116,7 @@ def test_search_without_album_uses_empty_string(db: Session) -> None:
     track = make_track(db, "getlucky", "Get Lucky", artist)
     db.commit()
     reindex_tracks(db, [track.id])
-    assert search_track_ids(db, "get lucky", 10) == [track.id]
+    assert search_track_ids(db, 1, "get lucky", 10) == [track.id]
     assert db.scalar(text("SELECT album FROM tracks_fts WHERE rowid = :id"), {"id": track.id}) == ""
 
 
@@ -125,8 +125,8 @@ def test_search_with_syntax_characters_does_not_raise(db: Session) -> None:
     track = make_track(db, "tnt", "Thunderstruck", acdc)
     db.commit()
     reindex_tracks(db, [track.id])
-    assert search_track_ids(db, "AC/DC", 10) == [track.id]
-    assert search_track_ids(db, '"', 10) == []
+    assert search_track_ids(db, 1, "AC/DC", 10) == [track.id]
+    assert search_track_ids(db, 1, '"', 10) == []
 
 
 def test_fts_query_quotes_and_prefixes() -> None:
@@ -144,8 +144,8 @@ def test_reindex_tracks_follows_renames_and_stays_duplicate_free(db: Session) ->
     track.title = "Rhapsody"
     db.commit()
     reindex_tracks(db, [track.id])
-    assert search_track_ids(db, "bohemian", 10) == []
-    assert search_track_ids(db, "rhapsody", 10) == [track.id]
+    assert search_track_ids(db, 1, "bohemian", 10) == []
+    assert search_track_ids(db, 1, "rhapsody", 10) == [track.id]
     reindex_tracks(db, [track.id])
     reindex_tracks(db, [track.id])
     assert fts_count(db) == 1
@@ -179,10 +179,10 @@ def test_search_track_ids_fuzzy_orders_by_distance_then_newest(db: Session) -> N
     exact.added_at = base - timedelta(days=2)
     db.commit()
 
-    assert search_track_ids_fuzzy(db, "Radoihead", 10) == [exact.id, newer.id, older.id]
-    assert search_track_ids_fuzzy(db, "Radoihead", 10, exclude=[exact.id]) == [newer.id, older.id]
-    assert search_track_ids_fuzzy(db, "Radoihead", 1) == [exact.id]
-    assert search_track_ids_fuzzy(db, "", 10) == []
+    assert search_track_ids_fuzzy(db, 1, "Radoihead", 10) == [exact.id, newer.id, older.id]
+    assert search_track_ids_fuzzy(db, 1, "Radoihead", 10, exclude=[exact.id]) == [newer.id, older.id]
+    assert search_track_ids_fuzzy(db, 1, "Radoihead", 1) == [exact.id]
+    assert search_track_ids_fuzzy(db, 1, "", 10) == []
 
 
 def test_search_track_ids_fuzzy_threshold_depends_on_query_length(db: Session) -> None:
@@ -190,8 +190,8 @@ def test_search_track_ids_fuzzy_threshold_depends_on_query_length(db: Session) -
     nine = make_track(db, "nine", "abcdefghi", artist)
     db.commit()
 
-    assert search_track_ids_fuzzy(db, "abcdxfghj", 10) == []
-    assert search_track_ids_fuzzy(db, "abcdxfghi", 10) == [nine.id]
+    assert search_track_ids_fuzzy(db, 1, "abcdxfghj", 10) == []
+    assert search_track_ids_fuzzy(db, 1, "abcdxfghi", 10) == [nine.id]
 
 
 def test_search_track_ids_fuzzy_allows_two_typos_from_ten_characters(db: Session) -> None:
@@ -199,7 +199,7 @@ def test_search_track_ids_fuzzy_allows_two_typos_from_ten_characters(db: Session
     track = make_track(db, "ten", "abcdefghij", artist)
     db.commit()
 
-    assert search_track_ids_fuzzy(db, "abcdxfghiz", 10) == [track.id]
+    assert search_track_ids_fuzzy(db, 1, "abcdxfghiz", 10) == [track.id]
 
 
 def test_remove_from_index_drops_the_row(db: Session) -> None:
@@ -209,7 +209,7 @@ def test_remove_from_index_drops_the_row(db: Session) -> None:
     reindex_tracks(db, [track.id])
     remove_from_index(db, [track.id])
     assert fts_count(db) == 0
-    assert search_track_ids(db, "bohemian", 10) == []
+    assert search_track_ids(db, 1, "bohemian", 10) == []
 
 
 def test_delete_orphans_removes_empty_artist_and_keeps_others(db: Session) -> None:
@@ -228,5 +228,5 @@ def test_delete_orphans_removes_empty_artist_and_keeps_others(db: Session) -> No
     assert db.scalar(select(Album).where(Album.id == album.id)) is None
     assert db.scalar(select(Artist).where(Artist.id == solo.id)) is None
     assert db.scalar(select(Artist).where(Artist.id == keeping.id)) is not None
-    assert search_track_ids(db, "one", 10) == []
-    assert search_track_ids(db, "two", 10) == [survivor.id]
+    assert search_track_ids(db, 1, "one", 10) == []
+    assert search_track_ids(db, 1, "two", 10) == [survivor.id]

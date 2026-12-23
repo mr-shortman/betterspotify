@@ -10,6 +10,8 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     id,
     youtube_id: `vid0000000${id}`,
     soundcloud_url: null,
+    uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -25,6 +27,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -42,7 +45,7 @@ function advance(tracker: PlayTracker, from: number, to: number, step = 1000): P
 }
 
 function HistoryHarness() {
-  usePlayHistory();
+  usePlayHistory(1);
   return null;
 }
 
@@ -132,7 +135,7 @@ describe("usePlayHistory", () => {
     expect(posts).toHaveLength(0);
     usePlayer.getState().setPosition(30000);
     await flush();
-    expect(posts).toEqual([{ track_id: 1, played_ms: 30000 }]);
+    expect(posts).toMatchObject([{ track_id: 1, played_ms: 30000 }]);
     usePlayer.getState().setPosition(60000);
     await flush();
     expect(posts).toHaveLength(1);
@@ -161,7 +164,7 @@ describe("usePlayHistory", () => {
     for (let ms = 1000; ms <= 30000; ms += 1000) usePlayer.getState().setPosition(ms);
     await flush();
     expect(posts).toHaveLength(2);
-    expect(posts[1]).toEqual({ track_id: 1, played_ms: 30000 });
+    expect(posts[1]).toMatchObject({ track_id: 1, played_ms: 30000 });
   });
 });
 

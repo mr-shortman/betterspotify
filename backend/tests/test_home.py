@@ -1,4 +1,4 @@
-"""Home API tests (task 043, SPEC §6.2, appendix B "Home")."""
+"""Home API tests."""
 
 from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta
@@ -9,9 +9,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from betterspotify.home import home_rows
-from betterspotify.models import Like, PlayHistory, utcnow
-from betterspotify.schemas import TrackOut
+from homejam.home import home_rows
+from homejam.models import Like, PlayHistory, utcnow
+from homejam.schemas import TrackOut
 from tests.helpers import create_track, create_user, db_session
 
 EMPTY_ROWS: dict[str, Any] = {"recently_played": [], "recently_added": [], "playlists": [], "rediscover": []}

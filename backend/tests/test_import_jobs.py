@@ -1,4 +1,4 @@
-"""Import job creation tests (task 011, SPEC §3.2, appendix A job rules, appendix B "Import")."""
+"""Import job creation tests."""
 
 import asyncio
 from collections.abc import Callable
@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify.catalog import get_or_create_artist, search_track_ids
-from betterspotify.events import Event
-from betterspotify.importer import refresh_job
-from betterspotify.models import ImportJob, ImportJobItem, Track, utcnow
+from homejam.catalog import get_or_create_artist, search_track_ids
+from homejam.events import Event
+from homejam.importer import refresh_job
+from homejam.models import ImportJob, ImportJobItem, Track, utcnow
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_user, db_session
 
@@ -101,7 +101,7 @@ def test_new_video_creates_queued_job_and_pending_track(admin_client: TestClient
         assert track.source_title == "Fake Artist - Fake Song (Official Video)"
         assert track.source_channel == "FakeArtistVEVO"
         assert track.added_by == job["user"]["id"]
-        assert search_track_ids(db, "fake song", 10) == [track.id]
+        assert search_track_ids(db, 1, "fake song", 10) == [track.id]
 
 
 def test_overrides_apply_to_new_track(admin_client: TestClient) -> None:

@@ -3,7 +3,7 @@ import { appDeviceName, describeUserAgent } from "./userAgent";
 
 describe("appDeviceName", () => {
   it("finds the name of a native app and nothing else", () => {
-    expect(appDeviceName("betterspotify app (Pixel 9 (work))")).toBe("Pixel 9 (work)");
+    expect(appDeviceName("Homejam app (Pixel 9 (work))")).toBe("Pixel 9 (work)");
     expect(appDeviceName("Mozilla/5.0 (X11; Linux x86_64)")).toBeNull();
     expect(appDeviceName(null)).toBeNull();
   });
@@ -31,6 +31,12 @@ describe("describeUserAgent", () => {
     const ua =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0";
     expect(describeUserAgent(ua)).toEqual({ browser: "Edge", os: "Windows" });
+  });
+
+  it("recognizes the desktop app", () => {
+    const ua =
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Homejam/0.1.0 Chrome/150.0.0.0 Electron/45.6.1 Safari/537.36";
+    expect(describeUserAgent(ua)).toEqual({ browser: "Homejam", os: "Linux" });
   });
 
   it("returns null for a missing or unknown agent", () => {

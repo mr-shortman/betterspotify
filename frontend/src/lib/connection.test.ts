@@ -137,7 +137,7 @@ describe("api offline", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("network"))));
     let failure: unknown;
     try {
-      await api.get("/api/tracks");
+      await api.get("/api/tracks/1/playlists");
     } catch (error) {
       failure = error;
     }

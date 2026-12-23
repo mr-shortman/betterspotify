@@ -6,6 +6,7 @@ import type { YtMusicTrack } from "../lib/types";
 import { IconButton } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { useToast } from "../ui/Toast";
+import { ArtistNames } from "./ArtistNames";
 import { messages } from "./messages";
 import { useImportSong } from "./mutations";
 import { Thumbnail } from "./Thumbnail";
@@ -16,7 +17,7 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
   const show = useToast((state) => state.show);
   const importSong = useImportSong();
   const { youtube_id: youtubeId } = song;
-  const subtitle = [song.artists.join(", "), number === undefined ? song.album : null].filter(Boolean).join(" · ");
+  const album = number === undefined ? song.album : null;
 
   return (
     <li className={`rounded-2xl py-1 pr-1 hover:bg-surface-raised md:pl-2 ${youtubeId === null ? "opacity-50" : ""}`}>
@@ -28,7 +29,11 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
         )}
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold">{song.title}</div>
-          <div className="truncate text-sm text-text-muted">{subtitle}</div>
+          <div className="truncate text-sm text-text-muted">
+            <ArtistNames of={song} />
+            {song.artists.length > 0 && album && " · "}
+            {album}
+          </div>
         </div>
         <span className="shrink-0 text-sm text-text-muted tabular-nums">{formatDuration(song.duration_s)}</span>
         <span className="flex size-11 shrink-0 items-center justify-center">
@@ -65,7 +70,7 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
 /** YouTube Music songs, each with a download button; `numbered` shows album positions instead of covers. */
 export function SongList({ songs, numbered = false }: { songs: YtMusicTrack[]; numbered?: boolean }) {
   return (
-    <ul className={numbered ? "" : "grid gap-x-6 xl:grid-cols-2"}>
+    <ul className={numbered ? "" : "grid grid-cols-1 gap-x-6 xl:grid-cols-2"}>
       {songs.map((song, index) => (
         <SongRow key={song.youtube_id ?? `row-${index}`} song={song} number={numbered ? index + 1 : undefined} />
       ))}

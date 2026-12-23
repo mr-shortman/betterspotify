@@ -1,5 +1,5 @@
 import AVKit
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 /// Above the tab bar on every page.
@@ -184,11 +184,12 @@ struct PlayerView: View {
 
     private var controls: some View {
         HStack {
-            // A party has one queue for everybody, without shuffle and repeat.
+            // Older servers have no shuffle and repeat in a party.
+            let hasModes = player.role != .party || account.party.party?.shuffle != nil
             toggle("shuffle", on: player.shuffle) { account.sync.setShuffle(!player.shuffle) }
                 .accessibilityLabel("Shuffle")
-                .opacity(player.role == .party ? 0 : 1)
-                .disabled(player.role == .party)
+                .opacity(hasModes ? 1 : 0)
+                .disabled(!hasModes)
             Spacer()
             Button { account.sync.previous() } label: {
                 Image(systemName: "backward.fill").font(.title).frame(width: 56, height: 56).contentShape(.rect)
@@ -217,8 +218,8 @@ struct PlayerView: View {
                 account.sync.setRepeat(modes[(modes.firstIndex(of: player.repeatMode)! + 1) % modes.count])
             }
             .accessibilityLabel("Repeat")
-            .opacity(player.role == .party ? 0 : 1)
-            .disabled(player.role == .party)
+            .opacity(hasModes ? 1 : 0)
+            .disabled(!hasModes)
         }
         .sensoryFeedback(.selection, trigger: player.isPlaying)
     }

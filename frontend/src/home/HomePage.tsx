@@ -1,10 +1,12 @@
-/** Home page (SPEC §6.2): the current track to go on with, shortcuts on phones, then the rows; empty rows stay hidden. */
+/** Home page: the current track to go on with, shortcuts on phones, then the rows; empty rows stay hidden. */
 import { useQuery } from "@tanstack/react-query";
 import { Heart, Pause, Play, Search } from "lucide-react";
 import { Link, useNavigate } from "react-router";
+import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
+import { useConnection } from "../lib/connection";
 import type { HomeData, Track } from "../lib/types";
 import { useContextLabel } from "../player/contextLabel";
 import { currentTrack, usePlayer } from "../player/store";
@@ -12,8 +14,8 @@ import { PlaylistCover } from "../playlists/PlaylistCover";
 import { Cover } from "../tracks/Cover";
 import { Button } from "../ui/Button";
 import { Logo } from "../ui/Logo";
+import { Row } from "../ui/Row";
 import { greetingKey } from "./greeting";
-import { Row } from "./Row";
 import { TrackCard } from "./TrackCard";
 import { TrackLine } from "./TrackLine";
 
@@ -36,6 +38,8 @@ const messages = defineMessages({
     welcomeTitle: "Nothing here yet",
     welcomeBody: "Search for your first album or paste a link from YouTube or Spotify.",
     findMusic: "Find music",
+    offlineTitle: "Nothing on this device",
+    offlineBody: "With a connection you can download playlists, albums and single tracks and hear them offline.",
   },
   de: {
     morning: "Guten Morgen",
@@ -55,6 +59,8 @@ const messages = defineMessages({
     welcomeTitle: "Hier ist noch Platz",
     welcomeBody: "Such dir dein erstes Album oder füge einen Link von YouTube oder Spotify ein.",
     findMusic: "Musik finden",
+    offlineTitle: "Nichts auf diesem Gerät",
+    offlineBody: "Mit Verbindung kannst du Playlists, Alben und einzelne Titel herunterladen und offline hören.",
   },
 });
 
@@ -86,7 +92,7 @@ function Hero({ track }: { track: Track }) {
         <p className="truncate text-text-muted">{line}</p>
         <p className="mt-1 line-clamp-2 text-4xl leading-tight font-semibold tracking-tight wrap-anywhere">{track.title}</p>
         <p className="mt-1 truncate text-text-muted">
-          {track.artist.name}
+          <ArtistLink artist={track.artist} />
           {track.album !== null && ` · ${track.album.title}`}
         </p>
         <Button variant="primary" size="lg" className="mt-4" onClick={toggle}>
@@ -147,6 +153,7 @@ export function HomePage() {
     queryKey: ["home"],
     queryFn: () => api.get<HomeData>("/api/home"),
   });
+  const online = useConnection((state) => state.online);
   const data = home.data;
 
   function playRow(tracks: Track[], index: number) {
@@ -167,12 +174,14 @@ export function HomePage() {
     return (
       <div className="page mx-auto max-w-md pt-14! text-center">
         <Logo className="mx-auto h-20 w-20 text-accent" />
-        <h1>{t("welcomeTitle")}</h1>
-        <p className="text-text-muted">{t("welcomeBody")}</p>
-        <Button variant="primary" size="lg" onClick={() => navigate("/search")}>
-          <Search size={20} aria-hidden="true" />
-          {t("findMusic")}
-        </Button>
+        <h1>{t(online ? "welcomeTitle" : "offlineTitle")}</h1>
+        <p className="text-text-muted">{t(online ? "welcomeBody" : "offlineBody")}</p>
+        {online && (
+          <Button variant="primary" size="lg" onClick={() => navigate("/search")}>
+            <Search size={20} aria-hidden="true" />
+            {t("findMusic")}
+          </Button>
+        )}
       </div>
     );
   }
@@ -199,7 +208,7 @@ export function HomePage() {
           {data.recently_played.length > 0 && (
             <section>
               <h2 className="mb-2">{t("recentlyPlayed")}</h2>
-              <ul className="grid gap-x-6 xl:grid-cols-2">
+              <ul className="grid grid-cols-1 gap-x-6 xl:grid-cols-2">
                 {data.recently_played.slice(0, RECENT_LINES).map((item, index) => (
                   <TrackLine
                     key={item.id}

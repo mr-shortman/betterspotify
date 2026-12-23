@@ -1,4 +1,4 @@
-"""Color of the covers (SPEC §6.5): the measurement, and that every way to a cover also leads to its color."""
+"""Color of the covers: the measurement, and that every way to a cover also leads to its color."""
 
 from pathlib import Path
 
@@ -8,11 +8,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from betterspotify import paths
-from betterspotify.cover_color import dominant_color, fill_missing_colors, measure_cover
-from betterspotify.db import make_engine
-from betterspotify.media import MediaError
-from betterspotify.migrate import alembic_config
+from homejam import paths
+from homejam.cover_color import dominant_color, fill_missing_colors, measure_cover
+from homejam.db import make_engine
+from homejam.media import MediaError
+from homejam.migrate import alembic_config
 from tests.helpers import create_track, db_session
 from tests.media_helpers import make_image
 

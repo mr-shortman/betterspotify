@@ -1,16 +1,18 @@
-/** "Next up" and "Devices" (SPEC §6.1): a column next to the content, on phones a sheet from the bottom edge. */
+/** "Next up" and "Devices": a column next to the content, on phones a sheet from the bottom edge. */
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { defineMessages, useT } from "../i18n";
 import { IconButton } from "../ui/Button";
 import { overlayOpen } from "../ui/overlay";
+import { PartyPanel } from "../party/PartyPanel";
 import { DevicesPanel } from "./DevicesPanel";
 import { usePanels, type PanelName } from "./panelStore";
 import { QueuePanel } from "./QueuePanel";
+import { usePlayer } from "./store";
 
 const messages = defineMessages({
-  en: { queue: "Queue", nextUp: "Next up", devices: "Devices", close: "Close panel" },
-  de: { queue: "Warteschlange", nextUp: "Als Nächstes", devices: "Geräte", close: "Bereich schließen" },
+  en: { queue: "Queue", nextUp: "Next up", devices: "Devices", party: "Party", close: "Close panel" },
+  de: { queue: "Warteschlange", nextUp: "Als Nächstes", devices: "Geräte", party: "Party", close: "Bereich schließen" },
 });
 
 export function SidePanel() {
@@ -22,6 +24,8 @@ function OpenPanel({ panel }: { panel: PanelName }) {
   const t = useT(messages);
   const setPanel = usePanels((state) => state.setPanel);
   const fullOpen = usePanels((state) => state.fullOpen);
+  // In a party its speakers take the place of the devices.
+  const party = usePlayer((state) => state.role === "party");
   const element = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -42,7 +46,7 @@ function OpenPanel({ panel }: { panel: PanelName }) {
 
   const tabs: ReadonlyArray<[PanelName, string]> = [
     ["queue", t("nextUp")],
-    ["devices", t("devices")],
+    ["devices", party ? t("party") : t("devices")],
   ];
 
   return (
@@ -54,7 +58,7 @@ function OpenPanel({ panel }: { panel: PanelName }) {
       />
       <aside
         ref={element}
-        aria-label={panel === "queue" ? t("queue") : t("devices")}
+        aria-label={panel === "queue" ? t("queue") : party ? t("party") : t("devices")}
         tabIndex={-1}
         className={`sheet-in fixed inset-x-0 bottom-0 z-50 flex max-h-[82dvh] flex-col rounded-t-3xl bg-surface outline-none ${
           fullOpen
@@ -85,7 +89,7 @@ function OpenPanel({ panel }: { panel: PanelName }) {
         <div
           className={`min-h-0 flex-1 overflow-y-auto px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] ${fullOpen ? "" : "md:pb-28"}`}
         >
-          {panel === "queue" ? <QueuePanel /> : <DevicesPanel />}
+          {panel === "queue" ? <QueuePanel /> : party ? <PartyPanel /> : <DevicesPanel />}
         </div>
       </aside>
     </>

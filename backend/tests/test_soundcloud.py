@@ -1,9 +1,9 @@
-"""SoundCloud link parser tests (task 083)."""
+"""SoundCloud link parser tests."""
 
 import pytest
 
-from betterspotify.soundcloud import SoundcloudRef, parse_soundcloud_url
-from betterspotify.youtube_url import UrlError
+from homejam.soundcloud import SoundcloudRef, parse_soundcloud_url
+from homejam.youtube_url import UrlError
 
 TRACK_URL = "https://soundcloud.com/artist/slug"
 

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
+import { useConnection } from "../lib/connection";
 import { isIos } from "../lib/platform";
-import { currentTrack, usePlayer } from "./store";
+import { storedCover } from "../offline/files";
+import { currentTrack, makesSound, usePlayer } from "./store";
 
 function getMediaSession(): MediaSession | null {
   if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return null;
@@ -9,11 +11,12 @@ function getMediaSession(): MediaSession | null {
 
 export function useMediaSession(ios: boolean = isIos()): void {
   // The lock screen belongs to the device that makes the sound.
-  const local = usePlayer((state) => state.role === "local");
-  const track = usePlayer((state) => (state.role === "local" ? currentTrack(state) : null));
+  const local = usePlayer(makesSound);
+  const track = usePlayer((state) => (makesSound(state) ? currentTrack(state) : null));
   const isPlaying = usePlayer((state) => state.isPlaying);
   const positionMs = usePlayer((state) => state.positionMs);
   const durationMs = usePlayer((state) => state.durationMs);
+  const offlineMode = useConnection((state) => state.offlineMode);
   const lastPositionUpdate = useRef(-Infinity);
 
   useEffect(() => {
@@ -67,24 +70,38 @@ export function useMediaSession(ios: boolean = isIos()): void {
       return;
     }
     if (typeof MediaMetadata === "undefined") return;
-    session.metadata = new MediaMetadata({
-      title: track.title,
-      artist: track.artist.name,
-      album: track.album?.title ?? "",
-      artwork: [
-        {
-          src: `/api/covers/${track.youtube_id}?size=120`,
-          sizes: "120x120",
+    const show = (artwork: MediaImage[]) => {
+      session.metadata = new MediaMetadata({
+        title: track.title,
+        artist: track.artist.name,
+        album: track.album?.title ?? "",
+        artwork,
+      });
+    };
+    if (!offlineMode) {
+      show(
+        [120, 600].map((size) => ({
+          src: `/api/covers/${track.youtube_id}?size=${size}`,
+          sizes: `${size}x${size}`,
           type: "image/jpeg",
-        },
-        {
-          src: `/api/covers/${track.youtube_id}?size=600`,
-          sizes: "600x600",
-          type: "image/jpeg",
-        },
-      ],
+        })),
+      );
+      return;
+    }
+    // The browser loads these pictures itself, past the service worker.
+    show([]);
+    let objectUrl: string | null = null;
+    let current = true;
+    void storedCover(track.youtube_id).then((cover) => {
+      if (!current || cover === null) return;
+      objectUrl = URL.createObjectURL(cover);
+      show([{ src: objectUrl, sizes: "600x600", type: "image/jpeg" }]);
     });
-  }, [track?.id, track?.title, track?.artist.name, track?.album?.title, track?.youtube_id]);
+    return () => {
+      current = false;
+      if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
+    };
+  }, [track?.id, track?.title, track?.artist.name, track?.album?.title, track?.youtube_id, offlineMode]);
 
   useEffect(() => {
     const session = getMediaSession();

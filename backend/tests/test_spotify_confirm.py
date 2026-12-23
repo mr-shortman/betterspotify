@@ -1,4 +1,4 @@
-"""Spotify import confirm tests (task 056, SPEC §3.6, appendix B "Spotify imports")."""
+"""Spotify import confirm tests."""
 
 import asyncio
 from collections.abc import Callable
@@ -9,9 +9,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from betterspotify.catalog import search_track_ids
-from betterspotify.events import Event
-from betterspotify.models import (
+from homejam.catalog import search_track_ids
+from homejam.events import Event
+from homejam.models import (
     ImportJob,
     Playlist,
     PlaylistTrack,
@@ -254,7 +254,7 @@ def test_confirm_new_track_takes_spotify_metadata_and_is_searchable(admin_client
         assert track.needs_metadata is False
         assert track.source_title == "New video title"
         assert track.source_channel == "New Channel"
-        assert search_track_ids(db, "Spotify New Song", 10) == [track.id]
+        assert search_track_ids(db, 1, "Spotify New Song", 10) == [track.id]
 
 
 def test_confirm_worker_completes_job_and_keeps_spotify_title(admin_client: TestClient) -> None:
@@ -460,14 +460,14 @@ def test_confirm_publishes_events_and_wakes_worker(admin_client: TestClient) -> 
     assert response.status_code == 201
     job = response.json()
     assert [event.type for event in recorder.events] == [
+        "spotify_import",
         "job",
         "track",
         "track",
-        "spotify_import",
         "changed",
     ]
     assert recorder.events[-1].data["playlist_id"] == job["playlist_id"]
-    job_event, first_track_event, second_track_event, import_event = recorder.events[:4]
+    import_event, job_event, first_track_event, second_track_event = recorder.events[:4]
     assert job_event.user_id == admin_id(admin_client)
     assert job_event.data["id"] == job["id"]
     assert job_event.data["status"] == "queued"

@@ -12,6 +12,8 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     id,
     youtube_id: `vid0000000${id}`,
     soundcloud_url: null,
+    uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Alpha" },
     album: null,
@@ -27,6 +29,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -39,6 +42,7 @@ function album(id: number, overrides: Partial<Album> = {}): Album {
     artist: { id: 1, name: "Alpha" },
     track_count: 1,
     cover_youtube_id: null,
+    favorite: false,
     ...overrides,
   };
 }
@@ -51,6 +55,7 @@ function artistDetail(id: number, name: string, overrides: Partial<ArtistDetail>
   return {
     ...artist(id, name, 2),
     albums: [album(id)],
+    appears_on: [],
     tracks: [track(id * 10 + 1), track(id * 10 + 2)],
     duration_s: 360,
     ...overrides,
@@ -111,6 +116,47 @@ describe("ArtistPage", () => {
     expect(state.isPlaying).toBe(true);
   });
 
+  it("shows albums, singles and appearances above the tracks, newest first", async () => {
+    mockFetch({
+      "GET /api/artists/1": () =>
+        artistDetail(1, "Alpha", {
+          albums: [
+            album(1, { title: "Early", year: 1990, track_count: 12 }),
+            album(2, { title: "Undated", year: null, track_count: 3 }),
+            album(3, { title: "Late", year: 2020, track_count: 9 }),
+            album(4, { title: "One song", year: 2024, track_count: 1 }),
+          ],
+          appears_on: [album(5, { title: "Mixtape", year: 2010, artist: { id: 2, name: "Beta" } })],
+        }),
+    });
+    renderArtistPage();
+    await screen.findByRole("heading", { name: "Alpha" });
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      "Albums",
+      "Singles and single tracks",
+      "Appears on",
+      "Tracks",
+    ]);
+    const albumCards = screen
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("href")?.startsWith("/albums/"))
+      .map((link) => link.parentElement?.textContent);
+    expect(albumCards).toEqual([
+      "Late2020 · 9 tracks",
+      "Early1990 · 12 tracks",
+      "Undated3 tracks",
+      "One song2024",
+      "MixtapeBeta · 2010",
+    ]);
+  });
+
+  it("hides the rows without releases", async () => {
+    mockFetch({ "GET /api/artists/1": () => artistDetail(1, "Alpha", { albums: [] }) });
+    renderArtistPage();
+    await screen.findByRole("heading", { name: "Alpha" });
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Tracks"]);
+  });
+
   it("toggles shuffle when the queue belongs to this artist and keeps the current track", async () => {
     mockFetch({ "GET /api/artists/1": () => artistDetail(1, "Alpha") });
     usePlayer
@@ -126,29 +172,12 @@ describe("ArtistPage", () => {
     expect(state.index).toBe(1);
     expect(state.queue[state.index]?.id).toBe(12);
     expect(shuffleButton.getAttribute("aria-pressed")).toBe("true");
-    expect(shuffleButton.className).toContain("text-accent");
+    expect(shuffleButton.className).toContain("bg-accent");
     fireEvent.click(shuffleButton);
     state = usePlayer.getState();
     expect(state.shuffle).toBe(false);
     expect(state.index).toBe(1);
     expect(state.queue[state.index]?.id).toBe(12);
-  });
-
-  it("shuffle-plays the artist with shuffle on when the queue has a different context", async () => {
-    mockFetch({ "GET /api/artists/1": () => artistDetail(1, "Alpha") });
-    usePlayer
-      .getState()
-      .playContext([track(99)], 0, { type: "artist", id: 9 });
-    const random = vi.spyOn(Math, "random").mockReturnValue(0);
-    renderArtistPage();
-    await screen.findByRole("heading", { name: "Alpha" });
-    fireEvent.click(screen.getByRole("button", { name: "Shuffle" }));
-    random.mockRestore();
-    const state = usePlayer.getState();
-    expect(state.context).toEqual({ type: "artist", id: 1 });
-    expect(state.shuffle).toBe(true);
-    expect(state.index).toBe(0);
-    expect(state.queue[state.index]?.id).toBe(11);
   });
 
   it("sends PATCH on rename and updates the header", async () => {
@@ -312,26 +341,12 @@ describe("AlbumPage", () => {
     expect(state.index).toBe(0);
     expect(state.queue[state.index]?.id).toBe(51);
     expect(shuffleButton.getAttribute("aria-pressed")).toBe("true");
-    expect(shuffleButton.className).toContain("text-accent");
+    expect(shuffleButton.className).toContain("bg-accent");
     fireEvent.click(shuffleButton);
     state = usePlayer.getState();
     expect(state.shuffle).toBe(false);
     expect(state.index).toBe(0);
     expect(state.queue[state.index]?.id).toBe(51);
-  });
-
-  it("shuffle-plays the album with shuffle on when the queue has a different context", async () => {
-    mockFetch({ "GET /api/albums/5": () => albumDetail(5) });
-    const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
-    renderWithProviders(<AlbumPage />, { route: "/albums/5", path: "/albums/:id" });
-    await screen.findByRole("heading", { name: "Album 5" });
-    fireEvent.click(screen.getByRole("button", { name: "Shuffle" }));
-    random.mockRestore();
-    const state = usePlayer.getState();
-    expect(state.context).toEqual({ type: "album", id: 5 });
-    expect(state.shuffle).toBe(true);
-    expect(state.index).toBe(1);
-    expect(state.queue[state.index]?.id).toBe(52);
   });
 
   it("shows the not-found message for an unknown album", async () => {

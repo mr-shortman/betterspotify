@@ -1,4 +1,4 @@
-/** Dialog for playlist owners (task 033): name, description, visibility and the custom cover. */
+/** Dialog for playlist owners: name, description, visibility and the custom cover. */
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { defineMessages, useLocale, useT } from "../i18n";

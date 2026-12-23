@@ -1,5 +1,5 @@
 /**
- * Minimal i18n (SPEC section 6.3): every feature keeps its own messages next to its code via `defineMessages`,
+ * Minimal i18n: every feature keeps its own messages next to its code via `defineMessages`,
  * so tasks never edit a shared dictionary. The German object must have exactly the English keys; TypeScript
  * enforces that.
  *

@@ -1,4 +1,4 @@
-"""Replace the YouTube source of a track tests (task 057, SPEC §3.7)."""
+"""Replace the YouTube source of a track tests."""
 
 import asyncio
 from collections.abc import Iterator
@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify import paths
-from betterspotify.events import Event
-from betterspotify.models import (
+from homejam import paths
+from homejam.events import Event
+from homejam.models import (
     ImportJob,
     ImportJobItem,
     Like,

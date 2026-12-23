@@ -1,4 +1,4 @@
-"""Track list, detail, streaming and cover tests (task 014, SPEC §5, appendix B "Tracks and covers")."""
+"""Track list, detail, streaming and cover tests."""
 
 import base64
 import logging
@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify import paths
-from betterspotify.models import Album, Artist, Like, User, utcnow
+from homejam import paths
+from homejam.models import Album, Artist, Like, User, utcnow
 from tests.helpers import create_track
 from tests.media_helpers import image_size
 
@@ -236,6 +236,18 @@ def test_query_finds_prefix_matches(admin_client: TestClient, db: Session) -> No
     assert [item["id"] for item in response.json()["items"]] == [halo.id]
 
 
+def test_query_allows_typos_only_without_an_exact_hit(admin_client: TestClient, db: Session) -> None:
+    settings = app_for(admin_client).state.settings
+    radiohead = create_track(db, settings, yid(1), title="Radiohead")
+    typo = create_track(db, settings, yid(2), title="Radoihead")
+
+    near = admin_client.get("/api/tracks?query=radiohaed").json()
+    exact = admin_client.get("/api/tracks?query=radoihead").json()
+
+    assert [item["id"] for item in near["items"]] == [radiohead.id]
+    assert [item["id"] for item in exact["items"]] == [typo.id]
+
+
 def test_ids_returns_existing_tracks_in_order(admin_client: TestClient, db: Session) -> None:
     settings = app_for(admin_client).state.settings
     first = create_track(db, settings, yid(1))
@@ -390,7 +402,7 @@ def test_stream_missing_file(admin_client: TestClient, db: Session, caplog: pyte
     assert track.file_path is not None
     paths.absolute(settings, track.file_path).unlink()
 
-    with caplog.at_level(logging.ERROR, logger="betterspotify.api.tracks"):
+    with caplog.at_level(logging.ERROR, logger="homejam.api.tracks"):
         response = admin_client.get(f"/api/tracks/{track.id}/stream")
 
     assert response.status_code == 404

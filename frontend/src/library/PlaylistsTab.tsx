@@ -1,43 +1,71 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CircleArrowDown, Heart } from "lucide-react";
+import { Heart } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import { matchesFilter } from "../lib/text";
+import { useSortChoice, type SortChoice } from "../lib/sortChoice";
+import { filterByText } from "../lib/text";
 import type { Playlist } from "../lib/types";
 import { PlaylistCard } from "../playlists/PlaylistCard";
-import { offlineSupported } from "../offline/files";
+import { DownloadedChip } from "../offline/DownloadedChip";
 import { useOffline } from "../offline/store";
+import { useDownloadedFilter } from "../offline/useDownloadedFilter";
 import { CoverLink } from "../ui/CoverCard";
 import { Spinner } from "../ui/Spinner";
 import { ListTools } from "./ListTools";
+import { SortOrderButton } from "./SortOrderButton";
 
 const messages = defineMessages({
   en: {
     liked: "Liked songs",
     likedHint: "Filled by your likes",
-    downloaded: "On this device",
     sharedByOthers: "Shared by others",
     empty: "No playlists yet.",
     noMatches: "No matches.",
+    noDownloads: "No downloaded playlists.",
+    updated: "Last changed",
+    created: "Created",
+    name: "Name",
   },
   de: {
     liked: "Lieblingssongs",
     likedHint: "Aus deinen Likes",
-    downloaded: "Auf diesem Gerät",
     sharedByOthers: "Von anderen geteilt",
     empty: "Noch keine Playlists.",
     noMatches: "Keine Treffer.",
+    noDownloads: "Keine heruntergeladenen Playlists.",
+    updated: "Zuletzt geändert",
+    created: "Erstellt",
+    name: "Name",
   },
 });
+
+type PlaylistSort = "updated" | "created" | "name";
+
+const SORT_ORDERS = [
+  { by: "updated", order: "desc" },
+  { by: "created", order: "desc" },
+  { by: "name", order: "asc" },
+] as const;
+
+function sortPlaylists(playlists: Playlist[], { by, order }: SortChoice<PlaylistSort>): Playlist[] {
+  const direction = order === "asc" ? 1 : -1;
+  return [...playlists].sort((a, b) => {
+    if (by === "name") return direction * a.name.localeCompare(b.name);
+    const key = by === "updated" ? "updated_at" : "created_at";
+    return direction * (Date.parse(a[key]) - Date.parse(b[key]));
+  });
+}
 
 /** Library "Playlists" tab: liked songs, own and followed playlists, and those others share. */
 export function PlaylistsTab() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const [filter, setFilter] = useState("");
-  const [onlyDownloaded, setOnlyDownloaded] = useState(false);
+  const downloadedFilter = useDownloadedFilter();
+  const onlyDownloaded = downloadedFilter.only;
+  const { sort, setBy, flip } = useSortChoice<PlaylistSort>("playlists", SORT_ORDERS);
   const sources = useOffline((state) => state.sources);
 
   const library = useQuery({
@@ -50,34 +78,37 @@ export function PlaylistsTab() {
   });
 
   const isDownloaded = (key: string) => sources.some((source) => source.key === key);
-  const libraryPlaylists = (library.data ?? []).filter(
-    (playlist) =>
-      matchesFilter(filter, playlist.name) && (!onlyDownloaded || isDownloaded(`playlist:${playlist.id}`)),
+  // All sections together, so that a typo match in one does not stand next to an exact match in another.
+  const names = [t("liked"), ...[...(library.data ?? []), ...(discover.data ?? [])].map((playlist) => playlist.name)];
+  const matching = new Set(filterByText(names, filter, (name) => [name]));
+  const libraryPlaylists = sortPlaylists(library.data ?? [], sort).filter(
+    (playlist) => matching.has(playlist.name) && (!onlyDownloaded || isDownloaded(`playlist:${playlist.id}`)),
   );
-  const showLiked = matchesFilter(filter, t("liked")) && (!onlyDownloaded || isDownloaded("liked"));
-  const discoverPlaylists = (discover.data ?? []).filter((playlist) => matchesFilter(filter, playlist.name));
+  const showLiked = matching.has(t("liked")) && (!onlyDownloaded || isDownloaded("liked"));
+  const discoverPlaylists = sortPlaylists(discover.data ?? [], sort).filter((playlist) => matching.has(playlist.name));
   const hasDiscover = !onlyDownloaded && (discover.data?.length ?? 0) > 0;
 
   return (
     <div className="space-y-6">
-      <ListTools filter={filter} onFilter={setFilter}>
-        {offlineSupported() && (
-          <button
-            type="button"
-            className="chip"
-            aria-pressed={onlyDownloaded}
-            onClick={() => setOnlyDownloaded((value) => !value)}
-          >
-            <CircleArrowDown size={18} aria-hidden="true" />
-            {t("downloaded")}
-          </button>
-        )}
+      <ListTools
+        filter={filter}
+        onFilter={setFilter}
+        sort={sort.by}
+        sorts={[
+          { value: "updated", label: t("updated") },
+          { value: "created", label: t("created") },
+          { value: "name", label: t("name") },
+        ]}
+        onSort={setBy}
+      >
+        <SortOrderButton kind={sort.by === "name" ? "text" : "date"} order={sort.order} onFlip={flip} />
+        <DownloadedChip filter={downloadedFilter} />
       </ListTools>
 
       {library.isPending && <Spinner />}
       {library.isError && <p className="text-sm text-danger">{errorMessage(library.error, locale)}</p>}
       {library.data && libraryPlaylists.length === 0 && (filter === "" || !showLiked) && (
-        <p className="text-text-muted">{filter === "" && !onlyDownloaded ? t("empty") : t("noMatches")}</p>
+        <p className="text-text-muted">{t(filter !== "" ? "noMatches" : onlyDownloaded ? "noDownloads" : "empty")}</p>
       )}
       {library.data && (showLiked || libraryPlaylists.length > 0) && (
         <div className="cover-grid">

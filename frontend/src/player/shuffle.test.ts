@@ -1,4 +1,4 @@
-/** Task 035: shuffle and repeat semantics, queue reordering and removal (SPEC §5). */
+/** Task 035: shuffle and repeat semantics, queue reordering and removal. */
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PlayerContext, Track } from "../lib/types";
 import { moveItem, shuffleRest } from "./queue";
@@ -9,6 +9,8 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     id,
     youtube_id: `vid0000000${id}`,
     soundcloud_url: null,
+    uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -24,6 +26,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -91,24 +94,22 @@ describe("toggleShuffle", () => {
     expect(currentTrack(restored)?.id).toBe(2);
   });
 
-  it("keeps tracks added while shuffled, appended at the end when restored", () => {
+  it("keeps tracks added while shuffled after the current one when restored", () => {
     usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
     usePlayer.getState().toggleShuffle();
     usePlayer.getState().addToQueue([track(6)]);
-    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 2, 6]);
-    expect(usePlayer.getState().originalQueue?.map((item) => item.id)).toEqual([1, 2, 6]);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 6, 2]);
+    expect(usePlayer.getState().originalQueue?.map((item) => item.id)).toEqual([1, 2]);
 
     usePlayer.getState().toggleShuffle();
-    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 2, 6]);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 6, 2]);
     expect(usePlayer.getState().index).toBe(0);
   });
 
-  it("inserts play-next tracks into the original queue too", () => {
+  it("keeps play-next tracks when restored", () => {
     usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
     usePlayer.getState().toggleShuffle();
     usePlayer.getState().playNext([track(3)]);
-    expect(usePlayer.getState().originalQueue?.map((item) => item.id)).toEqual([1, 3, 2]);
-
     usePlayer.getState().toggleShuffle();
     expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 2]);
   });

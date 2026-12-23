@@ -1,4 +1,4 @@
-/** Settings → Appearance (SPEC §6.5): brightness, color and language. Changes show at once and are saved for the
+/** Settings → Appearance: brightness, color and language. Changes show at once and are saved for the
  * account, so they apply to all devices. */
 import type { CSSProperties } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";

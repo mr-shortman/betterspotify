@@ -4,6 +4,7 @@ import { useLocale } from "../i18n";
 import type { Track } from "../lib/types";
 import { resetPlayer, usePlayer } from "../player/store";
 import { mockFetch, renderWithProviders } from "../test/render";
+import { useToast } from "../ui/Toast";
 import { Cover } from "./Cover";
 import { TrackTable } from "./TrackTable";
 
@@ -12,6 +13,8 @@ function track(overrides: Partial<Track> = {}): Track {
     id: 1,
     youtube_id: "vid00000001",
     soundcloud_url: null,
+    uploaded: false,
+    private: false,
     title: "Song A",
     artist: { id: 3, name: "Artist A" },
     album: { id: 4, title: "Album A" },
@@ -27,6 +30,7 @@ function track(overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -73,6 +77,64 @@ describe("TrackTable", () => {
     expect(onPlay).toHaveBeenCalledWith(ready, 1);
     fireEvent.keyDown(readyRow, { key: "Enter" });
     expect(onPlay).toHaveBeenCalledTimes(2);
+  });
+
+  describe("swiping", () => {
+    function swipe(row: HTMLElement, x: number, y = 0, pointerType = "touch", end = fireEvent.pointerUp) {
+      const init = { pointerId: 1, pointerType, isPrimary: true };
+      fireEvent.pointerDown(row, { ...init, clientX: 50, clientY: 50 });
+      fireEvent.pointerMove(row, { ...init, clientX: 50 + x / 2, clientY: 50 + y / 2 });
+      fireEvent.pointerMove(row, { ...init, clientX: 50 + x, clientY: 50 + y });
+      end(row, { ...init, clientX: 50 + x, clientY: 50 + y });
+    }
+
+    function row(status: Track["status"] = "ready") {
+      const onPlay = vi.fn();
+      renderWithProviders(<TrackTable tracks={[track({ status })]} onPlay={onPlay} />);
+      return { row: screen.getByText("Song A").closest("tr")!, onPlay };
+    }
+
+    const queue = () => usePlayer.getState().queue.map((item) => item.id);
+
+    beforeEach(() => {
+      resetPlayer();
+      useToast.setState({ messages: [] });
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(hover: none)" }));
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      resetPlayer();
+    });
+
+    it("to the right adds the track to the queue, says so and does not play it", () => {
+      const { row: element, onPlay } = row();
+      swipe(element, 90);
+      fireEvent.click(element);
+      expect(queue()).toEqual([1]);
+      expect(useToast.getState().messages.map((toast) => toast.message)).toEqual(["Added “Song A” to the queue"]);
+      expect(onPlay).not.toHaveBeenCalled();
+      expect(element.style.transform).toBe("");
+      // The next tap counts again.
+      swipe(element, 0);
+      fireEvent.click(element);
+      expect(onPlay).toHaveBeenCalledTimes(1);
+    });
+
+    it("does nothing when it is too short, vertical, cancelled or done with the mouse", () => {
+      const { row: element } = row();
+      swipe(element, 60);
+      swipe(element, 90, 120);
+      swipe(element, -90);
+      swipe(element, 90, 0, "touch", fireEvent.pointerCancel);
+      swipe(element, 90, 0, "mouse");
+      expect(queue()).toEqual([]);
+    });
+
+    it("does nothing with a track that is not ready", () => {
+      swipe(row("pending").row, 90);
+      expect(queue()).toEqual([]);
+    });
   });
 
   it("links the artist and shows album, added and duration", () => {

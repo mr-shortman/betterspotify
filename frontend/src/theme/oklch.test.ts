@@ -1,4 +1,4 @@
-/** The promise of the color system (SPEC §6.5): text and buttons stay readable with every cover color. */
+/** The promise of the color system: text and buttons stay readable with every cover color. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { oklchToHex, oklchToLinear } from "./oklch";

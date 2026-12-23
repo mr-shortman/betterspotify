@@ -2,7 +2,7 @@ from typing import Literal
 
 import pytest
 
-from betterspotify.youtube_url import (
+from homejam.youtube_url import (
     UrlError,
     YoutubeRef,
     find_youtube_url,

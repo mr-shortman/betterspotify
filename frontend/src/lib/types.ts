@@ -1,16 +1,16 @@
-/** API types. Mirror of SPEC appendix B; change both together. Timestamps are ISO 8601 UTC strings. */
+/** API types. Mirror of the output models of the backend; change both together. Timestamps are ISO 8601 UTC strings. */
 
 export type Role = "admin" | "user";
 export type Locale = "en" | "de";
 export type Theme = "system" | "dark" | "light";
-/** `cover`: the color of the current track; the others are fixed (SPEC §6.5). */
+/** `cover`: the color of the current track; the others are fixed. */
 export type AppColor = "cover" | "ocean" | "honey" | "coral" | "fir" | "lilac" | "graphite";
 export type TrackStatus = "pending" | "downloading" | "processing" | "ready" | "failed";
 export type Visibility = "private" | "shared" | "collaborative";
 export type JobStatus = "queued" | "running" | "done" | "failed";
 export type JobItemStatus = "queued" | "downloading" | "processing" | "done" | "reused" | "failed" | "skipped";
 export type RepeatMode = "off" | "all" | "one";
-export type ContextType = "playlist" | "album" | "artist" | "liked" | "tracks" | "search";
+export type ContextType = "playlist" | "album" | "artist" | "liked" | "tracks" | "search" | "radio";
 
 export interface UserRef {
   id: number;
@@ -27,6 +27,12 @@ export interface Me extends User {
   theme: Theme;
   color: AppColor;
   normalize_volume: boolean;
+  /** Seconds, 0 is off. */
+  crossfade_s: number;
+  /** Whether the switch "private" of an import is on from the start. */
+  import_private: boolean;
+  /** Whether analyzers of admins get the private songs as well. */
+  analyze_private: boolean;
 }
 
 export interface ArtistRef {
@@ -45,10 +51,28 @@ export interface CoverColor {
   saturation: number;
 }
 
+/** Times in the whole audio, which has the id `source_id`; without an end the rest is played. */
+export interface TrackCut {
+  source_id: string;
+  start_ms: number;
+  end_ms: number | null;
+}
+
+/** What a cut is asked for with; from 0 without an end is everything. */
+export type CutTimes = Pick<TrackCut, "start_ms" | "end_ms">;
+
 export interface Track {
   id: number;
   youtube_id: string;
   soundcloud_url: string | null;
+  /** Made from a file of a user; `youtube_id` is then the id of the file. */
+  uploaded: boolean;
+  /** Missing in tracks that a device stored before there were cuts. */
+  cut?: TrackCut | null;
+  /** Nobody but the user sees it. */
+  private: boolean;
+  /** Loaded by the radio; it disappears unless the user keeps it. Missing in tracks that a device stored earlier. */
+  temporary?: boolean;
   title: string;
   artist: ArtistRef;
   album: AlbumRef | null;
@@ -64,6 +88,7 @@ export interface Track {
   added_at: string;
   liked: boolean;
   can_delete: boolean;
+  can_make_private: boolean;
 }
 
 export interface Page<T> {
@@ -77,8 +102,15 @@ export interface Artist {
   track_count: number;
 }
 
+/** Two artists that are probably the same, the one with more tracks first. */
+export interface ArtistPair {
+  artists: [Artist, Artist];
+}
+
 export interface ArtistDetail extends Artist {
   albums: Album[];
+  /** Albums of other artists with at least one track of this artist. */
+  appears_on: Album[];
   tracks: Track[];
   duration_s: number;
 }
@@ -90,6 +122,8 @@ export interface Album {
   artist: ArtistRef;
   track_count: number;
   cover_youtube_id: string | null;
+  /** Of this user. */
+  favorite: boolean;
 }
 
 export interface AlbumDetail extends Album {
@@ -123,8 +157,21 @@ export interface PlaylistEntry {
   can_remove: boolean;
 }
 
+/** A playlist of the library that has a certain track. */
+export interface TrackPlaylist {
+  playlist_id: number;
+  can_remove: boolean;
+}
+
 export interface PlaylistDetail extends Playlist {
   entries: PlaylistEntry[];
+}
+
+export interface PlaylistMerge {
+  playlist: Playlist;
+  added: number;
+  /** Tracks that were already there or in several of the merged playlists. */
+  skipped: number;
 }
 
 export interface JobItem {
@@ -138,6 +185,8 @@ export interface JobItem {
   error_code: string | null;
   error: string | null;
   track_id: number | null;
+  /** Failed, and the song is still missing. */
+  unresolved: boolean;
 }
 
 export interface Job {
@@ -150,14 +199,48 @@ export interface Job {
   done: number;
   failed: number;
   skipped: number;
+  /** Part of `skipped`: the user stopped them. */
+  cancelled: number;
+  /** Part of `failed`: the songs that are still missing. */
+  unresolved: number;
   playlist_id: number | null;
   created_at: string;
   finished_at: string | null;
+  archived_at: string | null;
+  private: boolean;
   user: UserRef;
 }
 
 export interface JobDetail extends Job {
   items: JobItem[];
+}
+
+/** An own music file that waits for its import. */
+export interface Upload {
+  id: number;
+  file_name: string;
+  file_size: number;
+  title: string;
+  artist: string;
+  album: string | null;
+  year: number | null;
+  duration_s: number;
+  created_at: string;
+  /** The song as the library already has it. */
+  existing_track: {
+    id: number;
+    title: string;
+    artist: string;
+    album: string | null;
+    duration_s: number | null;
+    uploaded: boolean;
+    private: boolean;
+  } | null;
+}
+
+export interface UploadImportResult {
+  job: JobDetail | null;
+  waiting: number;
 }
 
 export interface VideoPreview {
@@ -201,6 +284,19 @@ export interface ImportRequest {
   playlist_id?: number;
   title?: string;
   artist?: string;
+  /** Without it the default of the user counts. */
+  private?: boolean;
+  cut?: CutTimes;
+}
+
+/** A regular YouTube video in the search. */
+export interface YoutubeVideo {
+  youtube_id: string;
+  title: string;
+  channel: string;
+  duration_s: number | null;
+  thumbnail_url: string | null;
+  existing_track_id: number | null;
 }
 
 export interface YoutubeMatch {
@@ -223,6 +319,8 @@ export interface YtMusicTrack {
   youtube_id: string | null;
   title: string;
   artists: string[];
+  /** Channel ids of `artists`, in the same order; null without a page on YouTube Music. */
+  artist_ids: (string | null)[];
   album: string | null;
   duration_s: number | null;
   thumbnail_url: string | null;
@@ -233,6 +331,8 @@ export interface YtMusicRelease {
   browse_id: string;
   title: string;
   artists: string[];
+  /** Channel ids of `artists`, in the same order; null without a page on YouTube Music. */
+  artist_ids: (string | null)[];
   kind: YtMusicKind;
   year: number | null;
   thumbnail_url: string | null;
@@ -267,6 +367,32 @@ export interface HistoryEntry {
   played_at: string;
 }
 
+export interface RadioEntry {
+  youtube_id: string;
+  title: string;
+  artists: string[];
+  duration_s: number | null;
+  thumbnail_url: string | null;
+  state: "waiting" | "loading" | "ready";
+  /** Not in the library when it was suggested. */
+  new: boolean;
+  result: "heard" | "skipped" | null;
+  /** As soon as the song can be played. */
+  track: Track | null;
+}
+
+/** `GET /api/radio`: the last radio of the user, or null. */
+export interface Radio {
+  /** The track it began with; also the id of the player context. */
+  seed_track_id: number;
+  title: string;
+  artist: string;
+  /** The suggestions are still being looked for. */
+  starting: boolean;
+  notice: "youtube_blocked" | "youtube_unavailable" | "no_match" | "no_songs" | null;
+  entries: RadioEntry[];
+}
+
 export interface PlayerContext {
   type: ContextType | null;
   id: number | null;
@@ -276,6 +402,8 @@ export interface PlayerContext {
 export interface PlayerState {
   queue: number[];
   original_queue: number[] | null;
+  /** Missing in copies of older versions. */
+  queued?: number[];
   index: number;
   position_ms: number;
   context: PlayerContext;
@@ -302,6 +430,8 @@ export interface Device extends Target {
   is_group: boolean;
   /** Only for a browser or app that is not reachable; its `id` is the `device_id`. */
   last_seen_at: string | null;
+  /** Whether it can be a speaker of a party. */
+  party: boolean;
 }
 
 export type PlayerNoticeCode =
@@ -338,11 +468,15 @@ export interface PlayerQueue {
   queue_revision: number;
   queue: number[];
   original_queue: number[] | null;
+  /** Positions in `queue` of what the user queued; the other tracks come from the context. */
+  queued: number[];
 }
 
 export interface PlayerChanges {
   queue?: number[];
   original_queue?: number[] | null;
+  /** Only together with `queue`. */
+  queued?: number[];
   index?: number;
   context?: PlayerContext;
   shuffle?: boolean;
@@ -373,6 +507,36 @@ export interface Bridge {
 
 export interface BridgeCreated extends Bridge {
   token: string;
+}
+
+/** A program on a stronger computer that listens to the songs. */
+export interface Analyzer {
+  id: number;
+  name: string;
+  online: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+}
+
+export interface AnalyzerCreated extends Analyzer {
+  token: string;
+}
+
+export interface Analyzers {
+  analyzers: Analyzer[];
+  /** `sound` is what a song sounds like, `words` a description of it. */
+  progress: Array<{ kind: "sound" | "words"; done: number; failed: number; total: number }>;
+}
+
+export interface SoundSearchResult {
+  /** not_analyzed: no song was analyzed yet; not_ready: the part for search texts is missing; off: switched off. */
+  status: "ready" | "not_analyzed" | "not_ready" | "off";
+  tracks: Track[];
+}
+
+export interface SimilarTracks {
+  analyzed: boolean;
+  items: Track[];
 }
 
 export interface SessionInfo {
@@ -424,7 +588,13 @@ export interface AdminStats {
     disk_free_bytes: number;
     disk_total_bytes: number;
   };
-  ytdlp: { version: string; last_check_at: string | null; last_update_at: string | null; restart_pending: boolean };
+  ytdlp: {
+    version: string;
+    updates_enabled: boolean;
+    last_check_at: string | null;
+    last_update_at: string | null;
+    restart_pending: boolean;
+  };
   last_download_success_at: string | null;
   last_backup_at: string | null;
   cookies: { present: boolean; uploaded_at: string | null };
@@ -494,6 +664,111 @@ export interface SpotifyImportDetail extends SpotifyImport {
   tracks: SpotifyImportTrack[];
 }
 
+export interface PartyAddedBy {
+  kind: "user" | "guest";
+  id: number;
+  /** Null for an anonymous guest. */
+  name: string | null;
+}
+
+export interface PartySpeaker {
+  kind: Target["kind"];
+  id: string;
+  /** Who switched it on. */
+  user_id: number;
+  name: string;
+  type: Target["type"];
+  volume: number | null;
+}
+
+export interface Party {
+  id: string;
+  host: UserRef;
+  /** Last part of the address for guests; null: the party is internal. */
+  link: string | null;
+  members: UserRef[];
+  invited: UserRef[];
+  guests: { id: number; name: string | null }[];
+  queue_revision: number;
+  entry_id: number | null;
+  track_id: number | null;
+  next_entry_id: number | null;
+  is_playing: boolean;
+  position_ms: number;
+  /** When position 0 of the track is heard, on the clock of `GET /api/time`; null while paused. */
+  start_at_ms: number | null;
+  /** The same clock when this was sent. */
+  now_ms: number;
+  /** The devices tick together from this moment on, and the music waits; null otherwise. */
+  calibration_at_ms: number | null;
+  duration_ms: number | null;
+  /** The next entry begins this long before the end of the current one; above 0 the two fade. */
+  overlap_ms: number;
+  shuffle: boolean;
+  repeat: RepeatMode;
+  crossfade_s: number;
+  speakers: PartySpeaker[];
+}
+
+export interface PartyInvitation {
+  party_id: string;
+  host: UserRef;
+  member_count: number;
+}
+
+/** `GET /api/party`, the event `party` and the answer to every change. */
+export interface PartyView {
+  epoch: string;
+  seq: number;
+  party: Party | null;
+  invitations: PartyInvitation[];
+}
+
+export interface PartyQueue {
+  queue_revision: number;
+  entries: { id: number; track: Track; added_by: PartyAddedBy | null }[];
+}
+
+export type PartyCommand =
+  | { type: "add"; track_ids: number[]; at_front?: boolean }
+  | { type: "next" | "previous" | "jump" | "remove"; entry_id: number }
+  | { type: "move"; entry_id: number; to_entry_id: number }
+  | { type: "seek"; entry_id: number; position_ms: number }
+  | { type: "clear"; part: "all" | "queued" | "context" }
+  | { type: "calibrate" | "shuffle"; on: boolean }
+  | { type: "repeat"; mode: RepeatMode }
+  | { type: "crossfade"; seconds: number }
+  | { type: "play" | "pause" };
+
+export interface GuestTrack {
+  id: number;
+  youtube_id: string;
+  title: string;
+  artist: string;
+  has_cover: boolean;
+  duration_s: number | null;
+}
+
+export interface GuestEntry {
+  id: number;
+  track: GuestTrack;
+  added_by: PartyAddedBy | null;
+  mine: boolean;
+}
+
+/** `GET /api/party-guest`: what people without an account see. */
+export interface GuestView {
+  party_id: string;
+  host_name: string;
+  name: string | null;
+  is_playing: boolean;
+  position_ms: number;
+  duration_ms: number;
+  songs_left: number;
+  current: GuestEntry | null;
+  upcoming: GuestEntry[];
+}
+
 export type Topic =
   | "library"
   | "playlists"
@@ -502,7 +777,9 @@ export type Topic =
   | "me"
   | "devices"
   | "jobs"
-  | "spotify_imports";
+  | "spotify_imports"
+  | "uploads"
+  | "radio";
 
 /** How often each topic changed since the server started. */
 export type Versions = Partial<Record<Topic, number>>;
@@ -513,6 +790,7 @@ export interface SyncEvent {
   stream_id: string;
   player: PlayerSession;
   devices: Device[];
+  party: PartyView;
   versions: Versions;
 }
 
@@ -520,6 +798,7 @@ export interface SyncEvent {
 export interface AliveAnswer {
   epoch: string;
   seq: number;
+  party_seq: number;
   versions: Versions;
 }
 
@@ -534,6 +813,7 @@ export type ServerEvent =
   | { type: "job_item"; data: { job_id: number; item: JobItem } }
   | { type: "track"; data: { id: number; youtube_id: string; status: TrackStatus | "deleted" } }
   | { type: "player"; data: PlayerSession }
+  | { type: "party"; data: PartyView }
   | { type: "player_volume"; data: { volume: number | null; seq: number } }
   | { type: "changed"; data: ChangedEvent }
   | { type: "spotify_import"; data: SpotifyImport }

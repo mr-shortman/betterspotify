@@ -1,4 +1,4 @@
-/** Rename dialog (SPEC §4): PATCH /api/artists/{id}; on 409 `artist_exists` it offers the merge (task 034). */
+/** Rename dialog: PATCH /api/artists/{id}; on 409 `artist_exists` it offers the merge. */
 import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "react-router";

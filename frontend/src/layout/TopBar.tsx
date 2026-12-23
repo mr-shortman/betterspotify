@@ -1,4 +1,4 @@
-/** Top of the content (SPEC §6.1): back, the one search field, downloads and the account. On phones the field only
+/** Top of the content: back, the one search field, downloads and the account. On phones the field only
  * stands on the search page; elsewhere the app name takes its place. */
 import { ArrowDownToLine, ChevronLeft } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -11,7 +11,7 @@ import { Logo } from "../ui/Logo";
 
 const messages = defineMessages({
   en: {
-    appName: "betterspotify",
+    appName: "Homejam",
     back: "Back",
     downloads: "Downloads",
     loading: "Downloads, {count} loading",
@@ -20,7 +20,7 @@ const messages = defineMessages({
     settings: "Settings",
   },
   de: {
-    appName: "betterspotify",
+    appName: "Homejam",
     back: "Zurück",
     downloads: "Downloads",
     loading: "Downloads, {count} laden",

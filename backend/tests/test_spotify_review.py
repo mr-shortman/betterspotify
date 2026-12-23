@@ -1,4 +1,4 @@
-"""Spotify review action tests (task 055, SPEC §3.6, appendix B "Spotify imports")."""
+"""Spotify review action tests."""
 
 import asyncio
 from typing import cast
@@ -7,11 +7,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.config import Settings
-from betterspotify.downloader import DownloadError, VideoInfo
-from betterspotify.events import Event
-from betterspotify.models import SpotifyImport, SpotifyImportTrack, SpotifyTrackMatch, User, utcnow
-from betterspotify.spotify import SpotifyPlaylist
+from homejam.config import Settings
+from homejam.downloader import DownloadError, VideoInfo
+from homejam.events import Event
+from homejam.models import SpotifyImport, SpotifyImportTrack, SpotifyTrackMatch, User, utcnow
+from homejam.spotify import SpotifyPlaylist
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_track, db_session
 from tests.spotify_fakes import FakeSpotifyClient, fake_spotify_playlist, fake_spotify_track

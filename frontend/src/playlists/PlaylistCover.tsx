@@ -19,7 +19,7 @@ interface PlaylistCoverProps {
 
 /**
  * Playlist cover: custom image when uploaded, otherwise a 2×2 collage of the first four distinct covers;
- * with one to three covers the first one is shown full size, without any a placeholder (task 032).
+ * with one to three covers the first one is shown full size, without any a placeholder.
  */
 export function PlaylistCover({ playlist, size, className }: PlaylistCoverProps) {
   if (playlist.has_custom_cover) {

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <group
+        android:pivotX="32"
+        android:pivotY="32"
+        android:scaleX="0.66"
+        android:scaleY="0.66">
+        <path
+            android:strokeColor="@color/icon_dark"
+            android:strokeWidth="4.2"
+            android:strokeLineCap="round"
+            android:pathData="M12.5 36V28.5a19.5 19.5 0 0 1 39 0V36" />
+        <path
+            android:fillColor="@color/icon_glass"
+            android:pathData="M25 22H39A8 8 0 0 1 47 30V47A8 8 0 0 1 39 55H25A8 8 0 0 1 17 47V30A8 8 0 0 1 25 22z" />
+        <path
+            android:fillColor="@color/icon_jam"
+            android:pathData="M20 31.5q3-2.6 6 0t6 0 6 0 6 0V46.5a5.5 5.5 0 0 1-5.5 5.5H25.5a5.5 5.5 0 0 1-5.5-5.5z" />
+        <path
+            android:fillColor="@color/icon_dark"
+            android:pathData="M23.4 17.2H40.6A2.4 2.4 0 0 1 43 19.6V21.4A2.4 2.4 0 0 1 40.6 23.8H23.4A2.4 2.4 0 0 1 21 21.4V19.6A2.4 2.4 0 0 1 23.4 17.2z" />
+        <path
+            android:fillColor="@color/icon_glass"
+            android:pathData="M30.74 34.57a1.24 1.24 0 0 1 2.48 0V45.73A4.34 4.34 0 1 1 30.74 41.81zM34.3 34.11A0.78 0.78 0 0 1 35.14 33.33A6.82 6.82 0 0 1 40.97 39.16A0.78 0.78 0 0 1 40.2 40H35.08A0.78 0.78 0 0 1 34.3 39.22z" />
+        <path
+            android:fillColor="@color/icon_dark"
+            android:pathData="M12.5 31H13A5 5 0 0 1 18 36V42.5A5 5 0 0 1 13 47.5H12.5A5 5 0 0 1 7.5 42.5V36A5 5 0 0 1 12.5 31zM51 31H51.5A5 5 0 0 1 56.5 36V42.5A5 5 0 0 1 51.5 47.5H51A5 5 0 0 1 46 42.5V36A5 5 0 0 1 51 31z" />
+    </group>
+</vector>

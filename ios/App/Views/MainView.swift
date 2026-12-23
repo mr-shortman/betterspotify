@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 enum Route: Hashable {
@@ -112,6 +112,7 @@ func noticeText(_ notice: PlayerNotice) -> String {
     case "taken_over": String(localized: "\(name) now plays something else.")
     case "play_blocked": String(localized: "The sound could not start. Tap play again.")
     case "tracks_failed": String(localized: "Several tracks could not be played.")
+    case "not_downloaded": String(localized: "Stopped: the rest is not on this device.")
     case "transfer_failed": String(localized: "\(name) did not answer.")
     default: String(localized: "Something went wrong.")
     }
@@ -156,6 +157,11 @@ struct MainToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if account.connectivity.offlineMode {
+                NavigationLink(value: Route.settings) { Image(systemName: "wifi.slash") }
+                    .accessibilityLabel("Offline mode is on")
+                    .accessibilityIdentifier("offline-mode-on")
+            }
             NavigationLink(value: Route.imports) { ImportsBadge() }
                 .accessibilityIdentifier("imports")
             NavigationLink(value: Route.settings) { Image(systemName: "person.crop.circle") }

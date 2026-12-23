@@ -1,4 +1,4 @@
-/** Offline downloads state and pure selectors (SPEC §5.1). */
+/** Offline downloads state and pure selectors. */
 import { create } from "zustand";
 import type { Track } from "../lib/types";
 import type { OfflineSource } from "./files";
@@ -29,6 +29,27 @@ export const useOffline = create<OfflineStoreState>()((set) => ({
       return { available, bytes };
     }),
 }));
+
+let loaded: Promise<void> = Promise.resolve();
+
+/** `sync.ts` reads the state of the device; whoever needs it waits for the end of that. */
+export function setOfflineLoading(loading: Promise<void>): void {
+  loaded = loading.catch(() => undefined);
+}
+
+/** Resolves once the current load has finished; at once when there is none. */
+export function waitForOffline(): Promise<void> {
+  return loaded;
+}
+
+/** How much of what a source wants is here. */
+export function progressOf(
+  source: Pick<OfflineSource, "tracks">,
+  available: ReadonlySet<string>,
+): { done: number; total: number } {
+  const ready = source.tracks.filter((track) => track.status === "ready");
+  return { done: ready.filter((track) => available.has(track.youtube_id)).length, total: ready.length };
+}
 
 /** Ready tracks of all sources by YouTube id. */
 export function wantedTracks(sources: OfflineSource[]): Map<string, Track> {

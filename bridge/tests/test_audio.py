@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from betterspotify_bridge.audio import GRACE_S, AudioServer, local_address_for
+from homejam_bridge.audio import GRACE_S, AudioServer, local_address_for
 from tests.helpers import FakeClock
 
 DATA = bytes(range(256)) * 100

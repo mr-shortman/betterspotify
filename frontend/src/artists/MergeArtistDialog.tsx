@@ -1,11 +1,11 @@
-/** Merge dialog (SPEC §4): pick another artist, confirm, POST /api/artists/{id}/merge (task 034). */
+/** Merge dialog: pick another artist, confirm, POST /api/artists/{id}/merge. */
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import { matchesFilter } from "../lib/text";
+import { filterByText } from "../lib/text";
 import type { Artist, ArtistDetail } from "../lib/types";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
@@ -59,8 +59,10 @@ export function MergeArtistDialog({ open, onClose, artist, onChanged }: MergeArt
     enabled: open,
   });
 
-  const others = (artistsQuery.data ?? []).filter(
-    (candidate) => candidate.id !== artist.id && matchesFilter(filter, candidate.name),
+  const others = filterByText(
+    (artistsQuery.data ?? []).filter((candidate) => candidate.id !== artist.id),
+    filter,
+    (candidate) => [candidate.name],
   );
   const selected = others.find((candidate) => candidate.id === selectedId) ?? null;
 

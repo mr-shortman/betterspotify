@@ -1,4 +1,4 @@
-"""Bridges and outputs: account rules, protocol, playback without browsers (SPEC §5.3)."""
+"""Bridges and outputs: account rules, protocol, playback without browsers."""
 
 from collections.abc import Callable
 from datetime import timedelta
@@ -8,9 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.models import Output, PlayHistory, User, UserOutput, utcnow
-from betterspotify.outputs import BridgeConnection
-from betterspotify.player import PlayerHub
+from homejam.models import Output, PlayHistory, User, UserOutput, utcnow
+from homejam.outputs import BridgeConnection
+from homejam.player import PlayerHub
 from tests.helpers import create_track, db_session
 from tests.player_helpers import Browser, Player, drain, make_tracks, set_status
 
@@ -182,6 +182,7 @@ def test_speakers_are_only_devices_after_adding_them(
         "active": False,
         "is_group": False,
         "last_seen_at": None,
+        "party": True,
     }
     assert alice.get("/api/devices").json() == []
     assert bob.delete(f"/api/outputs/{kitchen['id']}/added").status_code == 204
@@ -335,6 +336,16 @@ def test_repeat_modes(
     play_id = start(bridge, a, tracks, index=index, repeat=repeat)
     bridge.report(play_id, "ended")
     assert bridge.commands()[-1]["track"]["id"] == tracks[expected]
+
+
+def test_a_speaker_plays_what_is_queued_only_once(client: TestClient, bridge: FakeBridge, a: Browser) -> None:
+    first, queued, last = make_tracks(client, 3)
+    play_id = start(bridge, a, [first, queued, last], index=2, queued=[1], repeat="all")
+    bridge.report(play_id, "ended")
+    assert (a.session()["index"], a.session()["track_id"]) == (0, first)
+    answer = a.http.get("/api/player/queue").json()
+    assert (answer["queue"], answer["queued"]) == ([first, last], [])
+    assert answer["queue_revision"] == a.session()["queue_revision"]
 
 
 def test_an_old_ended_does_not_skip(client: TestClient, bridge: FakeBridge, a: Browser) -> None:

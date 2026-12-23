@@ -1,10 +1,11 @@
-/** A YouTube Music artist (SPEC §3.9): all releases, preselected, downloaded with one job. */
+/** A YouTube Music artist: all releases, preselected, downloaded with one job. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownToLine } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
+import { PrivateSwitch } from "../import/PrivateSwitch";
 import { api } from "../lib/api";
 import type { YtMusicArtist, YtMusicKind, YtMusicRelease } from "../lib/types";
 import { Button } from "../ui/Button";
@@ -97,6 +98,7 @@ function ArtistView({ id }: { id: string }) {
             {importArtist.isPending ? <Spinner className="h-4 w-4" /> : <ArrowDownToLine size={20} aria-hidden="true" />}
             {t("downloadSelected", { count: selected.size })}
           </Button>
+          <PrivateSwitch />
           <Button variant="tonal" onClick={() => setChosen(everything)}>{t("selectAll")}</Button>
           <Button variant="tonal" onClick={() => setChosen(new Set())}>{t("selectNone")}</Button>
         </div>
@@ -116,7 +118,7 @@ function ArtistView({ id }: { id: string }) {
       {groups.map((group) => (
         <section key={group.label}>
           <h2 className="mb-2">{t(group.label)}</h2>
-          <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {group.releases.map((release) => (
               <ReleaseRow
                 key={release.browse_id}

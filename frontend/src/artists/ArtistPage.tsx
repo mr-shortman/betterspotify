@@ -1,4 +1,4 @@
-/** Artist page (task 034, SPEC §6.2): header with play, rename and merge; album grid and track list. */
+/** Artist page: header with play, rename and merge; rows of releases, then the tracks. */
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
@@ -7,7 +7,7 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { formatDuration } from "../lib/format";
-import type { ArtistDetail, Track } from "../lib/types";
+import type { Album, ArtistDetail, Track } from "../lib/types";
 import { AlbumCard } from "../albums/AlbumCard";
 import { PlayActions } from "../player/PlayActions";
 import { currentTrack, usePlayer } from "../player/store";
@@ -16,6 +16,7 @@ import { Cover } from "../tracks/Cover";
 import { IconButton } from "../ui/Button";
 import { DetailHeader } from "../ui/DetailHeader";
 import { Menu, type MenuItem } from "../ui/Menu";
+import { Row, rowCardClass } from "../ui/Row";
 import { Spinner } from "../ui/Spinner";
 import { TrackTable } from "../tracks/TrackTable";
 import { MergeArtistDialog } from "./MergeArtistDialog";
@@ -30,8 +31,9 @@ const messages = defineMessages({
     rename: "Rename",
     mergeInto: "Merge into…",
     albums: "Albums",
+    singles: "Singles and single tracks",
+    appearsOn: "Appears on",
     tracks: "Tracks",
-    noAlbums: "No albums.",
     noTracks: "No tracks.",
     backToLibrary: "Back to library",
   },
@@ -43,12 +45,37 @@ const messages = defineMessages({
     rename: "Umbenennen",
     mergeInto: "Zusammenführen mit…",
     albums: "Alben",
+    singles: "Singles und einzelne Titel",
+    appearsOn: "Auch zu hören auf",
     tracks: "Titel",
-    noAlbums: "Keine Alben.",
     noTracks: "Keine Titel.",
     backToLibrary: "Zurück zur Bibliothek",
   },
 });
+
+/** Newest first; albums without a year last. */
+function byYear(albums: Album[]): Album[] {
+  return [...albums].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.title.localeCompare(b.title));
+}
+
+interface AlbumRowProps {
+  title: string;
+  albums: Album[];
+  subtitle?: (album: Album) => string;
+}
+
+function AlbumRow({ title, albums, subtitle }: AlbumRowProps) {
+  if (albums.length === 0) return null;
+  return (
+    <Row title={title}>
+      {albums.map((album) => (
+        <div key={album.id} className={rowCardClass}>
+          <AlbumCard album={album} subtitle={subtitle?.(album)} />
+        </div>
+      ))}
+    </Row>
+  );
+}
 
 export function ArtistPage() {
   const { id } = useParams<{ id: string }>();
@@ -67,7 +94,7 @@ export function ArtistPage() {
   });
   const detail = detailQuery.data;
 
-  /** After rename or merge: artist, album, track and search data may have changed (task 034). */
+  /** After rename or merge: artist, album, track and search data may have changed. */
   function onChanged() {
     for (const queryKey of [["artists"], ["artist"], ["albums"], ["album"], ["tracks"], ["search"]]) {
       void queryClient.invalidateQueries({ queryKey });
@@ -93,7 +120,18 @@ export function ArtistPage() {
   }
 
   const tracks = detail.tracks;
-  const coverId = detail.albums.find((album) => album.cover_youtube_id !== null)?.cover_youtube_id ?? null;
+  const releases = byYear(detail.albums);
+  const albums = releases.filter((album) => album.track_count > 1);
+  const singles = releases.filter((album) => album.track_count <= 1);
+  const coverId =
+    [...albums, ...singles].find((album) => album.cover_youtube_id !== null)?.cover_youtube_id ??
+    tracks.find((track) => track.has_cover)?.youtube_id ??
+    null;
+
+  function albumSubtitle(album: Album): string {
+    const count = t("trackCount", { count: album.track_count });
+    return album.year === null ? count : `${album.year} · ${count}`;
+  }
 
   function playFromRow(_track: Track, index: number) {
     playContext(tracks, index, { type: "artist", id: artistId });
@@ -140,25 +178,16 @@ export function ArtistPage() {
         {t("trackCount", { count: detail.track_count })} · {formatDuration(detail.duration_s)}
       </DetailHeader>
 
+      <AlbumRow title={t("albums")} albums={albums} subtitle={albumSubtitle} />
+      <AlbumRow title={t("singles")} albums={singles} subtitle={(album) => String(album.year ?? "")} />
+      <AlbumRow title={t("appearsOn")} albums={byYear(detail.appears_on)} />
+
       <section className="space-y-3">
         <h2>{t("tracks")}</h2>
         {tracks.length === 0 ? (
           <p className="text-sm text-text-muted">{t("noTracks")}</p>
         ) : (
           <TrackTable tracks={tracks} currentTrackId={currentTrackId} onPlay={playFromRow} />
-        )}
-      </section>
-
-      <section className="space-y-3">
-        <h2>{t("albums")}</h2>
-        {detail.albums.length === 0 ? (
-          <p className="text-sm text-text-muted">{t("noAlbums")}</p>
-        ) : (
-          <div className="cover-grid">
-            {detail.albums.map((album) => (
-              <AlbumCard key={album.id} album={album} />
-            ))}
-          </div>
         )}
       </section>
 

@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 /// Shows the answer of a GET request: at once what was there last time, then the current one. Loads again when one of
@@ -17,7 +17,7 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
     @State private var loaded: Key?
 
     private struct Key: Hashable {
-        var path: String, changes: Int, attempt: Int, also: String
+        var path: String, changes: Int, attempt: Int, also: String, online: Bool
     }
 
     var body: some View {
@@ -42,7 +42,7 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
     }
 
     private var key: Key {
-        Key(path: path, changes: account.live.count(topics), attempt: attempt, also: also)
+        Key(path: path, changes: account.live.count(topics), attempt: attempt, also: also, online: account.connectivity.online)
     }
 
     /// After trouble with the connection it tries again by itself, except when the user pulled the page down.
@@ -55,6 +55,12 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
             }
         }
         for pause in Account.pauses {
+            if !account.connectivity.online, let answer: Value = account.offlineAnswer(path) {
+                value = (path, answer)
+                error = nil
+                loaded = key
+                return
+            }
             do {
                 let data = try await account.api.send("GET", path)
                 let decoded = try Json.decode(Value.self, from: data)
@@ -70,7 +76,7 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
                 // What is gone on the server must not stay on the screen.
                 if (error as? APIError)?.status == 404 { value = nil }
                 if value?.path != path { self.error = error }
-                guard retries, (error as? APIError)?.isTemporary == true else { return }
+                guard retries, (error as? APIError)?.isTemporary == true, !account.connectivity.offlineMode else { return }
                 await account.connectivity.check()
                 guard (try? await Task.sleep(for: pause)) != nil else { return }
             }
@@ -81,7 +87,9 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
 func errorText(_ error: Error) -> String {
     switch (error as? APIError)?.code {
     case "offline": String(localized: "No connection to the server.")
+    case "offline_mode": String(localized: "Not possible in offline mode.")
     case "invalid_server": String(localized: "That is not the address of a server.")
+    case "no_server": String(localized: "No Homejam server answers at this address.")
     case "not_authenticated": String(localized: "Please log in.")
     case "invalid_credentials": String(localized: "Wrong username or password.")
     case "rate_limited": String(localized: "Too many attempts. Please wait a minute.")
@@ -109,6 +117,7 @@ func errorText(_ error: Error) -> String {
     case "spotify_unavailable": String(localized: "Spotify could not be read. Try again later.")
     case "spotify_playlist_not_found": String(localized: "Spotify does not know this playlist or it is private.")
     case "device_offline", "device_not_found": String(localized: "The device is not reachable.")
+    case "device_asleep": String(localized: "Open Homejam on this device first.")
     case "order_mismatch": String(localized: "The playlist changed meanwhile. Please try again.")
     case "cannot_follow": String(localized: "This playlist cannot be followed.")
     case "party_not_found": String(localized: "This party does not exist any more.")

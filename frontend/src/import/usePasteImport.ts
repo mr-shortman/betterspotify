@@ -9,7 +9,7 @@ function isEditable(target: EventTarget | null): boolean {
 }
 
 /**
- * Global paste import (SPEC §6.2): pasting a YouTube or Spotify playlist link outside a text field anywhere
+ * Global paste import: pasting a YouTube or Spotify playlist link outside a text field anywhere
  * in the app opens the import page with the link. Mounted once in AppLayout.
  */
 export function usePasteImport(): void {

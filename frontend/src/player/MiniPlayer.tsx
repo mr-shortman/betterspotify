@@ -1,4 +1,5 @@
-/** Mini player of phones: floats above the tab bar, only with a current track. Tap or swipe up opens the full-screen player. */
+/** Mini player of phones: floats above the tab bar, only with a current track. Tap or swipe up opens the full-screen
+ * player, a tap on the artist the artist page. */
 import {
   useEffect,
   useRef,
@@ -6,6 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useT } from "../i18n";
 import { Cover } from "../tracks/Cover";
 import { PlayPauseButton } from "./Controls";
@@ -17,8 +19,8 @@ import { WaitingHint } from "./WaitingHint";
 const SWIPE_THRESHOLD = 40;
 
 const messages = defineMessages({
-  en: { open: "Open player", playingOn: "Playing on {name}", connecting: "Connecting to {name}…" },
-  de: { open: "Player öffnen", playingOn: "Wiedergabe auf {name}", connecting: "Verbinde mit {name} …" },
+  en: { open: "Open player", playingOn: "Playing on {name}", connecting: "Connecting to {name}…", party: "Party" },
+  de: { open: "Player öffnen", playingOn: "Wiedergabe auf {name}", connecting: "Verbinde mit {name} …", party: "Party" },
 });
 
 interface MiniPlayerProps {
@@ -30,7 +32,8 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
   const track = usePlayer(currentTrack);
   const pendingName = usePlayer((state) => state.pendingTarget?.name ?? null);
   const remoteName = usePlayer((state) => (state.role === "remote" ? (state.target?.name ?? null) : null));
-  const deviceName = pendingName ?? remoteName;
+  const party = usePlayer((state) => state.role === "party");
+  const deviceName = party ? t("party") : (pendingName ?? remoteName);
   const waiting = usePlayer((state) => state.waitingForNetwork);
   const positionMs = usePlayer((state) => state.positionMs);
   const durationMs = usePlayer((state) => state.durationMs);
@@ -98,13 +101,18 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
           <WaitingHint />
         ) : (
           <div className="flex min-w-0 gap-1 text-sm text-text/80">
-            <span className="truncate">{track.artist.name}</span>
+            <ArtistLink
+              artist={track.artist}
+              className="truncate"
+              draggable={false}
+              onClick={(event) => event.stopPropagation()}
+            />
             {deviceName !== null && (
               <>
                 <span aria-hidden="true">·</span>
                 <button
                   type="button"
-                  aria-label={t(pendingName === null ? "playingOn" : "connecting", { name: deviceName })}
+                  aria-label={party ? deviceName : t(pendingName === null ? "playingOn" : "connecting", { name: deviceName })}
                   className={`max-w-[60%] shrink-0 truncate text-accent ${pendingName === null ? "" : "animate-pulse"}`}
                   onClick={(event) => {
                     event.stopPropagation();

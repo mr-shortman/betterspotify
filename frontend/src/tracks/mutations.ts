@@ -1,7 +1,7 @@
-/** TanStack mutations for track actions (task 031). Invalidations follow the query keys of AGENTS.md. */
+/** TanStack mutations for track actions. Invalidations follow the query keys of AGENTS.md. */
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import type { Playlist, Track } from "../lib/types";
+import type { CutTimes, Playlist, Track } from "../lib/types";
 import { usePlayer } from "../player/store";
 
 export type TrackEditChanges = {
@@ -11,13 +11,8 @@ export type TrackEditChanges = {
   year?: number | null;
 };
 
-export interface AddToPlaylistVariables {
-  playlistId: number;
-  trackIds: number[];
-}
-
 /** Caches that embed track data: lists, detail, likes, playlist entries, album/artist tracks, search, home. */
-function invalidateTrackCaches(queryClient: QueryClient, trackId: number): void {
+export function invalidateTrackCaches(queryClient: QueryClient, trackId: number): void {
   const keys = [
     ["tracks"],
     ["track", trackId],
@@ -27,6 +22,7 @@ function invalidateTrackCaches(queryClient: QueryClient, trackId: number): void 
     ["artist"],
     ["search"],
     ["home"],
+    ["radio"],
   ];
   for (const queryKey of keys) {
     void queryClient.invalidateQueries({ queryKey });
@@ -64,6 +60,28 @@ export function useEditTrack() {
   });
 }
 
+export function useCutTrack() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ trackId, cut }: { trackId: number; cut: CutTimes }) =>
+      api.put<Track>(`/api/tracks/${trackId}/cut`, { ...cut }),
+    onSuccess: (_data, { trackId }) => invalidateTrackCaches(queryClient, trackId),
+  });
+}
+
+/** Share a private track or make a shared one private. */
+export function useSetPrivate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ trackId, value }: { trackId: number; value: boolean }) =>
+      api.put<Track>(`/api/tracks/${trackId}/visibility`, { private: value }),
+    onSuccess: (_data, { trackId }) => {
+      invalidateTrackCaches(queryClient, trackId);
+      void queryClient.invalidateQueries({ queryKey: ["playlists"] });
+    },
+  });
+}
+
 export function useReplaceSource() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -76,13 +94,17 @@ export function useReplaceSource() {
   });
 }
 
-export function useAddToPlaylist() {
+/** Puts a track into a playlist or takes it out. */
+export function useSetInPlaylist() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ playlistId, trackIds }: AddToPlaylistVariables) =>
-      api.post<{ added: number; skipped: number }>(`/api/playlists/${playlistId}/tracks`, { track_ids: trackIds }),
-    onSuccess: (_data, { playlistId }) => {
-      void queryClient.invalidateQueries({ queryKey: ["playlists"] });
+    mutationFn: async ({ playlistId, trackId, wanted }: { playlistId: number; trackId: number; wanted: boolean }) => {
+      const path = `/api/playlists/${playlistId}/tracks`;
+      if (wanted) await api.post(path, { track_ids: [trackId] });
+      else await api.delete(path, { track_ids: [trackId] });
+    },
+    onSuccess: (_data, { playlistId, trackId, wanted }) => {
+      if (wanted) usePlayer.getState().updateKept(trackId);
       void queryClient.invalidateQueries({ queryKey: ["playlist", playlistId] });
     },
   });

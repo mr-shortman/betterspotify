@@ -1,4 +1,4 @@
-/** Settings page (SPEC §6.2, appendix B "Me"): one section per address, `/settings/:section`. */
+/** Settings page: one section per address, `/settings/:section`. */
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
@@ -7,13 +7,23 @@ import { useMe } from "../auth/useMe";
 import { useLogout } from "../auth/useLogout";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
+import { MIN_PASSWORD_LENGTH } from "../lib/password";
 import { api } from "../lib/api";
 import { formatRelative } from "../lib/format";
+import { useConnection } from "../lib/connection";
 import { DownloadsSection } from "../offline/DownloadsSection";
+import { OfflineModeSetting } from "../offline/OfflineModeSetting";
 import type { Me, SessionInfo } from "../lib/types";
+import { desktopShell } from "../desktop/shell";
+import { AnalyzePrivateSetting } from "./AnalyzePrivateSetting";
 import { AppearanceSection } from "./AppearanceSection";
+import { AppSection } from "./AppSection";
+import { CrossfadeSetting } from "./CrossfadeSetting";
+import { DesktopSection } from "./DesktopSection";
 import { DevicesSection } from "./DevicesSection";
-import { InstallSection } from "./InstallSection";
+import { PrivateImportSetting } from "./PrivateImportSetting";
+import { RadioHistorySetting } from "./RadioHistorySetting";
+import { ServerSection } from "./ServerSection";
 import { SETTINGS_SECTIONS, SettingsLayout, type SettingsSection } from "./SettingsLayout";
 import { ShortcutSection } from "./ShortcutSection";
 import { Button } from "../ui/Button";
@@ -30,7 +40,7 @@ const messages = defineMessages({
     repeatPassword: "Repeat new password",
     changePassword: "Change password",
     passwordMismatch: "The new passwords do not match.",
-    passwordTooShort: "The password needs at least 8 characters.",
+    passwordTooShort: "The password needs at least 10 characters.",
     passwordChanged: "Password changed.",
     sessions: "Active sessions",
     thisDevice: "This device",
@@ -49,7 +59,7 @@ const messages = defineMessages({
     repeatPassword: "Neues Passwort wiederholen",
     changePassword: "Passwort ändern",
     passwordMismatch: "Die neuen Passwörter stimmen nicht überein.",
-    passwordTooShort: "Das Passwort braucht mindestens 8 Zeichen.",
+    passwordTooShort: "Das Passwort braucht mindestens 10 Zeichen.",
     passwordChanged: "Passwort geändert.",
     sessions: "Aktive Sitzungen",
     thisDevice: "Dieses Gerät",
@@ -74,6 +84,7 @@ export function SettingsPage() {
   const { section: param } = useParams<{ section?: string }>();
   const section = isSection(param) ? param : "appearance";
   const { logout, pending } = useLogout();
+  const offlineMode = useConnection((state) => state.offlineMode);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [repeatPassword, setRepeatPassword] = useState("");
@@ -118,7 +129,7 @@ export function SettingsPage() {
       setPasswordError(t("passwordMismatch"));
       return;
     }
-    if (newPassword.length < 8) {
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
       setPasswordError(t("passwordTooShort"));
       return;
     }
@@ -153,13 +164,20 @@ export function SettingsPage() {
               {errorMessage(patchMe.error, locale)}
             </p>
           )}
+          <CrossfadeSetting user={user} />
         </>
       )}
-      {section === "devices" && <DevicesSection />}
+      {section === "devices" && (
+        <>
+          <DesktopSection />
+          <DevicesSection />
+        </>
+      )}
       {section === "offline" && (
         <>
+          <OfflineModeSetting />
           <DownloadsSection />
-          <InstallSection />
+          {!desktopShell() && <AppSection />}
         </>
       )}
       {section === "account" && (
@@ -172,11 +190,15 @@ export function SettingsPage() {
               {user.username.slice(0, 1)}
             </span>
             <span className="min-w-0 flex-1 truncate text-lg font-semibold">{user.username}</span>
-            <Button disabled={pending} onClick={() => void logout()}>
+            <Button disabled={pending || offlineMode} onClick={() => void logout()}>
               <LogOut size={18} aria-hidden="true" />
               {t("logout")}
             </Button>
           </section>
+          <ServerSection />
+          <PrivateImportSetting user={user} />
+          <AnalyzePrivateSetting user={user} />
+          <RadioHistorySetting />
           <section className="space-y-3">
             <h2>{t("password")}</h2>
             <form className="max-w-sm space-y-3" onSubmit={handlePasswordSubmit}>

@@ -1,32 +1,49 @@
-/** Context menu for a track row (SPEC §6.2): button and right-click, with like, edit, delete, playlists. */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+/** Context menu for a track row: button and right-click, with like, edit, delete, playlists. */
+import { useRef, useState } from "react";
 import {
+  AudioLines,
+  BookmarkPlus,
+  CircleArrowDown,
+  CircleX,
   Disc3,
   ExternalLink,
   Heart,
   ListEnd,
   ListPlus,
+  Lock,
   MoreHorizontal,
   Pencil,
+  Radio,
   Replace,
+  Scissors,
   SkipForward,
   Trash2,
   User,
+  Users,
 } from "lucide-react";
 import { useNavigate } from "react-router";
+import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
-import { usePlayer } from "../player/store";
+import { queueTrack } from "../player/queueToast";
+import { youtubeWatchUrl } from "../lib/spotify";
+import { useConnection } from "../lib/connection";
 import type { Track } from "../lib/types";
+import { offlineSupported, trackSource } from "../offline/files";
+import { usePlayable } from "../offline/playable";
+import { useOffline } from "../offline/store";
+import { disableSource, enableSource } from "../offline/sync";
+import { useCanStartRadio, useKeepTrack, useStartRadio } from "../radio/actions";
 import { IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
-import { Menu, type MenuItem } from "../ui/Menu";
+import { ContextMenu, Menu, type MenuItem } from "../ui/Menu";
+import { useToast } from "../ui/Toast";
 import { Cover } from "./Cover";
 import { AddToPlaylistDialog } from "./AddToPlaylistDialog";
 import { EditTrackDialog } from "./EditTrackDialog";
+import { CutDialog } from "./CutDialog";
 import { ReplaceSourceDialog } from "./ReplaceSourceDialog";
-import { useDeleteTrack, useLikeTrack } from "./mutations";
+import { useDeleteTrack, useLikeTrack, useSetPrivate } from "./mutations";
 
 const messages = defineMessages({
   en: {
@@ -36,12 +53,29 @@ const messages = defineMessages({
     addToPlaylist: "Add to playlist",
     like: "Like",
     unlike: "Remove from liked songs",
+    download: "Download",
+    removeDownload: "Remove download",
+    downloading: "“{title}” is being downloaded. Keep the app open until it is done.",
+    downloadRemoved: "“{title}” is no longer kept on this device.",
+    stillDownloaded: "“{title}” stays on this device, because a downloaded playlist or album has it.",
     editDetails: "Edit details",
     replaceSource: "Replace source",
+    cut: "Cut",
     goToArtist: "Go to artist",
     goToAlbum: "Go to album",
+    similar: "Sounds similar",
+    radio: "Go to radio",
+    keep: "Keep",
     openOnYoutube: "Open on YouTube",
     openOnSoundcloud: "Open on SoundCloud",
+    makePrivate: "Make private",
+    madePrivate: "Only you see and hear “{title}” now.",
+    share: "Share with everyone",
+    shareTitle: "Share with everyone?",
+    shareMessage:
+      "Everyone on this server will see and hear “{title}”. You can only take that back while nobody else has it in their liked songs or playlists.",
+    shareConfirm: "Share",
+    shared: "Everyone on this server sees “{title}” now.",
     delete: "Delete",
     deleteTitle: "Delete track",
     deleteMessage: "Really delete “{title}”?",
@@ -53,50 +87,38 @@ const messages = defineMessages({
     addToPlaylist: "Zu Playlist hinzufügen",
     like: "Gefällt mir",
     unlike: "Aus den Lieblingssongs entfernen",
+    download: "Herunterladen",
+    removeDownload: "Download entfernen",
+    downloading: "„{title}“ wird heruntergeladen. Lass die App offen, bis es fertig ist.",
+    downloadRemoved: "„{title}“ bleibt nicht mehr auf diesem Gerät.",
+    stillDownloaded: "„{title}“ bleibt auf diesem Gerät, weil eine heruntergeladene Playlist oder ein Album den Titel hat.",
     editDetails: "Angaben bearbeiten",
     replaceSource: "Quelle ersetzen",
+    cut: "Schneiden",
     goToArtist: "Zum Künstler",
     goToAlbum: "Zum Album",
+    similar: "Klingt ähnlich",
+    radio: "Zum Radio",
+    keep: "Behalten",
     openOnYoutube: "Auf YouTube öffnen",
     openOnSoundcloud: "Auf SoundCloud öffnen",
+    makePrivate: "Privat machen",
+    madePrivate: "„{title}“ siehst und hörst jetzt nur noch du.",
+    share: "Für alle freigeben",
+    shareTitle: "Für alle freigeben?",
+    shareMessage:
+      "Alle auf diesem Server sehen und hören dann „{title}“. Zurücknehmen kannst du das nur, solange niemand sonst den Titel in Lieblingssongs oder Playlists hat.",
+    shareConfirm: "Freigeben",
+    shared: "„{title}“ sehen jetzt alle auf diesem Server.",
     delete: "Löschen",
     deleteTitle: "Titel löschen",
     deleteMessage: "„{title}“ wirklich löschen?",
   },
 });
 
-/** Opens the menu on mount (used for the right-click context menu, which has no visible trigger). */
-function AutoOpenTrigger({ onClick, onOpened }: { onClick: () => void; onOpened: () => void }) {
-  const ref = useRef<HTMLButtonElement>(null);
-  const clicked = useRef(false);
-  useEffect(() => {
-    if (clicked.current) return;
-    clicked.current = true;
-    ref.current?.click();
-    onOpened();
-  });
-  return (
-    <button ref={ref} type="button" onClick={onClick} tabIndex={-1} aria-hidden="true" className="h-0 w-0 border-0 p-0" />
-  );
-}
-
-const VIEWPORT_MARGIN = 8;
-const FALLBACK_MENU_WIDTH = 288;
-const MENU_ITEM_HEIGHT = 44;
-const MENU_SEPARATOR_HEIGHT = 13;
-const MENU_VERTICAL_PADDING = 16;
-
-function estimateMenuSize(items: MenuItem[]): { width: number; height: number } {
-  const height = items.reduce(
-    (sum, item) => sum + ("separator" in item ? MENU_SEPARATOR_HEIGHT : MENU_ITEM_HEIGHT),
-    MENU_VERTICAL_PADDING,
-  );
-  return { width: FALLBACK_MENU_WIDTH, height };
-}
-
 export interface TrackMenuProps {
   track: Track;
-  /** Extra items shown before the separator (task 033 adds "Remove from this playlist"). */
+  /** Extra items shown before the separator (e.g. "Remove from this playlist"). */
   extraItems?: MenuItem[];
   /** Viewport position for the context menu; when set, a second menu opens automatically here. */
   contextPoint?: { x: number; y: number; seq: number } | null;
@@ -107,53 +129,106 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const navigate = useNavigate();
-  const playNext = usePlayer((state) => state.playNext);
-  const addToQueue = usePlayer((state) => state.addToQueue);
   const like = useLikeTrack();
   const remove = useDeleteTrack();
+  const setPrivate = useSetPrivate();
+  const toast = useToast((state) => state.show);
+  const [shareOpen, setShareOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
+  const [cutOpen, setCutOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deleting = useRef(false);
-  const anchorRef = useRef<HTMLDivElement>(null);
-  const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
-  const [openTick, setOpenTick] = useState(0);
 
   const ready = track.status === "ready";
+  const playable = usePlayable(track);
+  // Loaded by the radio: it may be gone in two days, so there is nothing to share or to download yet.
+  const temporary = track.temporary === true;
+  const canStartRadio = useCanStartRadio(track);
+  const startRadio = useStartRadio();
+  const keep = useKeepTrack();
+  const online = useConnection((state) => state.online);
+  const downloadKey = trackSource(track).key;
+  const downloaded = useOffline((state) => state.sources.some((source) => source.key === downloadKey));
   const album = track.album;
 
+  function changeVisibility(value: boolean) {
+    setPrivate.mutate(
+      { trackId: track.id, value },
+      {
+        onSuccess: () => toast(t(value ? "madePrivate" : "shared", { title: track.title })),
+        onError: (error) => toast(errorMessage(error, locale)),
+      },
+    );
+  }
+
+  function toggleDownload() {
+    if (!downloaded) {
+      toast(t("downloading", { title: track.title }));
+      void enableSource(trackSource(track));
+      return;
+    }
+    const elsewhere = useOffline
+      .getState()
+      .sources.some((source) => source.key !== downloadKey && source.tracks.some(({ id }) => id === track.id));
+    toast(t(elsewhere ? "stillDownloaded" : "downloadRemoved", { title: track.title }));
+    void disableSource(downloadKey);
+  }
+
   const items: MenuItem[] = [
+    ...(temporary
+      ? [
+          {
+            label: t("keep"),
+            icon: <BookmarkPlus size={16} aria-hidden="true" />,
+            onSelect: () => keep.mutate(track),
+            disabled: !online,
+          },
+        ]
+      : []),
     {
       label: t("playNext"),
       icon: <SkipForward size={16} aria-hidden="true" />,
-      onSelect: () => playNext([track]),
-      disabled: !ready,
+      onSelect: () => queueTrack(track, "playNext"),
+      disabled: !playable,
     },
     {
       label: t("addToQueue"),
       icon: <ListEnd size={16} aria-hidden="true" />,
-      onSelect: () => addToQueue([track]),
-      disabled: !ready,
+      onSelect: () => queueTrack(track, "addToQueue"),
+      disabled: !playable,
     },
     {
       label: t("addToPlaylist"),
       icon: <ListPlus size={16} aria-hidden="true" />,
       onSelect: () => setAddOpen(true),
+      disabled: !online,
     },
     {
       label: track.liked ? t("unlike") : t("like"),
       icon: <Heart size={16} fill={track.liked ? "currentColor" : "none"} aria-hidden="true" />,
       onSelect: () => like.mutate(track),
+      disabled: !online,
     },
+    ...(offlineSupported() && !temporary
+      ? [
+          {
+            label: t(downloaded ? "removeDownload" : "download"),
+            icon: downloaded ? <CircleX size={16} aria-hidden="true" /> : <CircleArrowDown size={16} aria-hidden="true" />,
+            onSelect: toggleDownload,
+            disabled: !downloaded && (!online || !ready),
+          },
+        ]
+      : []),
     { separator: true },
     {
       label: t("goToArtist"),
       icon: <User size={16} aria-hidden="true" />,
       onSelect: () => navigate(`/artists/${track.artist.id}`),
     },
-    ...(album
+    ...(album && !temporary
       ? [
           {
             label: t("goToAlbum"),
@@ -162,28 +237,62 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
           },
         ]
       : []),
+    {
+      label: t("radio"),
+      icon: <Radio size={16} aria-hidden="true" />,
+      onSelect: () => startRadio(track),
+      disabled: !canStartRadio,
+    },
+    {
+      label: t("similar"),
+      icon: <AudioLines size={16} aria-hidden="true" />,
+      onSelect: () => navigate(`/tracks/${track.id}/similar`),
+      disabled: !online || !ready,
+    },
     { separator: true },
     {
       label: t("editDetails"),
       icon: <Pencil size={16} aria-hidden="true" />,
       onSelect: () => setEditOpen(true),
+      disabled: !online,
     },
     {
       label: t("replaceSource"),
       icon: <Replace size={16} aria-hidden="true" />,
       onSelect: () => setReplaceOpen(true),
-      disabled: track.status === "downloading" || track.status === "processing",
+      disabled: !online || track.status === "downloading" || track.status === "processing",
     },
     {
-      label: track.soundcloud_url ? t("openOnSoundcloud") : t("openOnYoutube"),
-      icon: <ExternalLink size={16} aria-hidden="true" />,
-      onSelect: () =>
-        window.open(
-          track.soundcloud_url ?? `https://www.youtube.com/watch?v=${track.youtube_id}`,
-          "_blank",
-          "noopener,noreferrer",
-        ),
+      label: t("cut"),
+      icon: <Scissors size={16} aria-hidden="true" />,
+      onSelect: () => setCutOpen(true),
+      disabled: !online || !ready,
     },
+    ...((track.private || track.can_make_private) && !temporary
+      ? [
+          {
+            label: track.private ? t("share") : t("makePrivate"),
+            icon: track.private ? <Users size={16} aria-hidden="true" /> : <Lock size={16} aria-hidden="true" />,
+            onSelect: () => (track.private ? setShareOpen(true) : changeVisibility(true)),
+            disabled: !online || (!ready && track.status !== "failed") || setPrivate.isPending,
+          },
+        ]
+      : []),
+    ...(track.uploaded
+      ? []
+      : [
+          {
+            label: track.soundcloud_url ? t("openOnSoundcloud") : t("openOnYoutube"),
+            icon: <ExternalLink size={16} aria-hidden="true" />,
+            onSelect: () =>
+              window.open(
+                track.soundcloud_url ?? youtubeWatchUrl(track.cut?.source_id ?? track.youtube_id),
+                "_blank",
+                "noopener,noreferrer",
+              ),
+            disabled: !online,
+          },
+        ]),
     ...(extraItems ?? []),
     ...(track.can_delete
       ? ([
@@ -192,6 +301,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
             label: t("delete"),
             icon: <Trash2 size={16} aria-hidden="true" />,
             danger: true,
+            disabled: !online,
             onSelect: () => {
               setDeleteError(null);
               setConfirmOpen(true);
@@ -206,59 +316,12 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-12 shrink-0" />
       <div className="min-w-0">
         <div className="truncate font-semibold">{track.title}</div>
-        <div className="truncate text-sm text-text-muted">{track.artist.name}</div>
+        <div className="truncate text-sm text-text-muted">
+          <ArtistLink artist={track.artist} />
+        </div>
       </div>
     </div>
   );
-
-  useLayoutEffect(() => {
-    if (!contextPoint) {
-      setMeasuredSize(null);
-      return;
-    }
-    const menu = anchorRef.current?.querySelector<HTMLElement>('[role="menu"]');
-    if (!menu) return;
-    const rect = menu.getBoundingClientRect();
-    const availableWidth = Math.max(0, window.innerWidth - VIEWPORT_MARGIN * 2);
-    if (rect.width > availableWidth) menu.style.maxWidth = `${availableWidth}px`;
-    const width = Math.min(rect.width || menu.offsetWidth, availableWidth);
-    const height = rect.height || menu.offsetHeight;
-    if (width <= 0 || height <= 0) return;
-    if (measuredSize?.width === width && measuredSize?.height === height) return;
-    setMeasuredSize({ width, height });
-  }, [contextPoint, openTick, measuredSize]);
-
-  const fallbackSize = estimateMenuSize(items);
-  const menuWidth = measuredSize?.width ?? fallbackSize.width;
-  const menuHeight = measuredSize?.height ?? fallbackSize.height;
-  const viewportWidth = typeof window === "undefined" ? 0 : window.innerWidth;
-  const viewportHeight = typeof window === "undefined" ? 0 : window.innerHeight;
-  const minLeft = VIEWPORT_MARGIN + menuWidth;
-  const maxLeft = Math.max(minLeft, viewportWidth - VIEWPORT_MARGIN);
-  const clampedLeft = contextPoint
-    ? Math.min(Math.max(contextPoint.x, minLeft), maxLeft)
-    : 0;
-  const maxTop = Math.max(VIEWPORT_MARGIN, viewportHeight - menuHeight - VIEWPORT_MARGIN);
-  const clampedTop = contextPoint
-    ? Math.min(Math.max(contextPoint.y, VIEWPORT_MARGIN), maxTop)
-    : 0;
-
-  // Close the context menu when clicking outside of it or pressing Escape.
-  useEffect(() => {
-    if (!contextPoint) return;
-    function handleMouseDown(event: MouseEvent) {
-      if (!anchorRef.current?.contains(event.target as Node)) onContextClose?.();
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onContextClose?.();
-    }
-    document.addEventListener("mousedown", handleMouseDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleMouseDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [contextPoint, onContextClose]);
 
   function handleDeleteConfirm() {
     deleting.current = true;
@@ -292,28 +355,27 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
         items={items}
         header={header}
       />
-      {contextPoint &&
-        createPortal(
-          <div
-            ref={anchorRef}
-            className="fixed z-50"
-            style={{ left: clampedLeft, top: clampedTop }}
-            data-testid="track-context-menu"
-          >
-            <Menu
-              key={contextPoint.seq}
-              trigger={(props) => (
-                <AutoOpenTrigger onClick={props.onClick} onOpened={() => setOpenTick((tick) => tick + 1)} />
-              )}
-              items={items}
-              header={header}
-            />
-          </div>,
-          document.body,
-        )}
+      {contextPoint && (
+        <ContextMenu
+          key={contextPoint.seq}
+          point={contextPoint}
+          items={items}
+          header={header}
+          onClose={() => onContextClose?.()}
+        />
+      )}
       <AddToPlaylistDialog open={addOpen} onClose={() => setAddOpen(false)} track={track} />
       <EditTrackDialog open={editOpen} onClose={() => setEditOpen(false)} track={track} />
       <ReplaceSourceDialog open={replaceOpen} onClose={() => setReplaceOpen(false)} track={track} />
+      <CutDialog open={cutOpen} onClose={() => setCutOpen(false)} track={track} />
+      <ConfirmDialog
+        open={shareOpen}
+        title={t("shareTitle")}
+        message={t("shareMessage", { title: track.title })}
+        confirmLabel={t("shareConfirm")}
+        onConfirm={() => changeVisibility(false)}
+        onClose={() => setShareOpen(false)}
+      />
       <ConfirmDialog
         open={confirmOpen}
         title={t("deleteTitle")}

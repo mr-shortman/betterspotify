@@ -8,9 +8,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.events import Event, EventBus, Subscriber
-from betterspotify.models import Track, User
-from betterspotify.player import PlayerHub, Registration
+from homejam.events import Event, EventBus, Subscriber
+from homejam.models import Track, User
+from homejam.player import PlayerHub, Registration
 from tests.helpers import create_track, db_session
 
 
@@ -100,13 +100,14 @@ class Browser:
         device_id: str | None = None,
         name: str | None = None,
         volume: float | None = 1.0,
+        kind: str = "desktop",
     ) -> None:
         self.player = player
         self.http = http
         self.id = client_id
         self.user_id = player.user_id(username)
         self.registration = Registration(
-            client_id, device_id or f"device-{client_id}", name or f"Browser {client_id}", "desktop", volume
+            client_id, device_id or f"device-{client_id}", name or f"Browser {client_id}", kind, volume
         )
         self.answers = True
         self.connect()

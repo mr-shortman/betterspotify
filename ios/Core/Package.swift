@@ -2,13 +2,13 @@
 import PackageDescription
 
 let package = Package(
-    name: "BetterspotifyCore",
+    name: "HomejamCore",
     platforms: [.iOS("26.0"), .macOS("15.0")],
-    products: [.library(name: "BetterspotifyCore", targets: ["BetterspotifyCore"])],
+    products: [.library(name: "HomejamCore", targets: ["HomejamCore"])],
     targets: [
-        .target(name: "BetterspotifyCore", swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "HomejamCore", swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(
-            name: "BetterspotifyCoreTests", dependencies: ["BetterspotifyCore"],
+            name: "HomejamCoreTests", dependencies: ["HomejamCore"],
             swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

@@ -1,12 +1,40 @@
 services:
-  betterspotify:
+  homejam:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    image: betterspotify:latest
+    image: homejam:latest
     restart: unless-stopped
-    env_file: .env
+    # A bridge or analyzer can share the Compose .env. Keep its credentials out of the server.
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      REQUIRE_HTTPS: "true"
+      YTDLP_UPDATES: "false"
+      DATA_DIR: ${DATA_DIR:-/data}
+      FRONTEND_DIST: ${FRONTEND_DIST:-/app/frontend}
+      # For a proxy on the host or Caddy on Docker's default network. Both Traefik overlays override this.
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}"
+      MAX_PARALLEL_DOWNLOADS:
+      MAX_PARALLEL_UPLOADS:
+      MIN_FREE_SPACE_MB:
+      DOWNLOAD_PAUSE_S:
+      SEARCH_PAUSE_S:
+      SOUND_SEARCH:
+      SPOTIFY_PLAYLIST_QUERY_HASH:
+      SPOTIFY_ARTIST_QUERY_HASH:
+      LOG_LEVEL:
     ports:
+      # Only this computer: from outside the way leads through the proxy with HTTPS. Docker opens ports past ufw.
       - "127.0.0.1:8000:8000"
     volumes:
       - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777
+    # It opens files and pages from strangers with ffmpeg, yt-dlp and Deno.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 1000
+    logging:
+      driver: local

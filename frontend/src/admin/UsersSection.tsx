@@ -1,4 +1,4 @@
-/** Admin user management: role changes and deletion (SPEC §2, appendix B "Invites and users"). */
+/** Admin user management: role changes and deletion. */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";

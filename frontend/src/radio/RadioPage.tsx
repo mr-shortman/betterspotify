@@ -1,0 +1,231 @@
+/** The radio (`/radio`): the song it began with, what plays, what is still loading, and what the user wants to keep. */
+import { BookmarkPlus, Check, Pause, Play, Radio as RadioIcon } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ArtistLink } from "../artists/ArtistLink";
+import { defineMessages, useLocale, useT } from "../i18n";
+import { errorMessage } from "../i18n/errors";
+import { api } from "../lib/api";
+import { useConnection } from "../lib/connection";
+import type { Radio, RadioEntry, Track } from "../lib/types";
+import { currentTrack, usePlayer } from "../player/store";
+import { Cover } from "../tracks/Cover";
+import { TrackMenu } from "../tracks/TrackMenu";
+import { Button } from "../ui/Button";
+import { DetailHeader } from "../ui/DetailHeader";
+import { Spinner } from "../ui/Spinner";
+import { Thumbnail } from "../ytmusic/Thumbnail";
+import { useIsRadioPlaying, useKeepTrack, useRadio } from "./actions";
+
+const messages = defineMessages({
+  en: {
+    kind: "Radio",
+    play: "Play",
+    pause: "Pause",
+    playTrack: "Play {title}",
+    none: "No radio yet. Choose “Go to radio” in the menu of a song.",
+    starting: "Looking for songs that fit…",
+    note: "New songs disappear after two days unless you keep them.",
+    new: "New",
+    keep: "Keep",
+    kept: "Kept",
+    skipped: "Skipped",
+    youtube_blocked: "YouTube is limiting the server right now. Until that is over, the radio plays songs of the library.",
+    youtube_unavailable: "YouTube Music does not answer right now. Until it does, the radio plays songs of the library.",
+    no_match: "YouTube Music does not have this song, so it knows nothing that fits.",
+    no_songs: "There is nothing new that fits right now.",
+  },
+  de: {
+    kind: "Radio",
+    play: "Abspielen",
+    pause: "Pause",
+    playTrack: "{title} abspielen",
+    none: "Noch kein Radio. Wähle „Zum Radio“ im Menü eines Songs.",
+    starting: "Suche passende Songs …",
+    note: "Neue Songs verschwinden nach zwei Tagen, wenn du sie nicht behältst.",
+    new: "Neu",
+    keep: "Behalten",
+    kept: "Behalten",
+    skipped: "Übersprungen",
+    youtube_blocked: "YouTube bremst den Server gerade aus. Solange spielt das Radio Songs aus der Bibliothek.",
+    youtube_unavailable: "YouTube Music antwortet gerade nicht. Solange spielt das Radio Songs aus der Bibliothek.",
+    no_match: "Diesen Song hat YouTube Music nicht, deshalb kennt es auch nichts, was dazu passt.",
+    no_songs: "Gerade gibt es nichts Neues, was passt.",
+  },
+});
+
+export function RadioPage() {
+  const t = useT(messages);
+  const locale = useLocale((state) => state.locale);
+  const query = useRadio();
+  return (
+    <div className="page">
+      {query.isPending && <Spinner />}
+      {query.isError && <p className="text-sm text-danger">{errorMessage(query.error, locale)}</p>}
+      {query.data === null && <p className="max-w-2xl text-text-muted">{t("none")}</p>}
+      {query.data && <RadioView radio={query.data} />}
+    </div>
+  );
+}
+
+function RadioView({ radio }: { radio: Radio }) {
+  const t = useT(messages);
+  const seed = useQuery({
+    queryKey: ["track", radio.seed_track_id],
+    queryFn: () => api.get<Track>(`/api/tracks/${radio.seed_track_id}`),
+    retry: false,
+  });
+  const active = useIsRadioPlaying(radio);
+  const isPlaying = usePlayer((state) => state.isPlaying);
+  const party = usePlayer((state) => state.role === "party");
+  const loaded = radio.entries.flatMap(({ track }) => (track ? [track] : []));
+  const tracks = seed.data ? [seed.data, ...loaded] : loaded;
+
+  function play(track: Track) {
+    const { queue, playFromQueue, playContext } = usePlayer.getState();
+    const position = active ? queue.findIndex(({ id }) => id === track.id) : -1;
+    if (position >= 0) playFromQueue(position);
+    else playContext(tracks, tracks.indexOf(track), { type: "radio", id: radio.seed_track_id });
+  }
+
+  function toggle() {
+    if (active) usePlayer.getState().toggle();
+    else {
+      // After what was heard already.
+      const next = radio.entries.find(({ track, result }) => track && result === null)?.track ?? tracks[0];
+      if (next) play(next);
+    }
+  }
+
+  const playing = active && isPlaying;
+  return (
+    <>
+      <DetailHeader
+        cover={
+          seed.data ? (
+            <Cover youtubeId={seed.data.youtube_id} hasCover={seed.data.has_cover} size={600} className="h-full w-full" />
+          ) : (
+            <span className="flex h-full w-full items-center justify-center bg-surface-raised">
+              <RadioIcon size={64} aria-hidden="true" />
+            </span>
+          )
+        }
+        kind={t("kind")}
+        title={radio.title}
+        actions={
+          tracks.length > 0 &&
+          !party && (
+            <Button variant="primary" size="lg" onClick={toggle}>
+              {playing ? (
+                <Pause size={20} fill="currentColor" aria-hidden="true" />
+              ) : (
+                <Play size={20} fill="currentColor" aria-hidden="true" />
+              )}
+              {t(playing ? "pause" : "play")}
+            </Button>
+          )
+        }
+      >
+        <p>{seed.data ? <ArtistLink artist={seed.data.artist} /> : radio.artist}</p>
+        <p className="text-sm">{t("note")}</p>
+      </DetailHeader>
+      {radio.notice !== null && (
+        <p className="max-w-2xl rounded-2xl bg-surface-raised px-4 py-3 text-sm" role="status">
+          {t(radio.notice)}
+        </p>
+      )}
+      {radio.starting && (
+        <p className="flex items-center gap-3 text-text-muted" role="status">
+          <Spinner />
+          {t("starting")}
+        </p>
+      )}
+      {radio.entries.length > 0 && (
+        <ul>
+          {radio.entries.map((entry) => (
+            <EntryRow key={entry.youtube_id} entry={entry} active={active} onPlay={party ? undefined : play} />
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+interface EntryRowProps {
+  entry: RadioEntry;
+  active: boolean;
+  onPlay?: (track: Track) => void;
+}
+
+function EntryRow({ entry, active, onPlay }: EntryRowProps) {
+  const t = useT(messages);
+  const { track } = entry;
+  const isCurrent = usePlayer((state) => active && track !== null && currentTrack(state)?.id === track.id);
+  const title = track?.title ?? entry.title;
+  const isNew = entry.new && (track === null || track.temporary === true);
+  return (
+    <li
+      className={`group flex items-center gap-3 rounded-2xl py-1 pr-1 pl-2 ${track ? "hover:bg-surface-raised" : ""}`}
+      aria-current={isCurrent || undefined}
+    >
+      <div className={`relative flex min-w-0 flex-1 items-center gap-3 ${track ? "" : "opacity-55"}`}>
+        {track ? (
+          <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-11.5 shrink-0" />
+        ) : (
+          <Thumbnail url={entry.thumbnail_url} className="size-11.5 shrink-0" />
+        )}
+        <div className="min-w-0 flex-1">
+          {track && onPlay ? (
+            <button
+              type="button"
+              aria-label={t("playTrack", { title })}
+              className={`stretched block w-full truncate text-left font-semibold ${isCurrent ? "text-accent" : ""}`}
+              onClick={() => onPlay(track)}
+            >
+              {title}
+            </button>
+          ) : (
+            <div className="truncate font-semibold">{title}</div>
+          )}
+          <div className="flex items-center gap-1.5 text-sm text-text-muted">
+            {isNew && (
+              <span className="shrink-0 rounded-full bg-surface-hover px-2 text-xs font-medium text-text">{t("new")}</span>
+            )}
+            {entry.result === "skipped" && <span className="shrink-0">{t("skipped")} ·</span>}
+            <span className="min-w-0 truncate">
+              {track ? <ArtistLink artist={track.artist} /> : entry.artists.join(", ")}
+            </span>
+          </div>
+        </div>
+      </div>
+      {entry.state === "loading" && <Spinner className="mx-3 size-4" />}
+      {track && entry.new && <KeepButton track={track} />}
+      {track && <TrackMenu track={track} />}
+    </li>
+  );
+}
+
+function KeepButton({ track }: { track: Track }) {
+  const t = useT(messages);
+  const online = useConnection((state) => state.online);
+  const keep = useKeepTrack();
+  if (track.temporary !== true) {
+    return (
+      <span className="flex min-h-9 shrink-0 items-center gap-2 px-3.5 text-sm text-text-muted">
+        <Check size={16} aria-hidden="true" />
+        <span className="max-md:sr-only">{t("kept")}</span>
+      </span>
+    );
+  }
+  return (
+    <Button
+      size="sm"
+      className="max-md:px-3 pointer-coarse:min-h-11"
+      title={t("keep")}
+      disabled={!online || keep.isPending}
+      onClick={() => keep.mutate(track)}
+    >
+      <BookmarkPlus size={16} aria-hidden="true" />
+      <span className="max-md:sr-only">{t("keep")}</span>
+    </Button>
+  );
+}

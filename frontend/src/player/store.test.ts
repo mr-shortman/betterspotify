@@ -11,6 +11,8 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     id,
     youtube_id: `vid0000000${id}`,
     soundcloud_url: null,
+    uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -26,6 +28,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -91,7 +94,7 @@ describe("player store", () => {
     expect(usePlayer.getState().positionMs).toBe(0);
   });
 
-  it("inserts play-next and appends to the queue, starting empty ones", () => {
+  it("inserts play-next and queued tracks before the rest of the context, starting empty ones", () => {
     const a = track(1);
     const b = track(2);
     const x = track(3);
@@ -100,7 +103,7 @@ describe("player store", () => {
     usePlayer.getState().playNext([x]);
     expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 2]);
     usePlayer.getState().addToQueue([y]);
-    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 2, 4]);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 4, 2]);
 
     resetPlayer();
     usePlayer.getState().addToQueue([y]);
@@ -239,6 +242,42 @@ describe("player store", () => {
     usePlayer.getState().updateSource(99, "newid000002");
     expect(usePlayer.getState().queue).toBe(queue);
     expect(usePlayer.getState().originalQueue).toBe(originalQueue);
+  });
+});
+
+describe("radio", () => {
+  it("goes on with the track that plays, without starting it again", () => {
+    usePlayer.getState().playContext([track(1), track(2), track(3)], 1, ctx);
+    usePlayer.getState().addToQueue([track(9)]);
+    usePlayer.setState({ positionMs: 42_000, durationMs: 180_000, seekRequest: null, repeat: "one", shuffle: true });
+    usePlayer.getState().startRadio(track(2));
+    const state = usePlayer.getState();
+    expect(state.queue.map(({ id }) => id)).toEqual([2, 9]);
+    expect(state.queue.map(({ queued }) => queued ?? false)).toEqual([false, true]);
+    expect(state).toMatchObject({
+      index: 0,
+      positionMs: 42_000,
+      durationMs: 180_000,
+      seekRequest: null,
+      isPlaying: true,
+      repeat: "off",
+      shuffle: false,
+      context: { type: "radio", id: 2 },
+    });
+  });
+
+  it("starts another track from the beginning", () => {
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    usePlayer.setState({ positionMs: 42_000 });
+    usePlayer.getState().startRadio(track(2));
+    expect(usePlayer.getState()).toMatchObject({ positionMs: 0, isPlaying: true, context: { type: "radio", id: 2 } });
+    expect(currentTrack(usePlayer.getState())?.id).toBe(2);
+  });
+
+  it("knows that a liked song stays", () => {
+    usePlayer.getState().playContext([track(1, { temporary: true })], 0, ctx);
+    usePlayer.getState().updateLiked(1, true);
+    expect(currentTrack(usePlayer.getState())).toMatchObject({ liked: true, temporary: false });
   });
 });
 

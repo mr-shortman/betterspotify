@@ -74,11 +74,32 @@ describe("this page plays", () => {
       client_id: "me",
       base_revision: 0,
       automatic: false,
-      changes: { queue: [1, 2, 3, 4], index: 1, context: ctx, is_playing: true, position_ms: 0 },
+      changes: { queue: [1, 2, 3, 4], queued: [], index: 1, context: ctx, is_playing: true, position_ms: 0 },
     });
     expect(player().role).toBe("local");
     expect(sync.active).toBe(true);
     expect(server.sent("POST /api/player/progress")).toHaveLength(1);
+  });
+
+  it("sends and loads which tracks the user queued", async () => {
+    await start();
+    player().playContext(tracks.slice(0, 2), 0, ctx);
+    await settle();
+    player().addToQueue([fakeTrack(4)]);
+    await settle();
+    expect(server.sent("PATCH /api/player")[1]?.changes).toEqual({ queue: [1, 4, 2], queued: [1], index: 0 });
+
+    server.change({ queue: [1, 4, 3, 2], queued: [1, 2], index: 0 });
+    sync.receive({ ...server.session });
+    await settle();
+    expect(player().queue.map((track) => [track.id, track.queued ?? false])).toEqual([
+      [1, false],
+      [4, true],
+      [3, true],
+      [2, false],
+    ]);
+    player().addToQueue([fakeTrack(1)]);
+    expect(queueIds()).toEqual([1, 4, 3, 1, 2]);
   });
 
   it("only sends the fields that differ", async () => {
@@ -294,6 +315,21 @@ describe("another device plays", () => {
     sync.receive({ ...lost });
     await settle();
     expect(player().notice).toBe(notice);
+  });
+
+  it("does not tell a device that comes back that it was lost itself", async () => {
+    await start();
+    player().playContext(tracks, 0, ctx);
+    player().pause();
+    await settle();
+    expect(sync.active).toBe(true);
+    const lost = server.change({ is_playing: false }, null);
+    lost.notice = "target_lost";
+    lost.notice_name = "iPhone";
+    sync.receive(lost);
+    await settle();
+    expect(sync.active).toBe(false);
+    expect(player().notice).toBeNull();
   });
 });
 

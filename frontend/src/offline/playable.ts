@@ -1,4 +1,4 @@
-/** Offline-aware playback helpers (SPEC §5.1). */
+/** Offline-aware playback helpers. */
 import { useConnection } from "../lib/connection";
 import type { RepeatMode, Track } from "../lib/types";
 import { nextIndex, trackUrl } from "../player/queue";
@@ -51,6 +51,15 @@ export function firstPlayable(state: {
   for (let position = 0; position < state.queue.length; position += 1) {
     const track = state.queue[position];
     if (track && isPlayable(track)) return position;
+  }
+  return null;
+}
+
+/** The entry before, skipping tracks that are not downloaded while offline; null at the beginning. */
+export function previousPlayable({ queue, index }: { queue: Track[]; index: number }): number | null {
+  for (let position = index - 1; position >= 0; position -= 1) {
+    const track = queue[position];
+    if (useConnection.getState().online || (track && isPlayable(track))) return position;
   }
   return null;
 }

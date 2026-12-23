@@ -1,5 +1,5 @@
 /// Lock screen, Control Center, headphone buttons.
-import BetterspotifyCore
+import HomejamCore
 import MediaPlayer
 
 @MainActor

@@ -8,12 +8,15 @@ import { mockFetch, renderWithProviders } from "../test/render";
 import { useRecentSearches } from "./recentSearches";
 import { SearchField } from "./SearchField";
 import { SearchPage } from "./SearchPage";
+import { useSearchSource } from "./searchSource";
 
 function track(id: number, overrides: Partial<Track> = {}): Track {
   return {
     id,
     youtube_id: `vid0000000${id}`,
     soundcloud_url: null,
+    uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -29,6 +32,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -45,6 +49,7 @@ function album(id: number): Album {
     artist: { id: 1, name: "Artist" },
     track_count: 1,
     cover_youtube_id: null,
+    favorite: false,
   };
 }
 
@@ -83,6 +88,7 @@ const ytSong = {
   youtube_id: "ytm00000001",
   title: "From YouTube",
   artists: ["Someone"],
+  artist_ids: [null],
   album: null,
   duration_s: 200,
   thumbnail_url: null,
@@ -95,6 +101,7 @@ function stubSearchFetch(respond: (url: URL) => unknown): string[] {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url.startsWith("/api/ytmusic/")) return jsonResponse({ songs: [ytSong], albums: [], artists: [] });
+    if (url === "/api/auth/me") return jsonResponse(null);
     urls.push(url);
     const result = respond(new URL(url, "http://localhost"));
     return result instanceof Response ? result : jsonResponse(result);
@@ -127,6 +134,7 @@ function renderSearch(initialEntry: string) {
 
 beforeEach(() => {
   useRecentSearches.getState().clear();
+  useSearchSource.getState().setSource("ytmusic");
   useLocale.setState({ locale: "en" });
   resetPlayer();
 });
@@ -239,6 +247,49 @@ describe("SearchPage", () => {
     await screen.findByText('Nothing in your library for "zzz"');
     const music = screen.getByRole("region", { name: "On YouTube Music" });
     expect(await within(music).findByText("From YouTube")).toBeTruthy();
+  });
+
+  it("switches between YouTube Music and YouTube and remembers it", async () => {
+    const video = {
+      youtube_id: "vidvidvid01",
+      title: "Falco - Jeanny (Video)",
+      channel: "FALCO",
+      duration_s: 360,
+      thumbnail_url: null,
+      existing_track_id: null,
+    };
+    const imported: unknown[] = [];
+    mockFetch({
+      "GET /api/search": () => emptyResult(),
+      "GET /api/ytmusic/search": () => ({ songs: [ytSong], albums: [], artists: [] }),
+      "GET /api/youtube/search": () => [video, { ...video, youtube_id: "vidvidvid02", title: "Known", duration_s: 61, existing_track_id: 4 }],
+      "POST /api/import": (init) => {
+        imported.push(JSON.parse(String(init?.body)));
+        return {};
+      },
+    });
+    const { unmount } = renderSearch("/search?q=falco");
+    await screen.findByText("From YouTube");
+    fireEvent.click(screen.getByRole("button", { name: "YouTube" }));
+    const results = await screen.findByRole("region", { name: "On YouTube" });
+    await within(results).findByText("Falco - Jeanny (Video)");
+    expect(within(results).getByText("6:00 · FALCO")).toBeTruthy();
+    const link = within(results).getByRole("link", { name: "Open on YouTube: Falco - Jeanny (Video)" });
+    expect(link.getAttribute("href")).toBe("https://www.youtube.com/watch?v=vidvidvid01");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(screen.queryByText("From YouTube")).toBeNull();
+    expect(within(results).getByRole("img", { name: "In the library" })).toBeTruthy();
+    fireEvent.click(within(results).getByRole("button", { name: "Download Falco - Jeanny (Video)" }));
+    await waitFor(() => expect(imported).toHaveLength(1));
+    expect(imported[0]).toMatchObject({ mode: "video", url: expect.stringContaining("vidvidvid01") as string });
+
+    // Only YouTube Music knows albums.
+    fireEvent.click(screen.getByRole("button", { name: "Albums" }));
+    expect(screen.getByRole("region", { name: "On YouTube Music" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Search on" })).toBeNull();
+
+    unmount();
+    expect(localStorage.getItem("bs.search-source")).toBe("youtube");
   });
 
   it("previews a pasted link and adds it to the downloads", async () => {

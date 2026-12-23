@@ -1,0 +1,18 @@
+# HTTPS for the server, with a certificate that Caddy gets and renews itself (compose.caddy.yaml).
+{
+	servers {
+		timeouts {
+			# Half-sent requests must not pile up. No limit for bodies: large uploads take minutes.
+			read_header 10s
+		}
+	}
+}
+
+{$PUBLIC_URL} {
+	# Only files that are the same for everybody. Compressed answers would tell something about their content by their size.
+	@app path /assets/* /sw.js /workbox-*.js /manifest.webmanifest
+	encode @app zstd gzip
+
+	# Replaces an X-Forwarded-For of the visitor, and passes on event streams without a buffer.
+	reverse_proxy homejam:8000
+}

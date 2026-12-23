@@ -32,18 +32,21 @@ installed without a paid Apple developer account.
 ## 3. Behavior that differs from the web app
 
 - **Background:** iOS lets the app run only while it plays. 8 s after a pause in the background it closes the stream and calls
-  `leave`, so paused music has no active device any more. Play on the lock screen connects again.
+  `leave` with `sleeping`, so paused music has no active device any more, but the iPhone stays in the list of devices for 10 minutes.
+  Closing the app in the app switcher removes it at once, unless iOS had already stopped it. Play on the lock screen connects again.
 - **Without gaps:** the next track waits in the `AVQueuePlayer` from the middle of the current one.
 - **Volume:** belongs to the buttons of the phone (`volume` is `null`); loud tracks are turned down in the app.
 - **Downloads** go on while the app is closed (background `URLSession`). They are stored outside of the iCloud backup.
-- **Pages** show the last answer at once and also without a connection.
+- **Pages** show the last answer at once. Without a connection they show the downloads (`OfflineLibrary`, a port of
+  `frontend/src/offline/answers.ts`, without the search for typos).
+- **Offline mode:** closes `NetworkGate`, which every request asks, and cancels the background downloads.
 - **The token** is stored in the keychain and sent only to the own server, never to the picture servers of YouTube.
 
 - **Sort orders** are remembered per device (`Sorting.swift` is a port of `frontend/src/tracks/sortTracks.ts`). Tracks can be moved only in the
   custom order.
 - **Party:** the app shows a party and can be one of its speakers (`PartySync` is a port of `frontend/src/party/sync.ts`).
   `PartySound` starts an `AVPlayer` at an exact host time and corrects it like the web app: a little faster or slower below 150 ms,
-  a new start above. Unplugging headphones switches the speaker off. Guests without an account use the browser. Servers without
+  a new start above. The next track gets its exact start time 2 s in advance, also for a crossfade. Unplugging headphones switches the speaker off. Guests without an account use the browser. Servers without
   parties are supported.
 
 ## 4. Checks
@@ -69,7 +72,7 @@ By cable from the computer, without another app on the iPhone. Once:
 
 For every version, and every 7 days at the latest, because the signature of a free account ends then:
 
-1. GitHub → Actions → "iOS app" → newest run with an artifact → `betterspotify.ipa` (needs a GitHub login).
+1. GitHub → Actions → "iOS app" → newest run with an artifact → `homejam.ipa` (needs a GitHub login).
 2. iloader: sign in with an Apple Account and import the IPA. Always use the same account and do not delete the app before, then login and
    downloads stay. A second account only for this is a good idea.
 3. Only the first time, on the iPhone: trust the account in Settings → General → VPN & Device Management, and switch on Settings → Privacy &
@@ -91,6 +94,12 @@ The simulator cannot show these:
 - [ ] A call pauses the music and it goes on afterwards; unplugging headphones pauses
 - [ ] Change between Wi-Fi and mobile network while playing
 - [ ] Flight mode: a downloaded playlist plays, afterwards the server knows the position
+- [ ] Offline mode: switch it on while a song that is not downloaded plays; the next downloaded one follows, and the plays appear on the
+      server after switching it off
 - [ ] Party: two devices are in time, also with a locked iPhone; Bluetooth with the delay slider
+- [ ] Device list on another device: the iPhone stays there after leaving the app, is gone at once when it is closed while it plays, and
+      coming back shows no message that it was not reachable
+- [ ] Radio, started on another device: it plays on with a locked screen while the server adds songs, and "next" works
 - [ ] AirPlay and Bluetooth
+- [ ] Settings → Change server: logging in to another server deletes the downloads, logging in to the same one keeps them
 - [ ] Login and downloads are still there after installing it again

@@ -1,4 +1,4 @@
-"""Event bus and SSE endpoint (SPEC appendix B "Events")."""
+"""Event bus and SSE endpoint."""
 
 import asyncio
 import threading
@@ -9,7 +9,7 @@ import pytest
 from fastapi.sse import ServerSentEvent
 from fastapi.testclient import TestClient
 
-from betterspotify.events import Event, EventBus, Subscriber, changed, event_stream
+from homejam.events import Event, EventBus, Subscriber, changed, event_stream
 
 
 @pytest.fixture

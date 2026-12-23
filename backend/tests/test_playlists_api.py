@@ -1,4 +1,4 @@
-"""Playlist CRUD, visibility, follow and output tests (task 025, SPEC §2, appendix B "Playlists")."""
+"""Playlist CRUD, visibility, follow and output tests."""
 
 from datetime import timedelta
 from typing import Any, cast
@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from betterspotify.models import Playlist, PlaylistFollow, PlaylistTrack, User, utcnow
+from homejam.models import Playlist, PlaylistFollow, PlaylistTrack, User, utcnow
 from tests.helpers import create_track, db_session
 
 

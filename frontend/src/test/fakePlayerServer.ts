@@ -1,4 +1,4 @@
-/** In-memory player session behind `mockFetch`, with the rules of SPEC appendix B that clients rely on. */
+/** In-memory player session behind `mockFetch`, with the rules of `player.py` that clients rely on. */
 import type { PlayerChanges, PlayerQueue, PlayerSession, Target, Track } from "../lib/types";
 import { mockFetch } from "./render";
 
@@ -7,6 +7,8 @@ export function fakeTrack(id: number, overrides: Partial<Track> = {}): Track {
     id,
     youtube_id: `vid${String(id).padStart(8, "0")}`,
     soundcloud_url: null,
+    uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -22,6 +24,7 @@ export function fakeTrack(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -65,6 +68,7 @@ export class FakePlayerServer {
   };
   queue: number[] = [];
   originalQueue: number[] | null = null;
+  queued: number[] = [];
   requests: Request[] = [];
   online = true;
   /** Runs before the next PATCH is answered: another device is faster. */
@@ -91,6 +95,7 @@ export class FakePlayerServer {
           queue_revision: this.session.queue_revision,
           queue: this.queue,
           original_queue: this.originalQueue,
+          queued: this.queued,
         })),
         route("GET", "/api/tracks", () => ({
           items: [...new Set([...this.queue, ...(this.originalQueue ?? [])])].map((id) => fakeTrack(id)),
@@ -119,7 +124,10 @@ export class FakePlayerServer {
           return { ...this.session };
         }),
         route("PUT", "/api/player/volume", () => new Response(null, { status: 204 })),
-        route("POST", "/api/player/leave", () => new Response(null, { status: 204 })),
+        route("POST", "/api/player/leave", (body) => {
+          if (this.session.active?.id === body.client_id) this.change({ is_playing: false }, null);
+          return new Response(null, { status: 204 });
+        }),
       ]),
     );
   }
@@ -141,7 +149,10 @@ export class FakePlayerServer {
     session.seq += 1;
     session.notice = null;
     session.notice_name = null;
-    if (changes.queue !== undefined) this.queue = changes.queue;
+    if (changes.queue !== undefined) {
+      this.queue = changes.queue;
+      this.queued = changes.queued ?? [];
+    }
     if (changes.original_queue !== undefined) this.originalQueue = changes.original_queue;
     if (changes.queue !== undefined || changes.original_queue !== undefined) {
       session.queue_revision = session.revision;

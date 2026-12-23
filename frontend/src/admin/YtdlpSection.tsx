@@ -1,4 +1,4 @@
-/** Admin yt-dlp section: version, check/update/download times, update button and restart badge (SPEC §3.5). */
+/** Admin yt-dlp section: version, check/update/download times, update button and restart badge. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -16,6 +16,7 @@ const messages = defineMessages({
     lastDownload: "Last successful download",
     never: "Never",
     update: "Update yt-dlp",
+    managed: "Update yt-dlp when you update the server.",
     updated: "{old} → {new}",
     restartPending: "Restart pending",
     restartNote: "The server restarts when running downloads are finished.",
@@ -28,6 +29,7 @@ const messages = defineMessages({
     lastDownload: "Letzter erfolgreicher Download",
     never: "Nie",
     update: "yt-dlp aktualisieren",
+    managed: "Aktualisiere yt-dlp zusammen mit dem Server.",
     updated: "{old} → {new}",
     restartPending: "Neustart ausstehend",
     restartNote: "Der Server startet neu, sobald laufende Downloads fertig sind.",
@@ -61,8 +63,6 @@ export function YtdlpSection({ stats }: YtdlpSectionProps) {
 
   const rows: Array<[string, string]> = [
     [t("version"), ytdlp.version],
-    [t("lastCheck"), ytdlp.last_check_at ? formatDateTime(ytdlp.last_check_at, locale) : t("never")],
-    [t("lastUpdate"), ytdlp.last_update_at ? formatDateTime(ytdlp.last_update_at, locale) : t("never")],
     [
       t("lastDownload"),
       stats.last_download_success_at
@@ -70,6 +70,12 @@ export function YtdlpSection({ stats }: YtdlpSectionProps) {
         : t("never"),
     ],
   ];
+  if (ytdlp.updates_enabled) {
+    rows.push(
+      [t("lastCheck"), ytdlp.last_check_at ? formatDateTime(ytdlp.last_check_at, locale) : t("never")],
+      [t("lastUpdate"), ytdlp.last_update_at ? formatDateTime(ytdlp.last_update_at, locale) : t("never")],
+    );
+  }
 
   return (
     <section className="space-y-3">
@@ -81,7 +87,7 @@ export function YtdlpSection({ stats }: YtdlpSectionProps) {
           </span>
         )}
       </div>
-      <dl className="card grid gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
+      <dl className="card grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
         {rows.map(([label, value]) => (
           <div key={label} className="flex justify-between gap-2">
             <dt className="text-text-muted">{label}</dt>
@@ -89,9 +95,13 @@ export function YtdlpSection({ stats }: YtdlpSectionProps) {
           </div>
         ))}
       </dl>
-      <Button variant="primary" onClick={() => update.mutate()} disabled={update.isPending}>
-        {t("update")}
-      </Button>
+      {ytdlp.updates_enabled ? (
+        <Button variant="primary" onClick={() => update.mutate()} disabled={update.isPending}>
+          {t("update")}
+        </Button>
+      ) : (
+        <p className="text-sm text-text-muted">{t("managed")}</p>
+      )}
       {update.isError && (
         <p className="text-sm text-danger" role="alert">
           {errorMessage(update.error, locale)}

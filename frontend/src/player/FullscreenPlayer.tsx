@@ -1,11 +1,12 @@
-/** Full-screen player (SPEC §5 and §6.1): large cover next to the controls, on phones above them. Closes by swipe down,
+/** Full-screen player: large cover next to the controls, on phones above them. Closes by swipe down,
  * the close button, Escape or when a link leads to another page. */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ChevronDown, Heart, ListMusic } from "lucide-react";
+import { BookmarkPlus, ChevronDown, Heart, ListMusic, Radio } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { defineMessages, useT } from "../i18n";
 import type { Track } from "../lib/types";
 import { Cover } from "../tracks/Cover";
+import { useCanStartRadio, useKeepTrack, useStartRadio } from "../radio/actions";
 import { useLikeTrack } from "../tracks/mutations";
 import { TrackMenu } from "../tracks/TrackMenu";
 import { Button, IconButton } from "../ui/Button";
@@ -30,6 +31,8 @@ const messages = defineMessages({
     nextUp: "Next up",
     like: "Like",
     unlike: "Remove from liked songs",
+    keep: "Keep",
+    radio: "Go to radio",
   },
   de: {
     player: "Player",
@@ -39,6 +42,8 @@ const messages = defineMessages({
     nextUp: "Als Nächstes",
     like: "Gefällt mir",
     unlike: "Aus den Lieblingssongs entfernen",
+    keep: "Behalten",
+    radio: "Zum Radio",
   },
 });
 
@@ -68,9 +73,24 @@ function LikeButton({ track }: { track: Track }) {
   );
 }
 
+/** A song of the radio that is not in the library yet. */
+function KeepButton({ track }: { track: Track }) {
+  const t = useT(messages);
+  const keep = useKeepTrack();
+  return (
+    <IconButton label={t("keep")} disabled={keep.isPending} onClick={() => keep.mutate(track)}>
+      <BookmarkPlus size={24} aria-hidden="true" />
+    </IconButton>
+  );
+}
+
 function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
   const t = useT(messages);
   const contextLabel = useContextLabel();
+  const party = usePlayer((state) => state.role === "party");
+  const isRadio = usePlayer((state) => state.context.type === "radio") && !party;
+  const canStartRadio = useCanStartRadio(track);
+  const startRadio = useStartRadio();
   const { pathname } = useLocation();
   const openedOn = useRef(pathname);
   const togglePanel = usePanels((state) => state.togglePanel);
@@ -140,7 +160,14 @@ function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
           <p className="min-w-0 flex-1 truncate text-center text-sm">
             {contextLabel !== null && (
               <>
-                {t("from")} <span className="font-semibold">{contextLabel}</span>
+                {t("from")}{" "}
+                {isRadio ? (
+                  <Link to="/radio" onClick={onClose} className="font-semibold hover:underline">
+                    {contextLabel}
+                  </Link>
+                ) : (
+                  <span className="font-semibold">{contextLabel}</span>
+                )}
               </>
             )}
           </p>
@@ -176,20 +203,35 @@ function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
                 </Link>
                 <WaitingHint />
               </div>
+              {track.temporary === true && <KeepButton track={track} />}
               <LikeButton track={track} />
             </div>
             <div className="mt-5">
               <SeekLine />
             </div>
-            <div className="mt-3 flex items-center justify-between">
+            <div className={`mt-3 flex items-center ${party ? "justify-center gap-6" : "justify-between"}`}>
               <TransportControls large />
             </div>
             <div className="mt-6 flex items-center justify-between gap-3">
               <DeviceButton />
-              <Button variant="tonal" aria-label={t("queue")} onClick={() => togglePanel("queue")}>
-                <ListMusic size={18} aria-hidden="true" />
-                {t("nextUp")}
-              </Button>
+              <div className="flex shrink-0 gap-2">
+                <IconButton
+                  label={t("radio")}
+                  variant="tonal"
+                  disabled={!canStartRadio}
+                  onClick={() => {
+                    startRadio(track);
+                    // The page of the radio may already be the one below.
+                    onClose();
+                  }}
+                >
+                  <Radio size={18} aria-hidden="true" />
+                </IconButton>
+                <Button variant="tonal" aria-label={t("queue")} onClick={() => togglePanel("queue")}>
+                  <ListMusic size={18} aria-hidden="true" />
+                  {t("nextUp")}
+                </Button>
+              </div>
             </div>
           </div>
         </div>

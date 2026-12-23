@@ -1,4 +1,4 @@
-"""Player session: changes, presence, transfer, claim (SPEC §5.2, appendix B "Player")."""
+"""Player session: changes, presence, transfer, claim."""
 
 from collections.abc import Callable
 from dataclasses import replace
@@ -9,9 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.errors import AppError
-from betterspotify.models import Device, PlayerState, utcnow
-from betterspotify.player import PlayerHub, without_tracks
+from homejam.errors import AppError
+from homejam.models import Device, PlayerState, utcnow
+from homejam.player import PlayerHub, without_tracks
 from tests.helpers import db_session
 from tests.player_helpers import Browser, Player, drain, make_tracks
 
@@ -70,6 +70,7 @@ def test_new_user_has_an_empty_session(player: Player, a: Browser) -> None:
         "queue_revision": 0,
         "queue": [],
         "original_queue": None,
+        "queued": [],
     }
 
 
@@ -168,6 +169,42 @@ def test_deleted_tracks_in_a_new_queue_are_dropped_with_an_extra_revision(
     assert session["index"] == 0
     assert session["track_id"] == tracks[0]
     assert session["is_playing"] is True
+
+
+def queue_of(browser: Browser) -> tuple[list[int], list[int]]:
+    answer = browser.http.get("/api/player/queue").json()
+    return answer["queue"], answer["queued"]
+
+
+def test_deleting_a_track_keeps_what_is_queued(client: TestClient, player: Player, a: Browser) -> None:
+    first, second, queued, last = make_tracks(client, 4)
+    a.play([first, second, queued, last], 1, queued=[2])
+    player.hub.track_deleted(first)
+    assert queue_of(a) == ([second, queued, last], [1])
+
+
+def test_an_app_that_only_sends_the_index_drops_what_was_queued_when_it_goes_round(
+    client: TestClient, a: Browser
+) -> None:
+    first, queued, last = make_tracks(client, 3)
+    started = a.play([first, queued, last], 2, queued=[1], repeat="all")
+    back = a.patch(index=1, position_ms=0).json()
+    assert back["queue_revision"] == started["queue_revision"]
+    a.patch(index=2, position_ms=0)
+    before = a.session()
+    session = a.patch(index=0, position_ms=0, automatic=True).json()
+    assert (session["track_id"], session["index"]) == (first, 0)
+    # The extra revision tells the app to load the queue.
+    assert session["revision"] == session["queue_revision"] == before["revision"] + 2
+    assert queue_of(a) == ([first, last], [])
+
+
+def test_a_queue_without_marks_comes_from_the_context(client: TestClient, a: Browser) -> None:
+    tracks = make_tracks(client, 3)
+    a.play(tracks, queued=[1, 7])
+    assert queue_of(a) == (tracks, [1])
+    a.patch(queue=tracks[:2], index=0)
+    assert queue_of(a) == (tracks[:2], [])
 
 
 def test_sessions_are_per_user(
@@ -573,6 +610,69 @@ def test_a_device_that_does_not_answer_is_offline_although_connected(
         b.alive()
     b.connect()
     assert devices(a) == [("a", True), ("b", True)]
+
+
+def test_a_silent_phone_stays_in_the_list_for_10_minutes(
+    client: TestClient, player: Player, a: Browser
+) -> None:
+    phone = Browser(player, a.http, "alice", "phone", kind="phone")
+    a.play(make_tracks(client, 1))
+    phone.disconnect()
+    player.advance(595)
+    assert devices(a) == [("a", True), ("phone", True)]
+    # It is not lost, but nobody answers there.
+    response = a.transfer("client", "phone")
+    assert (response.status_code, code(response)) == (409, "device_asleep")
+    player.advance(10)
+    assert devices(a) == [("a", True), ("device-phone", False)]
+
+
+def sleep(browser: Browser) -> None:
+    """What the iOS app does before the system stops it."""
+    browser.disconnect()
+    body = {"client_id": browser.id, "sleeping": True}
+    assert browser.http.post("/api/player/leave", json=body).status_code == 204
+
+
+def test_a_phone_that_goes_to_sleep_gives_the_music_up_quietly(
+    client: TestClient, player: Player, a: Browser
+) -> None:
+    phone = Browser(player, a.http, "alice", "phone", kind="phone")
+    phone.play(make_tracks(client, 1))
+    phone.patch(is_playing=False)
+    sleep(phone)
+    session = a.session()
+    assert (session["active"], session["notice"]) == (None, None)
+    assert devices(a) == [("a", True), ("phone", True)]
+    assert code(a.transfer("client", "phone")) == "device_asleep"
+    player.advance(300)
+    phone.connect()
+    assert a.transfer("client", "phone").json()["pending"]["id"] == "phone"
+
+
+def test_a_phone_that_is_closed_is_offline_at_once(player: Player, a: Browser) -> None:
+    phone = Browser(player, a.http, "alice", "phone", kind="phone")
+    sleep(phone)
+    a.http.post("/api/player/leave", json={"client_id": "phone"})
+    assert devices(a) == [("a", True), ("device-phone", False)]
+
+
+def test_a_device_whose_stream_is_not_open_yet_can_take_the_music(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    a.play(make_tracks(client, 1))
+    b.http.post("/api/player/leave", json={"client_id": "b"})
+    assert b.transfer("client", "b").json()["active"]["id"] == "b"
+
+
+def test_an_awake_page_of_a_phone_is_listed_before_a_sleeping_one(player: Player, a: Browser) -> None:
+    first = Browser(player, a.http, "alice", "first", device_id="phone", kind="phone")
+    player.advance(1)
+    second = Browser(player, a.http, "alice", "second", device_id="phone", kind="phone")
+    assert first.answers
+    assert devices(a) == [("a", True), ("second", True)]
+    sleep(second)
+    assert devices(a) == [("a", True), ("first", True)]
 
 
 def test_a_short_interruption_is_not_visible(player: Player, a: Browser, b: Browser) -> None:

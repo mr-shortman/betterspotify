@@ -1,4 +1,4 @@
-/** Filter text and sort order above a library list (SPEC §6.2); every tab has the same row. */
+/** Filter text and sort order above a library list; every tab has the same row. */
 import type { ReactNode } from "react";
 import { ListFilter } from "lucide-react";
 import { defineMessages, useT } from "../i18n";

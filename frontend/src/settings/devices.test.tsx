@@ -90,7 +90,7 @@ describe("DevicesSection", () => {
       online: true,
       active: false,
       is_group: false,
-      last_seen_at: null,
+      party: true, last_seen_at: null,
       ...overrides,
     });
     mockFetch({

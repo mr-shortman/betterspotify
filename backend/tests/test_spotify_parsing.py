@@ -1,7 +1,6 @@
 import pytest
 
-from betterspotify.spotify import (
-    SPOTIFY_TRACK_LIMIT,
+from homejam.spotify import (
     SpotifyError,
     SpotifyTrack,
     canonical_artist_url,
@@ -10,7 +9,7 @@ from betterspotify.spotify import (
     parse_spotify_csv,
     parse_spotify_playlist_url,
 )
-from betterspotify.youtube_url import UrlError
+from homejam.youtube_url import UrlError
 
 PLAYLIST_ID = "37i9dQZF1DX4UtSsGT1Sbe"
 ARTIST_ID = "1Xyo4u8uXC1cM7sEhH4uY"
@@ -190,18 +189,12 @@ def _csv(rows: list[str]) -> bytes:
     return "\n".join(rows).encode("utf-8")
 
 
-def test_parse_spotify_csv_truncates_at_limit() -> None:
+def test_parse_spotify_csv_has_no_limit() -> None:
     playlist = parse_spotify_csv(
-        _csv(["Title,Artist"] + [f"Song {i},Artist {i}" for i in range(SPOTIFY_TRACK_LIMIT + 1)]), "Big"
+        _csv(["Title,Artist"] + [f"Song {i},Artist {i}" for i in range(12_000)]), "Big"
     )
-    assert len(playlist.tracks) == SPOTIFY_TRACK_LIMIT
-    assert playlist.truncated is True
-
-    full = parse_spotify_csv(
-        _csv(["Title,Artist"] + [f"Song {i},Artist {i}" for i in range(SPOTIFY_TRACK_LIMIT)]), "Big"
-    )
-    assert len(full.tracks) == SPOTIFY_TRACK_LIMIT
-    assert full.truncated is False
+    assert len(playlist.tracks) == 12_000
+    assert playlist.truncated is False
 
 
 def test_parse_spotify_csv_without_artist_column() -> None:

@@ -1,13 +1,13 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# betterspotify
+# Homejam
 
 Self-hosted Spotify-style music streaming for a household or circle of friends. Search YouTube Music and download songs,
-albums or whole artists, or paste a YouTube link: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone can stream it in the browser or the installable PWA.
-What and why: [SPEC.md](SPEC.md). Rules for coding agents: [AGENTS.md](AGENTS.md). Task workflow:
-[tasks/README.md](tasks/README.md).
+albums or whole artists, paste a YouTube link, or upload your own music files: the server downloads the audio once (yt-dlp + ffmpeg, AAC/m4a), and everyone (or only you, for private songs) can stream it in the browser, the installable PWA, the desktop app or the Android app.
+How it works and why: [docs/architecture.md](docs/architecture.md). Look: [docs/design.md](docs/design.md). For coding agents:
+[AGENTS.md](AGENTS.md).
 
-> Private use in a closed circle only. Downloading from YouTube violates YouTube's terms of service (SPEC §8).
+> Private use in a closed circle only. Downloading from YouTube violates YouTube's terms of service.
 
 ## Development
 
@@ -22,81 +22,212 @@ cd frontend && pnpm install
 Run locally (two terminals):
 
 ```sh
-cd backend && PUBLIC_URL=http://localhost:5173 DATA_DIR=./data uv run python -m betterspotify   # API on :8000
+cd backend && PUBLIC_URL=http://localhost:5173 DATA_DIR=./data uv run python -m homejam   # API on :8000
 cd frontend && pnpm dev                                                                          # UI on :5173
 ```
 
-`PUBLIC_URL` must be the URL the browser uses (here the Vite dev server, which proxies `/api` to :8000), otherwise the
+The code for the first account is in the output of the server. `PUBLIC_URL` must be the URL the browser uses (here the Vite dev server, which proxies `/api` to :8000), otherwise the
 Origin check refuses requests.
 
-Checks (must be green before a task is done):
+Checks (must be green before a change is done):
 
 ```sh
-scripts/check.sh            # backend and bridge: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build
-scripts/check.sh backend    # or only one part: backend, frontend, bridge
+scripts/check.sh            # backend, bridge and analyzer: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build · desktop: tsc, vitest · android: unit tests, lint, build (only with an Android SDK)
+scripts/check.sh backend    # or only one part: backend, frontend, bridge, analyzer, desktop, android
 ```
 
 ## Repository layout
 
 | Path | Content |
 |---|---|
-| `backend/` | FastAPI app (`src/betterspotify`), Alembic migrations, pytest tests |
+| `backend/` | FastAPI app (`src/homejam`), Alembic migrations, pytest tests |
 | `frontend/` | React + Vite SPA, PWA |
+| `desktop/` | Desktop app for Linux and Windows: Electron around the web app |
 | `ios/` | Native iOS app (SwiftUI), built on GitHub, installed by cable ([docs/ios-app.md](docs/ios-app.md)) |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
-| `tasks/` | Task files and the Qwen/DeepSeek workflow scripts |
+| `analyzer/` | Program for a stronger computer that listens to the songs, for the search by sound (own Python package and image) |
+| `android/` | Native Android app (Compose, Media3) ([android/README.md](android/README.md)) |
+| `docs/` | Architecture with its decisions, design system |
+| `tasks/` | Workflow for small local models: task files and scripts ([tasks/README.md](tasks/README.md)) |
 | `scripts/check.sh` | All checks |
-| `.pi/prompts/` | pi commands `/implement`, `/rework` (Qwen) and `/task`, `/review` (DeepSeek) |
-
-## Agent workflow in short
-
-1. One-time: `git remote add origin <url>`, push `main` and `develop`, log pi into DeepSeek
-   (`export DEEPSEEK_API_KEY=…` or `pi auth login`), start the local Qwen server.
-2. `tasks/status.sh` shows what is ready. `tasks/run.sh 5` lets Qwen implement and DeepSeek review the next five tasks,
-   or run the steps by hand (`/implement` in pi with Qwen, `tasks/review.sh NNN`).
-3. New work: start `pi --model deepseek/deepseek-v4-pro --thinking high` and use `/task <wish>`.
-
-pi loads the project commands from `.pi/prompts/` only after you trust the project once (pi asks on the first start; the
-scripts pass `--approve`).
+| `scripts/icons.sh` | Renders the PNG icons from `assets/icon.svg` |
+| `scripts/tick.sh` | Makes the sound for matching the speakers of a party |
+| `.pi/` | pi commands of that workflow, and extra rules that only small models get |
 
 ## Deployment
 
-Requirements: Docker (with Compose) and Tailscale installed on the host. betterspotify is meant to be reachable only
-through your tailnet.
+Use a current Docker Compose with [`!reset` support](https://docs.docker.com/reference/compose-file/merge/) and HTTPS
+through a domain [on the internet](#on-the-internet) or [Tailscale](#with-tailscale).
 
-1. Copy the example environment file and set `PUBLIC_URL` to the URL you will open and a random `SESSION_SECRET`:
+1. For a **new installation**, create a private directory for the data and copy the example environment file.
 
    ```sh
-   cp .env.example .env
+   sudo install -d -o 1000 -g 1000 -m 700 data
+   cp .env.example .env && chmod 600 .env
    openssl rand -hex 32   # paste into SESSION_SECRET
    ```
 
-2. Build and start the container:
+   Set `PUBLIC_URL` to the exact HTTPS origin users open, such as `https://music.example.com`. Give the app its own hostname.
+   The standard Docker image runs as UID/GID 1000. With user namespace mapping, use the corresponding host IDs for `data/`.
+   On an existing installation, keep the current secret and data, and check their ownership and permissions.
+
+2. Start it as described in one of the next two sections.
+3. Open `PUBLIC_URL` and create the first account, which is the admin. The page asks for the setup code from the log, so that nobody
+   else can be faster:
 
    ```sh
-   docker compose up -d --build
+   docker compose logs homejam | grep "Setup code"
    ```
 
-3. Expose the app on your tailnet with HTTPS:
+Everybody else needs an invite link of an admin.
 
-   ```sh
-   sudo tailscale serve --bg 8000
-   ```
+### On the internet
 
-4. Open `https://<host>.<tailnet>.ts.net`. The first account you create in the setup flow is the admin.
+Point the DNS record of the domain (`A`, and `AAAA` if you have IPv6) to the proxy. Expose only TCP 80 and 443 and, for HTTP/3,
+UDP 443. Keep port 8000 private. Only one proxy can bind port 443. If switching from Tailscale Serve, turn it off first
+(`sudo tailscale serve --https=443 off`).
+
+Choose **one** of the following setups. Set `COMPOSE_FILE` in `.env` so updates use the same files as the initial deployment.
+The examples use the Linux path separator.
+
+#### Bundled Traefik
+
+Set `COMPOSE_FILE=compose.yaml:compose.traefik.yaml`. Traefik handles certificates and redirects to HTTPS. The app has no
+published ports. The two containers use `172.30.250.0/29`, with Traefik at `.2` and the app at `.3`. If this overlaps an
+existing network, set `TRAEFIK_NETWORK_PREFIX` to the first three octets of an unused private subnet.
+
+#### Existing Traefik in Docker
+
+Use a dedicated Docker network shared with Traefik. Give Traefik a fixed IP on it. Put the **actual network name and
+Traefik IP** in `.env`. For example, on a network named `music-proxy` with the proxy at `172.30.251.2`, use
+
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.proxy.yaml
+PROXY_NETWORK=music-proxy
+TRUSTED_PROXIES=172.30.251.2
+```
+
+In the existing proxy, route the HTTPS host to `http://homejam:8000`. This setup only connects the app to the network.
+Configure TLS, redirects and limits in your proxy. [docker/traefik.yaml](docker/traefik.yaml) shows the file-provider route,
+per-address limits and TLS options. Adapt the hostname, entry point and certificate resolver to your installation.
+
+#### Bundled Caddy or a proxy on the host
+
+For [Caddy](https://caddyserver.com), set `COMPOSE_FILE=compose.yaml:compose.caddy.yaml`. It obtains and renews the certificate.
+For a proxy running directly on the host use just `compose.yaml`, forward to `127.0.0.1:8000` and set `TRUSTED_PROXIES` to
+the proxy address as seen by the app, usually the Docker bridge gateway.
+
+#### Proxy settings and first start
+
+For your own proxy, check the following settings.
+
+- Preserve the public `Host`, set `X-Forwarded-Proto: https` and replace incoming `X-Forwarded-For` with the visitor's address.
+  Leave Traefik's `forwardedHeaders.insecure` off. If there is a trusted load balancer in front, configure its exact IPs.
+- Pass through range requests and stream `/api/events` and `/api/bridge/events` without buffering. Allow up to 1 GiB per
+  audio file and 2 GiB for analyzer models. Traefik's [read timeout](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/)
+  covers the entire request. The bundled configuration allows one hour for HTTPS uploads.
+- Keep shared caching off and exclude credentials, query strings, invitation URLs and party links from access logs.
+  Keep the Docker socket and the Traefik dashboard off the public network.
+
+```sh
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+```
+
+Check that the server is healthy, and that neither Traefik setup publishes a host port for the app. Open the public HTTPS
+URL, complete setup, play a song, seek in it and check live updates in another tab. The direct HTTP health check only tests
+the app itself. See [the security decisions](docs/architecture.md#on-the-internet) for the protections built into the app.
+
+- Give accounts only to people you trust. Every user can edit shared songs and consume storage. Monitor free space and
+  set a filesystem quota if needed. The free-space checks leave headroom for SQLite but cannot reserve space atomically.
+- A public party opens a page without a login (`/party/…`) for everybody who has its link, until the host closes it: guests can search the
+  shared library and add songs, but not listen.
+- Use a password that you use nowhere else, above all for the admin.
+- Restrict access to logs, `.env`, the certificate volume and `data/`, including cookies and database backups. Keep an
+  encrypted off-host copy and test restoring it. The daily database snapshot excludes audio.
+- Update regularly (below), including the operating system and Docker.
+
+### With Tailscale
+
+Only devices in your tailnet reach the server.
+
+```sh
+docker compose up -d --build
+sudo tailscale serve --bg 8000   # https://<host>.<tailnet>.ts.net
+```
+
+### Images and updates
 
 Multi-arch image build (linux/amd64 and linux/arm64):
 
 ```sh
 docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
-  -t <registry>/betterspotify:latest --push .
+  -t <registry>/homejam:latest --push .
 ```
 
 Update to a newer version:
 
 ```sh
-git pull && docker compose up -d --build
+git pull && docker compose pull --ignore-buildable && docker compose build --pull && docker compose up -d
 ```
+
+The container uses the yt-dlp and solver versions in `backend/uv.lock`. Updates require a new image. If a provider changes,
+update to a revision with a refreshed lockfile. To prepare that revision, review the release, adjust `exclude-newer` in
+`backend/pyproject.toml` if needed, run `uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs` in `backend/`,
+review the lockfile changes and run `scripts/check.sh backend` from the repository root before rebuilding.
+
+After upgrading from the old HTTPS cookies, sign in again in browsers, the desktop app and Android. Party guests need to
+rejoin. Browser and native logins expire after at most 90 days. Keep the existing session secret to preserve API tokens.
+
+From a version that was still called betterspotify: the service in the Compose file has a new name, so rename it in your own Compose files
+as well and add `--remove-orphans` to the first `docker compose up`, otherwise the old container keeps the port. The server renames its
+database and backups by itself at the first start; going back to the old version means renaming `data/homejam.db` back.
+The Android and iOS apps have new ids: install them anew, log in and delete the old ones.
+
+### Configuration
+
+Environment variables of the server, in `.env`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PUBLIC_URL` | required in Compose | Public HTTPS origin without a path. Local Python development defaults to `http://localhost:8000` |
+| `TRUSTED_PROXIES` | loopback in Python, private networks in base Compose | IPs or CIDRs allowed to supply the client IP and scheme. Prefer a single IP. Bundled Traefik sets it automatically |
+| `TRAEFIK_NETWORK_PREFIX` | `172.30.250` | Bundled Traefik only, first three octets of the Docker subnet |
+| `PROXY_NETWORK` | unset | Name of the existing Docker network for `compose.proxy.yaml` |
+| `SESSION_SECRET` | dev value | Key for the hashes of logins and tokens. With an https `PUBLIC_URL` the app refuses to start with less than 32 characters. A new value logs everybody out and makes all tokens invalid |
+| `DATA_DIR` | `./data` (image: `/data`) | Database, audio, covers, backups |
+| `MAX_PARALLEL_DOWNLOADS` | `2` | Downloads at the same time |
+| `MAX_PARALLEL_UPLOADS` | `2` | Own music files converted at the same time, besides the downloads |
+| `MIN_FREE_SPACE_MB` | `512` | Free space in MiB to leave when accepting audio, models and downloads |
+| `YTDLP_UPDATES` | `false` | Only for a writable installation outside Docker with uv and a supervisor. Enables daily and admin-triggered in-place upgrades |
+| `DOWNLOAD_PAUSE_S` | `10` | Minimum seconds between two download starts, `0` = no pause. Guards against YouTube's limit |
+| `SEARCH_PAUSE_S` | `3` | Minimum seconds between two searches of a Spotify import, `0` = no pause |
+| `SOUND_SEARCH` | `true` | `false` switches off the search by a description of the sound. It needs up to 2 GB of memory while somebody uses it, too much for a Raspberry Pi with 2 GB. "Sounds similar" works without it |
+| `SPOTIFY_PLAYLIST_QUERY_HASH`, `SPOTIFY_ARTIST_QUERY_HASH` | in `config.py` | Query hashes of Spotify's web player. Update them when Spotify imports fail with `spotify_unavailable` |
+| `FRONTEND_DIST` | unset (image: `/app/frontend`) | Built web app to serve |
+| `LOG_LEVEL` | `INFO` | |
+
+Storage: about 1 MB per minute of music, 1,000 tracks are about 4 GB.
+
+### Desktop app (Linux and Windows)
+
+An own window with tray, media keys and autostart. It loads the web app from the server, so update the server first.
+
+```sh
+cd desktop && pnpm install && pnpm run package    # AppImage and pacman package in desktop/release/
+sudo pacman -U release/Homejam-*.pacman     # Arch; elsewhere make the AppImage executable and start it
+pnpm run package:win                              # on Linux too (needs Wine): installer for Windows, Homejam-*.exe
+```
+
+The Windows installer is not signed, so Windows warns at its first start: "More info" → "Run anyway". It needs no administrator.
+To update, run a newer installer.
+
+The first start asks for the address of the server (`PUBLIC_URL`) and then for your login. Closing the window keeps the music playing; "Quit" is in
+the tray menu, or Ctrl+Q. Autostart is under Settings → Devices. GNOME shows tray icons only with the extension
+"AppIndicator and KStatusNotifierItem Support"; without it, start the app again to get the window back.
+
+For development, `pnpm start` runs it from the source.
 
 ### Speakers at home (bridge)
 
@@ -105,12 +236,12 @@ card of a Raspberry Pi, a small program runs in the home network: the bridge. It
 
 1. Choose a **Linux** computer that is always on, in the same network as the speakers, and install Docker. Docker Desktop
    on macOS or Windows does not work: finding speakers needs the real network of the host (`network_mode: host`).
-2. The bridge has to reach the server. With the deployment above that means: install Tailscale and join the same tailnet.
+2. The bridge has to reach the server. With Tailscale that means: install it and join the same tailnet.
 3. In the app open Settings → Devices, choose "Add bridge" and copy the token. It is shown only once. The page also shows a
    ready compose file; with the one of this repository instead, put the values into `.env` on the bridge computer:
 
    ```sh
-   SERVER_URL=https://<host>.<tailnet>.ts.net
+   SERVER_URL=https://music.example.com   # PUBLIC_URL of the server
    BRIDGE_TOKEN=bb_...
    ```
 
@@ -145,8 +276,64 @@ answers to the search (UDP, mDNS port 5353 and SSDP) are blocked. A speaker is f
 (`HTTP_PORT`), from which speakers load the audio, is blocked. With several networks on the host, `LAN_IP` sets the address the speakers use.
 `docker compose -f compose.bridge.yaml logs -f` shows what happens; `LOG_LEVEL=DEBUG` shows more.
 
-Database backups are written daily to `data/backups/` (the 7 newest are kept); audio files are not backed up because
-they can be downloaded again.
+### Radio
+
+"Go to radio" in the menu of a song plays the song and then music that fits, also songs that are not in the library yet. YouTube Music
+suggests them, and the server loads a few in advance. Only the listener sees them, and they are deleted after two days unless they are kept
+("Keep", a like or a playlist). At most 500 per user are there at a time, about 2 GB.
+
+### Search by sound (analyzer)
+
+With the switch "By sound" the search finds songs by a description, like "driving alone at night in the rain", and the menu of a song has
+"Sounds similar". For that a program on a stronger computer listens to every song once: the analyzer. The computer only
+has to be on for new songs; searching works without it. Everything stays on your own computers.
+
+| | Processor (`DEVICE=cpu`) | NVIDIA card with 12 GB (`DEVICE=cuda`) |
+|---|---|---|
+| Finds | genres, instruments, energy | also moods, situations, what the lyrics are about |
+| Time per song | about 7 s with 8 threads of a Ryzen 9 9900X | about 10 s on an RTX 3060, of that 1 s until a song is found at all |
+| Memory | 6 GB | 8 GB, and 10.3 GB on the card |
+| Download at the first start | about 5 GB of models | about 23 GB of models |
+
+1. In the app open Settings → Admin, choose "Add analyzer" and copy the token. It is shown only once. The page also shows a ready
+   compose file; with the one of this repository instead, put the values into `.env` on that computer:
+
+   ```sh
+   SERVER_URL=https://music.example.com
+   ANALYZER_TOKEN=bn_...
+   DEVICE=cuda       # optional, also uncomment `deploy` in the compose file
+   ```
+
+2. Get the source code there and start it:
+
+   ```sh
+   docker compose -f compose.analyzer.yaml up -d --build
+   ```
+
+   Or without Docker, with [uv](https://docs.astral.sh/uv/) and ffmpeg; `analyzer/homejam-analyzer.service` is an example for a
+   systemd user service:
+
+   ```sh
+   cd analyzer && uv sync --extra models --no-dev
+   SERVER_URL=… ANALYZER_TOKEN=… DEVICE=cuda .venv/bin/python -m homejam_analyzer
+   ```
+
+It can be stopped at any time and goes on where it was. It runs with low priority; `THREADS` (default 4) limits the processor, and
+`DESCRIPTIONS=off` leaves out the large model on the graphics card. When another program needs the card, the analyzer waits and tries again every
+five minutes. The log shows progress and the time left.
+
+Private songs are analyzed only when their user switches that on under Settings → Account. The model MuQ-MuLan is licensed for
+non-commercial use only.
+
+### Android app
+
+A native app with gestures, notification, downloads that go on while it is closed, and all devices and parties. Administration, uploads and
+the review of Spotify imports are in the web app. It is not in a store: build the APK as described in
+[android/README.md](android/README.md) and copy it to the phone. On the first start it asks for the address of the server,
+the same one you open in the browser (`PUBLIC_URL`), and then for your login. With Tailscale the phone has to be in the tailnet.
+
+Database backups are written daily to `data/backups/` (the 7 newest are kept); audio files are not backed up.
+Downloads can be loaded again, but keep your own copy of music files that you uploaded: the server only stores them as AAC.
 
 > Legal note: downloading YouTube content violates YouTube's terms of service and can be relevant under copyright law.
-> Run betterspotify exclusively for private use in a closed circle and never expose it publicly.
+> Run Homejam exclusively for private use in a closed circle, and give accounts only to people you know.

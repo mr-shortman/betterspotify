@@ -1,15 +1,17 @@
-/** A YouTube Music album before the import (SPEC §3.9): track list, download of single songs or everything. */
+/** A YouTube Music album before the import: track list, download of single songs or everything. */
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownToLine, Check } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
+import { PrivateSwitch } from "../import/PrivateSwitch";
 import { api } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import type { YtMusicAlbum } from "../lib/types";
 import { Button } from "../ui/Button";
 import { DetailHeader } from "../ui/DetailHeader";
 import { Spinner } from "../ui/Spinner";
+import { ArtistNames } from "./ArtistNames";
 import { messages } from "./messages";
 import { useImportAlbum } from "./mutations";
 import { SongList } from "./SongList";
@@ -59,18 +61,23 @@ export function YtMusicAlbumPage() {
         kind={`${t(`kind_${album.kind}`)} · YouTube Music`}
         title={album.title}
         actions={
-          <Button
-            variant="primary"
-            size="lg"
-            disabled={complete || available.length === 0 || importAlbum.isPending}
-            onClick={() => importAlbum.mutate(id, { onSuccess: showStarted })}
-          >
-            {complete ? <Check size={20} aria-hidden="true" /> : <ArrowDownToLine size={20} aria-hidden="true" />}
-            {complete ? t("inLibrary") : t("downloadAlbum")}
-          </Button>
+          <>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={complete || available.length === 0 || importAlbum.isPending}
+              onClick={() => importAlbum.mutate(id, { onSuccess: showStarted })}
+            >
+              {complete ? <Check size={20} aria-hidden="true" /> : <ArrowDownToLine size={20} aria-hidden="true" />}
+              {complete ? t("inLibrary") : t("downloadAlbum")}
+            </Button>
+            {!complete && <PrivateSwitch />}
+          </>
         }
       >
-        <p>{album.artists.join(", ")}</p>
+        <p>
+          <ArtistNames of={album} />
+        </p>
         <p>
           {album.year !== null && `${album.year} · `}
           {t("trackCount", { count: album.tracks.length })} · {formatDuration(duration)}

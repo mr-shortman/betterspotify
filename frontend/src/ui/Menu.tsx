@@ -5,7 +5,9 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 
 export type MenuItem =
   | {
@@ -30,41 +32,60 @@ export interface MenuProps {
   header?: ReactNode;
 }
 
+export interface MenuPoint {
+  x: number;
+  y: number;
+}
+
 const EDGE = 8;
 
-/** Popover next to its trigger, on phones a sheet at the bottom edge (SPEC §6.1). */
-export function Menu({ trigger, items, header }: MenuProps) {
-  const [open, setOpen] = useState(false);
+interface MenuPopupProps {
+  items: MenuItem[];
+  header?: ReactNode;
+  /** Holds the popup and its trigger; clicks outside of it close the menu. */
+  containerRef: RefObject<HTMLElement | null>;
+  /** Position of the pointer in the window; without it the menu hangs below the container. */
+  point?: MenuPoint;
+  onClose: () => void;
+}
+
+function MenuPopup({ items, header, containerRef, point, onClose }: MenuPopupProps) {
   const [position, setPosition] = useState({ left: EDGE, top: EDGE });
-  const containerRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const triggerFocusRef = useRef<HTMLElement | null>(null);
+  const previousFocusRef = useRef(document.activeElement);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const pointX = point?.x;
+  const pointY = point?.y;
 
   // Fixed to the window, so that no scrolling list cuts the menu off.
   useLayoutEffect(() => {
     const menu = menuRef.current;
-    const container = containerRef.current;
-    if (!open || !menu || !container) return;
-    const anchor = container.getBoundingClientRect();
+    if (!menu) return;
     const { width, height } = menu.getBoundingClientRect();
-    const left = Math.max(EDGE, Math.min(anchor.right - width, window.innerWidth - width - EDGE));
-    const top = Math.max(EDGE, Math.min(anchor.bottom + 4, window.innerHeight - height - EDGE));
-    setPosition({ left, top });
-    function handleScroll(event: Event) {
-      if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
+    const maxLeft = window.innerWidth - width - EDGE;
+    let left = EDGE;
+    let top = EDGE;
+    if (pointX !== undefined && pointY !== undefined) {
+      left = pointX <= maxLeft ? pointX : pointX - width;
+      top = pointY;
+    } else if (containerRef.current) {
+      const anchor = containerRef.current.getBoundingClientRect();
+      left = anchor.right - width;
+      top = anchor.bottom + 4;
     }
-    window.addEventListener("scroll", handleScroll, true);
-    return () => window.removeEventListener("scroll", handleScroll, true);
-  }, [open]);
+    setPosition({
+      left: Math.max(EDGE, Math.min(left, maxLeft)),
+      top: Math.max(EDGE, Math.min(top, window.innerHeight - height - EDGE)),
+    });
+  }, [containerRef, pointX, pointY]);
 
   useEffect(() => {
-    if (!open) return;
-    const currentItems = itemsRef.current;
     let position = 0;
-    for (const item of currentItems) {
+    for (const item of itemsRef.current) {
       if ("separator" in item) continue;
       const currentPosition = position;
       position += 1;
@@ -73,34 +94,28 @@ export function Menu({ trigger, items, header }: MenuProps) {
         break;
       }
     }
+    function handleScroll(event: Event) {
+      if (!menuRef.current?.contains(event.target as Node)) onCloseRef.current();
+    }
     function handlePointer(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
+      if (!containerRef.current?.contains(event.target as Node)) onCloseRef.current();
     }
     function handleKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        setOpen(false);
-        triggerFocusRef.current?.focus();
+        onCloseRef.current();
+        if (previousFocusRef.current instanceof HTMLElement) previousFocusRef.current.focus();
       }
     }
+    window.addEventListener("scroll", handleScroll, true);
     document.addEventListener("mousedown", handlePointer);
     document.addEventListener("keydown", handleKey);
     return () => {
+      window.removeEventListener("scroll", handleScroll, true);
       document.removeEventListener("mousedown", handlePointer);
       document.removeEventListener("keydown", handleKey);
     };
-  }, [open]);
-
-  function openMenu() {
-    triggerFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setOpen(true);
-  }
-
-  function close() {
-    setOpen(false);
-  }
+  }, [containerRef]);
 
   function focusEnabled(direction: 1 | -1) {
     let position = 0;
@@ -134,50 +149,87 @@ export function Menu({ trigger, items, header }: MenuProps) {
 
   let itemIndex = -1;
   return (
-    <div ref={containerRef} className="relative inline-block">
-      {trigger({ onClick: openMenu, "aria-haspopup": "menu", "aria-expanded": open })}
-      {open && (
-        <>
-          <div className="fixed inset-0 z-50 bg-black/55 md:hidden" aria-hidden="true" onClick={close} />
+    <>
+      <div className="fixed inset-0 z-50 bg-black/55 md:hidden" aria-hidden="true" onClick={onClose} />
+      <div
+        ref={menuRef}
+        role="menu"
+        onKeyDown={handleMenuKeyDown}
+        style={position}
+        className="sheet-in menu fixed z-50 max-h-[85dvh] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-3xl bg-surface-raised p-2 text-left max-md:inset-x-0! max-md:top-auto! max-md:bottom-0 max-md:w-full max-md:max-w-none! max-md:rounded-b-none max-md:bg-surface max-md:px-3 max-md:pt-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))]"
+      >
+        {header !== undefined && (
           <div
-            ref={menuRef}
-            role="menu"
-            onKeyDown={handleMenuKeyDown}
-            style={position}
-            className="sheet-in fixed z-50 max-h-[85dvh] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-3xl bg-surface-raised p-2 text-left shadow-float max-md:inset-x-0! max-md:top-auto! max-md:bottom-0 max-md:w-full max-md:max-w-none! max-md:rounded-b-none max-md:bg-surface max-md:px-3 max-md:pt-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))]"
+            className="px-3 pb-3 md:hidden"
+            onClick={(event) => {
+              if ((event.target as Element).closest("a")) onClose();
+            }}
           >
-          {header !== undefined && <div className="px-3 pb-3 md:hidden">{header}</div>}
-          {items.map((item, index) => {
-            if ("separator" in item) {
-              return <div key={`separator-${index}`} role="separator" className="mx-3 my-1.5 h-px bg-surface-hover" />;
-            }
-            itemIndex += 1;
-            const position = itemIndex;
-            return (
-              <button
-                key={`item-${index}`}
-                ref={(node) => {
-                  itemRefs.current[position] = node;
-                }}
-                role="menuitem"
-                type="button"
-                disabled={item.disabled}
-                className={`flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-sm font-medium hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 max-md:min-h-12 max-md:text-base ${
-                  item.danger ? "text-danger" : ""
-                }`}
-                onClick={() => {
-                  close();
-                  item.onSelect();
-                }}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+            {header}
           </div>
-        </>
+        )}
+        {items.map((item, index) => {
+          if ("separator" in item) {
+            return <div key={`separator-${index}`} role="separator" className="mx-3 my-1.5 h-px bg-surface-hover" />;
+          }
+          itemIndex += 1;
+          const position = itemIndex;
+          return (
+            <button
+              key={`item-${index}`}
+              ref={(node) => {
+                itemRefs.current[position] = node;
+              }}
+              role="menuitem"
+              type="button"
+              disabled={item.disabled}
+              className={`flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-sm font-medium hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 max-md:min-h-12 max-md:text-base ${
+                item.danger ? "text-danger" : ""
+              }`}
+              onClick={() => {
+                onClose();
+                item.onSelect();
+              }}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/** Popover next to its trigger, on phones a sheet at the bottom edge. */
+export function Menu({ trigger, items, header }: MenuProps) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={containerRef} className="relative inline-block">
+      {trigger({ onClick: () => setOpen(true), "aria-haspopup": "menu", "aria-expanded": open })}
+      {open && (
+        <MenuPopup items={items} header={header} containerRef={containerRef} onClose={() => setOpen(false)} />
       )}
     </div>
+  );
+}
+
+export interface ContextMenuProps {
+  /** Where the pointer was, in window coordinates; give every opening its own `key`. */
+  point: MenuPoint;
+  items: MenuItem[];
+  header?: ReactNode;
+  onClose: () => void;
+}
+
+/** Menu of a right-click: opens at the pointer, open as long as it is mounted. */
+export function ContextMenu({ point, items, header, onClose }: ContextMenuProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  return createPortal(
+    <div ref={containerRef}>
+      <MenuPopup items={items} header={header} containerRef={containerRef} point={point} onClose={onClose} />
+    </div>,
+    document.body,
   );
 }

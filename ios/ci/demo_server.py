@@ -25,13 +25,13 @@ from fastapi import FastAPI
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_user
 
-from betterspotify import catalog, media, paths
-from betterspotify.config import Settings
-from betterspotify.cover_color import set_cover_color
-from betterspotify.main import create_app
-from betterspotify.models import Like, PlayHistory, Playlist, PlaylistTrack, Track, utcnow
-from betterspotify.ratelimit import RateLimiter
-from betterspotify.ytmusic import YtmAlbum, YtmArtist, YtmRelease, YtmSearchResult, YtmTrack
+from homejam import catalog, media, paths
+from homejam.config import Settings
+from homejam.cover_color import set_cover_color
+from homejam.main import create_app
+from homejam.models import Like, PlayHistory, Playlist, PlaylistTrack, Track, utcnow
+from homejam.ratelimit import RateLimiter
+from homejam.ytmusic import YtmAlbum, YtmArtist, YtmRelease, YtmSearchResult, YtmTrack
 
 # artist, album, year, two colors of the cover, tracks
 ALBUMS = [
@@ -152,7 +152,7 @@ def seed(app: FastAPI) -> None:
         user = create_user(db, "demo", "demodemo", role="admin")
         other = create_user(db, "robin", "demodemo")
         # One each for the tests of ios/Core, which run at the same time.
-        for name in ("control", "offline", "likes", "tap", "host", "friend"):
+        for name in ("control", "offline", "mode", "likes", "tap", "sleep", "host", "friend"):
             create_user(db, name, "demodemo")
         tracks: list[Track] = []
         for album in ALBUMS:
@@ -256,8 +256,8 @@ class FailsOnce:
 
 
 def main() -> None:
-    data = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/betterspotify-demo")
-    if data.exists() and any(data.iterdir()) and not (data / "betterspotify.db").exists():
+    data = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/homejam-demo")
+    if data.exists() and any(data.iterdir()) and not (data / "homejam.db").exists():
         sys.exit(f"{data} is not the folder of an earlier demo, so it is not replaced")
     shutil.rmtree(data, ignore_errors=True)
     port = int(os.environ.get("PORT", "8000"))

@@ -1,4 +1,4 @@
-/** In-memory Cache Storage for jsdom tests (SPEC §5.1). */
+/** In-memory Cache Storage for jsdom tests. */
 import { vi } from "vitest";
 
 type RequestLike = RequestInfo | URL;

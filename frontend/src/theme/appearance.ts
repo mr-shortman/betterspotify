@@ -1,4 +1,4 @@
-/** Brightness and color of the app (SPEC §6.5). Every color in index.css follows from `--hue` and `--tint`. */
+/** Brightness and color of the app. Every color in index.css follows from `--hue` and `--tint`. */
 import { useEffect } from "react";
 import type { AppColor, CoverColor, Me, Theme } from "../lib/types";
 import { currentTrack, usePlayer } from "../player/store";
@@ -58,7 +58,7 @@ function remember(key: string, value: string): void {
 let shownHue: number | null = null;
 let shown: Tint = FALLBACK;
 
-/** The browser's own bars take the color of the status bar strip, which is dark in both themes (SPEC §6.1). */
+/** The browser's own bars take the color of the status bar strip, which is dark in both themes. */
 function updateThemeColor(): void {
   const meta = document.querySelector('meta[name="theme-color"]');
   meta?.setAttribute("content", oklchToHex(0.17, 0.028 * shown.tint, shown.hue));

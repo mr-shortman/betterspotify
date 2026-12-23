@@ -1,6 +1,6 @@
 /// Everything that belongs to the logged-in user: player, live data, downloads.
 import AVFoundation
-import BetterspotifyCore
+import HomejamCore
 import Network
 import Observation
 import SwiftUI
@@ -19,6 +19,9 @@ final class Account {
     let images: ImageStore
     let downloads: Downloads
     let party: PartySync
+    private let plays: PlayOutbox
+    /// The switch is on its way: saying goodbye to the server takes a moment.
+    private(set) var goesOffline = false
     /// Newer than what the loaded lists say.
     private var likes: [Int: Bool] = [:]
     var toast: Toast?
@@ -39,12 +42,16 @@ final class Account {
         self.onLoggedOut = onLoggedOut
         me = login.user
         server = login.server
-        let api = API(server: login.server, token: login.token, clientId: randomId())
+        let offlineMode = UserDefaults.standard.bool(forKey: Account.offlineModeKey)
+        let api = API(
+            server: login.server, token: login.token, clientId: randomId(), gate: NetworkGate(closed: offlineMode))
         self.api = api
-        let connectivity = Connectivity(api: api)
+        let connectivity = Connectivity(api: api, offlineMode: offlineMode)
         self.connectivity = connectivity
         answers = AnswerCache()
-        let downloads = Downloads(api: api, userId: login.user.id)
+        let playFile = PlayFile(userId: login.user.id)
+        plays = PlayOutbox(transport: api, waiting: playFile.read(), save: playFile.write)
+        let downloads = Downloads(api: api, userId: login.user.id, paused: offlineMode)
         self.downloads = downloads
         images = ImageStore(api: api, downloads: downloads)
         let store = SessionFile(userId: login.user.id)
@@ -78,6 +85,7 @@ final class Account {
             self.live.bump(LiveData.all)
             self.engine.connectionIsBack()
             self.downloads.refresh()
+            Task { await self.plays.sendWaiting() }
         }
         player.onChange { [weak self] in self?.playerChanged() }
         network.pathUpdateHandler = { [weak self] _ in
@@ -86,6 +94,7 @@ final class Account {
         network.start(queue: .main)
         farewell = sayGoodbye()
         sync.start(streamed: true)
+        Task { await plays.sendWaiting() }
     }
 
     func close() {
@@ -106,6 +115,62 @@ final class Account {
         case "light": .light
         default: nil
         }
+    }
+
+    // MARK: Offline mode
+
+    static let offlineModeKey = "offlineMode"
+
+    /// The switch belongs to this device: it uses no network and plays its downloads.
+    func setOfflineMode(_ on: Bool) {
+        guard on != connectivity.offlineMode, !goesOffline else { return }
+        guard on else {
+            UserDefaults.standard.set(false, forKey: Self.offlineModeKey)
+            api.gate.isClosed = false
+            downloads.setPaused(false)
+            connectivity.setOfflineMode(false)
+            if inFront || playsHere { stream.start() }
+            return
+        }
+        goesOffline = true
+        Task {
+            if connectivity.online {
+                // Without an answer the switch must not hang.
+                let goodbye = Task {
+                    if party.party != nil { try? await party.leave() }
+                    await sync.part()
+                }
+                let timeout = Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    goodbye.cancel()
+                }
+                await goodbye.value
+                timeout.cancel()
+            }
+            UserDefaults.standard.set(true, forKey: Self.offlineModeKey)
+            api.gate.isClosed = true
+            stream.stop()
+            party.stop()
+            connectivity.setOfflineMode(true)
+            downloads.setPaused(true)
+            engine.networkIsForbidden()
+            goesOffline = false
+        }
+    }
+
+    /// Whether the player may load the track: in the offline mode only from this device.
+    func mayPlay(_ track: Track) -> Bool {
+        !connectivity.offlineMode || downloads.stored[track.youtubeId] != nil
+    }
+
+    func count(_ play: Play) {
+        Task { await plays.send(play) }
+    }
+
+    /// The answer of this device to a request that cannot reach the server.
+    func offlineAnswer<T: Decodable>(_ path: String) -> T? {
+        OfflineLibrary(plan: downloads.plan, stored: Set(downloads.stored.keys))
+            .answer(path, last: answers[path]).flatMap { try? Json.decode(T.self, from: $0) }
     }
 
     // MARK: Device
@@ -150,6 +215,7 @@ final class Account {
 
     func appeared() {
         inFront = true
+        let goodnight = sleeping
         sleeping?.cancel()
         sleeping = nil
         if stream.running {
@@ -157,7 +223,9 @@ final class Account {
         } else {
             Task {
                 await farewell?.value
-                if inFront || playsHere { stream.start() }
+                // Arriving after the new stream, it would put this app to sleep again.
+                await goodnight?.value
+                if (inFront || playsHere) && !connectivity.offlineMode { stream.start() }
             }
         }
         downloads.refresh()
@@ -168,6 +236,19 @@ final class Account {
         inFront = false
         sync.saveLocal()
         sleepSoon()
+    }
+
+    /// The user closes the app: the other devices should see it at once. iOS ends the process when this returns, and it
+    /// does not call this for an app that already sleeps.
+    func terminated() {
+        sync.saveLocal()
+        guard !connectivity.offlineMode else { return }
+        var request = api.request("POST", "/api/player/leave")
+        request.httpBody = try? JSONEncoder().encode(["client_id": api.clientId])
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let answered = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request) { @Sendable _, _, _ in answered.signal() }.resume()
+        _ = answered.wait(timeout: .now() + 2)
     }
 
     /// In the background iOS lets the app run only while it plays. Before it stops, the other devices should know.
@@ -181,7 +262,7 @@ final class Account {
             try? await Task.sleep(for: .seconds(8))
             if !Task.isCancelled && !inFront && !playsHere {
                 stream.stop()
-                await sync.leave()
+                await sync.sleep()
             }
             sleeping = nil
             application.endBackgroundTask(background)
@@ -209,7 +290,7 @@ final class Account {
         guard !inFront else { return }
         if !playsHere {
             sleepSoon()
-        } else if !stream.running {
+        } else if !stream.running && !connectivity.offlineMode {
             // Started from the lock screen or with the headphones.
             stream.start()
         }
@@ -245,8 +326,12 @@ final class Account {
             if change.topic == "likes", let id = change.trackId, let liked = change.liked { setLiked(id, liked) }
             if change.topic == "me" { Task { await loadMe() } }
             if change.topic == "likes" || change.topic == "playlists" { downloads.refresh() }
+            if change.topic == "library" { downloads.refreshSoon() }
             live.bump([change.topic])
-        case "track": live.bump(["library"])
+        case "track":
+            struct Changed: Decodable { var status: String }
+            if let track = read(Changed.self), ["ready", "deleted"].contains(track.status) { downloads.refreshSoon() }
+            live.bump(["library"])
         case "job", "job_item": live.bump(["jobs"])
         default: break
         }
@@ -305,6 +390,9 @@ final class Account {
     /// For parts of a page: tries again until it is there or nobody waits for it any more.
     func fetch<T: Decodable>(_ path: String) async -> T? {
         for pause in Self.pauses {
+            if !connectivity.online, let answer: T = offlineAnswer(path) { return answer }
+            // The view asks again when the connection is back.
+            if connectivity.offlineMode { return nil }
             do {
                 return try await api.get(path)
             } catch let error as APIError where error.isTemporary {
@@ -387,5 +475,22 @@ struct SessionFile: Sendable {
 
     func write(_ session: LocalSession) {
         queue.async { [url] in try? Json.encode(session).write(to: url, options: .atomic) }
+    }
+}
+
+/// Plays that wait for a connection.
+struct PlayFile: Sendable {
+    private let url: URL
+
+    init(userId: Int) {
+        url = Files.folder("sessions").appending(path: "plays-\(userId).json")
+    }
+
+    func read() -> [WaitingPlay] {
+        (try? Data(contentsOf: url)).flatMap { try? Json.decode([WaitingPlay].self, from: $0) } ?? []
+    }
+
+    func write(_ plays: [WaitingPlay]) {
+        try? Json.encode(plays).write(to: url, options: .atomic)
     }
 }

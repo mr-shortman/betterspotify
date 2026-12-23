@@ -1,4 +1,4 @@
-/** First-run setup page (SPEC appendix B "Auth"): creates the first user, which becomes the admin. */
+/** First-run setup page: creates the first user, which becomes the admin. */
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "react-router";
@@ -16,6 +16,8 @@ const messages = defineMessages({
     subtitle: "This first account becomes the admin of the server.",
     username: "Username",
     password: "Password",
+    code: "Setup code",
+    codeHint: "It is in the log of the server: docker compose logs homejam",
     submit: "Create account",
   },
   de: {
@@ -23,6 +25,8 @@ const messages = defineMessages({
     subtitle: "Dieses erste Konto wird der Admin des Servers.",
     username: "Benutzername",
     password: "Passwort",
+    code: "Einrichtungscode",
+    codeHint: "Er steht im Log des Servers: docker compose logs homejam",
     submit: "Konto erstellen",
   },
 });
@@ -35,9 +39,10 @@ export function SetupPage() {
   const status = useAuthStatus();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
 
   const setup = useMutation({
-    mutationFn: (credentials: { username: string; password: string }) =>
+    mutationFn: (credentials: { username: string; password: string; code: string }) =>
       api.post<Me>("/api/auth/setup", credentials),
     onSuccess: async (user) => {
       await clearApiCache();
@@ -54,11 +59,11 @@ export function SetupPage() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setup.mutate({ username, password });
+    setup.mutate({ username, password, code });
   }
 
   return (
-    <AuthLayout title={t("title")} subtitle={t("subtitle")}>
+    <AuthLayout title={t("title")} subtitle={t("subtitle")} afterServer>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <div>
             <label htmlFor="setup-username" className="block text-sm font-medium">
@@ -83,9 +88,28 @@ export function SetupPage() {
               className="field mt-1.5"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              autoComplete="current-password"
+              autoComplete="new-password"
               required
             />
+          </div>
+          <div>
+            <label htmlFor="setup-code" className="block text-sm font-medium">
+              {t("code")}
+            </label>
+            <input
+              id="setup-code"
+              className="field mt-1.5"
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-describedby="setup-code-hint"
+              required
+            />
+            <p id="setup-code-hint" className="mt-1.5 text-sm text-text-muted">
+              {t("codeHint")}
+            </p>
           </div>
           <button
             type="submit"

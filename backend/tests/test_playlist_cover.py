@@ -1,4 +1,4 @@
-"""Custom playlist cover tests (task 028, SPEC §4, appendix B "Playlists")."""
+"""Custom playlist cover tests."""
 
 from pathlib import Path
 from typing import Any, cast
@@ -6,7 +6,7 @@ from typing import Any, cast
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from betterspotify import paths
+from homejam import paths
 from tests.media_helpers import image_size, make_image
 
 MAX_COVER_BYTES = 5 * 1024 * 1024
@@ -56,6 +56,8 @@ def test_upload_png_becomes_600px_jpeg(client_factory, tmp_path: Path) -> None:
     stored = cover_file(alice, playlist["id"])
     assert stored.is_file()
     assert image_size(stored) == (600, 600)
+    cover = alice.get(f"/api/playlists/{playlist['id']}/cover")
+    assert cover.headers["cache-control"] == "private, no-store"
 
 
 def test_upload_rejects_non_image_despite_png_name(client_factory, tmp_path: Path) -> None:

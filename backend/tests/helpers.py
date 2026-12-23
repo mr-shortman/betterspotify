@@ -7,10 +7,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from betterspotify import catalog, media, paths
-from betterspotify.config import Settings
-from betterspotify.models import Track, User, utcnow
-from betterspotify.security import hash_password
+from homejam import catalog, media, paths
+from homejam.config import Settings
+from homejam.models import Track, User, utcnow
+from homejam.security import hash_password
 from tests.media_helpers import make_image, make_tone
 
 
@@ -44,6 +44,7 @@ def create_track(
     added_by: int | None = None,
     with_file: bool = True,
     added_at: datetime | None = None,
+    private_to: int | None = None,
 ) -> Track:
     """A track as the worker leaves it: catalog entries and, with `with_file`, an audio tone and both
     cover sizes below `settings.data_dir`. Reindexes and commits."""
@@ -59,6 +60,7 @@ def create_track(
         source_channel=artist,
         added_by=added_by,
         added_at=added_at if added_at is not None else utcnow(),
+        private_to=private_to,
     )
     db.add(track)
     db.flush()

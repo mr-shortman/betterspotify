@@ -1,11 +1,13 @@
-/** Seek and volume sliders of all players; they act on the active device (SPEC §5.2). */
+/** Seek and volume sliders of all players; they act on the active device. */
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { supportsVolume } from "../lib/device";
+import { clientId } from "../lib/clientId";
+import { partySync } from "../party/sync";
 import { playerSync } from "./session";
 import { usePlayer } from "./store";
 
 /** Colors the played part of the track, see `.slider` in index.css. */
-function fill(share: number): CSSProperties {
+export function fill(share: number): CSSProperties {
   return { "--fill": `${Math.min(1, Math.max(0, share)) * 100}%` } as CSSProperties;
 }
 
@@ -66,8 +68,16 @@ export function SeekSlider({ label, disabled = false, onPreview }: SeekSliderPro
 export function useTargetVolume(): number | null {
   return usePlayer((state) => {
     if (state.role === "remote") return state.target?.volume ?? null;
+    // In a party every speaker has its own slider in the panel.
+    if (state.role === "party" && !state.speaking) return null;
     return supportsVolume() ? state.volume : null;
   });
+}
+
+/** Set the volume that `useTargetVolume` shows. */
+export function setTargetVolume(volume: number): void {
+  if (usePlayer.getState().role === "party") partySync.setVolume({ kind: "client", id: clientId }, volume);
+  else playerSync.setVolume(volume);
 }
 
 interface VolumeSliderProps {
@@ -86,7 +96,7 @@ export function VolumeSlider({ label, disabled = false, className = "" }: Volume
       max={1}
       step={0.01}
       value={volume ?? 1}
-      onChange={(event) => playerSync.setVolume(Number(event.target.value))}
+      onChange={(event) => setTargetVolume(Number(event.target.value))}
       disabled={disabled || volume === null}
       style={fill(volume ?? 1)}
       className={`slider ${className}`}

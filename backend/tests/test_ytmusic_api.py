@@ -1,4 +1,4 @@
-"""YouTube Music endpoints and imports (SPEC §3.9, appendix B "YouTube Music")."""
+"""YouTube Music endpoints and imports."""
 
 import asyncio
 from typing import Any, cast
@@ -8,9 +8,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.config import Settings
-from betterspotify.models import ImportJobItem, Playlist, Track
-from betterspotify.ytmusic import (
+from homejam.config import Settings
+from homejam.models import ImportJobItem, Playlist, Track
+from homejam.ytmusic import (
     ReleaseKind,
     YtmAlbum,
     YtmArtist,
@@ -20,7 +20,7 @@ from betterspotify.ytmusic import (
     YtmTrack,
     YtMusicError,
 )
-from betterspotify.ytmusic_import import plan_tracks
+from homejam.ytmusic_import import plan_tracks
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_track, db_session
 
@@ -153,6 +153,7 @@ def test_search_marks_library_tracks(admin_client: TestClient, settings: Setting
     body = admin_client.get("/api/ytmusic/search?q=daft").json()
     assert [item["existing_track_id"] for item in body["songs"]] == [None, track_id]
     assert body["albums"][0]["browse_id"] == album_id(1)
+    assert body["songs"][0]["artist_ids"] == body["albums"][0]["artist_ids"] == [None]
     assert body["artists"] == [{"channel_id": ARTIST_ID, "name": "Daft Punk", "thumbnail_url": None}]
 
 
@@ -171,6 +172,9 @@ def test_errors_have_their_codes(admin_client: TestClient) -> None:
     for path in ("search?q=x", f"albums/{album_id(1)}", f"artists/{ARTIST_ID}"):
         response = admin_client.get(f"/api/ytmusic/{path}")
         assert (response.status_code, response.json()["error"]["code"]) == (502, "ytmusic_unavailable")
+    fake.error = YtMusicError("ytmusic_rate_limited", "HTTP 429")
+    response = admin_client.get("/api/ytmusic/search?q=x")
+    assert (response.status_code, response.json()["error"]["code"]) == (503, "ytmusic_rate_limited")
 
 
 def test_album_import_creates_tracks_without_a_playlist(admin_client: TestClient) -> None:

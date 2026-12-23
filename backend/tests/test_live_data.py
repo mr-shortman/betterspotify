@@ -1,4 +1,4 @@
-"""`changed` events: who hears of a change of playlists, likes, history and settings (SPEC §5.4)."""
+"""`changed` events: who hears of a change of playlists, likes, history and settings."""
 
 from collections.abc import Callable
 from typing import Any
@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from betterspotify.events import Subscriber
+from homejam.events import Subscriber
 from tests.player_helpers import Player, drain, make_tracks
 
 Factory = Callable[..., TestClient]
@@ -113,7 +113,10 @@ def test_streams_end_with_their_login(client_factory: Factory, player: Player) -
     _, tablet_stream = login(alice, player)
     change = {"current_password": "password123", "new_password": "password456"}
     assert pc.post("/api/me/password", json=change).status_code == 204
-    assert (types(tablet_stream), types(pc_stream)) == (["_close"], [])
+    # The browser gets a new cookie. Its old stream must reconnect with the replacement.
+    assert (types(tablet_stream), types(pc_stream)) == (["_close"], ["_close"])
+    [current] = pc.get("/api/me/sessions").json()
+    assert current["current"] and current["id"] != pc_stream.session_id
 
 
 def test_streams_end_when_the_user_is_deleted_or_gets_another_role(

@@ -1,9 +1,16 @@
+import { ArtistLink } from "../artists/ArtistLink";
 import type { Album } from "../lib/types";
 import { Cover } from "../tracks/Cover";
 import { CoverLink } from "../ui/CoverCard";
 
-/** Album card: cover, title and artist · year; used in the library and on the artist page. */
-export function AlbumCard({ album }: { album: Album }) {
+interface AlbumCardProps {
+  album: Album;
+  /** Second line; without it artist · year. */
+  subtitle?: string;
+}
+
+/** Album card: cover, title and a second line; used in the library, the search and on the artist page. */
+export function AlbumCard({ album, subtitle }: AlbumCardProps) {
   return (
     <CoverLink
       to={`/albums/${album.id}`}
@@ -16,7 +23,14 @@ export function AlbumCard({ album }: { album: Album }) {
         />
       }
       title={album.title}
-      subtitle={album.year === null ? album.artist.name : `${album.artist.name} · ${album.year}`}
+      subtitle={
+        subtitle ?? (
+          <>
+            <ArtistLink artist={album.artist} />
+            {album.year !== null && ` · ${album.year}`}
+          </>
+        )
+      }
     />
   );
 }

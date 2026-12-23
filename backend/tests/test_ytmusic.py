@@ -1,14 +1,15 @@
-"""YouTube Music client tests (SPEC §3.9): response parsing, paging, cache and errors. The payloads are
+"""YouTube Music client tests: response parsing, paging, cache and errors. The payloads are
 shortened copies of real responses; nothing touches the network."""
 
 import json
 import urllib.error
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from betterspotify.ytmusic import WebYtMusicClient, YtMusicError
+from homejam.ytmusic import BULK_RESERVE, REQUEST_BURST, WebYtMusicClient, YtmRelease, YtMusicError
 
 ARTIST_ID = "UCRr1xG_2WIDs18a6cIiCxeA"
 ALBUM_ID = "MPREb_K8qWMWVqXGi"
@@ -185,6 +186,7 @@ def test_search_reads_songs_albums_and_artists() -> None:
     first, second = result.songs
     assert first.title == "Get Lucky (feat. Pharrell Williams)"
     assert first.artists == ("Daft Punk", "Pharrell Williams")
+    assert first.artist_ids == (ARTIST_ID, None)
     assert first.album == "Random Access Memories"
     assert first.duration_s == 370
     assert first.thumbnail_url == "https://img.test/120.jpg"
@@ -197,6 +199,7 @@ def test_search_reads_songs_albums_and_artists() -> None:
         "album",
         2013,
     )
+    assert release.artist_ids == (ARTIST_ID,)
     assert [(ref.channel_id, ref.name) for ref in result.artists] == [(ARTIST_ID, "Daft Punk")]
 
 
@@ -229,6 +232,8 @@ def test_album_takes_the_audio_tracks_of_the_playlist_not_the_music_videos() -> 
         ("UoF1dFWKsVk", "Contact", 384),
     ]
     assert album.tracks[2].artists == ("Daft Punk",)
+    assert album.release.artist_ids == (ARTIST_ID,)
+    assert [track.artist_ids for track in album.tracks] == [(None,), (None,), (ARTIST_ID,)]
     assert api.requests[-1][1]["context"]["client"]["visitorData"] == "visitor-2"
 
 
@@ -283,7 +288,7 @@ def test_temporary_errors_are_retried() -> None:
     assert len(api.requests) == 3
 
 
-@pytest.mark.parametrize(("reply", "attempts"), [(500, 3), (429, 3), (403, 1), ({"unexpected": True}, 1)])
+@pytest.mark.parametrize(("reply", "attempts"), [(500, 3), (403, 1), ({"unexpected": True}, 1)])
 def test_lasting_errors_make_it_unavailable(reply: Reply, attempts: int) -> None:
     api = FakeApi(lambda endpoint, body: reply)
     with pytest.raises(YtMusicError) as exc_info:
@@ -302,3 +307,163 @@ def test_results_are_cached_for_ten_minutes() -> None:
     now = 601.0
     client.search_songs("Daft Punk")
     assert len(api.requests) == 2
+
+
+class FakeTime:
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.slept = 0.0
+
+    def clock(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        self.slept += seconds
+
+
+def error_code(call: Callable[[], object]) -> str:
+    with pytest.raises(YtMusicError) as exc_info:
+        call()
+    return exc_info.value.code
+
+
+def test_a_block_pauses_all_requests_without_a_retry() -> None:
+    fake_time = FakeTime()
+    reply: Reply = search_page()
+    api = FakeApi(lambda endpoint, body: reply)
+    client = WebYtMusicClient(fetch=api, clock=fake_time.clock, sleep=fake_time.sleep)
+    client.search_songs("cached")
+    reply = 429
+    assert error_code(lambda: client.search_songs("a")) == "ytmusic_rate_limited"
+    assert len(api.requests) == 2
+    assert error_code(lambda: client.album(ALBUM_ID)) == "ytmusic_rate_limited"
+    assert client.search_songs("cached") == ()
+    assert len(api.requests) == 2
+
+    # Still blocked after the pause: the next one is twice as long.
+    fake_time.now += 301
+    assert error_code(lambda: client.search_songs("a")) == "ytmusic_rate_limited"
+    assert len(api.requests) == 3
+    fake_time.now += 301
+    assert error_code(lambda: client.search_songs("a")) == "ytmusic_rate_limited"
+    assert len(api.requests) == 3
+
+    # A success starts over with the short pause.
+    fake_time.now += 300
+    reply = search_page()
+    assert client.search_songs("a") == ()
+    reply = 429
+    assert error_code(lambda: client.search_songs("b")) == "ytmusic_rate_limited"
+    fake_time.now += 301
+    reply = search_page()
+    assert client.search_songs("b") == ()
+
+
+def test_parallel_blocked_requests_count_once() -> None:
+    fake_time = FakeTime()
+    reply: Reply = 429
+    client = WebYtMusicClient(
+        fetch=FakeApi(lambda endpoint, body: reply), clock=fake_time.clock, sleep=fake_time.sleep
+    )
+    assert error_code(lambda: client.search("a")) == "ytmusic_rate_limited"
+    fake_time.now += 301
+    reply = search_page()
+    assert client.search("a").songs == ()
+
+
+@pytest.mark.parametrize("status", [200, 403, 503])
+def test_the_unusual_traffic_page_is_a_block(status: int) -> None:
+    calls: list[str] = []
+
+    def fetch(method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, bytes]:
+        calls.append(url)
+        return status, b"<html>Our systems have detected unusual traffic from your network</html>"
+
+    client = WebYtMusicClient(fetch=fetch, clock=lambda: 0.0, sleep=lambda seconds: None)
+    assert error_code(lambda: client.search_songs("x")) == "ytmusic_rate_limited"
+    assert len(calls) == 1
+
+
+def test_requests_above_the_burst_wait() -> None:
+    fake_time = FakeTime()
+    api = FakeApi(lambda endpoint, body: search_page())
+    client = WebYtMusicClient(fetch=api, clock=fake_time.clock, sleep=fake_time.sleep)
+    for n in range(REQUEST_BURST):
+        client.search_songs(f"song {n}")
+    assert fake_time.slept == 0
+    for n in range(8):
+        client.search_songs(f"more {n}")
+    assert fake_time.slept == pytest.approx(2.0)
+
+
+def test_bulk_requests_leave_room_for_searches() -> None:
+    fake_time = FakeTime()
+    api = FakeApi(lambda endpoint, body: search_page() if endpoint == "search" else playlist_page([]))
+    client = WebYtMusicClient(fetch=api, clock=fake_time.clock, sleep=fake_time.sleep)
+
+    def load(n: int) -> None:
+        release = YtmRelease(ALBUM_ID, f"OLAK5uy_{n}", "Album", ("Artist",), "album", None, None)
+        client.release_tracks(release)
+
+    for n in range(REQUEST_BURST - BULK_RESERVE):
+        load(n)
+    assert fake_time.slept == 0
+    load(999)
+    slept = fake_time.slept
+    assert slept > 0
+    for n in range(BULK_RESERVE):
+        client.search_songs(f"song {n}")
+    assert fake_time.slept == slept
+
+
+# --- radio ----------------------------------------------------------------------------------------------
+
+
+def test_radio_reads_songs_and_music_videos_but_no_uploads_of_users() -> None:
+    page: dict[str, Any] = json.loads(
+        (Path(__file__).parent / "data" / "ytmusic_radio.json").read_text("utf-8")
+    )
+    api = FakeApi(lambda endpoint, body: page)
+    radio = client_for(api).radio("HOsxn6IkZ9Q")
+
+    [(endpoint, body, _)] = api.requests
+    assert endpoint == "next"
+    assert (body["videoId"], body["playlistId"]) == ("HOsxn6IkZ9Q", "RDAMVMHOsxn6IkZ9Q")
+    songs = [(song.track.title, song.track.artists, song.track.album, song.is_video) for song in radio.songs]
+    assert songs == [
+        ("Apostle's Warning", ("Mobb Deep",), "Hell On Earth", False),
+        ("The Enemy (feat. Fat Joe)", ("Big L",), "The Big Picture", False),
+        # The second line of a music video has its views where a song has the album.
+        ("Nichts mit euch zu tun haben", ("Waving The Guns",), None, True),
+        ("Licht für dich", ("Estikay", "Sido"), "Licht für dich", False),
+    ]
+    assert radio.songs[0].track.duration_s == 242
+    assert radio.songs[0].track.thumbnail_url == "https://img.test/HOsxn6IkZ9Q/226.jpg"
+    assert radio.next == ("next-songs", "fake-visitor")
+
+
+def test_radio_goes_on_with_the_same_visitor() -> None:
+    first: dict[str, Any] = json.loads(
+        (Path(__file__).parent / "data" / "ytmusic_radio.json").read_text("utf-8")
+    )
+    tab = first["contents"]["singleColumnMusicWatchNextResultsRenderer"]["tabbedRenderer"]
+    content = tab["watchNextTabbedResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
+    panel = content["musicQueueRenderer"]["content"]["playlistPanelRenderer"]
+    more = {"contents": panel["contents"][:1]}
+
+    def reply(endpoint: str, body: dict[str, Any]) -> Reply:
+        return {"contents": {}, "continuationContents": {"playlistPanelContinuation": more}}
+
+    api = FakeApi(reply)
+    page = client_for(api).radio_page(("next-songs", "fake-visitor"))
+    [(_, body, headers)] = api.requests
+    assert body["continuation"] == "next-songs"
+    assert headers["X-Goog-Visitor-Id"] == "fake-visitor"
+    assert [song.track.title for song in page.songs] == ["Apostle's Warning"]
+    assert page.next is None
+
+
+def test_radio_reports_a_block_and_a_changed_format() -> None:
+    assert error_code(lambda: client_for(FakeApi(lambda *_: 429)).radio("x")) == "ytmusic_rate_limited"
+    assert error_code(lambda: client_for(FakeApi(lambda *_: {})).radio("x")) == "ytmusic_unavailable"

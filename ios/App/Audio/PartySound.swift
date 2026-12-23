@@ -1,7 +1,7 @@
 /// Makes this device a speaker of a party: plays what the timeline of the server says, at the time it says. It never
 /// changes the player; the server decides what plays. `AudioEngine` is for the own music and rests meanwhile.
 import AVFoundation
-import BetterspotifyCore
+import HomejamCore
 
 @MainActor
 final class PartySound {
@@ -23,6 +23,10 @@ final class PartySound {
         func plays(_ track: Track) -> Bool { self.track.id == track.id && self.track.youtubeId == track.youtubeId }
     }
 
+    /// The next track gets ready this long before it is heard, so that it starts at the exact time.
+    private static let aheadMs = 2500.0
+    /// The old track is stopped at the latest this long after its end.
+    private static let tailMs = 500.0
     /// Further away it starts again at the right place; nearer, the speed changes a little.
     private static let jumpMs = 150.0
     private static let correctFromMs = 12.0
@@ -38,6 +42,9 @@ final class PartySound {
     private var line: PartyTimeline?
     private var current: Deck?
     private var spare: Deck?
+    /// The track before, while it still plays to its end, and its line.
+    private var outgoing: (deck: Deck, line: PartyTimeline)?
+    private var fading: Task<Void, Never>?
     private var starting: Task<Void, Never>?
     /// When the last start is heard, on the clock of this device.
     private var startsAt = 0.0
@@ -54,7 +61,10 @@ final class PartySound {
     func set(_ new: PartyTimeline?) {
         guard let new else { return stop() }
         if line == nil { begin() }
+        // The server has not come to the next track yet; this device is ahead, and right when both mean the same one.
+        if let outgoing, new.sounds(like: outgoing.line), new.leads(to: line) { return }
         let same = new.sounds(like: line)
+        if !same { endOutgoing() }
         line = new
         load(new)
         if same && new.playing { return }
@@ -71,12 +81,14 @@ final class PartySound {
         observe(AVAudioSession.interruptionNotification) { [weak self] note in
             guard let self, let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
             self.sound.lost()
+            self.endOutgoing()
             if AVAudioSession.InterruptionType(rawValue: raw) == .ended, self.line?.playing == true { self.start() }
         }
         observe(AVAudioSession.routeChangeNotification) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
             // Headphones unplugged: the music must not come out of the phone.
             guard let self, AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+            self.endOutgoing()
             self.current?.player.pause()
             self.account.attempt { try await self.account.party.setSpeaking(false) }
         }
@@ -105,6 +117,7 @@ final class PartySound {
         watcher = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers = []
+        endOutgoing()
         current?.player.pause()
         (current, spare) = (nil, nil)
         sound.end()
@@ -120,7 +133,48 @@ final class PartySound {
         if let next = line.next, spare?.plays(next.track) != true {
             spare = deck(next.track)
         }
-        current?.player.volume = volume(line.item.track)
+        applyVolume()
+    }
+
+    /// The next track gets ready in the second player, and the current one plays to its end.
+    private func advance(_ line: PartyTimeline) {
+        guard outgoing == nil, let following = line.following, let old = current, let next = spare,
+            next.plays(following.item.track), next.item.status == .readyToPlay
+        else { return }
+        outgoing = (old, line)
+        current = next
+        spare = nil
+        self.line = following
+        applyVolume()
+        start()
+        fading = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(40))
+                guard let self, !Task.isCancelled, let outgoing = self.outgoing else { return }
+                if self.heardMs > outgoing.line.overlapMs + Self.tailMs { self.endOutgoing() } else { self.applyVolume() }
+            }
+        }
+    }
+
+    /// The old track falls silent.
+    private func endOutgoing() {
+        fading?.cancel()
+        fading = nil
+        outgoing?.deck.player.pause()
+        outgoing = nil
+        applyVolume()
+    }
+
+    /// How long the current track should have been heard; negative before its start.
+    private var heardMs: Double {
+        guard let line, let zero = zero(line) else { return 0 }
+        return ServerClock.local - zero
+    }
+
+    private func applyVolume() {
+        let gains = outgoing?.line.gains(afterMs: heardMs) ?? (outgoing: 1, incoming: 1)
+        if let current { current.player.volume = volume(current.track) * Float(gains.incoming) }
+        if let outgoing { outgoing.deck.player.volume = volume(outgoing.deck.track) * Float(gains.outgoing) }
     }
 
     private func deck(_ track: Track) -> Deck {
@@ -191,7 +245,10 @@ final class PartySound {
         guard let line, line.playing, starting == nil, sound.active, let current, let zero = zero(line) else { return }
         let now = ServerClock.local
         guard now > startsAt + 400 else { return }
-        if let duration = line.durationMs, now - zero > duration - 300 { return }
+        if let duration = line.durationMs, now - zero > duration - line.overlapMs - Self.aheadMs {
+            advance(line)
+            if self.line != line || now - zero > duration - 300 { return }
+        }
         // It ran out of audio.
         guard current.player.rate > 0 else { return start() }
         let error = current.player.currentTime().seconds * 1000 - (ServerClock.local - zero)

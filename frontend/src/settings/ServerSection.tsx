@@ -1,0 +1,122 @@
+/**
+ * Settings → Account: which server this is, and the way to another one. The desktop app asks for the new address itself.
+ * In a browser the web app belongs to its server, so changing means opening the page of the other one; its answer
+ * cannot be checked before, because the page may only talk to its own server.
+ */
+import { useId, useState, type FormEvent } from "react";
+import { desktopShell } from "../desktop/shell";
+import { defineMessages, useT } from "../i18n";
+import { useConnection } from "../lib/connection";
+import { isInstalled, openServer, originOf } from "../lib/serverAddress";
+import { Button } from "../ui/Button";
+import { Dialog } from "../ui/Dialog";
+
+const messages = defineMessages({
+  en: {
+    title: "Server",
+    change: "Change server",
+    webMessage: "Opens Homejam on another server. You need an account there. Your login and downloads here stay.",
+    installed:
+      "The installed app always starts with {server}. For the other server, open its address in the browser and install the app from there.",
+    address: "Server address",
+    open: "Open",
+    cancel: "Cancel",
+    invalid: "This is not a valid address.",
+    same: "You are already on this server.",
+  },
+  de: {
+    title: "Server",
+    change: "Server wechseln",
+    webMessage:
+      "Öffnet Homejam auf einem anderen Server. Du brauchst dort ein Konto. Deine Anmeldung und deine Downloads hier bleiben.",
+    installed:
+      "Die installierte App startet immer mit {server}. Öffne für den anderen Server dessen Adresse im Browser und installiere die App von dort.",
+    address: "Serveradresse",
+    open: "Öffnen",
+    cancel: "Abbrechen",
+    invalid: "Das ist keine gültige Adresse.",
+    same: "Du bist schon auf diesem Server.",
+  },
+});
+
+export function ServerSection() {
+  const t = useT(messages);
+  const [open, setOpen] = useState(false);
+  const shell = desktopShell();
+  const offlineMode = useConnection((state) => state.offlineMode);
+
+  return (
+    <section className="flex items-center justify-between gap-6">
+      <div className="min-w-0">
+        <h2>{t("title")}</h2>
+        <p className="mt-0.5 truncate text-sm text-text-muted">{window.location.host}</p>
+      </div>
+      <Button disabled={offlineMode} onClick={() => (shell ? shell.changeServer() : setOpen(true))}>
+        {t("change")}
+      </Button>
+      {open && <AddressDialog onClose={() => setOpen(false)} />}
+    </section>
+  );
+}
+
+function AddressDialog({ onClose }: { onClose: () => void }) {
+  const t = useT(messages);
+  const id = useId();
+  const [address, setAddress] = useState("");
+  const [error, setError] = useState<"invalid" | "same" | null>(null);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const origin = originOf(address);
+    if (origin === null) setError("invalid");
+    else if (origin === window.location.origin) setError("same");
+    else openServer(origin);
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t("change")}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t("cancel")}
+          </Button>
+          <Button type="submit" form={`${id}-form`} variant="primary">
+            {t("open")}
+          </Button>
+        </>
+      }
+    >
+      <form id={`${id}-form`} className="space-y-4" onSubmit={submit} noValidate>
+        <p className="text-text-muted">{t("webMessage")}</p>
+        {isInstalled() && <p className="text-text-muted">{t("installed", { server: window.location.host })}</p>}
+        <div>
+          <label htmlFor={`${id}-address`} className="block text-sm font-medium">
+            {t("address")}
+          </label>
+          <input
+            id={`${id}-address`}
+            className="field mt-1.5"
+            inputMode="url"
+            autoComplete="url"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="https://music.example.com"
+            value={address}
+            onChange={(event) => {
+              setAddress(event.target.value);
+              setError(null);
+            }}
+          />
+        </div>
+        {error !== null && (
+          <p className="text-sm text-danger" role="alert">
+            {t(error)}
+          </p>
+        )}
+      </form>
+    </Dialog>
+  );
+}

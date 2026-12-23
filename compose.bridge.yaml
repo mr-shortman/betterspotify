@@ -5,7 +5,7 @@ services:
     build:
       context: .
       dockerfile: docker/bridge.Dockerfile
-    image: betterspotify-bridge:latest
+    image: homejam-bridge:latest
     restart: unless-stopped
     # Finding speakers (mDNS, SSDP) does not work in a Docker network of its own.
     network_mode: host

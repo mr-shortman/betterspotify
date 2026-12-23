@@ -4,15 +4,18 @@ import { Heart } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import { matchesFilter } from "../lib/text";
+import { useSortChoice } from "../lib/sortChoice";
+import { filterByText } from "../lib/text";
 import type { Track } from "../lib/types";
 import { DownloadButton } from "../offline/DownloadButton";
 import { PlayActions } from "../player/PlayActions";
 import { currentTrack, usePlayer } from "../player/store";
+import { sortKind, sortTracks, type TrackSort } from "../tracks/sortTracks";
 import { TrackTable } from "../tracks/TrackTable";
 import { DetailHeader } from "../ui/DetailHeader";
 import { Spinner } from "../ui/Spinner";
 import { ListTools } from "./ListTools";
+import { SortOrderButton } from "./SortOrderButton";
 
 const messages = defineMessages({
   en: {
@@ -29,7 +32,7 @@ const messages = defineMessages({
     kind: "Playlist aus deinen Likes",
     heading: "Lieblingssongs",
     trackCount: "{count} Titel",
-    dateLiked: "Zuletzt geliked",
+    dateLiked: "Geliked",
     title: "Titel",
     artist: "Künstler",
     empty: "Noch keine Lieblingssongs.",
@@ -37,14 +40,18 @@ const messages = defineMessages({
   },
 });
 
-type LikedSort = "liked_at" | "title" | "artist";
+const SORT_ORDERS = [
+  { by: "added", order: "desc" },
+  { by: "title", order: "asc" },
+  { by: "artist", order: "asc" },
+] as const;
 
 /** The liked songs (`/library/liked`) look like a playlist, with a client-side filter and sort. */
 export function LikedPage() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const [filter, setFilter] = useState("");
-  const [sort, setSort] = useState<LikedSort>("liked_at");
+  const { sort, setBy, flip } = useSortChoice<TrackSort>("liked", SORT_ORDERS);
   const playContext = usePlayer((state) => state.playContext);
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
 
@@ -54,20 +61,15 @@ export function LikedPage() {
   });
 
   const tracks = useMemo(() => {
-    const filtered = (query.data ?? []).filter((track) =>
-      matchesFilter(filter, track.title, track.artist.name, track.album?.title),
-    );
-    if (sort === "liked_at") return filtered;
-    const sorted = [...filtered];
-    if (sort === "title") {
-      sorted.sort((a, b) => a.title.localeCompare(b.title));
-    } else {
-      sorted.sort(
-        (a, b) => a.artist.name.localeCompare(b.artist.name) || a.title.localeCompare(b.title),
-      );
-    }
-    return sorted;
-  }, [query.data, filter, sort]);
+    const filtered = filterByText(query.data ?? [], filter, (track) => [
+      track.title,
+      track.artist.name,
+      track.album?.title,
+    ]);
+    // The server sends the last liked track first.
+    const rows = filtered.map((track, index) => ({ track, added: -index }));
+    return sortTracks(rows, { by: sort.by, order: sort.order }).map((row) => row.track);
+  }, [query.data, filter, sort.by, sort.order]);
 
   return (
     <div className="page">
@@ -91,14 +93,16 @@ export function LikedPage() {
       <ListTools
         filter={filter}
         onFilter={setFilter}
-        sort={sort}
+        sort={sort.by}
         sorts={[
-          { value: "liked_at", label: t("dateLiked") },
+          { value: "added", label: t("dateLiked") },
           { value: "title", label: t("title") },
           { value: "artist", label: t("artist") },
         ]}
-        onSort={setSort}
-      />
+        onSort={setBy}
+      >
+        <SortOrderButton kind={sortKind(sort.by)} order={sort.order} onFlip={flip} />
+      </ListTools>
 
       {query.isPending && <Spinner />}
       {query.isError && <p className="text-sm text-danger">{errorMessage(query.error, locale)}</p>}

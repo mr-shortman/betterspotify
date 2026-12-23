@@ -21,7 +21,7 @@ missing on origin: abort and say that Qwen has not pushed yet.
 
 1. The whole task file `tasks/NNN-*.md` (goal, acceptance criteria, report, earlier reviews).
 2. `git diff origin/develop...HEAD --stat`, then `git diff origin/develop...HEAD -- . ':!tasks/'`.
-3. The SPEC sections the task names. Other code only where the diff cannot be judged without it. Do not explore the
+3. `.pi/guardrails/small-models.md`: the rules the implementer had to follow. The sections of docs/ the task names. Other code only where the diff cannot be judged without it. Do not explore the
    whole repo.
 
 ## 3. Verify yourself
@@ -34,11 +34,11 @@ output. Never run `uv run pytest -m network`.
 For each acceptance criterion: met, and proven by a test or output? Then check the diff for:
 
 - Bugs: wrong logic, edge cases (empty, None, unicode, duplicates, concurrency, missing permission checks)
-- Deviations from SPEC appendix A/B/C (names, fields, status values, error codes, HTTP status)
+- Things that must change together (table in AGENTS.md): API models and `types.ts`, error codes and `errors.ts`, shared cases
 - Tests that check nothing (only `is not None`, expectations copied from the code, test does not match the criterion),
   tests that hit the network
 - Weakened or deleted existing tests
-- Changes outside the named files, new dependencies, violations of AGENTS.md
+- Changes outside the named files, new dependencies, violations of AGENTS.md or the guardrails
 - UI texts not in both languages, hard-coded strings
 
 No matters of taste. A finding must change something that is wrong or misses a criterion.
@@ -50,7 +50,7 @@ Under "## Review" replace the placeholder or append a new round:
 ```markdown
 ### Round N (DeepSeek, YYYY-MM-DD)
 Checks: scripts/check.sh green, backend 52 passed, frontend 14 passed
-- [ ] `backend/src/betterspotify/youtube_url.py:41` `parse_youtube_url`: <what is wrong>. Expected: <exact behavior or test case>. <How to fix, if not obvious>.
+- [ ] `backend/src/homejam/youtube_url.py:41` `parse_youtube_url`: <what is wrong>. Expected: <exact behavior or test case>. <How to fix, if not obvious>.
 ```
 
 Every finding names file, line or function, the expected behavior and if possible a concrete test case. Check checked-off

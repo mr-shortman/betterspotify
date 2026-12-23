@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from betterspotify.matching import (
+from homejam.matching import (
     AUTO_SELECT_SCORE,
     GOOD_SCORE,
     KNOWN_SCORE,
@@ -121,6 +121,20 @@ def test_multiple_penalty_words_in_list_order() -> None:
     )
     assert score.penalty_words == ("cover", "piano")
     assert score.penalty == 50
+
+
+def test_channel_only_counts_when_it_is_the_one_of_the_artist() -> None:
+    def channel(name: str, *artists: str) -> int:
+        return _score(
+            "Bitte bleib", name, 281, title="Bitte bleib", artists=list(artists), album=None
+        ).channel
+
+    assert channel("AnnenMayKantereit - Topic", "AnnenMayKantereit") == 10
+    assert channel("Annen May Kantereit - Topic", "AnnenMayKantereit") == 10
+    assert channel("Guest - Topic", "AnnenMayKantereit", "Guest") == 10
+    assert channel("AnnenMayKantereit", "AnnenMayKantereit") == 8
+    assert channel("Seiler und Speer - Topic", "AnnenMayKantereit") == 0
+    assert channel("AnnenMayKantereit Fans", "AnnenMayKantereit") == 0
 
 
 def test_duration_scoring_rules() -> None:

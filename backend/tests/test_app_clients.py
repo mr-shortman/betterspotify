@@ -1,4 +1,4 @@
-"""Login and queue commands of native apps (SPEC §5.4, appendix B "Auth" and "Player")."""
+"""Login and queue commands of native apps."""
 
 import json
 from collections.abc import Callable
@@ -47,7 +47,7 @@ def test_an_app_uses_its_token_for_everything(client: TestClient, phone: TestCli
     [track] = make_tracks(client, 1)
     assert phone.put(f"/api/likes/{track}").status_code == 204
     [session] = phone.get("/api/me/sessions").json()
-    assert session["user_agent"] == "betterspotify app (Pixel 9)"
+    assert session["user_agent"] == "Homejam app (Pixel 9)"
     assert session["current"] is True
     assert phone.post("/api/auth/logout").status_code == 204
     assert phone.get("/api/auth/me").status_code == 401
@@ -59,6 +59,16 @@ def test_app_login_checks_the_password_and_is_limited(app: FastAPI, phone: TestC
     answers = [http.post("/api/auth/app-login", json=wrong) for _ in range(5)]
     assert (answers[0].status_code, code(answers[0])) == (401, "invalid_credentials")
     assert (answers[-1].status_code, code(answers[-1])) == (429, "rate_limited")
+
+
+def test_native_password_change_keeps_only_the_calling_app(client: TestClient, phone: TestClient) -> None:
+    login = {"username": "alice", "password": "password123"}
+    assert client.post("/api/auth/login", json=login).status_code == 200
+    change = {"current_password": login["password"], "new_password": "different-password"}
+    response = phone.post("/api/me/password", json=change)
+    assert response.status_code == 204 and "set-cookie" not in response.headers
+    assert phone.get("/api/auth/me").status_code == 200
+    assert client.get("/api/auth/me").status_code == 401
 
 
 def test_a_bearer_token_switches_cookies_off(client_factory: Factory) -> None:
@@ -118,6 +128,7 @@ def test_shared_queue_cases(client: TestClient, player: Player, a: Browser, case
         response = a.patch(
             queue=[ids[n] for n in state["queue"]],
             original_queue=[ids[n] for n in original] if original is not None else None,
+            queued=state.get("queued", []),
             index=state["index"],
             shuffle=state["shuffle"],
             repeat=state["repeat"],
@@ -148,6 +159,7 @@ def test_shared_queue_cases(client: TestClient, player: Player, a: Browser, case
     result = session | {
         "queue": [numbers[i] for i in queue["queue"]],
         "original_queue": [numbers[i] for i in queue["original_queue"]] if queue["original_queue"] else None,
+        "queued": queue["queued"],
     }
     assert {name: result[name] for name in case["expected"]} == case["expected"]
 

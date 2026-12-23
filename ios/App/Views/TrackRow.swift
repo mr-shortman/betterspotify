@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 /// One track in a list. A tap plays the list from here; holding it, or the button, opens the menu.
@@ -110,6 +110,7 @@ struct TrackMenu: View {
     let addToPlaylist: () -> Void
     let addToQueue: () -> Void
     @Environment(Account.self) private var account
+    @Environment(Downloads.self) private var downloads
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
@@ -128,6 +129,7 @@ struct TrackMenu: View {
             systemImage: account.isLiked(track) ? "heart.slash" : "heart"
         ) { account.toggleLike(track) }
         Button("Add to playlist…", systemImage: "text.badge.plus", action: addToPlaylist)
+        download
         if let remove {
             Button("Remove from this playlist", systemImage: "minus.circle", role: .destructive, action: remove)
         }
@@ -135,6 +137,19 @@ struct TrackMenu: View {
         Button("Go to artist", systemImage: "person") { navigator.open(.artist(track.artist.id)) }
         if let album = track.album {
             Button("Go to album", systemImage: "square.stack") { navigator.open(.album(album.id)) }
+        }
+    }
+
+    @ViewBuilder private var download: some View {
+        let source = OfflineSource(track: track)
+        if downloads.plan.contains(source.id) {
+            Button("Remove the download", systemImage: "xmark.circle") { downloads.set(source, on: false) }
+        } else {
+            Button("Download", systemImage: "arrow.down.circle") {
+                downloads.set(source, on: true)
+                account.toast = Toast(text: String(localized: "Is being downloaded"))
+            }
+            .disabled(!track.isReady || !account.connectivity.online)
         }
     }
 }
@@ -194,9 +209,12 @@ struct PlayButtons: View {
         }
         .buttonStyle(MainButtonStyle())
         .accessibilityIdentifier("play-all")
-        Button { account.sync.playShuffled(tracks, context: context) } label: { Image(systemName: "shuffle") }
-            .buttonStyle(QuietButtonStyle())
+        // The same switch as in the player: it never starts or changes the track.
+        Button { account.sync.setShuffle(!player.shuffle) } label: { Image(systemName: "shuffle") }
+            .buttonStyle(QuietButtonStyle(active: player.shuffle))
             .accessibilityLabel("Shuffle")
+            .accessibilityAddTraits(player.shuffle ? .isSelected : [])
+            .disabled(player.current == nil)
     }
 }
 
@@ -220,6 +238,7 @@ struct DownloadButton: View {
                 Image(systemName: progress == nil ? "arrow.down" : "checkmark")
             }
         }
+        .disabled(progress == nil && downloads.paused)
         .buttonStyle(QuietButtonStyle(active: progress != nil && progress!.done == progress!.total))
         .accessibilityLabel(label(progress))
         .accessibilityIdentifier("download")

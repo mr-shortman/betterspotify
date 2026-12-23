@@ -1,15 +1,15 @@
 import { useEffect } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { defineMessages, useT } from "../i18n";
-import { extractYoutubeUrl } from "./extractYoutubeUrl";
+import { extractLink } from "./extractLink";
 
 const messages = defineMessages({
   en: {
-    noLink: "No YouTube link found in the shared content.",
+    noLink: "No YouTube, Spotify or SoundCloud link found in the shared content.",
     openImport: "Open import",
   },
   de: {
-    noLink: "Kein YouTube-Link im geteilten Inhalt gefunden.",
+    noLink: "Kein Link von YouTube, Spotify oder SoundCloud im geteilten Inhalt gefunden.",
     openImport: "Import öffnen",
   },
 });
@@ -18,7 +18,7 @@ export function SharePage() {
   const t = useT(messages);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const found = extractYoutubeUrl({
+  const found = extractLink({
     url: searchParams.get("url") ?? "",
     text: searchParams.get("text") ?? "",
     title: searchParams.get("title") ?? "",

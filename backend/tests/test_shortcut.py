@@ -1,4 +1,4 @@
-"""iOS shortcut import endpoint tests (task 073, SPEC §3.8, §8, appendix B "API tokens and shortcut")."""
+"""iOS shortcut import endpoint tests."""
 
 from collections.abc import Callable
 from typing import cast
@@ -7,9 +7,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.downloader import PlaylistEntry, PlaylistInfo
-from betterspotify.events import Event
-from betterspotify.models import ImportJob, Playlist, Track, User
+from homejam.downloader import PlaylistEntry, PlaylistInfo
+from homejam.events import Event
+from homejam.models import ImportJob, Playlist, Track, User
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import db_session
 

@@ -1,4 +1,4 @@
-"""Search API tests (task 026, SPEC §6.2, appendix B "Artists, albums, search")."""
+"""Search API tests."""
 
 from datetime import timedelta
 from typing import Any, cast
@@ -6,7 +6,7 @@ from typing import Any, cast
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from betterspotify.models import Playlist
+from homejam.models import Playlist
 from tests.helpers import create_track, db_session
 
 
@@ -107,7 +107,7 @@ def test_artist_prefix_matches_come_first(client_factory) -> None:
 def test_artist_without_tracks_is_not_listed(client_factory) -> None:
     alice = client_factory("alice")
     with db_session(alice) as db:
-        from betterspotify import catalog
+        from homejam import catalog
 
         catalog.get_or_create_artist(db, "Beyonce Fan Club")
         db.commit()
@@ -292,3 +292,35 @@ def test_playlists_are_ordered_by_updated_at_desc(client_factory) -> None:
 
     assert [playlist["name"] for playlist in body["playlists"]] == ["Newer Hits", "Older Hits"]
     assert newer["id"] != older["id"]
+
+
+def test_typo_in_one_word_across_title_and_artist(client_factory) -> None:
+    alice = client_factory("alice")
+    with db_session(alice) as db:
+        settings = settings_for(alice)
+        create_track(db, settings, yid(1), title="Bohemian Rhapsody", artist="Queen", album="Opera")
+        create_track(db, settings, yid(2), title="Yellow", artist="Coldplay", album="Parachutes")
+
+    assert [track["title"] for track in do_search(alice, "quen bohemain")["tracks"]] == ["Bohemian Rhapsody"]
+    assert [track["title"] for track in do_search(alice, "coldpaly")["tracks"]] == ["Yellow"]
+
+
+def test_exact_hits_keep_short_words_strict(client_factory) -> None:
+    alice = client_factory("alice")
+    with db_session(alice) as db:
+        settings = settings_for(alice)
+        create_track(db, settings, yid(1), title="Love", artist="Some Artist")
+        create_track(db, settings, yid(2), title="Live", artist="Some Artist")
+
+    assert [track["title"] for track in do_search(alice, "love")["tracks"]] == ["Love"]
+
+
+def test_album_is_found_with_the_artist_but_not_by_the_artist_alone(client_factory) -> None:
+    alice = client_factory("alice")
+    with db_session(alice) as db:
+        create_track(
+            db, settings_for(alice), yid(1), title="Aerodynamic", artist="Daft Punk", album="Discovery"
+        )
+
+    assert [album["title"] for album in do_search(alice, "daft punk discovry")["albums"]] == ["Discovery"]
+    assert do_search(alice, "daft punk")["albums"] == []

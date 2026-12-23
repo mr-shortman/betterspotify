@@ -1,4 +1,4 @@
-/** Toasts about the active device and the "Tap to play here" dialog (SPEC §6.1). */
+/** Toasts about the active device and the "Tap to play here" dialog. */
 import { useEffect, useState } from "react";
 import { defineMessages, translator, useLocale, useT } from "../i18n";
 import { Button } from "../ui/Button";
@@ -13,6 +13,7 @@ const messages = defineMessages({
     play_blocked: "Tap play once on {name}",
     transfer_failed: "{name} does not respond",
     tracks_failed: "Stopped: 3 tracks in a row could not be played",
+    not_downloaded: "Stopped: the rest is not on this device",
     blockedTitle: "Tap to play here",
     blockedText: "This browser only starts music after you tap once.",
     playHere: "Play here",
@@ -23,6 +24,7 @@ const messages = defineMessages({
     play_blocked: "Tippe auf {name} einmal auf Abspielen",
     transfer_failed: "{name} antwortet nicht",
     tracks_failed: "Angehalten: 3 Titel nacheinander konnten nicht abgespielt werden",
+    not_downloaded: "Angehalten: Der Rest ist nicht auf diesem Gerät",
     blockedTitle: "Tippe, um hier abzuspielen",
     blockedText: "Dieser Browser startet Musik erst, nachdem du einmal getippt hast.",
     playHere: "Hier abspielen",

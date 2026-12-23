@@ -1,4 +1,4 @@
-/** Upload of an exported Spotify playlist; the review page opens when the server has read it (SPEC §3.6). */
+/** Upload of an exported Spotify playlist; the review page opens when the server has read it. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { api } from "../lib/api";

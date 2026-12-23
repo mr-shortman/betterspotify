@@ -1,16 +1,17 @@
-/** Copy of the session in localStorage for starts without a connection (SPEC §5.2). */
+/** Copy of the session in localStorage for starts without a connection. */
 import { useEffect } from "react";
 import { api } from "../lib/api";
 import { writeDeviceVolume } from "../lib/device";
 import type { PlayerState, Track } from "../lib/types";
 import { offlineTracks } from "../offline/playable";
-import { waitForOffline } from "../offline/sync";
+import { waitForOffline } from "../offline/store";
+import { queuedPositions, withQueued, type QueueTrack } from "./queue";
 import { usePlayer, type PlayerStoreState } from "./store";
 
 const LOCAL_KEY_PREFIX = "bs.player.";
 /** Position is written to localStorage at most every 5 s. */
 const POSITION_WRITE_MS = 5000;
-/** The `ids` parameter is capped at 1000 (SPEC appendix B). */
+/** The `ids` parameter is capped at 1000. */
 const MAX_IDS = 1000;
 
 export interface StoredPlayerState {
@@ -30,6 +31,7 @@ export function toPlayerState(state: PlayerStoreState): PlayerState {
   return {
     queue: state.queue.map((track) => track.id),
     original_queue: state.originalQueue ? state.originalQueue.map((track) => track.id) : null,
+    queued: queuedPositions(state.queue),
     index: state.index,
     position_ms: state.positionMs,
     context: state.context,
@@ -66,6 +68,7 @@ export function writeLocal(userId: number, envelope: StoredPlayerState): void {
 
 function writeStore(userId: number): void {
   const state = usePlayer.getState();
+  if (state.role === "party") return; // the queue of the party is not the own one
   writeLocal(userId, { state: toPlayerState(state), updated_at: new Date().toISOString(), ...meta });
 }
 
@@ -79,29 +82,27 @@ export function updateLocalMeta(userId: number, next: SyncMeta): void {
 /** Rebuild the queue from the fetched tracks, drop ids that no longer exist, adjust and clamp the index. */
 export function applyRestoredState(state: PlayerState, tracks: Track[]): void {
   const byId = new Map(tracks.map((track) => [track.id, track]));
-  const queue = state.queue.filter((id) => byId.has(id)).map((id) => byId.get(id) as Track);
+  const queued = new Set(state.queued);
+  const queue = state.queue.flatMap((id, position): QueueTrack[] => {
+    const track = byId.get(id);
+    return track ? [withQueued(track, queued.has(position))] : [];
+  });
   const originalQueue =
     state.original_queue !== null
       ? state.original_queue.filter((id) => byId.has(id)).map((id) => byId.get(id) as Track)
       : null;
   let index = -1;
   if (state.index >= 0 && state.index < state.queue.length) {
-    const currentId = state.queue[state.index];
-    const found = currentId === undefined ? -1 : queue.findIndex((track) => track.id === currentId);
-    if (found >= 0) {
-      index = found;
-    } else {
-      // The current track is gone: keep the position relative to the remaining tracks.
-      const removedBefore = state.queue.slice(0, state.index).filter((id) => !byId.has(id)).length;
-      index = Math.min(Math.max(state.index - removedBefore, -1), queue.length - 1);
-    }
+    // When the current track is gone the one after it takes its place.
+    const removedBefore = state.queue.slice(0, state.index).filter((id) => !byId.has(id)).length;
+    index = Math.min(state.index - removedBefore, queue.length - 1);
   }
   usePlayer.setState({
     queue,
     originalQueue,
     index,
     context: state.context,
-    isPlaying: false, // playback never starts automatically (SPEC §5)
+    isPlaying: false, // playback never starts automatically
     positionMs: state.position_ms,
     durationMs: 0,
     volume: state.volume,

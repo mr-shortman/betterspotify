@@ -4,6 +4,7 @@ import type {
   ChangedEvent,
   Job,
   JobDetail,
+  Me,
   ServerEvent,
   SpotifyImport,
   SpotifyImportDetail,
@@ -61,6 +62,19 @@ function applyChanged(
   }
 }
 
+/** Admins hear of the jobs of all users, and an archived job leaves the list of the others. */
+function isListed(queryClient: QueryClient, [, list]: QueryKey, job: Job): boolean {
+  if (list === "all") return true;
+  const me = queryClient.getQueryData<Me>(["me"]);
+  return (me === undefined || me.id === job.user.id) && (job.archived_at !== null) === (list === "archive");
+}
+
+function withJob(jobs: Job[], job: Job, listed: boolean): Job[] {
+  if (!listed) return jobs.filter((item) => item.id !== job.id);
+  if (!jobs.some((item) => item.id === job.id)) return [job, ...jobs];
+  return jobs.map((item) => (item.id === job.id ? job : item));
+}
+
 export function applyServerEvent(
   queryClient: QueryClient,
   event: ServerEvent,
@@ -68,13 +82,9 @@ export function applyServerEvent(
 ): void {
   if (event.type === "job") {
     const job = event.data;
-    queryClient.setQueriesData<Job[]>({ queryKey: ["jobs"] }, (current) => {
-      if (!current) return current;
-      if (current.some((item) => item.id === job.id)) {
-        return current.map((item) => (item.id === job.id ? job : item));
-      }
-      return [job, ...current];
-    });
+    for (const [key, current] of queryClient.getQueriesData<Job[]>({ queryKey: ["jobs"] })) {
+      if (current) queryClient.setQueryData(key, withJob(current, job, isListed(queryClient, key, job)));
+    }
     queryClient.setQueryData<JobDetail | undefined>(["job", job.id], (current) => {
       if (!current) return current;
       return { ...current, ...job, items: current.items };

@@ -6,10 +6,10 @@ from typing import Any
 
 import httpx
 
-from betterspotify_bridge import bridge as bridge_module
-from betterspotify_bridge.audio import AudioServer
-from betterspotify_bridge.bridge import STOP_AFTER_S, Bridge, sse_events
-from betterspotify_bridge.config import Config
+from homejam_bridge import bridge as bridge_module
+from homejam_bridge.audio import AudioServer
+from homejam_bridge.bridge import STOP_AFTER_S, Bridge, sse_events
+from homejam_bridge.config import Config
 from tests.helpers import FakeClock, FakeOutput, load_command, run, until
 
 

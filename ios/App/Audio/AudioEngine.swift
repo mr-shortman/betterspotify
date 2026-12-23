@@ -1,7 +1,7 @@
 /// Makes the sound: follows `PlayerModel` and reports back through `PlayerSync`. The next track waits in the queue of
 /// the player, so one goes into the other without a gap.
 import AVFoundation
-import BetterspotifyCore
+import HomejamCore
 
 @MainActor
 final class AudioEngine {
@@ -116,6 +116,11 @@ final class AudioEngine {
             return
         }
 
+        guard account.mayPlay(track) else {
+            stopAtForbidden()
+            return
+        }
+
         if let current, current.matches(track), !needsReload {
             if model.seeks != seeks {
                 if model.positionMs == 0 { counter.start(track) }
@@ -137,6 +142,34 @@ final class AudioEngine {
         }
         prepareNext()
         nowPlaying.update()
+    }
+
+    /// The offline mode is on and this track is not on the device.
+    private func stopAtForbidden() {
+        player.pause()
+        player.removeAllItems()
+        (current, next) = (nil, nil)
+        (needsReload, wasRemote) = (false, false)
+        counter.stop()
+        nowPlaying.update()
+        // Not now: `update` is still running and would not see the change.
+        if model.isPlaying { Task { skipForbidden() } }
+    }
+
+    private func skipForbidden() {
+        guard model.role == .local, model.isPlaying, let track = model.current, !account.mayPlay(track) else { return }
+        if let next = sync.nextTrack, sync.isPlayable(next) { sync.skipBroken() } else { sync.notDownloaded() }
+    }
+
+    /// The offline mode begins: what comes from the server ends now. A downloaded track goes on from its file.
+    func networkIsForbidden() {
+        if let next, !next.isLocal {
+            player.remove(next.item)
+            self.next = nil
+        }
+        guard model.role == .local, current?.isLocal == false else { return }
+        needsReload = true
+        update()
     }
 
     private func makeSlot(_ track: Track) -> Slot {
@@ -255,7 +288,7 @@ final class AudioEngine {
         guard model.isPlaying, player.timeControlStatus == .playing else { return }
         if position > 0 { errors = 0 }
         if let play = counter.advance(toMs: position) {
-            Task { try? await account.api.run("POST", "/api/history", play) }
+            account.count(play)
         }
         prepareNext()
     }

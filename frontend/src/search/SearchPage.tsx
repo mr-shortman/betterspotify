@@ -1,4 +1,4 @@
-/** Search page (SPEC §6.2): results of the library and of YouTube Music below each other; links show their preview. */
+/** Search page: results of the library and of YouTube Music or YouTube below each other; links show their preview. */
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link2 } from "lucide-react";
@@ -7,8 +7,10 @@ import { AlbumCard } from "../albums/AlbumCard";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { LinkCards } from "../import/LinkCards";
+import { PrivateSwitch } from "../import/PrivateSwitch";
 import { useLinkImport } from "../import/useLinkImport";
 import { api } from "../lib/api";
+import { useConnection } from "../lib/connection";
 import { looksLikeSpotifyUrl } from "../lib/spotify";
 import type { SearchResult } from "../lib/types";
 import { useDebounced } from "../lib/useDebounced";
@@ -20,9 +22,13 @@ import { Button } from "../ui/Button";
 import { Chips } from "../ui/Chips";
 import { Spinner } from "../ui/Spinner";
 import { useToast } from "../ui/Toast";
+import { YoutubeResults } from "../youtube/YoutubeResults";
 import { YtMusicResults } from "../ytmusic/YtMusicResults";
 import { useRecentSearches } from "./recentSearches";
-import { searchPath } from "./SearchField";
+import { SearchBy } from "./SearchBy";
+import { isBySound, searchPath } from "./SearchField";
+import { useSearchSource } from "./searchSource";
+import { SoundSearch } from "./SoundSearch";
 
 const messages = defineMessages({
   en: {
@@ -33,7 +39,14 @@ const messages = defineMessages({
     albums: "Albums",
     playlists: "Playlists",
     inLibrary: "In your library",
+    onDevice: "On this device",
+    noDownloads: 'Nothing downloaded for "{q}"',
+    onlineOffline: "YouTube Music and YouTube can only be searched with a connection.",
+    source: "Search on",
+    ytmusic: "YouTube Music",
+    youtube: "YouTube",
     onYtMusic: "On YouTube Music",
+    onYoutube: "On YouTube",
     linkDetected: "Link detected",
     open: "Open",
     noResults: 'Nothing in your library for "{q}"',
@@ -52,7 +65,14 @@ const messages = defineMessages({
     albums: "Alben",
     playlists: "Playlists",
     inLibrary: "In deiner Bibliothek",
+    onDevice: "Auf diesem Gerät",
+    noDownloads: "Nichts Heruntergeladenes zu „{q}“",
+    onlineOffline: "YouTube Music und YouTube lassen sich nur mit Verbindung durchsuchen.",
+    source: "Suchen auf",
+    ytmusic: "YouTube Music",
+    youtube: "YouTube",
     onYtMusic: "Auf YouTube Music",
+    onYoutube: "Auf YouTube",
     linkDetected: "Link erkannt",
     open: "Öffnen",
     noResults: 'Nichts in deiner Bibliothek zu „{q}“',
@@ -67,8 +87,8 @@ const messages = defineMessages({
 
 export type SearchFilter = "all" | "tracks" | "albums" | "artists" | "playlists";
 
-/** YouTube Music is asked later than the library, because every search leaves the server. */
-const YTMUSIC_DELAY_MS = 300;
+/** YouTube is asked later than the library, because every search leaves the server. */
+const ONLINE_DELAY_MS = 300;
 /** A search counts as meant after this pause and is remembered. */
 const REMEMBER_DELAY_MS = 1500;
 const TRACKS_SHORT = 6;
@@ -77,8 +97,9 @@ const TRACKS_LONG = 20;
 export function SearchPage() {
   const [searchParams] = useSearchParams();
   const query = (searchParams.get("q") ?? "").trim();
-  if (query === "") return <SearchStart />;
   if (looksLikeYoutubeUrl(query) || looksLikeSpotifyUrl(query)) return <LinkResult key={query} url={query} />;
+  if (isBySound(searchParams)) return <SoundSearch query={query} />;
+  if (query === "") return <SearchStart />;
   return <Results query={query} />;
 }
 
@@ -88,6 +109,7 @@ function SearchStart() {
   const { entries, clear } = useRecentSearches();
   return (
     <div className="page">
+      <SearchBy query="" bySound={false} />
       {entries.length > 0 && (
         <section>
           <div className="mb-3 flex items-center justify-between">
@@ -164,7 +186,12 @@ function Results({ query }: { query: string }) {
   const [filter, setFilter] = useState<SearchFilter>("all");
   const playContext = usePlayer((state) => state.playContext);
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
-  const ytMusicQuery = useDebounced(query, YTMUSIC_DELAY_MS);
+  const onlineQuery = useDebounced(query, ONLINE_DELAY_MS);
+  const { source, setSource } = useSearchSource();
+  // Regular YouTube only has videos: albums and artists always come from YouTube Music.
+  const hasVideos = filter === "all" || filter === "tracks";
+  const onYoutube = hasVideos && source === "youtube";
+  const onlineTitle = t(onYoutube ? "onYoutube" : "onYtMusic");
   const remember = useRecentSearches((state) => state.add);
 
   useEffect(() => {
@@ -178,6 +205,8 @@ function Results({ query }: { query: string }) {
     placeholderData: keepPreviousData,
   });
 
+  const online = useConnection((state) => state.online);
+  const libraryTitle = t(online ? "inLibrary" : "onDevice");
   const shows = (kind: SearchFilter) => filter === "all" || filter === kind;
   const result = search.data;
   const tracks = shows("tracks") ? (result?.tracks ?? []).slice(0, filter === "all" ? TRACKS_SHORT : TRACKS_LONG) : [];
@@ -188,6 +217,7 @@ function Results({ query }: { query: string }) {
 
   return (
     <div className="page">
+      <SearchBy query={query} bySound={false} />
       <Chips
         label={t("filter")}
         value={filter}
@@ -198,11 +228,11 @@ function Results({ query }: { query: string }) {
         }))}
       />
 
-      <section className="space-y-5" aria-label={t("inLibrary")}>
-        <h2>{t("inLibrary")}</h2>
+      <section className="space-y-5" aria-label={libraryTitle}>
+        <h2>{libraryTitle}</h2>
         {search.isPending && <Spinner />}
         {search.isError && <p className="text-sm text-danger">{errorMessage(search.error, locale)}</p>}
-        {result && empty && <p className="text-text-muted">{t("noResults", { q: query })}</p>}
+        {result && empty && <p className="text-text-muted">{t(online ? "noResults" : "noDownloads", { q: query })}</p>}
         {tracks.length > 0 && (
           <TrackTable
             tracks={tracks}
@@ -238,10 +268,26 @@ function Results({ query }: { query: string }) {
         )}
       </section>
 
-      {filter !== "playlists" && (
-        <section className="space-y-5" aria-label={t("onYtMusic")}>
-          <h2>{t("onYtMusic")}</h2>
-          <YtMusicResults query={ytMusicQuery} filter={filter} />
+      {!online && filter !== "playlists" && <p className="text-sm text-text-muted">{t("onlineOffline")}</p>}
+      {online && filter !== "playlists" && (
+        <section className="space-y-5" aria-label={onlineTitle}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2>{onlineTitle}</h2>
+            <PrivateSwitch />
+          </div>
+          {hasVideos && (
+            <Chips
+              label={t("source")}
+              value={source}
+              onChange={setSource}
+              options={(["ytmusic", "youtube"] as const).map((value) => ({ value, label: t(value) }))}
+            />
+          )}
+          {onYoutube ? (
+            <YoutubeResults query={onlineQuery} />
+          ) : (
+            <YtMusicResults query={onlineQuery} filter={filter} />
+          )}
         </section>
       )}
     </div>

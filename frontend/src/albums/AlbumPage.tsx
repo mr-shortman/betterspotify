@@ -1,4 +1,4 @@
-/** Album page (task 034, SPEC §6.2): cover, info and the track list without the album column. */
+/** Album page: cover, info and the track list without the album column. */
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { Search } from "lucide-react";
@@ -7,6 +7,7 @@ import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import type { AlbumDetail, Track } from "../lib/types";
+import { DownloadButton } from "../offline/DownloadButton";
 import { PlayActions } from "../player/PlayActions";
 import { currentTrack, usePlayer } from "../player/store";
 import { searchPath } from "../search/SearchField";
@@ -14,6 +15,7 @@ import { DetailHeader } from "../ui/DetailHeader";
 import { Cover } from "../tracks/Cover";
 import { Spinner } from "../ui/Spinner";
 import { TrackTable } from "../tracks/TrackTable";
+import { FavoriteButton } from "./FavoriteButton";
 
 const messages = defineMessages({
   en: {
@@ -86,6 +88,8 @@ export function AlbumPage() {
         actions={
           <>
             <PlayActions tracks={tracks} context={{ type: "album", id: albumId }} />
+            <DownloadButton source={{ key: `album:${albumId}`, type: "album", id: albumId, name: detail.title, tracks }} />
+            <FavoriteButton album={detail} />
             <Link to={searchPath(`${detail.artist.name} ${detail.title}`)} className="chip">
               <Search size={18} aria-hidden="true" />
               {t("findMore")}

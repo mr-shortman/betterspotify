@@ -21,6 +21,8 @@ function track(id: number): Track {
     id,
     youtube_id: `vid${id}`,
     soundcloud_url: null,
+    uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -36,6 +38,7 @@ function track(id: number): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
   };
 }
 
@@ -50,6 +53,10 @@ function job(id: number, overrides: Partial<Job> = {}): Job {
     done: 0,
     failed: 0,
     skipped: 0,
+    cancelled: 0,
+    unresolved: 0,
+    archived_at: null,
+    private: false,
     playlist_id: null,
     created_at: "2026-01-01T00:00:00Z",
     finished_at: null,
@@ -70,6 +77,7 @@ function jobItem(id: number, overrides: Partial<JobItem> = {}): JobItem {
     error_code: null,
     error: null,
     track_id: null,
+    unresolved: false,
     ...overrides,
   };
 }
@@ -198,7 +206,26 @@ describe("applyServerEvent", () => {
       ["history"],
       ["home"],
       ["search"],
+      ["radio"],
+      ["jobs"],
+      ["job"],
     ]);
+  });
+
+  it("keeps jobs of others and archived jobs out of the own downloads", () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["me"], { id: 1 });
+    queryClient.setQueryData(["jobs", "mine"], [job(7)]);
+    queryClient.setQueryData(["jobs", "archive", 100], [job(3, { archived_at: "2026-01-02T00:00:00Z" })]);
+    queryClient.setQueryData(["jobs", "all"], [job(7)]);
+    const ids = (...key: unknown[]) => queryClient.getQueryData<Job[]>(["jobs", ...key])?.map((item) => item.id);
+
+    applyServerEvent(queryClient, { type: "job", data: job(8, { user: { id: 2, username: "bob" } }) }, vi.fn());
+    expect([ids("mine"), ids("archive", 100), ids("all")]).toEqual([[7], [3], [8, 7]]);
+
+    // Trying again takes a job out of the archive.
+    applyServerEvent(queryClient, { type: "job", data: job(3) }, vi.fn());
+    expect([ids("mine"), ids("archive", 100)]).toEqual([[3, 7], []]);
   });
 
   it("updates a Spotify import in cached lists and prepends unknown imports", () => {

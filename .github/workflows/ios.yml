@@ -26,7 +26,7 @@ jobs:
         run: |
           xcodegen generate --quiet
           set -o pipefail
-          xcodebuild build -project Betterspotify.xcodeproj -scheme Betterspotify -configuration Release \
+          xcodebuild build -project Homejam.xcodeproj -scheme Homejam -configuration Release \
             -destination generic/platform=iOS -derivedDataPath build/device \
             CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} > build.log 2>&1 \
             || { python3 ci/report.py build.log; exit 1; }
@@ -35,12 +35,12 @@ jobs:
         working-directory: ios/build
         run: |
           mkdir Payload
-          cp -R device/Build/Products/Release-iphoneos/betterspotify.app Payload/
-          zip -qry betterspotify.ipa Payload
-          ls -lh betterspotify.ipa
+          cp -R device/Build/Products/Release-iphoneos/Homejam.app Payload/
+          zip -qry homejam.ipa Payload
+          ls -lh homejam.ipa
       - uses: actions/upload-artifact@v7
         with:
-          path: ios/build/betterspotify.ipa
+          path: ios/build/homejam.ipa
           archive: false
           if-no-files-found: error
 
@@ -112,8 +112,8 @@ jobs:
         run: |
           xcodegen generate --quiet
           only=()
-          for test in $TESTS; do only+=("-only-testing:BetterspotifyUITests/AppTests/$test"); done
-          common=(-project Betterspotify.xcodeproj -scheme Betterspotify -derivedDataPath build/simulator
+          for test in $TESTS; do only+=("-only-testing:HomejamUITests/AppTests/$test"); done
+          common=(-project Homejam.xcodeproj -scheme Homejam -derivedDataPath build/simulator
             -destination "platform=iOS Simulator,name=iPhone 17")
           xcodebuild build-for-testing "${common[@]}" > build.log 2>&1 || { python3 ci/report.py build.log; exit 1; }
           # A simulator that just started keeps the whole Mac busy for minutes; tests would only run into timeouts.

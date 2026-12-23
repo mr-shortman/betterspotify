@@ -22,6 +22,8 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     id,
     youtube_id: `vid${id}`,
     soundcloud_url: null,
+    uploaded: false,
+    private: false,
     title: `Track ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -37,6 +39,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: false,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -451,8 +454,9 @@ describe("offline sync", () => {
 
   it("clears all files and sources when another user logs in", async () => {
     const fake = installFakeCaches();
-    const a = track(1, { youtube_id: "A" });
+    const a = track(1, { youtube_id: "A", has_cover: true });
     stubFetch({
+      "GET /api/covers/A": () => coverResponse(),
       "GET /api/playlists/2": () => jsonResponse(playlistDetail(2, "Two", [a])),
       "GET /api/playlists": () => jsonResponse([]),
       "GET /api/tracks/1/stream": () => audioResponse(10),
@@ -461,8 +465,10 @@ describe("offline sync", () => {
     await loadOffline(1);
     await enableSource(playlistSource(2));
     expect(await storedIds()).toEqual(new Set(["A"]));
+    expect(await fake.has(COVERS_CACHE)).toBe(true);
 
     await loadOffline(2);
+    expect(await fake.has(COVERS_CACHE)).toBe(false);
     expect(await fake.has(AUDIO_CACHE)).toBe(false);
     expect(await fake.has(META_CACHE)).toBe(false);
     expect(await storedIds()).toEqual(new Set());
@@ -551,5 +557,80 @@ describe("offline sync", () => {
     );
     expect(fetchMock).not.toHaveBeenCalled();
     expect(useOffline.getState().status).toBe("idle");
+  });
+});
+
+describe("albums and single tracks", () => {
+  const album = {
+    id: 9,
+    title: "New title",
+    year: 2020,
+    artist: { id: 1, name: "Artist" },
+    track_count: 2,
+    cover_youtube_id: null,
+    favorite: false,
+  };
+
+  it("follow the library, and all single tracks need one request", async () => {
+    installFakeCaches();
+    useOffline.setState({
+      userId: 1,
+      sources: [
+        { key: "album:9", type: "album", id: 9, name: "Old title", tracks: [track(1)] },
+        { key: "track:3", type: "track", id: 3, name: "Track 3", tracks: [track(3)] },
+        { key: "track:4", type: "track", id: 4, name: "Track 4", tracks: [track(4)] },
+      ],
+      available: new Set(["vid4"]),
+    });
+    const fetchMock = stubFetch({
+      "GET /api/albums/9": () => jsonResponse({ ...album, tracks: [track(1), track(2)], duration_s: 360 }),
+      "GET /api/tracks": () => jsonResponse({ items: [track(3, { title: "Renamed" })], next_cursor: null }),
+      "GET /api/playlists": () => jsonResponse([]),
+      "GET /api/tracks/1/stream": () => audioResponse(10),
+      "GET /api/tracks/2/stream": () => audioResponse(10),
+      "GET /api/tracks/3/stream": () => audioResponse(10),
+    });
+    await syncOffline();
+
+    const { sources, available, status } = useOffline.getState();
+    expect(sources.map(({ key, name }) => [key, name])).toEqual([
+      ["album:9", "New title"],
+      ["track:3", "Renamed"],
+    ]);
+    expect(sources[0]?.album).toEqual(album);
+    // Track 4 was deleted on the server.
+    expect([...available].sort()).toEqual(["vid1", "vid2", "vid3"]);
+    expect(status).toBe("idle");
+    expect(requestsTo(fetchMock, "/api/tracks?ids=")).toBe(1);
+  });
+
+  it("an album that is gone is removed, a track of two sources stays while one wants it", async () => {
+    installFakeCaches();
+    useOffline.setState({
+      userId: 1,
+      sources: [
+        { key: "album:9", type: "album", id: 9, name: "Album", tracks: [track(1), track(2)] },
+        { key: "track:1", type: "track", id: 1, name: "Track 1", tracks: [track(1)] },
+      ],
+      available: new Set(["vid1", "vid2"]),
+    });
+    stubFetch({
+      "GET /api/albums/9": () => errorResponse(404, "album_not_found"),
+      "GET /api/tracks": () => jsonResponse({ items: [track(1)], next_cursor: null }),
+    });
+    await syncOffline();
+    expect(useOffline.getState().sources.map(({ key }) => key)).toEqual(["track:1"]);
+    expect([...useOffline.getState().available]).toEqual(["vid1"]);
+  });
+
+  it("wait in the offline mode without a request", async () => {
+    installFakeCaches();
+    const fetchMock = stubFetch({});
+    useConnection.setState({ online: false, offlineMode: true });
+    useOffline.setState({ userId: 1 });
+    await enableSource({ key: "track:1", type: "track", id: 1, name: "Track 1", tracks: [track(1)] });
+    expect(useOffline.getState().status).toBe("paused");
+    expect(fetchMock).not.toHaveBeenCalled();
+    useConnection.setState({ online: true, offlineMode: false });
   });
 });

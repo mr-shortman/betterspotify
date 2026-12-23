@@ -1,6 +1,6 @@
 import pytest
 
-from betterspotify.metadata import TrackMetadata, clean_channel, clean_title, extract_metadata
+from homejam.metadata import TrackMetadata, clean_channel, clean_title, extract_metadata
 
 
 @pytest.mark.parametrize(

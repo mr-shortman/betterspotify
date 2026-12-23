@@ -20,8 +20,13 @@ final class AppTests: XCTestCase {
         app.launch()
     }
 
-    private func logIn(password: String = "demodemo") {
+    private func connect() {
         type("server", "http://localhost:8000")
+        app.buttons["connect"].tap()
+    }
+
+    private func logIn(password: String = "demodemo") {
+        connect()
         type("username", "demo")
         type("password", password)
         app.buttons["login"].tap()
@@ -108,6 +113,13 @@ final class AppTests: XCTestCase {
 
     func test1Login() {
         launch()
+        type("server", "http://localhost:1")
+        picture("00-server")
+        app.buttons["connect"].tap()
+        XCTAssertTrue(app.staticTexts["message"].waitForExistence(timeout: 40), "no server there")
+        let address = app.textFields["server"]
+        focus(address)
+        address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30))
         logIn(password: "wrong password")
         XCTAssertTrue(app.staticTexts["message"].waitForExistence(timeout: 40))
         picture("01-login")
@@ -343,7 +355,10 @@ final class AppTests: XCTestCase {
         app.swipeUp()
         tap("logout")
         app.buttons["Abmelden"].firstMatch.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["server"].firstMatch.waitForExistence(timeout: 40))
+        // The server stays known, and the way back to it is there.
+        XCTAssertTrue(app.textFields["username"].waitForExistence(timeout: 40))
+        tap("ask-for-server")
+        XCTAssertTrue(app.textFields["server"].waitForExistence(timeout: 40))
     }
 
     private func launch(_ arguments: [String]) { launch(reset: true, arguments) }

@@ -1,4 +1,4 @@
-"""Schema tests: the migration creates everything of SPEC appendix A and behaves as specified."""
+"""Schema tests: the migration creates every table, and constraints and cascades work."""
 
 from datetime import datetime
 from typing import Any, cast
@@ -13,11 +13,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from betterspotify.config import Settings
-from betterspotify.db import make_engine
-from betterspotify.main import create_app
-from betterspotify.migrate import alembic_config
-from betterspotify.models import (
+from homejam.config import Settings
+from homejam.db import make_engine
+from homejam.main import create_app
+from homejam.migrate import alembic_config
+from homejam.models import (
     Artist,
     Base,
     ImportJob,
@@ -38,7 +38,7 @@ from betterspotify.models import (
     set_server_state,
     utcnow,
 )
-from betterspotify.schemas import MeOut, UserOut
+from homejam.schemas import MeOut, UserOut
 
 EXPECTED_TABLES = {
     "users",
@@ -52,12 +52,14 @@ EXPECTED_TABLES = {
     "playlist_tracks",
     "playlist_follows",
     "likes",
+    "album_favorites",
     "play_history",
     "player_state",
     "bridges",
     "outputs",
     "user_outputs",
     "devices",
+    "uploads",
     "import_jobs",
     "import_job_items",
     "spotify_imports",
@@ -294,6 +296,9 @@ def test_me_out_fields() -> None:
         theme="dark",
         color="cover",
         normalize_volume=True,
+        crossfade_s=5,
+        import_private=False,
+        analyze_private=False,
     )
     assert me.model_dump(mode="json") == {
         "id": 1,
@@ -304,6 +309,9 @@ def test_me_out_fields() -> None:
         "theme": "dark",
         "color": "cover",
         "normalize_volume": True,
+        "crossfade_s": 5,
+        "import_private": False,
+        "analyze_private": False,
     }
 
 
@@ -317,9 +325,10 @@ def test_database_defaults(client: TestClient) -> None:
         )
         user_id = session.execute(text("SELECT id FROM users WHERE username = 'x'")).scalar_one()
         defaults = session.execute(
-            text("SELECT brightness, color, normalize_volume FROM users WHERE id = :id"), {"id": user_id}
+            text("SELECT brightness, color, normalize_volume, crossfade_s FROM users WHERE id = :id"),
+            {"id": user_id},
         ).one()
-        assert tuple(defaults) == ("system", "cover", 1)
+        assert tuple(defaults) == ("system", "cover", 1, 0)
 
         session.execute(text("INSERT INTO artists (name, name_normalized) VALUES ('A', 'a')"))
         artist_id = session.execute(text("SELECT id FROM artists WHERE name_normalized = 'a'")).scalar_one()
@@ -409,7 +418,7 @@ def test_startup_creates_spotify_schema(client: TestClient) -> None:
     with app_for(client).state.engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         columns = {row[1] for row in connection.execute(text("PRAGMA table_info(playlists)"))}
-    assert version == "0011"
+    assert version == "0022"
     assert "source_spotify_playlist_id" in columns
 
 
@@ -486,7 +495,7 @@ def test_upgrade_from_0001_preserves_data(tmp_path: Any) -> None:
             is None
         )
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0011"
+    assert version == "0022"
     engine.dispose()
 
 

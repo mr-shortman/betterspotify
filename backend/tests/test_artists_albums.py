@@ -1,6 +1,6 @@
-"""Artists and albums API tests (task 024, SPEC §4, appendix B "Artists, albums, search")."""
+"""Artists and albums API tests."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import cast
 
@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from betterspotify import catalog
-from betterspotify.events import Event
-from betterspotify.models import Album, Artist, Track, utcnow
-from tests.helpers import create_track
+from homejam import catalog
+from homejam.events import Event
+from homejam.models import Album, AlbumFavorite, Artist, Track, utcnow
+from tests.helpers import create_track, create_user
 
 
 def app_for(client: TestClient) -> FastAPI:
@@ -122,6 +122,30 @@ def test_artist_detail_tracks_duration_and_albums(admin_client: TestClient, db: 
     assert missing.json()["error"]["code"] == "artist_not_found"
 
 
+def test_artist_detail_appears_on(admin_client: TestClient, db: Session) -> None:
+    settings = app_for(admin_client).state.settings
+    create_track(db, settings, yid(1), title="Own", artist="Guest", album="Own Album", with_file=False)
+    host = create_track(db, settings, yid(2), title="Host", artist="Host", album="Shared", with_file=False)
+    create_track(db, settings, yid(3), title="Other", artist="Host", album="Alone", with_file=False)
+    for number in (4, 5):
+        feature = create_track(
+            db, settings, yid(number), title=f"Feature {number}", artist="Guest", with_file=False
+        )
+        feature.album_id = host.album_id
+    db.commit()
+    guest = db.scalar(select(Artist).where(Artist.name == "Guest"))
+    assert guest is not None
+
+    body = admin_client.get(f"/api/artists/{guest.id}").json()
+    assert [album["title"] for album in body["albums"]] == ["Own Album"]
+    assert [
+        (album["title"], album["artist"]["name"], album["track_count"]) for album in body["appears_on"]
+    ] == [("Shared", "Host", 3)]
+
+    host_body = admin_client.get(f"/api/artists/{host.artist_id}").json()
+    assert host_body["appears_on"] == []
+
+
 def test_album_cover_uses_first_ready_cover_track(admin_client: TestClient, db: Session) -> None:
     settings = app_for(admin_client).state.settings
     now = utcnow()
@@ -176,8 +200,8 @@ def test_rename_artist_own_normalized_name_and_conflict(admin_client: TestClient
     error = conflict.json()["error"]
     assert error["code"] == "artist_exists"
     assert error["other_id"] == adele.id
-    assert track.id in catalog.search_track_ids(db, "Beyoncé", 10)
-    assert other.id in catalog.search_track_ids(db, "Adele", 10)
+    assert track.id in catalog.search_track_ids(db, 1, "Beyoncé", 10)
+    assert other.id in catalog.search_track_ids(db, 1, "Adele", 10)
 
 
 def test_merge_artists_moves_albums_tracks_events_and_reindexes(
@@ -244,9 +268,9 @@ def test_merge_artists_moves_albums_tracks_events_and_reindexes(
     assert albums[source_help_id]["title"] == "Help!"
     assert albums[source_help_id]["track_count"] == 1
     assert db.scalar(select(func.count(Track.id)).where(Track.artist_id == target_id)) == 4
-    fts_ids = set(catalog.search_track_ids(db, "Beatles", 10))
+    fts_ids = set(catalog.search_track_ids(db, 1, "Beatles", 10))
     assert {target_track.id, *moved_ids}.issubset(fts_ids)
-    assert not set(moved_ids) & set(catalog.search_track_ids(db, "The", 10))
+    assert not set(moved_ids) & set(catalog.search_track_ids(db, 1, "The", 10))
     assert sorted(moved_ids) == sorted(event.data["id"] for event in recorder.events if event.type == "track")
     assert all(event.data["status"] == "ready" for event in recorder.events)
 
@@ -336,3 +360,54 @@ def test_albums_list_sort_and_detail(admin_client: TestClient, db: Session) -> N
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "album_not_found"
     assert admin_client.get(f"/api/albums/{early_album_id}").status_code == 200
+
+
+def test_album_favorites_are_per_user(
+    admin_client: TestClient, client_factory: Callable[..., TestClient], db: Session
+) -> None:
+    settings = app_for(admin_client).state.settings
+    track = create_track(db, settings, yid(1), album="Rio", artist="Duran Duran", with_file=False)
+    album_id = track.album_id
+    alice = client_factory("alice")
+    recorder = EventRecorder()
+    app_for(admin_client).state.events = recorder
+
+    def seen(client: TestClient) -> list[bool]:
+        return [
+            client.get("/api/albums").json()[0]["favorite"],
+            client.get(f"/api/albums/{album_id}").json()["favorite"],
+            client.get(f"/api/artists/{track.artist_id}").json()["albums"][0]["favorite"],
+            client.get("/api/search?q=rio").json()["albums"][0]["favorite"],
+        ]
+
+    assert seen(alice) == [False] * 4
+    assert alice.put(f"/api/albums/{album_id}/favorite").status_code == 204
+    assert alice.put(f"/api/albums/{album_id}/favorite").status_code == 204
+    assert seen(alice) == [True] * 4
+    assert seen(admin_client) == [False] * 4
+    assert alice.delete(f"/api/albums/{album_id}/favorite").status_code == 204
+    assert alice.delete(f"/api/albums/{album_id}/favorite").status_code == 204
+    assert seen(alice) == [False] * 4
+    assert [(event.data["topic"], event.private) for event in recorder.events] == [("library", True)] * 2
+    missing = alice.put("/api/albums/999/favorite")
+    assert (missing.status_code, missing.json()["error"]["code"]) == (404, "album_not_found")
+
+
+def test_favorites_follow_an_album_into_the_merged_one(db: Session) -> None:
+    alice, bob = create_user(db, "alice"), create_user(db, "bob")
+    source, target = (
+        catalog.get_or_create_artist(db, "Beatles"),
+        catalog.get_or_create_artist(db, "The Beatles"),
+    )
+    old, kept = (
+        catalog.get_or_create_album(db, source, "Help"),
+        catalog.get_or_create_album(db, target, "Help"),
+    )
+    db.flush()
+    for user, album in ((alice, old), (alice, kept), (bob, old)):
+        db.add(AlbumFavorite(user_id=user.id, album_id=album.id, created_at=utcnow()))
+    db.flush()
+    catalog.merge_artists(db, source, target)
+    db.commit()
+    rows = db.execute(select(AlbumFavorite.user_id, AlbumFavorite.album_id).order_by(AlbumFavorite.user_id))
+    assert [tuple(row) for row in rows] == [(alice.id, kept.id), (bob.id, kept.id)]

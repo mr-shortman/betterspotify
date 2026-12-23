@@ -1,17 +1,18 @@
-"""Tests for `betterspotify.downloader` and its fake (task 008, SPEC §3.3)."""
+"""Tests for `homejam.downloader` and its fake."""
 
 import importlib.util
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 import yt_dlp
 
-from betterspotify.config import Settings
-from betterspotify.downloader import (
+from homejam.config import Settings
+from homejam.downloader import (
     DOWNLOAD_ERROR_CODES,
+    MAX_DOWNLOAD_BYTES,
     TRANSIENT_CODES,
     Downloader,
     DownloadError,
@@ -22,9 +23,9 @@ from betterspotify.downloader import (
     classify_error,
     ytdlp_version,
 )
-from betterspotify.media import probe_audio
-from betterspotify.metadata import extract_metadata
-from betterspotify.ytmusic import YtmTrack, YtMusicClient, YtMusicError
+from homejam.media import probe_audio
+from homejam.metadata import extract_metadata
+from homejam.ytmusic import YtmTrack, YtMusicClient, YtMusicError
 from tests.fakes import FakeDownloader, fake_video
 from tests.media_helpers import image_size
 
@@ -33,7 +34,7 @@ def _downloader(data_dir: Path) -> YtDlpDownloader:
     return YtDlpDownloader(Settings(data_dir=data_dir))
 
 
-def test_download_error_codes_match_appendix_c() -> None:
+def test_download_error_codes() -> None:
     assert DOWNLOAD_ERROR_CODES == (
         "video_private",
         "age_restricted",
@@ -44,6 +45,8 @@ def test_download_error_codes_match_appendix_c() -> None:
         "bot_detected",
         "network_error",
         "processing_failed",
+        "too_large",
+        "storage_full",
         "unknown_error",
     )
     assert set(TRANSIENT_CODES) == {"network_error", "unknown_error"}
@@ -251,6 +254,16 @@ def test_build_options_base_and_without_cookies(tmp_path: Path) -> None:
     assert options["quiet"] is True
     assert options["no_warnings"] is True
     assert options["noplaylist"] is True
+    assert options["enable_file_urls"] is False
+    assert options["remote_components"] == []
+    assert set(options["allowed_extractors"]) == {
+        "youtube",
+        "youtube:tab",
+        "youtube:playlist",
+        "youtube:search",
+        "soundcloud",
+    }
+    assert options["socket_timeout"] == 30
     assert "cookiefile" not in options
     assert "outtmpl" not in options
     assert "format" not in options
@@ -280,10 +293,27 @@ def test_build_options_download(tmp_path: Path) -> None:
     assert str(options["outtmpl"]).endswith("%(id)s.%(ext)s")
     assert options["writethumbnail"] is True
     assert len(options["progress_hooks"]) == 1
+    assert options["max_filesize"] == MAX_DOWNLOAD_BYTES
+    with pytest.raises(DownloadError) as error:
+        options["progress_hooks"][0]({"status": "downloading", "downloaded_bytes": MAX_DOWNLOAD_BYTES + 1})
+    assert error.value.code == "too_large"
+
+
+def test_download_result_stays_in_its_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    downloader = _downloader(tmp_path)
+    outside = tmp_path / "outside.m4a"
+    outside.touch()
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "abc12345678.m4a").symlink_to(outside)
+    info = {"id": "abc12345678", "requested_downloads": [{"filepath": str(outside)}]}
+    monkeypatch.setattr(downloader, "_extract", lambda *args, **kwargs: info)
+    with pytest.raises(DownloadError, match="No audio file"):
+        downloader.download("abc12345678", work, lambda progress: None)
 
 
 def test_ytdlp_warnings_and_errors_are_logged(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="betterspotify.downloader")
+    caplog.set_level(logging.WARNING, logger="homejam.downloader")
     with yt_dlp.YoutubeDL(_downloader(tmp_path / "data").build_options()) as ydl:
         ydl.report_warning("challenge solving failed")
         with pytest.raises(yt_dlp.utils.DownloadError):
@@ -360,6 +390,10 @@ def test_search_maps_errors_to_a_download_code(tmp_path: Path) -> None:
         _music_downloader(tmp_path, music).search("Song")
     assert exc_info.value.code == "network_error"
     assert exc_info.value.detail == "HTTP 503"
+    music.error = YtMusicError("ytmusic_rate_limited", "HTTP 429")
+    with pytest.raises(DownloadError) as blocked:
+        _music_downloader(tmp_path, music).search("Song")
+    assert blocked.value.code == "ytmusic_rate_limited"
 
 
 def test_search_uses_the_search_pacer(tmp_path: Path) -> None:
@@ -373,6 +407,37 @@ def test_search_uses_the_search_pacer(tmp_path: Path) -> None:
     downloader.search("second")
     assert len(sleeps) == 1
     assert 5 <= sleeps[0] <= 7.5
+
+
+def test_search_videos_keeps_only_playable_videos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    entries = [
+        {
+            "id": "v" * 11,
+            "title": "Falco - Jeanny (Video)",
+            "channel": "FALCO",
+            "duration": 360.0,
+            "thumbnails": [
+                {"url": "https://i.ytimg.com/small.jpg"},
+                {"url": "https://i.ytimg.com/large.jpg"},
+            ],
+        },
+        {"id": "UCMU63WkFaKXxg3I7uG-TDUg", "title": "A channel"},
+        {"id": "l" * 11, "title": "Radio", "live_status": "is_live"},
+        {"id": "p" * 11, "title": "[Private video]"},
+    ]
+    downloader = _music_downloader(tmp_path, FakeMusic())
+    asked: list[tuple[str, dict[str, Any]]] = []
+
+    def extract(url: str, options: dict[str, Any], *, download: bool = False) -> dict[str, Any]:
+        asked.append((url, options))
+        return {"entries": entries}
+
+    monkeypatch.setattr(downloader, "_extract", extract)
+    (video,) = downloader.search_videos("falco: jeanny", 20)
+    assert asked[0][0] == "ytsearch20:falco: jeanny"
+    assert asked[0][1]["extract_flat"] == "in_playlist"
+    assert (video.youtube_id, video.title, video.channel) == ("v" * 11, "Falco - Jeanny (Video)", "FALCO")
+    assert (video.duration_s, video.thumbnail_url) == (360, "https://i.ytimg.com/small.jpg")
 
 
 def test_fake_downloader_search() -> None:

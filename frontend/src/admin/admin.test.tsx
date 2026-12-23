@@ -15,6 +15,9 @@ function me(overrides: Partial<Me> = {}): Me {
     theme: "dark",
     color: "cover",
     normalize_volume: true,
+    crossfade_s: 0,
+    import_private: false,
+    analyze_private: false,
     ...overrides,
   };
 }
@@ -44,6 +47,7 @@ function stats(overrides: Partial<AdminStats> = {}): AdminStats {
     },
     ytdlp: {
       version: "2024.01.01",
+      updates_enabled: true,
       last_check_at: "2026-01-02T10:00:00Z",
       last_update_at: null,
       restart_pending: false,
@@ -87,6 +91,7 @@ const baseHandlers = {
   ],
   "GET /api/invites": () => [],
   "GET /api/import/jobs": () => [],
+  "GET /api/analyzers": () => ({ analyzers: [], progress: [] }),
 };
 
 beforeEach(() => {
@@ -217,6 +222,16 @@ describe("AdminPage", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "This invite link is invalid, used or expired.",
     );
+  });
+
+  it("explains how to update yt-dlp on a read-only server", async () => {
+    mockFetch({
+      ...baseHandlers,
+      "GET /api/admin/stats": () => stats({ ytdlp: { ...stats().ytdlp, updates_enabled: false } }),
+    });
+    renderWithProviders(<AdminPage />, { route: "/admin" });
+    expect(await screen.findByText("Update yt-dlp when you update the server.")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Update yt-dlp" })).toBeNull();
   });
 
   it("updating yt-dlp shows the old and new version and the restart note", async () => {

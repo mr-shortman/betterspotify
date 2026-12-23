@@ -2,10 +2,11 @@ import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../lib/api";
 import { takeCachedAnswer } from "../lib/cachedAnswers";
-import { useConnection } from "../lib/connection";
-import type { ChangedEvent, PlayerSession, ServerEvent, SyncEvent } from "../lib/types";
+import { setReachable, useConnection } from "../lib/connection";
+import type { ChangedEvent, PartyView, PlayerSession, ServerEvent, SyncEvent } from "../lib/types";
 import { useOffline } from "../offline/store";
-import { syncOffline } from "../offline/sync";
+import { syncAfterLibraryChange, syncOffline } from "../offline/sync";
+import { partySync } from "../party/sync";
 import { playerSync } from "../player/session";
 import { usePlayer } from "../player/store";
 import { applyServerEvent } from "./applyServerEvent";
@@ -19,8 +20,10 @@ function syncDownloads(): void {
 }
 
 /** `query` registers this page as a playback device; the stream is opened again when it changes. */
-export function useServerEvents(query = "", enabled = true) {
+export function useServerEvents(query = "", loggedIn = true) {
   const queryClient = useQueryClient();
+  const offlineMode = useConnection((state) => state.offlineMode);
+  const enabled = loggedIn && !offlineMode;
 
   useEffect(() => {
     if (!enabled || typeof EventSource === "undefined") return;
@@ -30,7 +33,7 @@ export function useServerEvents(query = "", enabled = true) {
     /** Fetch again what an interruption spoiled: the event had arrived, but not the new data. */
     function repair() {
       // A slow answer of the service worker may have been older than what the server has.
-      if (takeCachedAnswer()) refetcher.schedule([["playlists"], ["playlist"], ["likes"], ["me"]]);
+      if (takeCachedAnswer()) refetcher.schedule([["playlists"], ["playlist"], ["likes"], ["me"], ["home"]]);
       void queryClient.refetchQueries({
         type: "active",
         predicate: ({ state }) =>
@@ -43,17 +46,22 @@ export function useServerEvents(query = "", enabled = true) {
     function onSync(sync: SyncEvent) {
       const topics = versions.sync(sync);
       queryClient.setQueryData(["devices"], sync.devices);
+      // First the party: in one the own session waits.
+      partySync.receive(sync.party);
       playerSync.receive(sync.player);
-      useConnection.setState({ online: true });
+      setReachable(true);
       if (topics === null) void queryClient.invalidateQueries();
       else refetcher.schedule(topics.filter((topic) => topic !== "devices").flatMap((topic) => TOPIC_KEYS[topic]));
       if (topics !== null) repair();
       if (topics === null || topics.includes("playlists") || topics.includes("likes")) syncDownloads();
+      else if (topics.includes("library")) syncAfterLibraryChange();
     }
 
     function onTrack(track: { id: number; status: string; youtube_id: string }) {
       if (track.status === "deleted") usePlayer.getState().removeTrackEverywhere(track.id);
       else if (track.status === "ready") usePlayer.getState().updateSource(track.id, track.youtube_id);
+      else return;
+      syncAfterLibraryChange();
     }
 
     function onEvent(type: StreamEventType, data: unknown, id: string) {
@@ -67,6 +75,9 @@ export function useServerEvents(query = "", enabled = true) {
           return;
         case "player":
           playerSync.receive(data as PlayerSession);
+          return;
+        case "party":
+          partySync.receive(data as PartyView);
           return;
         case "player_volume": {
           const { volume, seq } = data as { volume: number | null; seq: number };
@@ -82,6 +93,7 @@ export function useServerEvents(query = "", enabled = true) {
         case "changed": {
           const { topic } = data as ChangedEvent;
           if (topic === "playlists" || topic === "likes") syncDownloads();
+          else if (topic === "library") syncAfterLibraryChange();
           break;
         }
       }
@@ -90,7 +102,7 @@ export function useServerEvents(query = "", enabled = true) {
 
     const stream = new ServerStream(`/api/events${query}`, {
       onEvent,
-      isCurrent: (answer) => versions.isCurrent(answer) && playerSync.isCurrent(answer),
+      isCurrent: (answer) => versions.isCurrent(answer) && playerSync.isCurrent(answer) && partySync.isCurrent(answer),
       onLoginDoubt: () => void queryClient.invalidateQueries({ queryKey: ["me"] }),
     });
 

@@ -1,34 +1,70 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, ListMusic, RotateCcw, Video } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Archive, ChevronDown, ChevronRight, FileMusic, ListMusic, RotateCcw, Trash2, Video, X } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import type { Job, JobDetail } from "../lib/types";
-import { Button } from "../ui/Button";
+import { PrivateMark } from "../tracks/PrivateMark";
+import { Button, IconButton } from "../ui/Button";
+import { ConfirmDialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
+import { JobDetails, MissingSongs } from "./JobDetails";
 import { ProgressBar } from "./ProgressBar";
-import { jobItemStatusLabel, jobStatusLabel } from "./statusLabels";
+import { jobStatusLabel, shownStatus } from "./statusLabels";
+import { isActive, needsAttention } from "./useImportActivity";
+import { useJobActions } from "./useJobActions";
+import { UPLOAD_JOB_URL } from "./useUploads";
 
 const messages = defineMessages({
   en: {
     heading: "Imports",
     empty: "No imports yet.",
-    report: "{done} of {total} imported, {skipped} unavailable, {failed} failed",
+    imported: "{done} of {total} imported",
+    unavailable: "{count} unavailable",
+    stopped: "{count} stopped",
+    failed: "{count} failed",
+    settled: "{count} settled since",
     retry: "Try again",
-    attempts: "Attempts: {count}",
+    stop: "Stop",
+    archive: "Archive",
+    delete: "Delete",
     expand: "Show details",
     collapse: "Hide details",
+    stopTitle: "Stop this import?",
+    stopMessage: "Songs that are already loaded stay. The others disappear from the library again.",
+    stopConfirm: "Stop import",
+    deleteTitle: "Delete this import?",
+    deleteEntry: "Only the entry is deleted. Songs and playlists stay.",
+    deleteMissing:
+      "Songs that could not be loaded also disappear from the library and from playlists: {count}. Loaded songs stay.",
+    deletePlaylist: "The empty playlist is deleted too.",
+    uploadAgain: "Their files have to be uploaded again.",
   },
   de: {
     heading: "Importe",
     empty: "Noch keine Importe.",
-    report: "{done} von {total} importiert, {skipped} nicht verfügbar, {failed} fehlgeschlagen",
+    imported: "{done} von {total} importiert",
+    unavailable: "{count} nicht verfügbar",
+    stopped: "{count} gestoppt",
+    failed: "{count} fehlgeschlagen",
+    settled: "{count} inzwischen erledigt",
     retry: "Erneut versuchen",
-    attempts: "Versuche: {count}",
+    stop: "Stoppen",
+    archive: "Archivieren",
+    delete: "Löschen",
     expand: "Details zeigen",
     collapse: "Details ausblenden",
+    stopTitle: "Diesen Import stoppen?",
+    stopMessage: "Schon geladene Songs bleiben. Die anderen verschwinden wieder aus der Bibliothek.",
+    stopConfirm: "Import stoppen",
+    deleteTitle: "Diesen Import löschen?",
+    deleteEntry: "Nur der Eintrag wird gelöscht. Songs und Playlists bleiben.",
+    deleteMissing:
+      "Songs, die nicht geladen werden konnten, verschwinden auch aus Bibliothek und Playlists: {count}. Geladene Songs bleiben.",
+    deletePlaylist: "Die leere Playlist wird auch gelöscht.",
+    uploadAgain: "Ihre Dateien müssen neu hochgeladen werden.",
   },
 });
 
@@ -39,30 +75,44 @@ export function newestFirst(jobs: Job[]): Job[] {
   });
 }
 
+/** What became of the songs; nothing for a single song that is there. */
+function useReport(job: Job): string {
+  const t = useT(messages);
+  if (job.total === 1 && job.done === 1) return "";
+  const parts = [t("imported", { done: job.done, total: job.total })];
+  const unavailable = job.skipped - job.cancelled;
+  if (unavailable > 0) parts.push(t("unavailable", { count: unavailable }));
+  if (job.cancelled > 0) parts.push(t("stopped", { count: job.cancelled }));
+  if (job.unresolved > 0) parts.push(t("failed", { count: job.unresolved }));
+  const settled = job.failed - job.unresolved;
+  if (settled > 0) parts.push(t("settled", { count: settled }));
+  return parts.join(", ");
+}
+
 export function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
-  const queryClient = useQueryClient();
   const [expanded, setExpanded] = useState(false);
+  const [dialog, setDialog] = useState<"stop" | "delete" | null>(null);
+  const { retry, cancel, archive, remove } = useJobActions(job);
+  const active = isActive(job);
+  const missing = needsAttention(job);
   const detail = useQuery({
     queryKey: ["job", job.id],
     queryFn: () => api.get<JobDetail>(`/api/import/jobs/${job.id}`),
-    enabled: expanded,
-  });
-  const retry = useMutation({
-    mutationFn: () => api.post<JobDetail>(`/api/import/jobs/${job.id}/retry`),
-    onSuccess: (data) => {
-      queryClient.setQueryData(["job", job.id], data);
-      void queryClient.invalidateQueries({ queryKey: ["jobs", scope] });
-    },
+    enabled: expanded || missing,
   });
 
-  const finished = job.status === "done" || job.status === "failed";
-  const totalProgress = job.total > 0 ? (job.done + job.failed + job.skipped) / job.total : 0;
-  const TypeIcon = job.type === "playlist" ? ListMusic : Video;
+  const report = useReport(job);
+  const status = shownStatus(job);
+  const progress = job.total > 0 ? (job.done + job.failed + job.skipped) / job.total : 0;
+  const isUpload = job.url === UPLOAD_JOB_URL;
+  const TypeIcon = isUpload ? FileMusic : job.type === "playlist" ? ListMusic : Video;
+  const error = retry.error ?? cancel.error ?? archive.error ?? remove.error;
+  const busy = retry.isPending || cancel.isPending || archive.isPending || remove.isPending;
 
   return (
-    <div className="card">
+    <div className="card space-y-3">
       <div className="flex flex-wrap items-start gap-3">
         <button
           type="button"
@@ -80,78 +130,84 @@ export function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold wrap-anywhere">{job.title}</span>
-              <span className="rounded-full bg-surface-hover px-2.5 py-0.5 text-xs text-text-muted">
-                {jobStatusLabel(job.status, locale)}
-              </span>
+              {job.private && <PrivateMark />}
+              {!(scope === "mine" && status === "done") && (
+                <span className="rounded-full bg-surface-hover px-2.5 py-0.5 text-xs text-text-muted">
+                  {jobStatusLabel(status, locale)}
+                </span>
+              )}
             </div>
             <div className="mt-0.5 text-sm text-text-muted">
+              {report !== "" && <span>{report}</span>}
+              {report !== "" && " · "}
               {formatDateTime(job.created_at, locale)}
               {scope === "all" && <span> · {job.user.username}</span>}
             </div>
           </div>
         </button>
-        {job.failed > 0 && (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => retry.mutate()}
-            disabled={retry.isPending}
-          >
-            <RotateCcw size={14} aria-hidden="true" />
-            {t("retry")}
-          </Button>
-        )}
-      </div>
-
-      <div className="mt-3 space-y-1.5">
-        {!finished && <ProgressBar value={totalProgress} />}
-        {finished && (
-          <div className="text-sm text-text-muted">
-            {t("report", {
-              done: job.done,
-              total: job.total,
-              skipped: job.skipped,
-              failed: job.failed,
-            })}
-          </div>
-        )}
-      </div>
-
-      {expanded && (
-        <div className="mt-3 pt-1">
-          {detail.isPending && <Spinner />}
-          {detail.isError && (
-            <p className="text-sm text-danger">{errorMessage(detail.error, locale)}</p>
+        <div className="ml-auto flex items-center gap-1">
+          {active && (
+            <Button size="sm" disabled={busy} onClick={() => setDialog("stop")}>
+              <X size={14} aria-hidden="true" />
+              {t("stop")}
+            </Button>
           )}
-          {detail.data && (
-            <ul className="space-y-2">
-              {detail.data.items.map((item) => (
-                <li key={item.id} className="text-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="min-w-0 truncate">{item.title}</span>
-                    <span className="rounded-full bg-surface-hover px-2.5 py-0.5 text-xs text-text-muted">
-                      {jobItemStatusLabel(item.status, locale)}
-                    </span>
-                  </div>
-                  {item.status === "downloading" && (
-                    <div className="mt-1">
-                      <ProgressBar value={item.progress} />
-                    </div>
-                  )}
-                  {item.error_code && (
-                    <p className="mt-1 text-xs text-danger">
-                      {errorMessage(item.error_code, locale)}
-                    </p>
-                  )}
-                  <p className="mt-1 text-xs text-text-muted">
-                    {t("attempts", { count: item.attempts })}
-                  </p>
-                </li>
-              ))}
-            </ul>
+          {missing && (
+            <Button size="sm" disabled={busy} onClick={() => retry.mutate()}>
+              <RotateCcw size={14} aria-hidden="true" />
+              {t("retry")}
+            </Button>
+          )}
+          {!active && scope === "mine" && job.archived_at === null && (
+            <IconButton label={t("archive")} size="sm" disabled={busy} onClick={() => archive.mutate()}>
+              <Archive size={18} aria-hidden="true" />
+            </IconButton>
+          )}
+          {!active && (
+            <IconButton label={t("delete")} size="sm" disabled={busy} onClick={() => setDialog("delete")}>
+              <Trash2 size={18} aria-hidden="true" />
+            </IconButton>
           )}
         </div>
+      </div>
+
+      {active && <ProgressBar value={progress} />}
+      {error !== null && (
+        <p role="alert" className="text-sm text-danger">
+          {errorMessage(error, locale)}
+        </p>
       )}
+      {missing && detail.data && <MissingSongs items={detail.data.items} />}
+      {expanded && detail.isPending && <Spinner />}
+      {expanded && detail.isError && <p className="text-sm text-danger">{errorMessage(detail.error, locale)}</p>}
+      {expanded && detail.data && <JobDetails job={detail.data} />}
+
+      <ConfirmDialog
+        open={dialog === "stop"}
+        title={t("stopTitle")}
+        message={isUpload ? `${t("stopMessage")} ${t("uploadAgain")}` : t("stopMessage")}
+        confirmLabel={t("stopConfirm")}
+        danger
+        onConfirm={() => cancel.mutate()}
+        onClose={() => setDialog(null)}
+      />
+      <ConfirmDialog
+        open={dialog === "delete"}
+        title={t("deleteTitle")}
+        message={
+          job.unresolved === 0
+            ? t("deleteEntry")
+            : [
+                t("deleteMissing", { count: job.unresolved }),
+                ...(job.type === "playlist" && job.playlist_id !== null && job.done === 0 ? [t("deletePlaylist")] : []),
+                ...(isUpload ? [t("uploadAgain")] : []),
+              ].join(" ")
+        }
+        confirmLabel={t("delete")}
+        danger
+        onConfirm={() => remove.mutate()}
+        onClose={() => setDialog(null)}
+      />
     </div>
   );
 }

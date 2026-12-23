@@ -1,4 +1,4 @@
-"""Spotify matcher tests (task 054, SPEC §3.6, appendix B "Events")."""
+"""Spotify matcher tests."""
 
 import asyncio
 import contextlib
@@ -9,13 +9,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.config import Settings
-from betterspotify.downloader import DownloadError, VideoInfo
-from betterspotify.events import Event
-from betterspotify.models import SpotifyImport, SpotifyImportTrack, SpotifyTrackMatch, Track, User, utcnow
-from betterspotify.spotify import SpotifyPlaylist
-from betterspotify.spotify_import import search_candidates
-from betterspotify.spotify_matcher import SpotifyMatcher
+from homejam.config import Settings
+from homejam.downloader import DownloadError, VideoInfo
+from homejam.events import Event
+from homejam.models import SpotifyImport, SpotifyImportTrack, SpotifyTrackMatch, Track, User, utcnow
+from homejam.spotify import SpotifyPlaylist
+from homejam.spotify_import import search_candidates
+from homejam.spotify_matcher import SpotifyMatcher
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_track, db_session
 from tests.spotify_fakes import FakeSpotifyClient, fake_spotify_playlist, fake_spotify_track
@@ -325,6 +325,31 @@ def test_search_error_fails_track_and_continues(admin_client: TestClient) -> Non
         assert second.error_code is None
 
 
+def test_a_youtube_music_pause_keeps_tracks_pending(admin_client: TestClient) -> None:
+    fake = use_downloader(admin_client, FakeDownloader())
+    use_spotify(admin_client, FakeSpotifyClient({PLAYLIST_ID: hungry_playlist()}))
+    fake.searches[HUNGRY_QUERY] = DownloadError("ytmusic_rate_limited", "paused")
+    imp = create_link_import(admin_client)
+
+    asyncio.run(app_for(admin_client).state.matcher.run_until_idle())
+
+    assert [value for kind, value in fake.calls if kind == "search"] == [HUNGRY_QUERY]
+    with db_session(admin_client) as db:
+        refreshed = db.get(SpotifyImport, imp["id"])
+        assert refreshed is not None
+        assert refreshed.status == "searching"
+        assert [(row.search_status, row.error_code) for row in refreshed.tracks] == [("pending", None)] * 2
+
+    fake.searches[HUNGRY_QUERY] = [topic_video()]
+    asyncio.run(app_for(admin_client).state.matcher.run_until_idle())
+
+    with db_session(admin_client) as db:
+        refreshed = db.get(SpotifyImport, imp["id"])
+        assert refreshed is not None
+        assert refreshed.status == "review"
+        assert [row.search_status for row in refreshed.tracks] == ["done", "done"]
+
+
 def test_unexpected_error_marks_track_unknown_error(admin_client: TestClient) -> None:
     fake = use_downloader(admin_client, FakeDownloader())
     use_spotify(admin_client, FakeSpotifyClient({PLAYLIST_ID: hungry_playlist()}))
@@ -365,7 +390,7 @@ def test_search_candidates_keeps_selected_link_candidate(admin_client: TestClien
         row.query = "previous query"
         db.commit()
 
-        search_candidates(db, fake, row, query=None)
+        search_candidates(db, fake, 1, row, query=None)
 
         assert row.search_status == "done"
         assert row.error_code is None

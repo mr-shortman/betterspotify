@@ -1,4 +1,6 @@
+import io
 import json
+import urllib.request
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -6,8 +8,8 @@ from urllib.error import URLError
 
 import pytest
 
-from betterspotify.config import Settings
-from betterspotify.spotify import SpotifyError, WebPlayerSpotifyClient
+from homejam.config import Settings
+from homejam.spotify import SpotifyError, WebPlayerSpotifyClient, urllib_fetch
 from tests.spotify_fakes import FakeSpotifyClient, fake_spotify_playlist, fake_spotify_track
 
 PLAYLIST_ID = "37i9dQZF1DX4UtSsGT1Sbe"
@@ -18,6 +20,33 @@ USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/1
 EMBED_URL = f"https://open.spotify.com/embed/playlist/{PLAYLIST_ID}"
 ARTIST_EMBED_URL = f"https://open.spotify.com/embed/artist/{ARTIST_ID}"
 QUERY_URL = "https://api-partner.spotify.com/pathfinder/v2/query"
+
+
+def test_provider_responses_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("homejam.spotify._MAX_RESPONSE_BYTES", 4)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", lambda *a, **kw: io.BytesIO(b"12345"))
+    with pytest.raises(OSError, match="too large"):
+        urllib_fetch("GET", EMBED_URL, {}, None)
+
+
+def test_catalog_requests_do_not_follow_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+
+    def redirected(handler: Any, req: urllib.request.Request) -> Any:
+        from email.message import Message
+        from urllib.response import addinfourl
+
+        calls.append(req.full_url)
+        headers = Message()
+        headers["Location"] = "https://other.example/"
+        response: Any = addinfourl(io.BytesIO(b""), headers, req.full_url, 302)
+        response.msg = "Found"
+        return response
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", redirected)
+    assert urllib_fetch("GET", EMBED_URL, {}, None) == (302, b"")
+    assert calls == [EMBED_URL]
+
 
 SAMPLE_RESPONSE: dict[str, Any] = {
     "data": {

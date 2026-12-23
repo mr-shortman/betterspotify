@@ -1,4 +1,4 @@
-/** What the page knows of the data on the server, and which queries belong to a topic (SPEC §5.4). */
+/** What the page knows of the data on the server, and which queries belong to a topic. */
 import type { QueryKey } from "@tanstack/react-query";
 import type { AliveAnswer, SyncEvent, Topic, Versions } from "../lib/types";
 
@@ -15,19 +15,23 @@ const LIBRARY_KEYS: QueryKey[] = [
   ["history"],
   ["home"],
   ["search"],
+  ["radio"],
 ];
 
 /** Every query that may show data of the topic. */
 export const TOPIC_KEYS: Record<Topic, QueryKey[]> = {
-  library: LIBRARY_KEYS,
+  // An import knows which of its songs are still missing.
+  library: [...LIBRARY_KEYS, ["jobs"], ["job"]],
   playlists: [["playlists"], ["playlist"], ["home"]],
   // Every list shows which tracks are liked.
   likes: LIBRARY_KEYS,
   history: [["history"], ["home"]],
   me: [["me"]],
-  devices: [["devices"], ["outputs"], ["bridges"]],
+  devices: [["devices"], ["outputs"], ["bridges"], ["analyzers"]],
   jobs: [["jobs"], ["job"]],
   spotify_imports: [["spotify-imports"], ["spotify-import"]],
+  uploads: [["uploads"]],
+  radio: [["radio"]],
 };
 
 export class KnownVersions {

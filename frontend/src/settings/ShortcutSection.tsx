@@ -1,4 +1,4 @@
-/** API tokens and iOS shortcut instructions in the settings (SPEC §3.8, §6.2). */
+/** API tokens and iOS shortcut instructions in the settings. */
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Plus, Trash2 } from "lucide-react";
@@ -31,13 +31,13 @@ const messages = defineMessages({
     deleteMessage: "Shortcuts with this token stop working.",
     howTo: "How to build the shortcut",
     step1:
-      'Open the Shortcuts app on the iPhone and create a new shortcut named "betterspotify".',
+      'Open the Shortcuts app on the iPhone and create a new shortcut named "Homejam".',
     step2: 'In its details turn on "Show in Share Sheet" and accept only URLs and text.',
     step3: 'Add the action "Get Contents of URL" and enter the address above. Method: POST.',
     step4: 'Add a header: key "Authorization", value "Bearer", a space, then your token.',
     step5: 'Request body: JSON, with a text field "url" whose value is "Shortcut Input".',
     step6: 'Add "Get Dictionary Value" for the key "title", then "Show Notification" with that value.',
-    step7: "In YouTube tap Share, then betterspotify. The iPhone must be connected to Tailscale.",
+    step7: "In YouTube tap Share, then Homejam. The iPhone must be connected to Tailscale.",
   },
   de: {
     heading: "Teilen vom iPhone",
@@ -58,7 +58,7 @@ const messages = defineMessages({
     deleteMessage: "Kurzbefehle mit diesem Token funktionieren dann nicht mehr.",
     howTo: "So baust du den Kurzbefehl",
     step1:
-      "Öffne auf dem iPhone die App „Kurzbefehle“ und erstelle einen neuen Kurzbefehl namens „betterspotify“.",
+      "Öffne auf dem iPhone die App „Kurzbefehle“ und erstelle einen neuen Kurzbefehl namens „Homejam“.",
     step2: "Schalte in den Details „Im Share-Sheet anzeigen“ ein und akzeptiere nur URLs und Text.",
     step3:
       "Füge die Aktion „Inhalte von URL abrufen“ hinzu und trage die Adresse von oben ein. Methode: POST.",
@@ -69,7 +69,7 @@ const messages = defineMessages({
     step6:
       "Füge „Wörterbuchwert abrufen“ für den Schlüssel „title“ hinzu, danach „Mitteilung anzeigen“ mit diesem Wert.",
     step7:
-      "Tippe in YouTube auf Teilen und dann auf betterspotify. Das iPhone muss mit Tailscale verbunden sein.",
+      "Tippe in YouTube auf Teilen und dann auf Homejam. Das iPhone muss mit Tailscale verbunden sein.",
   },
 });
 

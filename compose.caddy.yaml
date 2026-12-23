@@ -1,0 +1,27 @@
+# Puts the server on the internet with HTTPS (README, "On the internet"):
+#   docker compose -f compose.yaml -f compose.caddy.yaml up -d --build
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    depends_on:
+      - homejam
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The certificates. Without them every start asks for new ones, and there is a limit for that.
+      - caddy_data:/data
+      - caddy_config:/config
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  caddy_data:
+  caddy_config:

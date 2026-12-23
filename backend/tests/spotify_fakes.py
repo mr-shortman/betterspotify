@@ -1,9 +1,9 @@
-"""Fake Spotify client and builders for tests (task 049, SPEC §3.6): no network."""
+"""Fake Spotify client and builders for tests: no network."""
 
 from collections.abc import Sequence
 from typing import Any
 
-from betterspotify.spotify import (
+from homejam.spotify import (
     SpotifyError,
     SpotifyPlaylist,
     SpotifyTrack,

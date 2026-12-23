@@ -1,18 +1,19 @@
-/** Play history (SPEC §4): count listened time while playing and post a play once per play. */
+/** Play history: count listened time while playing and post a play once per play. */
 import { useEffect } from "react";
-import { api } from "../lib/api";
+import { useConnection } from "../lib/connection";
+import { sendPlay, sendWaitingPlays } from "./playOutbox";
 import { currentTrack, usePlayer } from "./store";
 
-/** A play to post once it reached the threshold: `POST /api/history` (SPEC appendix B). */
+/** A play to post once it reached the threshold: `POST /api/history`. */
 export type Play = {
   track_id: number;
   played_ms: number;
 };
 
-/** A play counts at 30 s or 50 % of the track, whichever comes first (SPEC §4). */
+/** A play counts at 30 s or 50 % of the track, whichever comes first. */
 export const MIN_PLAY_MS = 30000;
 
-/** Only real playback counts: a timeupdate step above this is a seek (SPEC §4). */
+/** Only real playback counts: a timeupdate step above this is a seek. */
 const MAX_STEP_MS = 2000;
 
 /**
@@ -51,7 +52,7 @@ export class PlayTracker {
     if (this.trackId === null || this.posted) return null;
     const step = ms - this.lastMs;
     this.lastMs = ms;
-    // Seeks (jumps and backwards steps) do not count (SPEC §4).
+    // Seeks (jumps and backwards steps) do not count.
     if (step > 0 && step <= MAX_STEP_MS) this.playedMs += step;
     if (this.playedMs < this.threshold()) return null;
     this.posted = true;
@@ -64,8 +65,14 @@ export class PlayTracker {
   }
 }
 
-export function usePlayHistory(): void {
+export function usePlayHistory(userId: number | null): void {
+  const online = useConnection((state) => state.online);
   useEffect(() => {
+    if (online && userId !== null) void sendWaitingPlays(userId);
+  }, [online, userId]);
+
+  useEffect(() => {
+    if (userId === null) return;
     const tracker = new PlayTracker();
     return usePlayer.subscribe((state, prev) => {
       const track = currentTrack(state);
@@ -73,7 +80,8 @@ export function usePlayHistory(): void {
         tracker.trackId = null;
         return;
       }
-      if (state.role === "remote") {
+      // The server counts the plays of a party.
+      if (state.role !== "local") {
         tracker.trackId = null;
         return;
       }
@@ -85,12 +93,12 @@ export function usePlayHistory(): void {
       if (tracker.trackId !== track.id) {
         tracker.onTrackStart(track.id, durationMs);
       } else if (state.positionMs === 0 && prev.positionMs > MAX_STEP_MS) {
-        // The track restarted from the beginning (repeat one, previous): a new play (SPEC §4).
+        // The track restarted from the beginning (repeat one, previous): a new play.
         tracker.onTrackStart(track.id, durationMs);
       }
       if (!state.isPlaying) return;
       const play = tracker.onTime(state.positionMs);
-      if (play !== null) void api.post("/api/history", play).catch(() => {});
+      if (play !== null) void sendPlay(userId, play);
     });
-  }, []);
+  }, [userId]);
 }

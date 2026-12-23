@@ -2,28 +2,36 @@
 
 from collections.abc import Callable
 from datetime import timedelta
+from typing import cast
 
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from sqlalchemy import select
 
-from betterspotify.config import Settings
-from betterspotify.main import create_app
-from betterspotify.models import User, UserSession, utcnow
-from betterspotify.security import SESSION_COOKIE, require_admin, session_id_for
+from homejam import setup_code
+from homejam.config import Settings
+from homejam.main import create_app
+from homejam.models import User, UserSession, utcnow
+from homejam.security import SESSION_COOKIE, require_admin, session_id_for
 from tests.helpers import db_session
+
+
+def _setup(client: TestClient, username: str = "admin", password: str = "adminpass1") -> Response:
+    code = cast(FastAPI, client.app).state.setup_code.value
+    return client.post("/api/auth/setup", json={"username": username, "password": password, "code": code})
 
 
 def test_status_before_and_after_setup(client: TestClient) -> None:
     assert client.get("/api/auth/status").json() == {"setup_required": True}
-    response = client.post("/api/auth/setup", json={"username": "admin", "password": "adminpass1"})
+    response = _setup(client)
     assert response.status_code == 201
     assert client.get("/api/auth/status").json() == {"setup_required": False}
 
 
 def test_setup_creates_admin_and_cookie(client: TestClient) -> None:
-    response = client.post("/api/auth/setup", json={"username": "admin", "password": "adminpass1"})
+    response = _setup(client)
     assert response.status_code == 201
     body = response.json()
     assert body["username"] == "admin"
@@ -37,16 +45,48 @@ def test_setup_creates_admin_and_cookie(client: TestClient) -> None:
 
 
 def test_secure_cookie_when_public_url_is_https(settings: Settings) -> None:
-    https_settings = settings.model_copy(update={"public_url": "https://x.example"})
+    https_settings = settings.model_copy(
+        update={"public_url": "https://x.example", "session_secret": "s" * 32}
+    )
     app = create_app(https_settings)
-    with TestClient(app, headers={"Origin": "https://x.example"}) as https_client:
-        response = https_client.post("/api/auth/setup", json={"username": "admin", "password": "adminpass1"})
+    with TestClient(
+        app, base_url="https://x.example", headers={"Origin": "https://x.example"}
+    ) as https_client:
+        response = _setup(https_client)
         assert response.status_code == 201
-        assert "secure" in response.headers["set-cookie"].lower()
+        cookie = response.headers["set-cookie"]
+        assert cookie.startswith("__Host-bs_session=")
+        assert "secure" in cookie.lower() and "domain=" not in cookie.lower() and "path=/" in cookie.lower()
+        assert https_client.get("/api/auth/me").status_code == 200
+        assert https_client.post("/api/auth/logout").status_code == 204
+        assert not https_client.cookies
+
+
+@pytest.mark.parametrize("code", ["", "0" * 16, "ä"])
+def test_setup_needs_the_code_from_the_log(client: TestClient, code: str) -> None:
+    body = {"username": "admin", "password": "adminpass1", "code": code}
+    response = client.post("/api/auth/setup", json=body)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "wrong_setup_code"
+    assert client.get("/api/auth/status").json() == {"setup_required": True}
+
+
+def test_setup_code_is_logged_only_without_an_account(
+    app: FastAPI, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logged: list[str] = []
+    monkeypatch.setattr(setup_code.logger, "warning", lambda text, *args: logged.append(text % args))
+    code = app.state.setup_code
+    code.announce(app.state.sessionmaker)
+    assert len(logged) == 1
+    assert code.value in logged[0]
+    assert _setup(client).status_code == 201
+    code.announce(app.state.sessionmaker)
+    assert len(logged) == 1
 
 
 def test_second_setup_returns_setup_done(admin_client: TestClient) -> None:
-    response = admin_client.post("/api/auth/setup", json={"username": "other", "password": "password123"})
+    response = _setup(admin_client, "other", "password123")
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "setup_done"
 
@@ -56,10 +96,12 @@ def test_second_setup_returns_setup_done(admin_client: TestClient) -> None:
     [
         ("a", "password123", "invalid_username"),
         ("admin", "short", "password_too_short"),
+        ("admin", "ninechars", "password_too_short"),
+        ("admin", "x" * 201, "password_too_long"),
     ],
 )
 def test_setup_validation(client: TestClient, username: str, password: str, code: str) -> None:
-    response = client.post("/api/auth/setup", json={"username": username, "password": password})
+    response = _setup(client, username, password)
     assert response.status_code == 422
     assert response.json()["error"]["code"] == code
 

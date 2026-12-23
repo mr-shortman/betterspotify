@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatDateTime, formatDuration, formatRelative } from "./format";
+import { formatBytes, formatDateTime, formatDuration, formatRelative, formatTime, parseTime } from "./format";
 
 describe("format", () => {
   it("formats durations", () => {
     expect(formatDuration(185)).toBe("3:05");
     expect(formatDuration(3723)).toBe("1:02:03");
     expect(formatDuration(null)).toBe("–");
+  });
+
+  it("reads and writes times of text fields", () => {
+    expect(["83", "1:23", "01:02:03", "1:23.5", " 0:07,25 "].map(parseTime)).toEqual([
+      83_000, 83_000, 3_723_000, 83_500, 7_250,
+    ]);
+    expect(["", "abc", "1:75", "1:2:3:4", "-5", "1:"].map(parseTime)).toEqual([null, null, null, null, null, null]);
+    expect([0, 83_000, 83_500, 7_250, 3_723_000, 59_999].map(formatTime)).toEqual([
+      "0:00", "1:23", "1:23.5", "0:07.25", "1:02:03", "1:00",
+    ]);
   });
 
   it("formats byte sizes", () => {

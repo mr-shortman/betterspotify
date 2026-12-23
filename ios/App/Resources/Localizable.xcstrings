@@ -391,6 +391,36 @@
         }
       }
     },
+    "Change": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ändern"
+          }
+        }
+      }
+    },
+    "Change server": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server wechseln"
+          }
+        }
+      }
+    },
+    "Change server?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server wechseln?"
+          }
+        }
+      }
+    },
     "Clear": {
       "localizations": {
         "de": {
@@ -421,6 +451,16 @@
         }
       }
     },
+    "Connect to your server": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit deinem Server verbinden"
+          }
+        }
+      }
+    },
     "Coral": {
       "localizations": {
         "de": {
@@ -447,6 +487,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Erstellt"
+          }
+        }
+      }
+    },
+    "Crossfade songs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titel überblenden"
           }
         }
       }
@@ -721,6 +771,16 @@
         }
       }
     },
+    "For everybody in the party. Speakers such as Chromecast or Sonos cannot fade.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für alle in der Party. Lautsprecher wie Chromecast oder Sonos können nicht überblenden."
+          }
+        }
+      }
+    },
     "Fork": {
       "localizations": {
         "de": {
@@ -921,6 +981,16 @@
         }
       }
     },
+    "In offline mode this device cannot be part of a party.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Offlinemodus kann dieses Gerät nicht in einer Party sein."
+          }
+        }
+      }
+    },
     "In the library": {
       "localizations": {
         "de": {
@@ -1021,12 +1091,42 @@
         }
       }
     },
+    "Leave and go offline": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verlassen und offline gehen"
+          }
+        }
+      }
+    },
     "Leave the party": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Party verlassen"
+          }
+        }
+      }
+    },
+    "Leave the party?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Party verlassen?"
+          }
+        }
+      }
+    },
+    "Length of the crossfade": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dauer der Überblendung"
           }
         }
       }
@@ -1131,12 +1231,12 @@
         }
       }
     },
-    "Log in to your server.": {
+    "Log in with your account.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Melde dich bei deinem Server an."
+            "value": "Melde dich mit deinem Konto an."
           }
         }
       }
@@ -1251,6 +1351,16 @@
         }
       }
     },
+    "Music": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Musik"
+          }
+        }
+      }
+    },
     "Name": {
       "localizations": {
         "de": {
@@ -1311,6 +1421,16 @@
         }
       }
     },
+    "Next": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter"
+          }
+        }
+      }
+    },
     "Next track": {
       "localizations": {
         "de": {
@@ -1327,6 +1447,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Als Nächstes"
+          }
+        }
+      }
+    },
+    "No Homejam server answers at this address.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unter dieser Adresse antwortet kein Homejam-Server."
           }
         }
       }
@@ -1361,6 +1491,16 @@
         }
       }
     },
+    "Not possible in offline mode.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Offlinemodus nicht möglich."
+          }
+        }
+      }
+    },
     "Not reachable": {
       "localizations": {
         "de": {
@@ -1381,12 +1521,12 @@
         }
       }
     },
-    "Nothing downloaded. Use the arrow on a playlist or your liked songs.": {
+    "Nothing downloaded. Use the arrow on a playlist, an album or your liked songs, or the menu of a track.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nichts heruntergeladen. Nutze den Pfeil bei einer Playlist oder deinen Lieblingssongs."
+            "value": "Nichts heruntergeladen. Nutze den Pfeil bei einer Playlist, einem Album oder deinen Lieblingssongs oder das Menü eines Titels."
           }
         }
       }
@@ -1451,6 +1591,26 @@
         }
       }
     },
+    "Offline mode": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offlinemodus"
+          }
+        }
+      }
+    },
+    "Offline mode is on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Offlinemodus ist an"
+          }
+        }
+      }
+    },
     "Oldest first": {
       "localizations": {
         "de": {
@@ -1507,6 +1667,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bisher nur du"
+          }
+        }
+      }
+    },
+    "Open Homejam on this device first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne zuerst Homejam auf diesem Gerät."
           }
         }
       }
@@ -1771,6 +1941,16 @@
         }
       }
     },
+    "Remove the download": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download entfernen"
+          }
+        }
+      }
+    },
     "Remove the download?": {
       "localizations": {
         "de": {
@@ -1941,6 +2121,16 @@
         }
       }
     },
+    "Single tracks": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einzelne Titel"
+          }
+        }
+      }
+    },
     "Skipped": {
       "localizations": {
         "de": {
@@ -2041,6 +2231,26 @@
         }
       }
     },
+    "Step %lld of 2": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schritt %lld von 2"
+          }
+        }
+      }
+    },
+    "Stopped: the rest is not on this device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angehalten: Der Rest ist nicht auf diesem Gerät."
+          }
+        }
+      }
+    },
     "Switch on a speaker first.": {
       "localizations": {
         "de": {
@@ -2077,6 +2287,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Das ist keine Server-Adresse."
+          }
+        }
+      }
+    },
+    "The address you open in the browser.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Adresse, die du im Browser öffnest."
           }
         }
       }
@@ -2351,6 +2571,16 @@
         }
       }
     },
+    "This device uses no internet and only plays what is downloaded on it. Other devices cannot control it meanwhile.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät nutzt kein Internet und spielt nur, was darauf heruntergeladen ist. Andere Geräte können es so lange nicht steuern."
+          }
+        }
+      }
+    },
     "This link is not supported.": {
       "localizations": {
         "de": {
@@ -2481,6 +2711,16 @@
         }
       }
     },
+    "Update the app first": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erst die App aktualisieren"
+          }
+        }
+      }
+    },
     "Used space": {
       "localizations": {
         "de": {
@@ -2581,6 +2821,16 @@
         }
       }
     },
+    "You are logged out and can enter another address. The downloads on this device are deleted once you log in to another server.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du wirst abgemeldet und kannst eine andere Adresse eingeben. Sobald du dich bei einem anderen Server anmeldest, werden die Downloads auf diesem Gerät gelöscht."
+          }
+        }
+      }
+    },
     "You are not allowed to do that.": {
       "localizations": {
         "de": {
@@ -2617,6 +2867,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Du wurdest abgemeldet. Bitte melde dich neu an."
+          }
+        }
+      }
+    },
+    "YouTube Music can only be searched with a connection.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube Music lässt sich nur mit Verbindung durchsuchen."
           }
         }
       }

@@ -2,7 +2,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from betterspotify_bridge.audio import AudioServer
+from homejam_bridge.audio import AudioServer
 
 
 @pytest.fixture

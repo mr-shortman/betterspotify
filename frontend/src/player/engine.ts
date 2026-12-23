@@ -1,8 +1,11 @@
 import { useEffect } from "react";
 import { checkConnection, useConnection } from "../lib/connection";
 import { isIos } from "../lib/platform";
+import type { Track } from "../lib/types";
 import { isPlayable, nextPlayable, sourceUrl } from "../offline/playable";
 import { useOffline } from "../offline/store";
+import { crossfadeMs, fadeGains, useCrossfade } from "./crossfade";
+import { JOIN_AHEAD_MS, StartDelay } from "./gapless";
 import { effectiveVolume, useNormalization } from "./normalization";
 import type { PlayerStoreState } from "./store";
 import { playerSync } from "./session";
@@ -10,6 +13,43 @@ import { automatically, currentTrack, usePlayer } from "./store";
 
 type AudioFactory = () => HTMLAudioElement;
 type Unsubscribe = () => void;
+
+/** The next track is loaded at least this long before it begins. */
+const PRELOAD_AHEAD_MS = 15_000;
+/** With less than this left, for example after a seek, the track simply ends. */
+const MIN_FADE_MS = 300;
+const FADE_STEP_MS = 50;
+/** Without a crossfade the outgoing track gets this much more time, so that nothing of its end is missing. */
+const TAIL_MS = 500;
+/** The timer may come this much too early without another round. */
+const JOIN_SLACK_MS = 8;
+
+/** Gets its sound from the server and not from this device. */
+function isStream(element: HTMLAudioElement): boolean {
+  return element.src.includes("/api/tracks/");
+}
+
+/** Also stops what the browser loads ahead. */
+function unload(element: HTMLAudioElement): void {
+  element.pause();
+  element.removeAttribute("src");
+  element.load();
+}
+
+/** In the offline mode a track without a file must not even be asked for. */
+function isForbidden(track: Track): boolean {
+  return useConnection.getState().offlineMode && !isPlayable(track);
+}
+
+/** Two tracks sound at once; the spare element plays the outgoing one until it is over. */
+interface Fade {
+  ms: number;
+  /** No crossfade: both have their full volume, and the end of one meets the beginning of the other. */
+  gapless: boolean;
+  startedAt: number;
+  outgoingGainDb: number | null;
+  timer: ReturnType<typeof setInterval>;
+}
 
 export class AudioEngine {
   private current: HTMLAudioElement;
@@ -29,6 +69,11 @@ export class AudioEngine {
   private errorCount = 0;
   private trackChangePending = false;
   private silenced = false;
+  /** Set while `ended()` changes the track before the end of the current one. */
+  private upcomingFade: Pick<Fade, "ms" | "gapless" | "outgoingGainDb"> | null = null;
+  private joinTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly startDelay = new StartDelay();
+  private fade: Fade | null = null;
 
   constructor(
     createAudio: AudioFactory = () => new Audio(),
@@ -63,7 +108,9 @@ export class AudioEngine {
       this.applyVolume(settings.enabled),
     );
     this.unsubscribeConnection = useConnection.subscribe((state, previous) => {
-      if (this.started && !previous.online && state.online) this.handleOnline();
+      if (!this.started) return;
+      if (!previous.online && state.online) this.handleOnline();
+      if (!previous.offlineMode && state.offlineMode) this.stopStreaming();
     });
     this.sync(usePlayer.getState());
   }
@@ -71,6 +118,9 @@ export class AudioEngine {
   stop(): void {
     if (!this.started) return;
     this.started = false;
+    this.endFade();
+    this.cancelJoin();
+    this.startDelay.cancel();
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.unsubscribeNormalization?.();
@@ -93,16 +143,19 @@ export class AudioEngine {
   private sync(state: PlayerStoreState): void {
     if (!this.started || this.syncing) return;
     this.syncing = true;
+    let forbidden = false;
     try {
-      if (state.role === "remote") {
+      if (state.role !== "local") {
         this.beSilent(state);
         return;
       }
       this.silenced = false;
       const track = currentTrack(state);
-      const url = track ? sourceUrl(track) : null;
+      forbidden = track !== null && isForbidden(track);
+      const url = track && !forbidden ? sourceUrl(track) : null;
       const trackId = track ? track.id : null;
       const trackChanged = trackId !== this.lastTrackId;
+      if (trackChanged || !state.isPlaying) this.endFade();
 
       if (trackChanged) {
         this.lastTrackId = trackId;
@@ -114,12 +167,17 @@ export class AudioEngine {
         if (state.waitingForNetwork) usePlayer.setState({ waitingForNetwork: false });
         if (url === null) {
           this.current.pause();
+          this.needsReload = forbidden;
         } else if (this.preload?.src.endsWith(url)) {
           const oldCurrent = this.current;
           this.current = this.preload;
           this.preload = oldCurrent;
-          oldCurrent.pause();
-          this.current.currentTime = 0;
+          if (this.upcomingFade !== null) this.beginFade(this.upcomingFade);
+          else oldCurrent.pause();
+          if (this.current.currentTime > 0) this.current.currentTime = 0;
+          // Its metadata arrived while it was the spare element.
+          this.takeDuration();
+          if (state.isPlaying) this.startDelay.measure(this.current);
         } else {
           this.current.src = url;
           this.current.currentTime = 0;
@@ -148,12 +206,43 @@ export class AudioEngine {
     } finally {
       this.syncing = false;
     }
+    if (forbidden && state.isPlaying) this.skipForbidden();
+  }
+
+  /** The offline mode is on: what comes from the server ends now, also what is already loaded of it. */
+  private stopStreaming(): void {
+    if (this.preload && isStream(this.preload)) {
+      this.endFade();
+      unload(this.preload);
+      this.preloadRequestedFor = null;
+    }
+    if (!isStream(this.current)) return;
+    this.endFade();
+    unload(this.current);
+    this.needsReload = true;
+    const state = usePlayer.getState();
+    // Downloaded since it began: goes on from the file.
+    if (state.role === "local" && state.isPlaying) this.reload();
+  }
+
+  /** The current track is not on this device: go on with one that is. */
+  private skipForbidden(): void {
+    const state = usePlayer.getState();
+    const next = nextPlayable(state);
+    const track = next === null ? undefined : state.queue[next];
+    if (track && isPlayable(track)) {
+      automatically(() => usePlayer.getState().next());
+      return;
+    }
+    state.pause();
+    usePlayer.setState({ notice: { code: "not_downloaded", name: null, key: `offline:${performance.now()}` } });
   }
 
   /** Another device makes the sound: keep the element, but paused. */
   private beSilent(state: PlayerStoreState): void {
     if (!this.silenced) {
       this.silenced = true;
+      this.endFade();
       this.current.pause();
       this.trackChangePending = false;
       this.lastPlaying = false;
@@ -163,14 +252,91 @@ export class AudioEngine {
 
   /** Events of the spare element, and of any element while another device plays, mean nothing. */
   private ignores(event: Event): boolean {
-    return event.currentTarget !== this.current || usePlayer.getState().role === "remote";
+    return event.currentTarget !== this.current || usePlayer.getState().role !== "local";
   }
 
   /** Set `audio.volume` to the normalized volume; reacts to volume, track and setting changes. */
   private applyVolume(enabled: boolean): void {
     const state = usePlayer.getState();
     const track = currentTrack(state);
-    this.current.volume = effectiveVolume(state.volume, track ? track.gain_db : null, enabled);
+    const volume = effectiveVolume(state.volume, track ? track.gain_db : null, enabled);
+    if (this.fade === null || this.preload === null) {
+      this.current.volume = volume;
+      return;
+    }
+    const gains = this.fade.gapless
+      ? { incoming: 1, outgoing: 1 }
+      : fadeGains((performance.now() - this.fade.startedAt) / this.fade.ms);
+    this.current.volume = volume * gains.incoming;
+    this.preload.volume = effectiveVolume(state.volume, this.fade.outgoingGainDb, enabled) * gains.outgoing;
+  }
+
+  /** The track that can begin before the current one is over; null when the spare element cannot play one. */
+  private follower(): Track | null {
+    const state = usePlayer.getState();
+    if (this.preload === null || this.fade !== null || this.resumeAtMs !== null) return null;
+    if (state.role !== "local" || !state.isPlaying || state.repeat === "one") return null;
+    const next = nextPlayable(state);
+    const nextTrack = next === null ? undefined : state.queue[next];
+    return !nextTrack || nextTrack.id === this.lastTrackId ? null : nextTrack;
+  }
+
+  /** How long the current track and the next one overlap; 0 when the track just plays to its end. */
+  private crossfadeLength(durationMs: number): number {
+    const nextTrack = this.follower();
+    if (nextTrack === null) return 0;
+    return crossfadeMs(useCrossfade.getState().seconds, durationMs, (nextTrack.duration_s ?? 0) * 1000);
+  }
+
+  /** The current track ends soon: the next one starts so that it is heard right then. */
+  private joinAt(leftMs: number): void {
+    if (leftMs > JOIN_AHEAD_MS || this.joinTimer !== null || this.follower() === null) return;
+    this.joinTimer = setTimeout(() => {
+      this.joinTimer = null;
+      const audio = this.current;
+      // Looked at again: the user may have paused or moved the track, or skipped it.
+      const nowLeftMs = (audio.duration - audio.currentTime) * 1000;
+      if (!(nowLeftMs > 0) || audio.paused || audio.ended) return;
+      if (nowLeftMs - this.startDelay.ms > JOIN_SLACK_MS) this.joinAt(nowLeftMs);
+      else this.overlap(nowLeftMs + TAIL_MS, true);
+    }, Math.max(0, leftMs - this.startDelay.ms));
+  }
+
+  private cancelJoin(): void {
+    if (this.joinTimer !== null) clearTimeout(this.joinTimer);
+    this.joinTimer = null;
+  }
+
+  /** The next track becomes the current one now, while this one plays its last `ms` in the spare element. */
+  private overlap(ms: number, gapless: boolean): void {
+    const state = usePlayer.getState();
+    const nextTrack = this.follower();
+    if (!nextTrack || !this.preload) return;
+    // Not loaded yet: tried again with what is left, and at the end the track simply changes.
+    if (!this.preload.src.endsWith(sourceUrl(nextTrack)) || this.preload.readyState < 3) return;
+    this.cancelJoin();
+    this.upcomingFade = { ms, gapless, outgoingGainDb: currentTrack(state)?.gain_db ?? null };
+    try {
+      state.ended();
+    } finally {
+      this.upcomingFade = null;
+    }
+  }
+
+  private beginFade(fade: Pick<Fade, "ms" | "gapless" | "outgoingGainDb">): void {
+    const timer = setInterval(() => {
+      if (this.fade !== null && performance.now() - this.fade.startedAt >= this.fade.ms) this.endFade();
+      this.applyVolume(useNormalization.getState().enabled);
+    }, FADE_STEP_MS);
+    this.fade = { ...fade, startedAt: performance.now(), timer };
+  }
+
+  /** The outgoing track falls silent; the caller sets the volume of the other one. */
+  private endFade(): void {
+    if (this.fade === null) return;
+    clearInterval(this.fade.timer);
+    this.fade = null;
+    this.preload?.pause();
   }
 
   private startPlay(): void {
@@ -186,7 +352,7 @@ export class AudioEngine {
             ? (error as { name?: unknown }).name
             : null;
         if (name === "AbortError" || name === "NotSupportedError") return;
-        if (usePlayer.getState().role === "remote") return;
+        if (usePlayer.getState().role !== "local") return;
         if (name === "NotAllowedError") void playerSync.playBlocked();
         else usePlayer.getState().pause();
       });
@@ -197,6 +363,11 @@ export class AudioEngine {
     const state = usePlayer.getState();
     const track = currentTrack(state);
     if (!track) return;
+    if (isForbidden(track)) {
+      this.needsReload = true;
+      if (state.isPlaying) this.skipForbidden();
+      return;
+    }
     this.resumeAtMs = state.positionMs;
     this.needsReload = false;
     if (state.waitingForNetwork) usePlayer.setState({ waitingForNetwork: false });
@@ -207,12 +378,13 @@ export class AudioEngine {
 
   private handleOnline(): void {
     const state = usePlayer.getState();
-    if (!state.isPlaying || state.role === "remote") return;
+    if (!state.isPlaying || state.role !== "local") return;
     if (this.needsReload || this.current.readyState < 3) this.reload();
   }
 
   private maybePreload(): void {
-    if (!this.preload) return;
+    // During a crossfade the spare element still plays.
+    if (!this.preload || this.fade !== null) return;
     const state = usePlayer.getState();
     const next = nextPlayable(state);
     if (next === null) return;
@@ -222,6 +394,7 @@ export class AudioEngine {
     if (this.preloadRequestedFor === url) return;
     this.preloadRequestedFor = url;
     if (!this.preload.src.endsWith(url)) this.preload.src = url;
+    else if (this.preload.currentTime > 0) this.preload.currentTime = 0;
   }
 
   private handleTimeUpdate = (event: Event): void => {
@@ -241,12 +414,12 @@ export class AudioEngine {
     if (this.resumeAtMs === null) {
       usePlayer.getState().setPosition(Math.round(audio.currentTime * 1000));
     }
-    if (
-      Number.isFinite(audio.duration) &&
-      audio.duration > 0 &&
-      audio.currentTime / audio.duration >= 0.8
-    ) {
-      this.maybePreload();
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      const leftMs = (audio.duration - audio.currentTime) * 1000;
+      const fadeMs = this.crossfadeLength(audio.duration * 1000);
+      if (audio.currentTime / audio.duration >= 0.8 || leftMs <= fadeMs + PRELOAD_AHEAD_MS) this.maybePreload();
+      if (fadeMs > 0 && leftMs <= fadeMs && leftMs >= MIN_FADE_MS) this.overlap(leftMs, false);
+      else if (fadeMs === 0 || leftMs < MIN_FADE_MS) this.joinAt(leftMs);
     }
   };
 
@@ -256,10 +429,7 @@ export class AudioEngine {
     // track's duration; only loadedmetadata belongs to the new track.
     if (this.trackChangePending && event.type !== "loadedmetadata") return;
     this.trackChangePending = false;
-    const duration = this.current.duration;
-    if (Number.isFinite(duration) && duration > 0) {
-      usePlayer.getState().setDuration(Math.round(duration * 1000));
-    }
+    this.takeDuration();
     if (event.type === "loadedmetadata" && this.resumeAtMs !== null) {
       this.current.currentTime = this.resumeAtMs / 1000;
       this.resumeAtMs = null;
@@ -267,6 +437,13 @@ export class AudioEngine {
     }
     if (this.resumeAtMs === null) this.seekToRestoredPosition();
   };
+
+  private takeDuration(): void {
+    const duration = this.current.duration;
+    if (Number.isFinite(duration) && duration > 0) {
+      usePlayer.getState().setDuration(Math.round(duration * 1000));
+    }
+  }
 
   /** Seek once to the restored position after the metadata loaded (restored playback stays paused). */
   private seekToRestoredPosition(): void {
@@ -312,7 +489,7 @@ export class AudioEngine {
 
   private handleError = (event: Event): void => {
     if (event.currentTarget !== this.current) return;
-    if (usePlayer.getState().role === "remote") {
+    if (usePlayer.getState().role !== "local") {
       this.needsReload = true;
       return;
     }
@@ -328,7 +505,7 @@ export class AudioEngine {
     this.needsReload = true;
     if (!state.isPlaying) return;
     void checkConnection().then((online) => {
-      if (usePlayer.getState().role === "remote") return;
+      if (usePlayer.getState().role !== "local") return;
       if (!this.started || this.lastTrackId !== trackId || usePlayer.getState().index !== index) return;
       if (online) {
         this.errorCount += 1;

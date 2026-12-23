@@ -1,4 +1,4 @@
-/** The one input of the app (SPEC §6.2): searches the library and YouTube Music and takes links. The text lives in the
+/** The one input of the app: searches the library and YouTube Music and takes links. The text lives in the
  * address (`/search?q=`), so that back and reload keep it. */
 import { useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
@@ -7,15 +7,31 @@ import { defineMessages, useT } from "../i18n";
 import { IconButton } from "../ui/Button";
 
 const messages = defineMessages({
-  en: { label: "Search", placeholder: "Search or paste a link", clear: "Clear search" },
-  de: { label: "Suche", placeholder: "Suchen oder Link einfügen", clear: "Suche leeren" },
+  en: {
+    label: "Search",
+    placeholder: "Search or paste a link",
+    describe: "Driving alone at night in the rain …",
+    clear: "Clear search",
+  },
+  de: {
+    label: "Suche",
+    placeholder: "Suchen oder Link einfügen",
+    describe: "Nachts allein im Regen Auto fahren …",
+    clear: "Suche leeren",
+  },
 });
 
 /** Typing pause before the search starts. */
 const DEBOUNCE_MS = 200;
 
-export function searchPath(query: string): string {
-  return query === "" ? "/search" : `/search?${new URLSearchParams({ q: query }).toString()}`;
+/** `bySound`: the text describes how the music sounds instead of naming it. */
+export function searchPath(query: string, bySound = false): string {
+  const params = new URLSearchParams({ ...(query !== "" && { q: query }), ...(bySound && { by: "sound" }) });
+  return params.size === 0 ? "/search" : `/search?${params.toString()}`;
+}
+
+export function isBySound(params: URLSearchParams): boolean {
+  return params.get("by") === "sound";
 }
 
 export function SearchField({ className = "" }: { className?: string }) {
@@ -24,6 +40,7 @@ export function SearchField({ className = "" }: { className?: string }) {
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
   const onSearch = pathname === "/search";
+  const bySound = onSearch && isBySound(searchParams);
   const urlQuery = onSearch ? (searchParams.get("q") ?? "") : "";
   const [text, setText] = useState(urlQuery);
   const input = useRef<HTMLInputElement>(null);
@@ -45,10 +62,10 @@ export function SearchField({ className = "" }: { className?: string }) {
     if (text === urlQuery) return;
     const timer = window.setTimeout(() => {
       // The first letter on another page opens the search as a new step; more letters stay on that step.
-      navigateRef.current(searchPath(text), { replace: onSearch });
+      navigateRef.current(searchPath(text, bySound), { replace: onSearch });
     }, DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [text, urlQuery, onSearch]);
+  }, [text, urlQuery, onSearch, bySound]);
 
   return (
     <form
@@ -56,7 +73,7 @@ export function SearchField({ className = "" }: { className?: string }) {
       className={`flex h-11.5 min-w-0 flex-1 items-center rounded-full bg-surface-raised pl-4.5 focus-within:outline-2 focus-within:outline-accent md:max-w-xl ${className}`}
       onSubmit={(event) => {
         event.preventDefault();
-        if (text !== urlQuery || !onSearch) navigate(searchPath(text), { replace: onSearch });
+        if (text !== urlQuery || !onSearch) navigate(searchPath(text, bySound), { replace: onSearch });
         input.current?.blur();
       }}
     >
@@ -72,7 +89,7 @@ export function SearchField({ className = "" }: { className?: string }) {
         spellCheck={false}
         value={text}
         aria-label={t("label")}
-        placeholder={t("placeholder")}
+        placeholder={t(bySound ? "describe" : "placeholder")}
         onChange={(event) => setText(event.target.value)}
         className="h-full min-w-0 flex-1 bg-transparent px-3 outline-none placeholder:text-text-muted"
       />

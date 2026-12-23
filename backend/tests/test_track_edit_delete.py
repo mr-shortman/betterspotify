@@ -1,4 +1,4 @@
-"""Track metadata editing and deletion tests (task 023, SPEC §2, §4, appendix B)."""
+"""Track metadata editing and deletion tests."""
 
 from collections.abc import Iterator
 from typing import cast
@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify import catalog, paths
-from betterspotify.events import Event
-from betterspotify.models import (
+from homejam import catalog, paths
+from homejam.events import Event
+from homejam.models import (
     Album,
     Artist,
     ImportJob,
@@ -70,8 +70,8 @@ def test_patch_title_changes_only_title_and_updates_fts(admin_client: TestClient
     assert body["album"]["title"] == "Album"
     db.expire_all()
     assert db.get(Track, track.id).title == "New Title"  # type: ignore[union-attr]
-    assert catalog.search_track_ids(db, "New", 10) == [track.id]
-    assert catalog.search_track_ids(db, "Old", 10) == []
+    assert catalog.search_track_ids(db, 1, "New", 10) == [track.id]
+    assert catalog.search_track_ids(db, 1, "Old", 10) == []
     assert [item["id"] for item in admin_client.get("/api/tracks?query=New").json()["items"]] == [track.id]
     assert admin_client.get("/api/tracks?query=Old").json()["items"] == []
     assert recorder.events == [
@@ -281,7 +281,7 @@ def test_delete_removes_files_relations_index_and_orphans(admin_client: TestClie
     assert item_after is not None
     assert item_after.track_id is None
     assert item_after.job_id == item_job_id
-    assert catalog.search_track_ids(db, "Delete", 10) == []
+    assert catalog.search_track_ids(db, 1, "Delete", 10) == []
     assert recorder.events == [
         Event(
             type="track",

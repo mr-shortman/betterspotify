@@ -1,0 +1,38 @@
+# The way to the server for compose.traefik.yaml. Traefik itself gets the certificate for the host of PUBLIC_URL and renews
+# it, replaces an X-Forwarded-For of the visitor, and passes on event streams without a buffer.
+http:
+  routers:
+    homejam:
+      rule: Host(`{{ (urlParse (env "PUBLIC_URL")).hostname }}`)
+      entryPoints: [websecure]
+      service: homejam
+      middlewares: [request-rate, concurrent-requests]
+      tls:
+        certResolver: letsencrypt
+  # Use the connection address, including when a client supplies its own forwarding headers.
+  # Allow a burst of covers on opening the library. Events and audio count while the stream is open.
+  middlewares:
+    request-rate:
+      rateLimit:
+        average: 100
+        burst: 300
+        sourceCriterion:
+          ipStrategy:
+            ipv6Subnet: 64
+    concurrent-requests:
+      inFlightReq:
+        amount: 96
+        sourceCriterion:
+          ipStrategy:
+            ipv6Subnet: 64
+  services:
+    homejam:
+      loadBalancer:
+        servers:
+          - url: http://homejam:8000
+
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: true

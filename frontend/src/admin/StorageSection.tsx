@@ -1,4 +1,4 @@
-/** Admin storage overview: audio, covers, database, backups, disk usage and track counts (SPEC §6.2 "Admin"). */
+/** Admin storage overview: audio, covers, database, backups, disk usage and track counts. */
 import { defineMessages, useT } from "../i18n";
 import { formatBytes } from "../lib/format";
 import type { AdminStats } from "../lib/types";
@@ -53,7 +53,7 @@ export function StorageSection({ storage, tracks }: StorageSectionProps) {
   return (
     <section className="space-y-3">
       <h2>{t("heading")}</h2>
-      <dl className="card grid gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
+      <dl className="card grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
         {rows.map(([label, value]) => (
           <div key={label} className="flex justify-between gap-2">
             <dt className="text-text-muted">{label}</dt>

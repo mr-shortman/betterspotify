@@ -1,0 +1,43 @@
+appId: io.github.mr-shortman.homejam
+artifactName: ${productName}-${version}-${arch}.${ext}
+directories:
+  output: release
+files:
+  - dist
+electronLanguages:
+  - en
+  - de
+toolsets:
+  # The older runtime needs libfuse2, which current distributions no longer install.
+  appimage: 1.0.3
+linux:
+  target:
+    - AppImage
+    - pacman
+  executableName: homejam
+  icon: ../frontend/public/icons/icon-512.png
+  category: AudioVideo
+  maintainer: Homejam
+  desktop:
+    entry:
+      StartupWMClass: Homejam
+      Keywords: music;player;
+win:
+  executableName: homejam
+  target:
+    - target: nsis
+      arch: x64
+  icon: ../frontend/public/icons/icon-512.png
+nsis:
+  include: installer.nsh
+pacman:
+  # The package from before the app was called Homejam: pacman offers to remove it.
+  fpm: [--conflicts, betterspotify, --replaces, betterspotify]
+  # The defaults name packages that Arch no longer has.
+  depends:
+    - alsa-lib
+    - gtk3
+    - libnotify
+    - mesa
+    - nss
+    - xdg-utils

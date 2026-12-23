@@ -1,18 +1,34 @@
 import { create } from "zustand";
 import { useConnection } from "../lib/connection";
 import type { PlayerContext, PlayerNoticeCode, RepeatMode, Target, Track } from "../lib/types";
-import { firstPlayable, isPlayable, nextPlayable } from "../offline/playable";
-import { insertAfter, limitQueue, moveItem, readyOnly, shuffleRest } from "./queue";
+import { firstPlayable, isPlayable, nextPlayable, previousPlayable } from "../offline/playable";
+import {
+  beginAgain,
+  contextOnly,
+  contextPosition,
+  insertAfter,
+  limitQueue,
+  MAX_QUEUE,
+  moveItem,
+  nextRepeat,
+  queuedEnd,
+  readyOnly,
+  shuffleRest,
+  withQueued,
+  type QueueTrack,
+} from "./queue";
 
 /** Something the user should know about the active device; `key` tells repeated notices apart. */
 export interface PlayerNotice {
-  code: PlayerNoticeCode;
+  /** `not_downloaded` only comes from this page. */
+  code: PlayerNoticeCode | "not_downloaded";
   name: string | null;
   key: string;
 }
 
 export interface PlayerStoreState {
-  queue: Track[];
+  queue: QueueTrack[];
+  /** The context before it was shuffled, without what the user queued. */
   originalQueue: Track[] | null;
   index: number;
   context: PlayerContext;
@@ -24,8 +40,13 @@ export interface PlayerStoreState {
   repeat: RepeatMode;
   seekRequest: number | null;
   waitingForNetwork: boolean;
-  /** `remote`: another device makes the sound and this one only controls it (SPEC §5.2). */
-  role: "local" | "remote";
+  /**
+   * `remote`: another device makes the sound and this one only controls it. `party`: the store shows the party
+   * (`party/sync.ts`), and the actions go to it instead of the own session.
+   */
+  role: "local" | "remote" | "party";
+  /** Only in a party: this page is one of its speakers. */
+  speaking: boolean;
   /** The active device of the session, also when it is this one. */
   target: Target | null;
   /** The device that was asked to take over the music. */
@@ -35,20 +56,24 @@ export interface PlayerStoreState {
 
 export interface PlayerStore extends PlayerStoreState {
   playContext: (tracks: Track[], startIndex: number, context: PlayerContext) => void;
+  /** The radio of a track begins with the track; when it plays already it goes on where it is. */
+  startRadio: (track: Track) => void;
   playNext: (tracks: Track[]) => void;
   addToQueue: (tracks: Track[]) => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   moveInQueue: (from: number, to: number) => void;
   removeFromQueue: (index: number) => void;
-  /** Drops everything after the current track. */
-  clearUpcoming: () => void;
+  /** Drops what comes after the current track: what the user queued, the rest of the context, or both. */
+  clearUpcoming: (part?: "all" | "queued" | "context") => void;
   /** Jumps to a track that is already in the queue. */
   playFromQueue: (index: number) => void;
   removeTrackEverywhere: (trackId: number) => void;
   updateSource: (trackId: number, youtubeId: string) => void;
   /** The queue holds copies of the tracks, so a like has to be written into them. */
   updateLiked: (trackId: number, liked: boolean) => void;
+  /** A song of the radio stays in the library. */
+  updateKept: (trackId: number) => void;
   play: () => void;
   pause: () => void;
   toggle: () => void;
@@ -76,6 +101,7 @@ const initialState: PlayerStoreState = {
   seekRequest: null,
   waitingForNetwork: false,
   role: "local",
+  speaking: false,
   target: null,
   pendingTarget: null,
   notice: null,
@@ -91,6 +117,34 @@ export interface SessionAction {
 let recorder: ((action: SessionAction) => void) | null = null;
 let automatic = false;
 
+type SharedAction =
+  | "playContext"
+  | "startRadio"
+  | "playNext"
+  | "addToQueue"
+  | "toggleShuffle"
+  | "cycleRepeat"
+  | "moveInQueue"
+  | "removeFromQueue"
+  | "clearUpcoming"
+  | "playFromQueue"
+  | "play"
+  | "pause"
+  | "toggle"
+  | "next"
+  | "previous"
+  | "ended"
+  | "seek";
+
+/** What the actions of the store do in a party. */
+export type PartyActions = Pick<PlayerStore, SharedAction>;
+
+let party: PartyActions | null = null;
+
+export function setPartyActions(next: PartyActions | null): void {
+  party = next;
+}
+
 /** The recorder gets every action instead of the store and has to `run` it. */
 export function setActionRecorder(next: ((action: SessionAction) => void) | null): void {
   recorder = next;
@@ -105,25 +159,50 @@ export function automatically(run: () => void): void {
   }
 }
 
-function shared<A extends unknown[]>(action: (...args: A) => void): (...args: A) => void {
+function shared<K extends SharedAction>(name: K, action: PlayerStore[K]): (...args: Parameters<PlayerStore[K]>) => void {
+  const run = action as (...args: Parameters<PlayerStore[K]>) => void;
   return (...args) => {
-    if (recorder === null) action(...args);
-    else recorder({ run: () => action(...args), automatic });
+    if (party !== null) (party[name] as typeof run)(...args);
+    else if (recorder === null) run(...args);
+    else recorder({ run: () => run(...args), automatic });
+  };
+}
+
+/** Puts tracks of the user at a position of the queue; an empty queue starts with them. */
+function enqueue(state: PlayerStoreState, at: number, tracks: Track[]): Partial<PlayerStoreState> {
+  const added = readyOnly(tracks).map((track) => withQueued(track, true));
+  if (added.length === 0) return {};
+  if (state.queue.length > 0) return limitQueue(insertAfter(state.queue, at - 1, added), state.index);
+  return {
+    queue: limitQueue(added, 0).queue,
+    originalQueue: null,
+    index: 0,
+    positionMs: 0,
+    durationMs: 0,
+    isPlaying: true,
+    shuffle: false,
+    waitingForNetwork: false,
   };
 }
 
 export const usePlayer = create<PlayerStore>()((set, get) => ({
   ...initialState,
 
-  playContext: shared((tracks: Track[], startIndex: number, context: PlayerContext) => {
+  playContext: shared("playContext", (tracks: Track[], startIndex: number, context: PlayerContext) => {
     const clicked = tracks[startIndex];
-    const playable = tracks.filter(isPlayable);
+    const playable = tracks.filter(isPlayable).map((track) => withQueued(track, false));
     if (playable.length === 0 && !useConnection.getState().online) return;
     let start = clicked ? playable.findIndex((track) => track.id === clicked.id) : -1;
     if (start < 0) {
       start = playable.length > 0 ? Math.min(Math.max(startIndex, 0), playable.length - 1) : -1;
     }
-    const { queue, index } = limitQueue(playable, start);
+    // What the user queued stays and plays after the first track of the new context.
+    const state = get();
+    const queued = state.queue.slice(state.index + 1, queuedEnd(state.queue, state.index));
+    const { queue, index } = limitQueue(
+      insertAfter(playable, start, queued),
+      start < 0 && queued.length > 0 ? 0 : start,
+    );
     // The engine only loads another track; the one that is loaded has to go back to its beginning.
     const again = queue[index] !== undefined && queue[index].id === currentTrack(get())?.id;
     set({
@@ -140,108 +219,119 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     });
   }),
 
-  playNext: shared((tracks: Track[]) => {
-    const ready = readyOnly(tracks);
-    if (ready.length === 0) return;
+  startRadio: shared("startRadio", (track: Track) => {
     const state = get();
-    if (state.queue.length === 0) {
-      set({ queue: limitQueue(ready, 0).queue, index: 0, positionMs: 0, durationMs: 0, isPlaying: true, originalQueue: null, shuffle: false, waitingForNetwork: false });
+    const again = currentTrack(state)?.id === track.id;
+    const queued = state.queue.slice(state.index + 1, queuedEnd(state.queue, state.index));
+    set({
+      queue: [withQueued(track, false), ...queued],
+      originalQueue: null,
+      index: 0,
+      context: { type: "radio", id: track.id },
+      isPlaying: true,
+      shuffle: false,
+      // Otherwise the first song would never end.
+      repeat: "off",
+      waitingForNetwork: false,
+      ...(again ? {} : { positionMs: 0, durationMs: 0, seekRequest: null }),
+    });
+  }),
+
+  playNext: shared("playNext", (tracks: Track[]) => set(enqueue(get(), get().index + 1, tracks))),
+
+  addToQueue: shared("addToQueue", (tracks: Track[]) => set(enqueue(get(), queuedEnd(get().queue, get().index), tracks))),
+
+  toggleShuffle: shared("toggleShuffle", () => {
+    const state = get();
+    // Only the context is shuffled, what is queued keeps its order and place.
+    const end = queuedEnd(state.queue, state.index);
+    if (!state.shuffle) {
+      const next = [...state.queue.slice(0, end), ...contextOnly(state.queue.slice(end))];
+      set({ originalQueue: contextOnly(state.queue), shuffle: true, queue: shuffleRest(next, end - 1) });
       return;
     }
-    const { queue, index } = limitQueue(insertAfter(state.queue, state.index, ready), state.index);
-    if (state.shuffle && state.originalQueue) {
-      const current = currentTrack(state);
-      const at = current
-        ? Math.max(0, state.originalQueue.findIndex((track) => track.id === current.id))
-        : state.index;
-      const original = limitQueue(insertAfter(state.originalQueue, at, ready), at).queue;
-      set({ queue, index, originalQueue: original });
-    } else {
-      set({ queue, index });
-    }
+    const original = state.originalQueue ?? contextOnly(state.queue);
+    const at = contextPosition(state.queue, state.index, original);
+    // A queued track that plays now is not part of the original order.
+    const isQueued = currentTrack(state)?.queued ?? false;
+    const queued = state.queue.slice(isQueued ? state.index : state.index + 1, end);
+    set({
+      ...limitQueue(insertAfter(original, at, queued), isQueued ? at + 1 : at),
+      originalQueue: null,
+      shuffle: false,
+    });
   }),
 
-  addToQueue: shared((tracks: Track[]) => {
-    const ready = readyOnly(tracks);
-    if (ready.length === 0) return;
-    const state = get();
-    if (state.queue.length === 0) {
-      set({ queue: limitQueue(ready, 0).queue, index: 0, positionMs: 0, durationMs: 0, isPlaying: true, originalQueue: null, shuffle: false, waitingForNetwork: false });
-      return;
-    }
-    const { queue, index } = limitQueue([...state.queue, ...ready], state.index);
-    if (state.shuffle && state.originalQueue) {
-      const current = currentTrack(state);
-      const at = state.originalQueue.findIndex((track) => track.id === current?.id);
-      set({ queue, index, originalQueue: limitQueue([...state.originalQueue, ...ready], at).queue });
-    } else {
-      set({ queue, index });
-    }
-  }),
+  cycleRepeat: shared("cycleRepeat", () => set({ repeat: nextRepeat(get().repeat) })),
 
-  toggleShuffle: shared(() => {
-    const state = get();
-    if (state.shuffle) {
-      const original = state.originalQueue ?? state.queue;
-      const current = currentTrack(state);
-      let index = current ? original.findIndex((track) => track.id === current.id) : -1;
-      if (index < 0) index = Math.min(Math.max(state.index, -1), original.length - 1);
-      set({ queue: original, index, originalQueue: null, shuffle: false });
-      return;
-    }
-    set({ originalQueue: state.queue, shuffle: true, queue: shuffleRest(state.queue, state.index) });
-  }),
-
-  cycleRepeat: shared(() => {
-    const order: RepeatMode[] = ["off", "all", "one"];
-    const state = get();
-    set({ repeat: order[(order.indexOf(state.repeat) + 1) % order.length] });
-  }),
-
-  moveInQueue: shared((from: number, to: number) => {
+  moveInQueue: shared("moveInQueue", (from: number, to: number) => {
     const state = get();
     if (from === to || from < 0 || to < 0 || from >= state.queue.length || to >= state.queue.length) return;
     if (state.index >= 0 && (from <= state.index || to <= state.index)) return;
-    set({ queue: moveItem(state.queue, from, to) });
+    const track = state.queue[from] as QueueTrack;
+    const queue = moveItem(state.queue, from, to);
+    // It becomes queued or part of the context like the track whose place it takes.
+    const queued = state.queue[to]?.queued ?? false;
+    queue[to] = withQueued(track, queued);
+    let { originalQueue } = state;
+    if (originalQueue && queued !== (track.queued ?? false)) {
+      originalQueue = queued
+        ? withoutFirst(originalQueue, track.id)
+        : insertAfter(originalQueue, contextPosition(state.queue, state.index, originalQueue), [track]).slice(0, MAX_QUEUE);
+    }
+    set({ queue, originalQueue });
   }),
 
-  removeFromQueue: shared((index: number) => {
+  removeFromQueue: shared("removeFromQueue", (index: number) => {
     const state = get();
     if (index < 0 || index >= state.queue.length || index === state.index) return;
     const removed = state.queue[index];
-    let originalQueue = state.originalQueue;
-    if (originalQueue && removed) {
-      let dropped = false;
-      originalQueue = originalQueue.filter((track) => {
-        if (!dropped && track.id === removed.id) {
-          dropped = true;
-          return false;
-        }
-        return true;
-      });
-    }
     set({
       queue: state.queue.filter((_, position) => position !== index),
-      originalQueue,
+      originalQueue:
+        state.originalQueue && removed && !removed.queued
+          ? withoutFirst(state.originalQueue, removed.id)
+          : state.originalQueue,
       ...(index < state.index ? { index: state.index - 1 } : {}),
     });
   }),
 
-  clearUpcoming: shared(() => {
+  clearUpcoming: shared("clearUpcoming", (part: "all" | "queued" | "context" = "all") => {
     const state = get();
-    const queue = state.queue.slice(0, state.index + 1);
+    const end = queuedEnd(state.queue, state.index);
+    const queue = [
+      ...state.queue.slice(0, part === "context" ? end : state.index + 1),
+      ...(part === "queued" ? state.queue.slice(end) : []),
+    ];
     if (queue.length === state.queue.length) return;
-    const kept = new Set(queue.map((track) => track.id));
+    if (part === "queued") {
+      set({ queue });
+      return;
+    }
+    const kept = new Set(contextOnly(queue).map((track) => track.id));
     set({ queue, originalQueue: state.originalQueue?.filter((track) => kept.has(track.id)) ?? null });
   }),
 
-  playFromQueue: shared((index: number) => {
+  playFromQueue: shared("playFromQueue", (index: number) => {
     const state = get();
     const track = state.queue[index];
     if (!track) return;
     const again = track.id === currentTrack(state)?.id;
+    const end = queuedEnd(state.queue, state.index);
+    const before = contextOnly(state.queue.slice(0, index));
     set({
-      index,
+      // When the track belongs to the context, what is queued still comes next.
+      ...(index >= state.index && index < end
+        ? { index }
+        : {
+            queue: [
+              ...before,
+              track,
+              ...state.queue.slice(state.index + 1, end),
+              ...contextOnly(state.queue.slice(index + 1)),
+            ],
+            index: before.length,
+          }),
       isPlaying: true,
       positionMs: 0,
       durationMs: again ? state.durationMs : 0,
@@ -308,7 +398,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
 
   updateSource: (trackId, youtubeId) => {
     const state = get();
-    function update(list: Track[]): Track[] {
+    function update<T extends Track>(list: T[]): T[] {
       let changed = false;
       const next = list.map((track) => {
         if (track.id !== trackId || track.youtube_id === youtubeId) return track;
@@ -324,24 +414,33 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
   },
 
   updateLiked: (trackId, liked) => {
-    const update = (list: Track[]) => list.map((track) => (track.id === trackId ? { ...track, liked } : track));
+    const update = <T extends Track>(list: T[]) => list.map((track) => (track.id === trackId ? { ...track, liked } : track));
     const state = get();
+    set({ queue: update(state.queue), originalQueue: state.originalQueue ? update(state.originalQueue) : null });
+    if (liked) state.updateKept(trackId);
+  },
+
+  updateKept: (trackId) => {
+    const isKept = (track: Track) => track.id === trackId && track.temporary === true;
+    const state = get();
+    if (!state.queue.some(isKept)) return;
+    const update = <T extends Track>(list: T[]) => list.map((track) => (isKept(track) ? { ...track, temporary: false } : track));
     set({ queue: update(state.queue), originalQueue: state.originalQueue ? update(state.originalQueue) : null });
   },
 
-  play: shared(() => {
+  play: shared("play", () => {
     if (currentTrack(get())) set({ isPlaying: true });
   }),
 
-  pause: shared(() => set({ isPlaying: false })),
+  pause: shared("pause", () => set({ isPlaying: false })),
 
-  toggle: shared(() => {
+  toggle: shared("toggle", () => {
     const state = get();
     if (!currentTrack(state)) return;
     set({ isPlaying: !state.isPlaying });
   }),
 
-  next: shared(() => {
+  next: shared("next", () => {
     const state = get();
     let next = nextPlayable(state);
     if (next === null) {
@@ -352,7 +451,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       }
     }
     set({
-      index: next,
+      ...beginAgain(state, next),
       positionMs: 0,
       durationMs: 0,
       waitingForNetwork: false,
@@ -360,14 +459,15 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     });
   }),
 
-  previous: shared(() => {
+  previous: shared("previous", () => {
     const state = get();
     if (state.positionMs > 3000) {
       set({ positionMs: 0, seekRequest: 0 });
       return;
     }
-    if (state.index > 0) {
-      set({ index: state.index - 1, positionMs: 0, durationMs: 0, waitingForNetwork: false });
+    const previous = previousPlayable(state);
+    if (previous !== null) {
+      set({ index: previous, positionMs: 0, durationMs: 0, waitingForNetwork: false });
       return;
     }
     set({ positionMs: 0, seekRequest: 0 });
@@ -375,7 +475,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
 
   ended: () =>
     automatically(
-      shared(() => {
+      shared("ended", () => {
         const state = get();
         if (state.repeat === "one") {
           set({ positionMs: 0, seekRequest: 0, isPlaying: true });
@@ -386,11 +486,11 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
           set({ isPlaying: false, waitingForNetwork: false });
           return;
         }
-        set({ index: next, positionMs: 0, durationMs: 0, waitingForNetwork: false });
+        set({ ...beginAgain(state, next), positionMs: 0, durationMs: 0, waitingForNetwork: false });
       }),
     ),
 
-  seek: shared((ms: number) => {
+  seek: shared("seek", (ms: number) => {
     const value = Math.max(0, ms);
     set({ seekRequest: value, positionMs: value });
   }),
@@ -401,9 +501,19 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
   consumeSeek: () => set({ seekRequest: null }),
 }));
 
-export function currentTrack(state: Pick<PlayerStoreState, "queue" | "index">): Track | null {
+function withoutFirst(tracks: Track[], id: number): Track[] {
+  const at = tracks.findIndex((track) => track.id === id);
+  return tracks.filter((_, position) => position !== at);
+}
+
+export function currentTrack(state: Pick<PlayerStoreState, "queue" | "index">): QueueTrack | null {
   if (state.index < 0) return null;
   return state.queue[state.index] ?? null;
+}
+
+/** Whether the sound comes from this page, alone or together with others. */
+export function makesSound({ role, speaking }: Pick<PlayerStoreState, "role" | "speaking">): boolean {
+  return role === "local" || (role === "party" && speaking);
 }
 
 export function resetPlayer(): void {

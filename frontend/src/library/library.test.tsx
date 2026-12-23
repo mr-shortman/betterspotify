@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocation } from "react-router";
 import { useLocale } from "../i18n";
+import { useSortChoices } from "../lib/sortChoice";
 import type { Album, Artist, Me, Playlist, Track } from "../lib/types";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { Sidebar } from "../layout/Sidebar";
@@ -35,6 +36,8 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     id,
     youtube_id: `vid0000000${id}`,
     soundcloud_url: null,
+    uploaded: false,
+    private: false,
     title: `Song ${id}`,
     artist: { id: 1, name: "Artist" },
     album: null,
@@ -50,6 +53,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
     added_at: "2026-01-01T00:00:00Z",
     liked: true,
     can_delete: false,
+    can_make_private: false,
     ...overrides,
   };
 }
@@ -66,6 +70,7 @@ function album(id: number, overrides: Partial<Album> = {}): Album {
     artist: { id: 1, name: "Artist" },
     track_count: 5,
     cover_youtube_id: null,
+    favorite: false,
     ...overrides,
   };
 }
@@ -80,6 +85,9 @@ function me(overrides: Partial<Me> = {}): Me {
     theme: "dark",
     color: "cover",
     normalize_volume: true,
+    crossfade_s: 0,
+    import_private: false,
+    analyze_private: false,
     ...overrides,
   };
 }
@@ -115,6 +123,8 @@ function renderLibrary(route: string) {
 
 beforeEach(() => {
   useLocale.setState({ locale: "en" });
+  localStorage.clear();
+  useSortChoices.setState({ choices: {} });
 });
 
 afterEach(() => {
@@ -166,6 +176,40 @@ describe("LibraryPage", () => {
     expect(screen.queryByRole("link", { name: /Rock/ })).toBeNull();
   });
 
+  it("sorts the playlists by change, creation and name in both directions", async () => {
+    stubPlaylists(
+      [
+        playlist(1, { name: "Rock", created_at: "2026-01-03T00:00:00Z", updated_at: "2026-02-01T00:00:00Z" }),
+        playlist(2, { name: "Chill", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-02-03T00:00:00Z" }),
+        playlist(3, { name: "Jazz", created_at: "2026-01-02T00:00:00Z", updated_at: "2026-02-02T00:00:00Z" }),
+      ],
+      [],
+    );
+    renderLibrary("/library");
+    await screen.findByRole("link", { name: /Chill/ });
+    const names = () => screen.getAllByRole("link", { name: /Rock|Chill|Jazz/ }).map((link) => link.textContent);
+    const sortBy = (value: string) => fireEvent.change(screen.getByLabelText("Sort by"), { target: { value } });
+    expect(names()).toEqual(["Chill", "Jazz", "Rock"]);
+    fireEvent.click(screen.getByRole("button", { name: "Newest first" }));
+    expect(names()).toEqual(["Rock", "Jazz", "Chill"]);
+    sortBy("created");
+    expect(names()).toEqual(["Rock", "Jazz", "Chill"]);
+    sortBy("name");
+    expect(names()).toEqual(["Chill", "Jazz", "Rock"]);
+    fireEvent.click(screen.getByRole("button", { name: "A to Z" }));
+    expect(names()).toEqual(["Rock", "Jazz", "Chill"]);
+  });
+
+  it("turns the liked songs around", async () => {
+    mockFetch({ "GET /api/likes": () => [track(1, { title: "Last" }), track(2, { title: "First" })] });
+    renderLibrary("/library/liked");
+    await screen.findByText("Last");
+    const titles = () => screen.getAllByText(/^(Last|First)$/).map((element) => element.textContent);
+    expect(titles()).toEqual(["Last", "First"]);
+    fireEvent.click(screen.getByRole("button", { name: "Newest first" }));
+    expect(titles()).toEqual(["First", "Last"]);
+  });
+
   it("renders album covers with title, artist and year and filters them", async () => {
     mockFetch({
       "GET /api/albums": () => [
@@ -174,11 +218,29 @@ describe("LibraryPage", () => {
       ],
     });
     renderLibrary("/library/albums");
-    await screen.findByRole("link", { name: /Abbey Road/ });
-    expect(screen.getByText("The Beatles · 2020")).toBeTruthy();
+    const abbeyRoad = await screen.findByRole("link", { name: /Abbey Road/ });
+    expect(abbeyRoad.parentElement?.textContent).toBe("Abbey RoadThe Beatles · 2020");
     fireEvent.change(screen.getByLabelText("Filter"), { target: { value: "beatles" } });
     expect(screen.getByRole("link", { name: /Abbey Road/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /The Wall/ })).toBeNull();
+  });
+
+  it("shows favorite albums first", async () => {
+    mockFetch({
+      "GET /api/albums": () => [
+        album(1, { title: "Abbey Road" }),
+        album(2, { title: "The Wall", favorite: true }),
+        album(3, { title: "Wish You Were Here", favorite: true }),
+      ],
+    });
+    renderLibrary("/library/albums");
+    const favorites = await screen.findByRole("region", { name: "Favorites" });
+    expect(within(favorites).getByRole("link", { name: /The Wall/ })).toBeTruthy();
+    expect(within(favorites).getByRole("link", { name: /Wish You/ })).toBeTruthy();
+    const others = screen.getByRole("region", { name: "All other albums" });
+    expect(within(others).getByRole("link", { name: /Abbey Road/ })).toBeTruthy();
+    expect(within(others).queryByRole("link", { name: /The Wall/ })).toBeNull();
+    expect(favorites.compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows the tabs and buttons in German", async () => {
@@ -209,6 +271,44 @@ describe("ArtistsTab", () => {
     const sorted = screen.getAllByRole("link").filter((link) => /Zebra|Apple/.test(link.textContent ?? ""));
     expect(sorted[0]?.textContent).toContain("Zebra");
     expect(sorted[0]?.getAttribute("href")).toBe("/artists/1");
+  });
+
+  it("offers no duplicates when there are none", async () => {
+    mockFetch({ "GET /api/artists": () => [artist(1, "Zebra", 10)], "GET /api/artists/duplicates": () => [] });
+    renderLibrary("/library/artists");
+    await screen.findByRole("link", { name: /Zebra/ });
+    expect(screen.queryByRole("button", { name: /duplicates/ })).toBeNull();
+  });
+
+  it("merges a possible duplicate into the chosen name and keeps others apart", async () => {
+    let pairs = [
+      { artists: [artist(1, "Achtiver", 15), artist(2, "AchtVier", 9)] },
+      { artists: [artist(3, "Adele", 4), artist(4, "Adela", 1)] },
+    ];
+    const bodies: unknown[] = [];
+    mockFetch({
+      "GET /api/artists": () => pairs.flatMap((pair) => pair.artists),
+      "GET /api/artists/duplicates": () => pairs,
+      "POST /api/artists/1/merge": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        pairs = pairs.slice(1);
+        return artist(2, "AchtVier", 24);
+      },
+      "POST /api/artists/4/distinct": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        pairs = [];
+        return new Response(null, { status: 204 });
+      },
+    });
+    renderLibrary("/library/artists");
+    fireEvent.click(await screen.findByRole("button", { name: "Possible duplicates (2)" }));
+    expect((screen.getByRole("radio", { name: "Keep Achtiver" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "Keep AchtVier" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Merge" })[0]!);
+    await waitFor(() => expect(screen.queryByRole("radio", { name: "Keep AchtVier" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Not the same" }));
+    await screen.findByText("No more duplicates.");
+    expect(bodies).toEqual([{ into_id: 2 }, { other_id: 3 }]);
   });
 });
 

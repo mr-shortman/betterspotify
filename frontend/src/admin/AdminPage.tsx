@@ -1,4 +1,4 @@
-/** Admin area (SPEC §6.2 "Admin", appendix B): users, invites, storage, yt-dlp, cookies, all jobs, server config. */
+/** Admin area: users, invites, storage, yt-dlp, cookies, all jobs, server config. */
 import { useQuery } from "@tanstack/react-query";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -6,6 +6,7 @@ import { JobList } from "../import/JobList";
 import { api } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import type { AdminStats } from "../lib/types";
+import { AnalyzersSection } from "./AnalyzersSection";
 import { CookiesSection } from "./CookiesSection";
 import { InvitesSection } from "./InvitesSection";
 import { StorageSection } from "./StorageSection";
@@ -50,6 +51,7 @@ export function AdminPage() {
           <UsersSection />
           <InvitesSection />
           <StorageSection storage={stats.data.storage} tracks={stats.data.tracks} />
+          <AnalyzersSection />
           <YtdlpSection stats={stats.data} />
           <CookiesSection cookies={stats.data.cookies} />
           <section className="space-y-3">
@@ -58,7 +60,7 @@ export function AdminPage() {
           </section>
           <section className="space-y-3">
             <h2>{t("server")}</h2>
-            <dl className="card grid gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
+            <dl className="card grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
               <div className="flex justify-between gap-2">
                 <dt className="text-text-muted">{t("maxParallel")}</dt>
                 <dd className="font-medium">{stats.data.config.max_parallel_downloads}</dd>

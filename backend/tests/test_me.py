@@ -1,4 +1,4 @@
-"""Settings, password change and session tests (task 040, SPEC appendix B "Me")."""
+"""Settings, password change and session tests."""
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -46,6 +46,17 @@ def test_patch_appearance(admin_client: TestClient) -> None:
 
     for value in ("green", None):
         assert admin_client.patch("/api/me", json={"color": value}).status_code == 422
+
+
+def test_patch_crossfade(admin_client: TestClient) -> None:
+    assert admin_client.get("/api/auth/me").json()["crossfade_s"] == 0
+
+    assert admin_client.patch("/api/me", json={"crossfade_s": 12}).json()["crossfade_s"] == 12
+    assert admin_client.get("/api/auth/me").json()["crossfade_s"] == 12
+
+    for value in (-1, 13, None):
+        assert admin_client.patch("/api/me", json={"crossfade_s": value}).status_code == 422
+    assert admin_client.get("/api/auth/me").json()["crossfade_s"] == 12
 
 
 def test_patch_invalid_values(admin_client: TestClient) -> None:

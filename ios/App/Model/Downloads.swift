@@ -1,5 +1,5 @@
-/// Offline music: playlists and liked songs, kept in sync. iOS downloads them, also while the app is closed.
-import BetterspotifyCore
+/// Offline music: playlists, albums, single tracks and liked songs, kept in sync. iOS downloads them, also while the app is closed.
+import HomejamCore
 import Foundation
 import Observation
 
@@ -17,23 +17,27 @@ final class Downloads: NSObject {
     @ObservationIgnored private var session: URLSession!
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var refreshAgain = false
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    /// The offline mode is on.
+    private(set) var paused: Bool
 
     nonisolated private static let audio = Files.folder("audio")
     nonisolated private static let covers = Files.folder("covers")
     nonisolated private static let planFile = Files.root.appending(path: "downloads.json")
 
-    init(api: API, userId: Int) {
+    init(api: API, userId: Int, paused: Bool) {
         self.api = api
+        self.paused = paused
         let saved = (try? Data(contentsOf: Self.planFile)).flatMap { try? Json.decode(OfflinePlan.self, from: $0) }
         plan = saved?.userId == userId ? saved! : OfflinePlan(userId: userId)
         super.init()
-        let configuration = URLSessionConfiguration.background(withIdentifier: "app.betterspotify.downloads")
+        let configuration = URLSessionConfiguration.background(withIdentifier: "app.homejam.downloads")
         configuration.httpMaximumConnectionsPerHost = 2
         configuration.httpShouldSetCookies = false
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-        // Downloads belong to a user; another one starts empty.
-        if saved != nil && saved?.userId != userId { clear() }
         readFolder()
+        // Downloads belong to a user of one server; another one starts empty. Needs the folder, to delete what is in it.
+        if saved?.userId != userId { clear() }
     }
 
     var usedBytes: Int { stored.values.reduce(0, +) }
@@ -74,9 +78,24 @@ final class Downloads: NSObject {
         reconcile()
     }
 
+    func setPaused(_ on: Bool) {
+        paused = on
+        reconcile()
+    }
+
+    /// An import changes the library with every song.
+    func refreshSoon() {
+        guard refreshTask == nil else { return }
+        refreshTask = Task {
+            try? await Task.sleep(for: .seconds(30))
+            refreshTask = nil
+            refresh()
+        }
+    }
+
     /// Gets the current tracks of every downloaded list.
     func refresh() {
-        guard !plan.sources.isEmpty else { return }
+        guard !paused, !plan.sources.isEmpty else { return }
         if refreshing {
             refreshAgain = true
             return
@@ -96,16 +115,11 @@ final class Downloads: NSObject {
 
     private func refresh(_ source: OfflineSource) async {
         do {
-            if source.id == OfflineSource.liked {
-                let tracks: [Track] = try await api.get(source.path)
-                if plan.contains(source.id) { plan.set(OfflineSource(id: source.id, name: source.name, tracks: tracks)) }
-            } else {
-                let playlist: PlaylistDetail = try await api.get(source.path)
-                if plan.contains(source.id) {
-                    plan.set(OfflineSource(id: source.id, name: playlist.name, tracks: playlist.tracks))
-                }
-            }
-        } catch let error as APIError where error.code == "playlist_not_found" {
+            let new = try await source.refreshed(from: api)
+            // Removed by the user meanwhile.
+            guard plan.contains(source.id) else { return }
+            if source.isSingle && new.tracks.isEmpty { plan.remove(source.id) } else { plan.set(new) }
+        } catch let error as APIError where error.status == 403 || error.status == 404 {
             plan.remove(source.id)
         } catch {}  // Not reachable: the list stays as it is.
     }
@@ -134,8 +148,9 @@ final class Downloads: NSObject {
             var running: Set<String> = []
             for task in await session.allTasks {
                 let name = task.taskDescription ?? ""
-                if wanted[String(name.drop { $0 != ":" }.dropFirst())] == nil { task.cancel() } else { running.insert(name) }
+                if paused || wanted[String(name.drop { $0 != ":" }.dropFirst())] == nil { task.cancel() } else { running.insert(name) }
             }
+            guard !paused else { return }
             for track in plan.missing(stored: Set(stored.keys)) where !failed.contains(track.youtubeId) {
                 if track.hasCover {
                     load("cover:\(track.youtubeId)", MediaPath.cover(track.youtubeId, large: true), running)

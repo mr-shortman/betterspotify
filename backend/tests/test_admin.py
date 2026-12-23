@@ -1,21 +1,22 @@
-"""Admin API tests (task 041, SPEC §3.5, appendix B "Admin")."""
+"""Admin API tests."""
 
 import asyncio
 import stat
 import subprocess
 import sys
 from typing import cast
+from unittest.mock import Mock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.api.admin import MAX_COOKIES_BYTES, get_upgrader
-from betterspotify.config import Settings
-from betterspotify.errors import AppError
-from betterspotify.models import ImportJobItem, get_server_state
-from betterspotify.worker import Worker
-from betterspotify.ytdlp_admin import (
+from homejam.api.admin import MAX_COOKIES_BYTES, get_upgrader
+from homejam.config import Settings
+from homejam.errors import AppError
+from homejam.models import ImportJobItem, get_server_state
+from homejam.worker import Worker
+from homejam.ytdlp_admin import (
     UPGRADE_TIMEOUT_S,
     RestartController,
     UpgradeResult,
@@ -70,7 +71,14 @@ def test_stats_as_admin(admin_client: TestClient, settings: Settings) -> None:
         "disk_total_bytes",
     }
     assert body["storage"]["db_bytes"] > 0
-    assert set(body["ytdlp"]) == {"version", "last_check_at", "last_update_at", "restart_pending"}
+    assert set(body["ytdlp"]) == {
+        "version",
+        "updates_enabled",
+        "last_check_at",
+        "last_update_at",
+        "restart_pending",
+    }
+    assert body["ytdlp"]["updates_enabled"] is False
     assert body["ytdlp"]["version"]
     assert body["ytdlp"]["last_check_at"] is None
     assert body["ytdlp"]["restart_pending"] is False
@@ -89,8 +97,20 @@ def test_stats_for_non_admin(client_factory) -> None:
     assert response.json()["error"]["code"] == "forbidden"
 
 
+def test_updates_disabled_by_default(admin_client: TestClient) -> None:
+    app = app_for(admin_client)
+    upgrader = Mock()
+    app.dependency_overrides[get_upgrader] = lambda: upgrader
+    assert admin_client.post("/api/admin/ytdlp/update").status_code == 403
+    upgrader.assert_not_called()
+    assert not app.state.restart.pending
+    with db_session(admin_client) as db:
+        assert get_server_state(db, "ytdlp_last_check_at") is None
+
+
 def test_update_with_new_version_requests_restart(admin_client: TestClient) -> None:
     app = app_for(admin_client)
+    app.state.settings.ytdlp_updates = True
     app.dependency_overrides[get_upgrader] = lambda: lambda: UpgradeResult("2025.1.1", "2025.2.1", True)
     response = admin_client.post("/api/admin/ytdlp/update")
     assert response.status_code == 200
@@ -107,6 +127,7 @@ def test_update_with_new_version_requests_restart(admin_client: TestClient) -> N
 
 def test_update_with_same_version_does_not_restart(admin_client: TestClient) -> None:
     app = app_for(admin_client)
+    app.state.settings.ytdlp_updates = True
     app.dependency_overrides[get_upgrader] = lambda: lambda: UpgradeResult("2025.1.1", "2025.1.1", False)
     response = admin_client.post("/api/admin/ytdlp/update")
     assert response.status_code == 200
@@ -119,6 +140,7 @@ def test_update_with_same_version_does_not_restart(admin_client: TestClient) -> 
 
 def test_update_failure_returns_update_failed(admin_client: TestClient) -> None:
     app = app_for(admin_client)
+    app.state.settings.ytdlp_updates = True
 
     def failing() -> UpgradeResult:
         raise AppError(502, "update_failed", "ERROR: uv not found")

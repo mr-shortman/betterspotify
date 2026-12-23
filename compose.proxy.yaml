@@ -1,0 +1,13 @@
+# For an existing Traefik on a Docker network. Set the network name and Traefik's fixed address in .env.
+#   docker compose -f compose.yaml -f compose.proxy.yaml up -d --build
+services:
+  homejam:
+    ports: !reset []
+    environment:
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:?Set the address of the existing proxy on PROXY_NETWORK}
+    networks: [proxy]
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?Set the Docker network shared with the existing proxy}

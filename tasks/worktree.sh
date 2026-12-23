@@ -1,5 +1,5 @@
 #!/bin/bash
-# Puts the review worktree ../betterspotify-review on origin/<branch> (detached, no local branch) and prints its path.
+# Puts the review worktree ../homejam-review on origin/<branch> (detached, no local branch) and prints its path.
 # The main checkout stays untouched, whatever branch is checked out there.
 # Usage: tasks/worktree.sh <branch>   e.g. develop or task/001
 main() {
@@ -7,7 +7,7 @@ main() {
   local branch=${1:?Usage: worktree.sh <branch>}
   cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
   local w
-  w=$(realpath -m ../betterspotify-review)
+  w=$(realpath -m ../homejam-review)
   git fetch -q --prune origin
   git rev-parse -q --verify "origin/$branch" >/dev/null || { echo "origin/$branch missing" >&2; exit 1; }
   [[ -d $w ]] || git worktree add -q --detach "$w" "origin/$branch"

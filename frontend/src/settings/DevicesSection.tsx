@@ -1,7 +1,7 @@
-/** Settings → Devices (SPEC §6.2): name of this device, speakers of all bridges and the own bridges. */
-import { useRef, useState, type FormEvent } from "react";
+/** Settings → Devices: name of this device, speakers of all bridges and the own bridges. */
+import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
@@ -11,6 +11,7 @@ import type { Bridge, BridgeCreated, Device, Output, OutputKind } from "../lib/t
 import { Button, IconButton } from "../ui/Button";
 import { ConfirmDialog, Dialog } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
+import { SetupFile } from "./SetupFile";
 
 const messages = defineMessages({
   en: {
@@ -53,15 +54,9 @@ const messages = defineMessages({
     deleteMessage: "Its speakers disappear from all accounts and the bridge can no longer connect.",
     deleteConfirm: "Delete",
     cancel: "Cancel",
-    token: "Token",
-    tokenOnce: "Copy it now. It is not shown again.",
-    copy: "Copy",
-    copied: "Copied.",
-    copyFallback: "Press Ctrl+C to copy",
-    compose: "compose.bridge.yaml",
     step1: "Choose a Linux computer that is always on at home, for example a Raspberry Pi, and install Docker.",
-    step2: "It must reach this server: connect it to the same tailnet with Tailscale.",
-    step3: "Get the betterspotify source code there and save this file in its main folder.",
+    step2: "It must reach this server. With Tailscale, connect it to the same tailnet.",
+    step3: "Get the Homejam source code there and save this file in its main folder.",
     step4: "Start it: docker compose -f compose.bridge.yaml up -d --build",
     step5: "After a few seconds the bridge is online here. Then add your speakers above.",
   },
@@ -107,16 +102,10 @@ const messages = defineMessages({
       "Ihre Lautsprecher verschwinden aus allen Konten und die Bridge kann sich nicht mehr verbinden.",
     deleteConfirm: "Löschen",
     cancel: "Abbrechen",
-    token: "Token",
-    tokenOnce: "Kopiere ihn jetzt. Er wird nicht noch einmal angezeigt.",
-    copy: "Kopieren",
-    copied: "Kopiert.",
-    copyFallback: "Strg+C zum Kopieren drücken",
-    compose: "compose.bridge.yaml",
     step1:
       "Nimm einen Linux-Rechner, der zu Hause immer läuft, zum Beispiel einen Raspberry Pi, und installiere Docker.",
-    step2: "Er muss diesen Server erreichen: Verbinde ihn mit Tailscale mit demselben Tailnet.",
-    step3: "Hole dort den Quellcode von betterspotify und speichere diese Datei in seinem Hauptordner.",
+    step2: "Er muss diesen Server erreichen. Mit Tailscale: Verbinde ihn mit demselben Tailnet.",
+    step3: "Hole dort den Quellcode von Homejam und speichere diese Datei in seinem Hauptordner.",
     step4: "Starte sie: docker compose -f compose.bridge.yaml up -d --build",
     step5: "Nach wenigen Sekunden ist die Bridge hier online. Füge dann oben deine Lautsprecher hinzu.",
   },
@@ -139,7 +128,7 @@ export function composeFile(serverUrl: string, token: string): string {
     build:
       context: .
       dockerfile: docker/bridge.Dockerfile
-    image: betterspotify-bridge:latest
+    image: homejam-bridge:latest
     restart: unless-stopped
     network_mode: host
     environment:
@@ -436,7 +425,15 @@ function Bridges() {
         ))}
       </ul>
 
-      {created !== null && <BridgeSetup bridge={created} />}
+      {created !== null && (
+        <SetupFile
+          id="settings-bridge"
+          token={created.token}
+          steps={STEP_KEYS.map((key) => t(key))}
+          fileName="compose.bridge.yaml"
+          content={composeFile(window.location.origin, created.token)}
+        />
+      )}
 
       <form
         className="flex max-w-sm items-end gap-2"
@@ -527,93 +524,5 @@ function RenameBridgeDialog({ bridge, onRename, onClose }: RenameBridgeDialogPro
         </div>
       </form>
     </Dialog>
-  );
-}
-
-/** Token and compose file, shown once after a bridge was added. */
-function BridgeSetup({ bridge }: { bridge: BridgeCreated }) {
-  const t = useT(messages);
-  const [copied, setCopied] = useState<"token" | "compose" | null>(null);
-  const [fallback, setFallback] = useState(false);
-  const tokenInput = useRef<HTMLInputElement>(null);
-  const composeInput = useRef<HTMLTextAreaElement>(null);
-  const compose = composeFile(window.location.origin, bridge.token);
-
-  function handleCopy(target: "token" | "compose") {
-    setCopied(null);
-    setFallback(false);
-    const showFallback = () => {
-      // Clipboard API unavailable (e.g. insecure origin): select the text so Ctrl+C works.
-      (target === "token" ? tokenInput : composeInput).current?.select();
-      setFallback(true);
-    };
-    try {
-      void navigator.clipboard
-        .writeText(target === "token" ? bridge.token : compose)
-        .then(() => setCopied(target))
-        .catch(showFallback);
-    } catch {
-      // navigator.clipboard is undefined on insecure origins: accessing writeText throws synchronously.
-      showFallback();
-    }
-  }
-
-  return (
-    <div className="space-y-3 card">
-      <div>
-        <label htmlFor="settings-bridge-token" className="block text-sm font-medium">
-          {t("token")}
-        </label>
-        <div className="mt-1 flex gap-2">
-          <input
-            id="settings-bridge-token"
-            ref={tokenInput}
-            readOnly
-            className="field min-w-0 flex-1 font-mono"
-            value={bridge.token}
-            onFocus={(event) => event.target.select()}
-          />
-          <Button variant="secondary" onClick={() => handleCopy("token")}>
-            <Copy size={14} aria-hidden="true" />
-            {t("copy")}
-          </Button>
-        </div>
-        <p className="mt-1 text-sm text-text-muted">{t("tokenOnce")}</p>
-      </div>
-      <ol className="list-decimal space-y-1 pl-5 text-sm text-text-muted">
-        {STEP_KEYS.map((key) => (
-          <li key={key}>{t(key)}</li>
-        ))}
-      </ol>
-      <div>
-        <div className="flex items-end justify-between gap-2">
-          <label htmlFor="settings-bridge-compose" className="block text-sm font-medium">
-            {t("compose")}
-          </label>
-          <Button size="sm" variant="secondary" onClick={() => handleCopy("compose")}>
-            <Copy size={14} aria-hidden="true" />
-            {t("copy")}
-          </Button>
-        </div>
-        <textarea
-          id="settings-bridge-compose"
-          ref={composeInput}
-          readOnly
-          rows={compose.split("\n").length}
-          className="field mt-1.5 resize-none overflow-x-auto whitespace-pre font-mono text-xs"
-          value={compose}
-        />
-      </div>
-      {copied !== null && (
-        <p className="text-sm text-accent" role="status">
-          {t("copied")}
-        </p>
-      )}
-      {fallback && (
-        <p className="text-sm text-text-muted" role="status">
-          {t("copyFallback")}
-        </p>
-      )}
-    </div>
   );
 }

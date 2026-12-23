@@ -1,4 +1,4 @@
-/** PWA install prompt (SPEC §6.4): capture Chromium's `beforeinstallprompt` once and expose it as a hook. */
+/** PWA install prompt: capture Chromium's `beforeinstallprompt` once and expose it as a hook. */
 import { useSyncExternalStore } from "react";
 
 export interface BeforeInstallPromptEvent extends Event {
