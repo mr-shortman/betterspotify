@@ -1,0 +1,21 @@
+# The way to the server for compose.traefik.yaml. Traefik itself gets the certificate for the host of PUBLIC_URL and renews
+# it, replaces an X-Forwarded-For of the visitor, and passes on event streams without a buffer.
+http:
+  routers:
+    betterspotify:
+      rule: Host(`{{ (urlParse (env "PUBLIC_URL")).hostname }}`)
+      entryPoints: [websecure]
+      service: betterspotify
+      tls:
+        certResolver: letsencrypt
+  services:
+    betterspotify:
+      loadBalancer:
+        servers:
+          - url: http://betterspotify:8000
+
+tls:
+  options:
+    default:
+      # Who only tries out addresses learns nothing, not even that something runs here.
+      sniStrict: true

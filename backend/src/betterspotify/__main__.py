@@ -15,6 +15,7 @@ def main() -> None:
         port=8000,
         proxy_headers=True,
         forwarded_allow_ips=get_settings().trusted_proxies,
+        server_header=False,
         log_config=None,
         # Event streams never end by themselves; without a limit a restart would wait for every open page.
         timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_S,

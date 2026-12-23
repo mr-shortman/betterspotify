@@ -5,6 +5,9 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# `openssl rand -hex 32` makes 64.
+MIN_SECRET_LENGTH = 32
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -55,7 +58,12 @@ class Settings(BaseSettings):
 
     @property
     def secure_cookies(self) -> bool:
-        return self.public_url.startswith("https://")
+        return self.public_url.lower().startswith("https://")
+
+    @property
+    def secret_is_weak(self) -> bool:
+        """Too short, or one of the example values (they are all shorter)."""
+        return len(self.session_secret) < MIN_SECRET_LENGTH
 
 
 @lru_cache

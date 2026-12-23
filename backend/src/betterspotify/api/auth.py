@@ -14,10 +14,11 @@ from betterspotify.errors import AppError
 from betterspotify.events import CLIENT_ID_HEADER, EventBus
 from betterspotify.models import Invite, User, UserSession, utcnow
 from betterspotify.player import PlayerHub
-from betterspotify.ratelimit import login_rate_limit
+from betterspotify.ratelimit import RateLimiter, login_rate_limit, too_many_attempts
 from betterspotify.schemas import MeOut, UtcDateTime
 from betterspotify.security import (
     APP_TOKEN_PREFIX,
+    MAX_USERNAME_LENGTH,
     clear_session_cookie,
     create_session,
     current_session,
@@ -28,6 +29,7 @@ from betterspotify.security import (
     validate_username,
     verify_password,
 )
+from betterspotify.setup_code import SetupCode
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -37,6 +39,11 @@ _DUMMY_HASH = hash_password("dummy-password-not-used-for-login")
 class Credentials(BaseModel):
     username: str
     password: str
+
+
+class SetupCredentials(Credentials):
+    # From the log of the server, see `setup_code.py`.
+    code: str
 
 
 class AppCredentials(Credentials):
@@ -70,7 +77,7 @@ def auth_status(db: Session = Depends(get_db)) -> dict[str, bool]:
 
 @router.post("/setup", status_code=201, response_model=MeOut)
 def setup(
-    credentials: Credentials,
+    credentials: SetupCredentials,
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
@@ -78,6 +85,9 @@ def setup(
 ) -> MeOut:
     if db.scalar(select(User.id).limit(1)) is not None:
         raise AppError(409, "setup_done", "Setup has already been completed")
+    setup_code: SetupCode = request.app.state.setup_code
+    if not setup_code.matches(credentials.code):
+        raise AppError(403, "wrong_setup_code", "The setup code is in the log of the server")
     username = validate_username(credentials.username)
     validate_password(credentials.password)
     user = User(
@@ -93,11 +103,18 @@ def setup(
     return MeOut.model_validate(user)
 
 
-def _check_credentials(db: Session, credentials: Credentials) -> User:
-    user = db.scalar(select(User).where(User.username == credentials.username.strip()))
+def _check_credentials(request: Request, db: Session, credentials: Credentials) -> User:
+    username = credentials.username.strip()
+    limiter: RateLimiter = request.app.state.account_limiter
+    # Also for names that do not exist, so that the answer does not tell which ones do.
+    account = username.lower()[:MAX_USERNAME_LENGTH]
+    if limiter.is_exhausted(account):
+        raise too_many_attempts()
+    user = db.scalar(select(User).where(User.username == username))
     password_hash = user.password_hash if user is not None else _DUMMY_HASH
     valid = verify_password(password_hash, credentials.password)
     if user is None or not valid:
+        limiter.hit(account)
         raise AppError(401, "invalid_credentials", "Invalid username or password")
     return user
 
@@ -110,7 +127,7 @@ def login(
     db: Session = Depends(get_db),
     _rate_limit: None = Depends(login_rate_limit),
 ) -> MeOut:
-    user = _check_credentials(db, credentials)
+    user = _check_credentials(request, db, credentials)
     token = create_session(db, _settings(request), user, _user_agent(request))
     set_session_cookie(response, _settings(request), token)
     return MeOut.model_validate(user)
@@ -124,7 +141,7 @@ def app_login(
     _rate_limit: None = Depends(login_rate_limit),
 ) -> AppLoginOut:
     """Login of a native app: the same kind of session, but the token goes into the answer."""
-    user = _check_credentials(db, credentials)
+    user = _check_credentials(request, db, credentials)
     name = f"betterspotify app ({credentials.device_name.strip()})"
     token = create_session(db, _settings(request), user, name, prefix=APP_TOKEN_PREFIX)
     return AppLoginOut(token=token, user=MeOut.model_validate(user))

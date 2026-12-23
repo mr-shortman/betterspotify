@@ -60,7 +60,7 @@ const messages = defineMessages({
     copyFallback: "Press Ctrl+C to copy",
     compose: "compose.bridge.yaml",
     step1: "Choose a Linux computer that is always on at home, for example a Raspberry Pi, and install Docker.",
-    step2: "It must reach this server: connect it to the same tailnet with Tailscale.",
+    step2: "It must reach this server. With Tailscale, connect it to the same tailnet.",
     step3: "Get the betterspotify source code there and save this file in its main folder.",
     step4: "Start it: docker compose -f compose.bridge.yaml up -d --build",
     step5: "After a few seconds the bridge is online here. Then add your speakers above.",
@@ -115,7 +115,7 @@ const messages = defineMessages({
     compose: "compose.bridge.yaml",
     step1:
       "Nimm einen Linux-Rechner, der zu Hause immer läuft, zum Beispiel einen Raspberry Pi, und installiere Docker.",
-    step2: "Er muss diesen Server erreichen: Verbinde ihn mit Tailscale mit demselben Tailnet.",
+    step2: "Er muss diesen Server erreichen. Mit Tailscale: Verbinde ihn mit demselben Tailnet.",
     step3: "Hole dort den Quellcode von betterspotify und speichere diese Datei in seinem Hauptordner.",
     step4: "Starte sie: docker compose -f compose.bridge.yaml up -d --build",
     step5: "Nach wenigen Sekunden ist die Bridge hier online. Füge dann oben deine Lautsprecher hinzu.",
