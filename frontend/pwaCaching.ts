@@ -22,7 +22,20 @@ export const pwaCaching: RuntimeCaching = [
   {
     urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/api\/(covers\/|playlists\/\d+\/cover$)/.test(url.pathname),
     handler: "StaleWhileRevalidate",
-    options: { cacheName: "bs-covers", expiration: { maxEntries: 3000 }, plugins: [noNetworkInOfflineMode] },
+    options: {
+      cacheName: "bs-covers",
+      expiration: { maxEntries: 3000 },
+      plugins: [
+        noNetworkInOfflineMode,
+        {
+          // Private covers are saved only with an explicit offline download (offline/files.ts).
+          cacheWillUpdate: async ({ response }) =>
+            response.status === 200 && !response.headers.get("Cache-Control")?.includes("no-store")
+              ? response
+              : null,
+        },
+      ],
+    },
   },
   {
     urlPattern: ({ url, sameOrigin }) =>

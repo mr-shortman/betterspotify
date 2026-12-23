@@ -1,11 +1,10 @@
 """Hourly background jobs.
 
-One tick: the daily SQLite backup when the last one is missing or older than 24 h, the daily yt-dlp upgrade
-check (failures are logged, never raised, and still set the check time so the tick does not retry every hour;
-a changed version requests the self-restart), and deletion of expired sessions, old invites, devices, unused
-outputs, own files that nobody imported and songs of the radio that nobody kept. Finished imports go to the
-archive. `run()` ticks at startup and then every hour; exceptions are logged and the loop continues. Started
-in `lifespan` only when `settings.run_background_tasks` is on."""
+Each tick checks for a daily SQLite backup and, when enabled, a daily yt-dlp upgrade. It deletes expired
+sessions, old invites, devices, unused outputs, files that nobody imported and songs of the radio that
+nobody kept. Finished imports go to the archive. `run()` ticks at startup and then every hour. Exceptions
+are logged and the loop continues.
+`lifespan` starts the scheduler when `settings.run_background_tasks` is on."""
 
 import asyncio
 import logging
@@ -22,6 +21,7 @@ from betterspotify.jobs import archive_settled
 from betterspotify.models import Invite, UserSession, get_server_state, set_server_state, utcnow
 from betterspotify.player import PlayerHub
 from betterspotify.radio import RadioHub
+from betterspotify.security import SESSION_LIFETIME
 from betterspotify.uploads import clean_up
 from betterspotify.ytdlp_admin import RestartController, UpgradeResult, upgrade_ytdlp
 
@@ -61,7 +61,8 @@ class Scheduler:
         """One tick: backup and yt-dlp check when due, then outdated rows are deleted and covers without
         a color are measured."""
         await self._maybe_backup(now)
-        await self._maybe_check_ytdlp(now)
+        if self._settings.ytdlp_updates:
+            await self._maybe_check_ytdlp(now)
         self._cleanup(now)
         await asyncio.to_thread(self._radio.clean_up)
         if await asyncio.to_thread(fill_missing_colors, self._sessionmaker, self._settings):
@@ -112,7 +113,13 @@ class Scheduler:
     def _cleanup(self, now: datetime) -> None:
         invite_cutoff = now - INVITE_RETENTION
         with self._sessionmaker() as db:
-            expired = set(db.scalars(select(UserSession.id).where(UserSession.expires_at < now)))
+            expired = set(
+                db.scalars(
+                    select(UserSession.id).where(
+                        or_(UserSession.expires_at <= now, UserSession.created_at <= now - SESSION_LIFETIME)
+                    )
+                )
+            )
             sessions = db.execute(delete(UserSession).where(UserSession.id.in_(expired))).rowcount
             invites = db.execute(
                 delete(Invite).where(or_(Invite.expires_at < invite_cutoff, Invite.used_at < invite_cutoff))

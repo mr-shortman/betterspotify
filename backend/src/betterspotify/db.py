@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 def make_engine(db_path: Path) -> Engine:
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False, "timeout": 30})
+    engine = create_engine(
+        f"sqlite:///{db_path}", hide_parameters=True, connect_args={"check_same_thread": False, "timeout": 30}
+    )
 
     @event.listens_for(engine, "connect")
     def _on_connect(dbapi_conn: Any, _record: Any) -> None:
@@ -26,6 +28,11 @@ def make_engine(db_path: Path) -> Engine:
 
 def make_sessionmaker(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False)
+
+
+def begin_write(db: Session) -> None:
+    """Keep the next read and write together. SQLite's default driver starts a transaction on DML only."""
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
 
 
 def get_db(request: Request) -> Iterator[Session]:

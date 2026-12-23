@@ -13,6 +13,7 @@ frontend/dist/
 # Runtime data and secrets
 data/
 backend/data/
+!backend/tests/data/
 .env
 .env.*
 !.env.example

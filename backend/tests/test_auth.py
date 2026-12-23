@@ -49,10 +49,17 @@ def test_secure_cookie_when_public_url_is_https(settings: Settings) -> None:
         update={"public_url": "https://x.example", "session_secret": "s" * 32}
     )
     app = create_app(https_settings)
-    with TestClient(app, headers={"Origin": "https://x.example"}) as https_client:
+    with TestClient(
+        app, base_url="https://x.example", headers={"Origin": "https://x.example"}
+    ) as https_client:
         response = _setup(https_client)
         assert response.status_code == 201
-        assert "secure" in response.headers["set-cookie"].lower()
+        cookie = response.headers["set-cookie"]
+        assert cookie.startswith("__Host-bs_session=")
+        assert "secure" in cookie.lower() and "domain=" not in cookie.lower() and "path=/" in cookie.lower()
+        assert https_client.get("/api/auth/me").status_code == 200
+        assert https_client.post("/api/auth/logout").status_code == 204
+        assert not https_client.cookies
 
 
 @pytest.mark.parametrize("code", ["", "0" * 16, "ä"])

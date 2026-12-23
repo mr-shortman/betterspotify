@@ -1,9 +1,11 @@
 """In-memory sliding-window rate limiter for login and setup attempts."""
 
 import ipaddress
+import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Callable
+from contextlib import suppress
 
 from fastapi import Request
 
@@ -13,7 +15,7 @@ from betterspotify.errors import AppError
 # only stops new logins: whoever is logged in stays so.
 ACCOUNT_LIMIT = 20
 ACCOUNT_WINDOW_S = 15 * 60
-# Keys that did nothing for a whole window are dropped when there are more than this.
+# Do not evict active limits to make room for a new address or username.
 MAX_KEYS = 10_000
 
 
@@ -27,31 +29,49 @@ class RateLimiter:
         self.limit = limit
         self.window_s = window_s
         self.clock = clock
-        self._hits: dict[str, deque[float]] = {}
+        self._hits: OrderedDict[str, deque[float]] = OrderedDict()
+        self._lock = threading.Lock()
 
     def hit(self, key: str) -> bool:
         """Count an attempt; False when there were too many."""
-        if self.is_exhausted(key):
-            return False
-        if key not in self._hits and len(self._hits) >= MAX_KEYS:
-            self._forget_old()
-        self._hits.setdefault(key, deque()).append(self.clock())
-        return True
+        return self._reserve(key) is not None
 
-    def is_exhausted(self, key: str) -> bool:
-        timestamps = self._hits.get(key)
-        if timestamps is None:
-            return False
-        now = self.clock()
-        while timestamps and now - timestamps[0] >= self.window_s:
-            timestamps.popleft()
-        return len(timestamps) >= self.limit
+    def _reserve(self, key: str) -> float | None:
+        with self._lock:
+            now = self.clock()
+            cutoff = now - self.window_s
+            # Oldest last use first. Never scan the whole table for each new key.
+            while self._hits and next(iter(self._hits.values()))[-1] <= cutoff:
+                self._hits.popitem(last=False)
+            if key not in self._hits and len(self._hits) >= MAX_KEYS:
+                return None
+            hits = self._hits.setdefault(key, deque())
+            while hits and hits[0] <= cutoff:
+                hits.popleft()
+            if len(hits) >= self.limit:
+                return None
+            hits.append(now)
+            self._hits.move_to_end(key)
+            return now
 
-    def _forget_old(self) -> None:
-        now = self.clock()
-        for key, timestamps in list(self._hits.items()):
-            if not timestamps or now - timestamps[-1] >= self.window_s:
-                self._hits.pop(key, None)
+    def check(self, key: str, verify: Callable[[], bool]) -> bool:
+        """Reserve a slot before checking a password. Only a failed check keeps the slot."""
+        stamp = self._reserve(key)
+        if stamp is None:
+            raise too_many_attempts()
+        failed = False
+        try:
+            failed = not verify()
+            return not failed
+        finally:
+            if not failed:
+                with self._lock:
+                    hits = self._hits.get(key)
+                    if hits is not None:
+                        with suppress(ValueError):  # Already expired.
+                            hits.remove(stamp)
+                        if not hits:
+                            del self._hits[key]
 
 
 def address_key(host: str) -> str:

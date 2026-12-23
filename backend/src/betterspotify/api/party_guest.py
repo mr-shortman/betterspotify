@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Cookie, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -21,7 +21,7 @@ from betterspotify.models import Track
 from betterspotify.party import MAX_GUEST_NAME, PartyHub
 from betterspotify.ratelimit import RateLimiter, address_key
 
-router = APIRouter(prefix="/api/party-guest", tags=["party"])
+router = APIRouter(prefix="/api/party-guest", tags=["party"], max_body_size=8 * 1024)
 
 GUEST_COOKIE = "bs_party"
 GUEST_COOKIE_AGE_S = 7 * 24 * 3600
@@ -87,7 +87,12 @@ def join_limit(request: Request) -> None:
     _limit(request.app.state.party_limiter, _address(request))
 
 
-def guest_token(token: Annotated[str | None, Cookie(alias=GUEST_COOKIE)] = None) -> str:
+def _guest_cookie(settings: Settings) -> str:
+    return "__Host-" + GUEST_COOKIE if settings.secure_cookies else GUEST_COOKIE
+
+
+def guest_token(request: Request) -> str:
+    token = request.cookies.get(_guest_cookie(request.app.state.settings))
     if not token:
         raise AppError(401, "not_a_guest", "Join the party first")
     return token
@@ -157,12 +162,12 @@ def join(
     name = " ".join((body.name or "").split())[:MAX_GUEST_NAME] or None
     token = party.guest_join(body.link, name)
     response.set_cookie(
-        key=GUEST_COOKIE,
+        key=_guest_cookie(settings),
         value=token,
         max_age=GUEST_COOKIE_AGE_S,
         httponly=True,
         samesite="lax",
-        path="/api/party-guest",
+        path="/",
         secure=settings.secure_cookies,
     )
     return _view(db, party, token)
@@ -177,10 +182,16 @@ def get_view(
 
 @router.post("/leave", status_code=204)
 def leave(
-    response: Response, token: str = Depends(guest_token), party: PartyHub = Depends(get_party)
+    request: Request,
+    response: Response,
+    token: str = Depends(guest_token),
+    party: PartyHub = Depends(get_party),
 ) -> None:
     party.guest_leave(token)
-    response.delete_cookie(key=GUEST_COOKIE, path="/api/party-guest")
+    settings: Settings = request.app.state.settings
+    response.delete_cookie(
+        key=_guest_cookie(settings), path="/", secure=settings.secure_cookies, httponly=True
+    )
 
 
 @router.get("/search", response_model=list[GuestTrackOut])

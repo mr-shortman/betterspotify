@@ -1,9 +1,10 @@
-"""Pure ASGI middlewares: refuse state-changing API requests from foreign origins, and tell browsers what
-pages of the app may do."""
+"""Check the external address and browser origin, and set response headers."""
 
+import asyncio
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -17,6 +18,10 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _TOKEN_PATHS = frozenset({"/api/shortcut/import", "/api/auth/app-login"})
 # Same for the protocols of bridges and analyzers: only their tokens count there.
 _TOKEN_PREFIXES = ("/api/bridge/", "/api/analyzer/")
+# These routes issue or use browser cookies regardless of any Authorization header.
+_COOKIE_PATHS = frozenset({"/api/auth/setup", "/api/auth/login", "/api/auth/register"})
+BODY_IDLE_SECONDS = 60
+LOGIN_BODY_SECONDS = 30
 
 
 def _needs_origin(method: str, path: str) -> bool:
@@ -45,30 +50,73 @@ class OriginCheckMiddleware:
     def __init__(self, app: ASGIApp, allowed_origin: str) -> None:
         self.app = app
         self.allowed_origin = allowed_origin
+        url = urlsplit(allowed_origin)
+        self.https_hosts = {url.netloc} if url.scheme == "https" else set()
+        if self.https_hosts and url.port is None:
+            self.https_hosts.add(f"{url.netloc}:443")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and _needs_origin(scope["method"], scope["path"]):
-            headers = Headers(scope=scope)
-            # Browsers do not let a foreign page send a bearer token, and with it cookies are ignored.
-            if not has_bearer(headers) and headers.get("origin") != self.allowed_origin:
-                response = JSONResponse(
-                    error_body("bad_origin", "Cross-origin request refused"),
-                    status_code=403,
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path, method = scope["path"], scope["method"]
+        headers = Headers(scope=scope)
+        # Uvicorn sets the scheme from a trusted proxy. Docker checks health directly over HTTP.
+        if self.https_hosts and (method, path) != ("GET", "/api/health"):
+            hosts = headers.getlist("host")
+            if scope["scheme"] != "https" or len(hosts) != 1 or hosts[0].lower() not in self.https_hosts:
+                await JSONResponse(error_body("bad_request", "Expected the public HTTPS address"), 400)(
+                    scope, receive, send
                 )
-                await response(scope, receive, send)
+                return
+        if _needs_origin(method, path):
+            cookie_only = path in _COOKIE_PATHS or path.startswith("/api/party-guest/")
+            if (cookie_only or not has_bearer(headers)) and headers.getlist("origin") != [
+                self.allowed_origin
+            ]:
+                await JSONResponse(error_body("bad_origin", "Cross-origin request refused"), 403)(
+                    scope, receive, send
+                )
                 return
         await self.app(scope, receive, send)
 
 
+class BodyTimeoutMiddleware:
+    """Large uploads can take an hour at the proxy. Bound idle reads without timing out SSE or processing."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] in _SAFE_METHODS:
+            await self.app(scope, receive, send)
+            return
+        loop = asyncio.get_running_loop()
+        deadline = float("inf")
+        if scope["path"].startswith(("/api/auth/", "/api/party-guest/")):
+            deadline = loop.time() + LOGIN_BODY_SECONDS
+
+        async def read() -> Message:
+            try:
+                async with asyncio.timeout_at(min(deadline, loop.time() + BODY_IDLE_SECONDS)):
+                    return await receive()
+            except TimeoutError as exc:
+                raise HTTPException(408, "Request body timed out") from exc
+
+        await self.app(scope, read, send)
+
+
 # Scripts only from the app itself: a title or name that somebody smuggles markup into cannot run anything.
-# Pictures of search results come directly from YouTube, Google and Spotify, whose hosts change.
+# Only the catalog providers may supply external thumbnails.
 _CONTENT_SECURITY_POLICY = "; ".join(
     (
         "default-src 'self'",
         "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob: https:",
+        "img-src 'self' data: blob: https://*.ytimg.com https://*.ggpht.com https://*.googleusercontent.com "
+        "https://*.scdn.co https://*.spotifycdn.com https://*.spotifycdn.net https://*.sndcdn.com",
         "media-src 'self' blob:",
+        "frame-src 'none'",
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'self'",
@@ -80,7 +128,7 @@ _SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     # Invite links have their token in the address.
-    "Referrer-Policy": "same-origin",
+    "Referrer-Policy": "no-referrer",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
     "Permissions-Policy": "camera=(), geolocation=(), microphone=(), payment=(), usb=()",
@@ -106,8 +154,12 @@ class SecurityHeadersMiddleware:
                 for name, value in self.headers.items():
                     headers.setdefault(name, value)
                 if scope["path"].startswith("/api/"):
-                    # Answers belong to one user: no cache between the server and the browser may keep them.
-                    headers.setdefault("Cache-Control", "private, no-cache")
+                    # Only media endpoints opt into HTTP caching. Partition those by login, too.
+                    headers.setdefault("Cache-Control", "private, no-store")
+                    if "no-store" not in headers["Cache-Control"]:
+                        headers.add_vary_header("Cookie, Authorization")
+                elif scope["path"] == "/register" or scope["path"].startswith("/party/"):
+                    headers["Cache-Control"] = "private, no-store"
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

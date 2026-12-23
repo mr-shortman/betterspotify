@@ -14,9 +14,10 @@ from typing import Any, cast
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from betterspotify import media, uploads
+from betterspotify.api.uploads import receive_body
 from betterspotify.config import Settings
 from betterspotify.downloader import DownloadResult, ProgressCallback
 from betterspotify.models import (
@@ -25,6 +26,7 @@ from betterspotify.models import (
     SpotifyTrackMatch,
     Track,
     Upload,
+    UserSession,
     get_server_state,
     utcnow,
 )
@@ -194,6 +196,43 @@ def test_same_file_waits_once(admin_client: TestClient, tmp_path: Path) -> None:
     assert len(admin_client.get("/api/uploads").json()) == 1
 
 
+def test_disk_reserve_during_upload(
+    admin_client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("betterspotify.paths.has_space", lambda settings, incoming=0: incoming == 0)
+    for body in (b"audio", iter([b"au", b"dio"])):
+        response = admin_client.post("/api/uploads?file_name=a", content=body)
+        assert response.status_code == 507
+        assert response.json()["error"]["code"] == "storage_full"
+    assert upload_files(settings) == []
+    assert list((settings.data_dir / "tmp").iterdir()) == []
+
+
+def test_busy_uploads_refuse_more_files(admin_client: TestClient, tmp_path: Path) -> None:
+    slots = app_for(admin_client).state.upload_slots = threading.BoundedSemaphore(1)
+    file = make_file(tmp_path / "a.mp3")
+    with slots:
+        assert send(admin_client, file).status_code == 429
+    assert send(admin_client, file).status_code == 201
+    assert slots.acquire(blocking=False)
+    slots.release()
+
+
+def test_session_ends_during_upload(
+    admin_client: TestClient, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def receive_then_revoke(*args: Any) -> None:
+        await receive_body(*args)
+        with db_session(admin_client) as db:
+            db.execute(delete(UserSession))
+            db.commit()
+
+    monkeypatch.setattr("betterspotify.api.uploads.receive_body", receive_then_revoke)
+    assert send(admin_client, make_file(tmp_path / "a.mp3")).status_code == 401
+    assert not upload_files(settings)
+    assert list((settings.data_dir / "tmp").iterdir()) == []
+
+
 def test_uploads_belong_to_one_user(
     admin_client: TestClient, client_factory: Callable[..., TestClient], settings: Settings, tmp_path: Path
 ) -> None:
@@ -248,6 +287,7 @@ def test_import_new_song(admin_client: TestClient, settings: Settings, tmp_path:
         artist="Sine",
         album="Waves",
         album_artist="Band",
+        comment="private-comment",
         track="4",
         date="1999",
     )
@@ -275,7 +315,10 @@ def test_import_new_song(admin_client: TestClient, settings: Settings, tmp_path:
     assert track.gain_db is not None
     assert len(track.youtube_id) == 11
     assert upload_files(settings) == []
-    assert admin_client.get(f"/api/tracks/{track.id}/stream").status_code == 200
+    stream = admin_client.get(f"/api/tracks/{track.id}/stream")
+    assert stream.status_code == 200
+    assert b"private-comment" not in stream.content
+    assert {"cookie", "authorization"} <= set(stream.headers["vary"].lower().split(", "))
     assert admin_client.get(f"/api/covers/{track.youtube_id}").status_code == 200
     assert admin_client.get(f"/api/tracks/{track.id}").json()["uploaded"] is True
     assert admin_client.get("/api/tracks", params={"query": "tone"}).json()["items"][0]["id"] == track.id

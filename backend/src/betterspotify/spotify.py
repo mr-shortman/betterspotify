@@ -83,15 +83,30 @@ _ALBUM_EMBED_URL = "https://open.spotify.com/embed/album/{album_id}"
 _QUERY_URL = "https://api-partner.spotify.com/pathfinder/v2/query"
 _NEXT_DATA_RE = re.compile(r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 _TOKEN_MARGIN_MS = 60_000
+_MAX_RESPONSE_BYTES = 16 * 1024**2
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Only call the fixed catalog endpoints. The request can carry an access token."""
+
+    def redirect_request(
+        self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> None:
+        return None
 
 
 def urllib_fetch(method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, bytes]:
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    opener = urllib.request.build_opener(_NoRedirect)
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            return response.status, response.read()
+        response = opener.open(request, timeout=20)
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        response = exc
+    with response:
+        data = response.read(_MAX_RESPONSE_BYTES + 1)
+        if len(data) > _MAX_RESPONSE_BYTES:
+            raise OSError("Catalog response is too large")
+        return response.status, data
 
 
 class SpotifyClient(Protocol):
@@ -229,11 +244,7 @@ class WebPlayerSpotifyClient:
                     f"Spotify rejected the query hash; update {hash_env}",
                 )
             if status != 200:
-                text = response_body.decode("utf-8", errors="replace").strip()
-                detail = f"Spotify returned HTTP {status}"
-                if text:
-                    detail = f"{detail}: {text[:200]}"
-                raise SpotifyError("spotify_unavailable", detail)
+                raise SpotifyError("spotify_unavailable", f"Spotify returned HTTP {status}")
             return parse(response_body)
         raise SpotifyError("spotify_unavailable", "Spotify request failed")
 

@@ -12,7 +12,7 @@ from betterspotify.db import get_db
 from betterspotify.errors import AppError
 from betterspotify.models import Invite, User, utcnow
 from betterspotify.schemas import AdminInviteOut, InviteOut, UserRefOut
-from betterspotify.security import require_admin
+from betterspotify.security import begin_admin_write, require_admin
 
 router = APIRouter(prefix="/api/invites", tags=["invites"])
 
@@ -44,14 +44,15 @@ def _open_invite_or_404(db: Session, token: str) -> Invite:
 def create_invite(
     request: Request,
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
 ) -> InviteOut:
+    begin_admin_write(db, admin)
     settings = _settings(request)
     now = utcnow()
     token = secrets.token_urlsafe(24)
     invite = Invite(
         token=token,
-        created_by=_admin.id,
+        created_by=admin.id,
         created_at=now,
         expires_at=now + timedelta(days=INVITE_DAYS),
     )
@@ -93,8 +94,9 @@ def list_invites(
 def delete_invite(
     token: str,
     db: Session = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
 ) -> None:
+    begin_admin_write(db, admin)
     invite = _open_invite_or_404(db, token)
     db.delete(invite)
     db.commit()

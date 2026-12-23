@@ -61,6 +61,16 @@ def test_app_login_checks_the_password_and_is_limited(app: FastAPI, phone: TestC
     assert (answers[-1].status_code, code(answers[-1])) == (429, "rate_limited")
 
 
+def test_native_password_change_keeps_only_the_calling_app(client: TestClient, phone: TestClient) -> None:
+    login = {"username": "alice", "password": "password123"}
+    assert client.post("/api/auth/login", json=login).status_code == 200
+    change = {"current_password": login["password"], "new_password": "different-password"}
+    response = phone.post("/api/me/password", json=change)
+    assert response.status_code == 204 and "set-cookie" not in response.headers
+    assert phone.get("/api/auth/me").status_code == 200
+    assert client.get("/api/auth/me").status_code == 401
+
+
 def test_a_bearer_token_switches_cookies_off(client_factory: Factory) -> None:
     browser = client_factory("bob")
     del browser.headers["Origin"]

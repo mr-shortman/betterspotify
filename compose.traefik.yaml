@@ -1,6 +1,16 @@
 # Puts the server on the internet with HTTPS (README, "On the internet"). Instead of compose.caddy.yaml, not together with it:
 #   docker compose -f compose.yaml -f compose.traefik.yaml up -d --build
 services:
+  betterspotify:
+    # Only the proxy reaches the app. No host port, even on loopback.
+    ports: !reset []
+    environment:
+      TRUSTED_PROXIES: "${TRAEFIK_NETWORK_PREFIX:-172.30.250}.2"
+    networks:
+      proxy:
+        # Docker starts the app first. Leave .2 free for Traefik.
+        ipv4_address: "${TRAEFIK_NETWORK_PREFIX:-172.30.250}.3"
+
   traefik:
     image: traefik:v3.8
     restart: unless-stopped
@@ -11,14 +21,19 @@ services:
     command:
       - --global.checkNewVersion=false
       - --global.sendAnonymousUsage=false
+      - --global.aliasHeadersStrategy=reject
       - --log.level=INFO
       # Routes from a file. With labels Traefik would need the socket of Docker, and with it all rights on this computer.
       - --providers.file.filename=/etc/traefik/dynamic.yaml
       - --providers.file.watch=false
       - --entryPoints.web.address=:80
+      - --entryPoints.web.http.maxHeaderBytes=16384
+      - --entryPoints.web.transport.respondingTimeouts.readTimeout=10s
       - --entryPoints.web.http.redirections.entryPoint.to=websecure
       - --entryPoints.websecure.address=:443
       - --entryPoints.websecure.http3=true
+      - --entryPoints.websecure.http.maxHeaderBytes=16384
+      - --entryPoints.websecure.transport.respondingTimeouts.idleTimeout=90s
       # The default of 60 s would cut off large uploads.
       - --entryPoints.websecure.transport.respondingTimeouts.readTimeout=1h
       - --certificatesResolvers.letsencrypt.acme.tlsChallenge=true
@@ -27,6 +42,9 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+    networks:
+      proxy:
+        ipv4_address: "${TRAEFIK_NETWORK_PREFIX:-172.30.250}.2"
     volumes:
       - ./docker/traefik.yaml:/etc/traefik/dynamic.yaml:ro
       # The certificates. Without them every start asks for new ones, and there is a limit for that.
@@ -35,6 +53,15 @@ services:
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    logging:
+      driver: local
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: "${TRAEFIK_NETWORK_PREFIX:-172.30.250}.0/29"
 
 volumes:
   traefik_certificates:

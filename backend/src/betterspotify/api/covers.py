@@ -34,12 +34,16 @@ def cover_response(
         raise AppError(422, "validation_error", "size must be 120 or 600")
     # -1 is nobody: it leaves the shared tracks.
     seen = or_(*(visible_to(user_id) for user_id in user_ids or (-1,)))
-    if db.scalar(select(Track.id).where(Track.youtube_id == youtube_id, seen).limit(1)) is None:
+    private = db.scalar(
+        select(Track.private_to.is_not(None)).where(Track.youtube_id == youtube_id, seen).limit(1)
+    )
+    if private is None:
         raise AppError(404, "cover_not_found", "Cover not found")
     file_path = paths.absolute(settings, paths.cover_rel_path(youtube_id, size))
     if not file_path.is_file():
         raise AppError(404, "cover_not_found", "Cover not found")
-    return FileResponse(file_path, media_type="image/jpeg", headers={"Cache-Control": CACHE_CONTROL})
+    cache = "private, no-store" if private else CACHE_CONTROL
+    return FileResponse(file_path, media_type="image/jpeg", headers={"Cache-Control": cache})
 
 
 @router.get("/{youtube_id}")

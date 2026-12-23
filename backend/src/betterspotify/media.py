@@ -8,6 +8,9 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+# Maximum size of one ffmpeg allocation, in bytes.
+MAX_ALLOCATION = ("-max_alloc", "268435456")
+
 
 class MediaError(Exception):
     """ffmpeg/ffprobe failed or returned unusable output; the message ends with the last stderr lines."""
@@ -27,7 +30,13 @@ def _tail(text: str, count: int = 20) -> str:
 
 def _run(binary: str, args: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
     try:
-        proc = subprocess.run([binary, *args], capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(
+            [binary, *MAX_ALLOCATION, *args],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=timeout,
+        )
     except FileNotFoundError as exc:
         raise MediaError(f"{binary} binary not found") from exc
     except subprocess.TimeoutExpired as exc:
@@ -38,7 +47,7 @@ def _run(binary: str, args: list[str], timeout: float) -> subprocess.CompletedPr
 
 
 # The server only opens files on its own disk; nothing inside them may make ffmpeg fetch another address.
-_ONLY_FILES = ("-protocol_whitelist", "file,pipe,fd")
+_ONLY_FILES = ("-protocol_whitelist", "file", "-max_streams", "32")
 # ffmpeg recognizes files by their content. Playlist formats (HLS, concat, …) would let an uploaded text file
 # read other files of the server, so only real audio containers are opened.
 UPLOAD_FORMATS = "mp3,flac,ogg,wav,w64,aiff,aac,mov,matroska,asf,ape,wv,mpc,mpc8,tta,dsf,caf"
@@ -46,6 +55,10 @@ UPLOAD_FORMATS = "mp3,flac,ogg,wav,w64,aiff,aac,mov,matroska,asf,ape,wv,mpc,mpc8
 _SOURCE_FORMATS = f"{UPLOAD_FORMATS},mpegts,flv"
 # A small picture file can unpack to gigabytes.
 _MAX_PIXELS = ("-max_pixels", "50000000")
+_AUDIO_INPUT = (*_ONLY_FILES, *_MAX_PIXELS, "-format_whitelist", _SOURCE_FORMATS)
+IMAGE_INPUT = (*_ONLY_FILES, *_MAX_PIXELS, "-format_whitelist", "jpeg_pipe,png_pipe,webp_pipe,image2")
+# Lyrics, comments, locations and other embedded metadata are not part of the stream.
+_STRIP_METADATA = ("-map_metadata", "-1", "-map_metadata:s:a", "-1", "-map_chapters", "-1")
 
 
 def run_ffmpeg(args: list[str], timeout: float = 900) -> subprocess.CompletedProcess[str]:
@@ -60,9 +73,7 @@ def probe_audio(path: Path) -> AudioInfo:
         [
             "-v",
             "error",
-            *_ONLY_FILES,
-            "-format_whitelist",
-            _SOURCE_FORMATS,
+            *_AUDIO_INPUT,
             "-select_streams",
             "a:0",
             "-show_entries",
@@ -114,6 +125,7 @@ def probe_upload(path: Path) -> UploadInfo:
             "-v",
             "error",
             *_ONLY_FILES,
+            *_MAX_PIXELS,
             "-format_whitelist",
             UPLOAD_FORMATS,
             "-show_entries",
@@ -181,15 +193,14 @@ def to_m4a(src: Path, dest: Path, bitrate_kbps: int = 160) -> None:
     try:
         run_ffmpeg(
             [
-                *_ONLY_FILES,
-                "-format_whitelist",
-                _SOURCE_FORMATS,
+                *_AUDIO_INPUT,
                 "-i",
                 str(src),
                 *codec_args,
                 "-vn",
                 "-map",
                 "0:a:0",
+                *_STRIP_METADATA,
                 "-movflags",
                 "+faststart",
                 "-f",
@@ -205,7 +216,9 @@ def to_m4a(src: Path, dest: Path, bitrate_kbps: int = 160) -> None:
 
 def duration_ms(path: Path) -> int:
     proc = _run(
-        "ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)], 60
+        "ffprobe",
+        ["-v", "error", *_AUDIO_INPUT, "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+        60,
     )
     try:
         return round(float(proc.stdout) * 1000)
@@ -227,10 +240,12 @@ def cut_audio(src: Path, dest: Path, start_ms: int, end_ms: int | None) -> None:
                 "-ss",
                 f"{start_ms / 1000:.3f}",
                 *length,
+                *_AUDIO_INPUT,
                 "-i",
                 str(src),
                 "-map",
                 "0:a:0",
+                *_STRIP_METADATA,
                 "-c:a",
                 "copy",
                 "-avoid_negative_ts",
@@ -250,7 +265,9 @@ def cut_audio(src: Path, dest: Path, start_ms: int, end_ms: int | None) -> None:
 
 def measure_loudness(path: Path) -> float:
     """Integrated loudness (EBU R128, `input_i`) of `path` in LUFS; pure silence is -70.0."""
-    proc = run_ffmpeg(["-i", str(path), "-af", "loudnorm=I=-14:print_format=json", "-f", "null", "-"])
+    proc = run_ffmpeg(
+        [*_AUDIO_INPUT, "-i", str(path), "-af", "loudnorm=I=-14:print_format=json", "-f", "null", "-"]
+    )
     stderr = proc.stderr
     start = stderr.rfind("{")
     end = stderr.rfind("}")
@@ -281,8 +298,7 @@ def square_jpeg(src: Path, dest: Path, size: int) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     run_ffmpeg(
         [
-            *_ONLY_FILES,
-            *_MAX_PIXELS,
+            *IMAGE_INPUT,
             "-i",
             str(src),
             "-vf",
@@ -291,8 +307,11 @@ def square_jpeg(src: Path, dest: Path, size: int) -> None:
             "1",
             "-q:v",
             "3",
+            "-map_metadata",
+            "-1",
             str(dest),
-        ]
+        ],
+        timeout=60,
     )
 
 

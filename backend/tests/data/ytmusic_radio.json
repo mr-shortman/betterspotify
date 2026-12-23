@@ -1,0 +1,424 @@
+{
+ "responseContext": {
+  "visitorData": "fake-visitor"
+ },
+ "contents": {
+  "singleColumnMusicWatchNextResultsRenderer": {
+   "tabbedRenderer": {
+    "watchNextTabbedResultsRenderer": {
+     "tabs": [
+      {
+       "tabRenderer": {
+        "title": "Up next",
+        "content": {
+         "musicQueueRenderer": {
+          "content": {
+           "playlistPanelRenderer": {
+            "title": "Radio",
+            "contents": [
+             {
+              "playlistPanelVideoRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "Apostle's Warning"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Mobb Deep",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCrZE2q5Y0Kti9IPxbWCc7mA"
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "Hell On Earth",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREb_8xSdHl8aFai"
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "1996"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "4:02"
+                 }
+                ]
+               },
+               "videoId": "HOsxn6IkZ9Q",
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://img.test/HOsxn6IkZ9Q/60.jpg",
+                  "width": 60,
+                  "height": 60
+                 },
+                 {
+                  "url": "https://img.test/HOsxn6IkZ9Q/226.jpg",
+                  "width": 226,
+                  "height": 226
+                 },
+                 {
+                  "url": "https://img.test/HOsxn6IkZ9Q/544.jpg",
+                  "width": 544,
+                  "height": 544
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "HOsxn6IkZ9Q",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                  }
+                 }
+                }
+               }
+              }
+             },
+             {
+              "playlistPanelVideoRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "The Enemy (feat. Fat Joe)"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Big L",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCCyjDe9r4_ze77f0jOuW5tg"
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "The Big Picture",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREb_4WrmiPyqpMh"
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "2000"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "2:49"
+                 }
+                ]
+               },
+               "videoId": "CNXsrF6INLw",
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://img.test/CNXsrF6INLw/60.jpg",
+                  "width": 60,
+                  "height": 60
+                 },
+                 {
+                  "url": "https://img.test/CNXsrF6INLw/226.jpg",
+                  "width": 226,
+                  "height": 226
+                 },
+                 {
+                  "url": "https://img.test/CNXsrF6INLw/544.jpg",
+                  "width": 544,
+                  "height": 544
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "CNXsrF6INLw",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                  }
+                 }
+                }
+               }
+              }
+             },
+             {
+              "playlistPanelVideoRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "Simon Says"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Pharoahe Monch - Topic",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UC1YU32LaOG9o_SwsdCjxqAQ"
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "21M views"
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "342K likes"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "2:54"
+                 }
+                ]
+               },
+               "videoId": "RLElKdtA0AU",
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://img.test/RLElKdtA0AU/60.jpg",
+                  "width": 60,
+                  "height": 60
+                 },
+                 {
+                  "url": "https://img.test/RLElKdtA0AU/226.jpg",
+                  "width": 226,
+                  "height": 226
+                 },
+                 {
+                  "url": "https://img.test/RLElKdtA0AU/544.jpg",
+                  "width": 544,
+                  "height": 544
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "RLElKdtA0AU",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_UGC"
+                  }
+                 }
+                }
+               }
+              }
+             },
+             {
+              "playlistPanelVideoRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "Nichts mit euch zu tun haben"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Waving The Guns",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCwtllFX_XPPYsVNqUjsDIhQ"
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "801K views"
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "4.2K likes"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "4:06"
+                 }
+                ]
+               },
+               "videoId": "dQcFFHYtkmk",
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://img.test/dQcFFHYtkmk/60.jpg",
+                  "width": 60,
+                  "height": 60
+                 },
+                 {
+                  "url": "https://img.test/dQcFFHYtkmk/226.jpg",
+                  "width": 226,
+                  "height": 226
+                 },
+                 {
+                  "url": "https://img.test/dQcFFHYtkmk/544.jpg",
+                  "width": 544,
+                  "height": 544
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "dQcFFHYtkmk",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                  }
+                 }
+                }
+               }
+              }
+             },
+             {
+              "playlistPanelVideoRenderer": {
+               "title": {
+                "runs": [
+                 {
+                  "text": "Licht für dich"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Estikay",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCj2X7KxoChUP9hPqL-RvEjg"
+                   }
+                  }
+                 },
+                 {
+                  "text": " & "
+                 },
+                 {
+                  "text": "Sido",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCgosMU69MpoCqhuS1JZj6Cw"
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "Licht für dich",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREb_mC4NoqJ78ld"
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "2025"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "2:37"
+                 }
+                ]
+               },
+               "videoId": "LXMDaJMWCVA",
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://img.test/LXMDaJMWCVA/60.jpg",
+                  "width": 60,
+                  "height": 60
+                 },
+                 {
+                  "url": "https://img.test/LXMDaJMWCVA/226.jpg",
+                  "width": 226,
+                  "height": 226
+                 },
+                 {
+                  "url": "https://img.test/LXMDaJMWCVA/544.jpg",
+                  "width": 544,
+                  "height": 544
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "LXMDaJMWCVA",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                  }
+                 }
+                }
+               }
+              }
+             }
+            ],
+            "continuations": [
+             {
+              "nextRadioContinuationData": {
+               "continuation": "next-songs"
+              }
+             }
+            ]
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

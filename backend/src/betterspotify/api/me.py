@@ -4,22 +4,26 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify.db import get_db
+from betterspotify.db import begin_write, get_db
 from betterspotify.errors import AppError
 from betterspotify.events import EventBus, publish_changed
+from betterspotify.middleware import has_bearer
 from betterspotify.models import User, UserSession, utcnow
-from betterspotify.ratelimit import RateLimiter, too_many_attempts
+from betterspotify.ratelimit import RateLimiter
 from betterspotify.schemas import ApiModel, MeOut, UtcDateTime
 from betterspotify.security import (
+    SESSION_LIFETIME,
+    create_session,
     current_session,
     current_user,
     delete_user_sessions,
     hash_password,
+    set_session_cookie,
     validate_password,
     verify_password,
 )
@@ -92,10 +96,11 @@ def patch_me(
     return MeOut.model_validate(user)
 
 
-@router.post("/password", status_code=204)
+@router.post("/password", status_code=204, max_body_size=8 * 1024)
 def change_password(
     body: PasswordChange,
     request: Request,
+    response: Response,
     user: User = Depends(current_user),
     session: UserSession = Depends(current_session),
     db: Session = Depends(get_db),
@@ -104,17 +109,28 @@ def change_password(
     # Somebody at an open browser must not try out the password.
     limiter: RateLimiter = request.app.state.account_limiter
     account = user.username.lower()
-    if limiter.is_exhausted(account):
-        raise too_many_attempts()
-    if not verify_password(user.password_hash, body.current_password):
-        limiter.hit(account)
+    if not limiter.check(account, lambda: verify_password(user.password_hash, body.current_password)):
         raise AppError(403, "wrong_password", "Current password is wrong")
     validate_password(body.new_password)
-    user.password_hash = hash_password(body.new_password)
-    delete_user_sessions(db, user.id, except_id=session.id)
-    db.commit()
+    password_hash = hash_password(body.new_password)
+    begin_write(db)
+    if (
+        db.get(UserSession, session.id, populate_existing=True) is None
+        or db.scalar(select(User.password_hash).where(User.id == user.id)) != user.password_hash
+    ):
+        raise AppError(401, "not_authenticated", "Not authenticated")
+    user.password_hash = password_hash
+    # The native protocol returns no replacement bearer. Browsers can receive a new cookie here.
+    keep = session.id if has_bearer(request.headers) else None
+    delete_user_sessions(db, user.id, except_id=keep)
+    if keep is None:
+        settings = request.app.state.settings
+        token = create_session(db, settings, user, session.user_agent)
+        set_session_cookie(response, settings, token)
+    else:
+        db.commit()
     bus: EventBus = request.app.state.events
-    bus.close_streams(user.id, except_session=session.id)
+    bus.close_streams(user.id, except_session=keep)
 
 
 @router.get("/sessions", response_model=list[SessionOut])
@@ -127,7 +143,11 @@ def list_sessions(
     now = utcnow()
     sessions = db.scalars(
         select(UserSession)
-        .where(UserSession.user_id == user.id, UserSession.expires_at > now)
+        .where(
+            UserSession.user_id == user.id,
+            UserSession.expires_at > now,
+            UserSession.created_at > now - SESSION_LIFETIME,
+        )
         .order_by(UserSession.last_seen_at.desc(), UserSession.id.desc())
     ).all()
     return [

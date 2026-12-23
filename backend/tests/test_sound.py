@@ -551,6 +551,24 @@ def test_model_files_arrive_completely(analyzer: FakeAnalyzer, settings: Setting
     assert unknown.status_code in (404, 409)
 
 
+def test_analyzer_revoked_during_model_upload(
+    admin_client: TestClient, analyzer: FakeAnalyzer, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def revoke_during_checksum(path: Path) -> str:
+        with db_session(admin_client) as db:
+            db.delete(db.get(Analyzer, analyzer.id))
+            db.commit()
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    monkeypatch.setattr("betterspotify.api.analyzer._sha256", revoke_during_checksum)
+    digest = hashlib.sha256(b"model").hexdigest()
+    url = f"/api/analyzer/models/{LISTEN.key}/text.onnx"
+    response = analyzer.http.put(url, params={"sha256": digest}, content=b"model")
+    assert code(response) == (401, "invalid_analyzer_token")
+    assert not sound.model_file(settings, LISTEN.key, "text.onnx").exists()
+    assert list((settings.data_dir / "tmp").iterdir()) == []
+
+
 def test_old_model_stays_until_the_new_one_is_done(
     admin_client: TestClient, analyzer: FakeAnalyzer, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:

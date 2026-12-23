@@ -52,6 +52,7 @@ class StorageStats(BaseModel):
 
 class YtDlpStats(BaseModel):
     version: str
+    updates_enabled: bool
     last_check_at: str | None
     last_update_at: str | None
     restart_pending: bool
@@ -156,6 +157,7 @@ def get_stats(
         ),
         ytdlp=YtDlpStats(
             version=downloader.ytdlp_version(),
+            updates_enabled=settings.ytdlp_updates,
             last_check_at=get_server_state(db, "ytdlp_last_check_at"),
             last_update_at=get_server_state(db, "ytdlp_last_update_at"),
             restart_pending=restart.pending,
@@ -182,6 +184,8 @@ def update_ytdlp(
     _admin: User = Depends(require_admin),
 ) -> UpdateResponse:
     """Upgrade yt-dlp in place; when the version changed, request the graceful self-restart."""
+    if not request.app.state.settings.ytdlp_updates:
+        raise AppError(403, "forbidden", "Update yt-dlp with the server")
     set_server_state(db, "ytdlp_last_check_at", utcnow().isoformat())
     db.commit()
     result = upgrader()
@@ -230,7 +234,7 @@ def _write_atomic(path: Path, data: bytes) -> None:
         raise
 
 
-@router.put("/cookies", status_code=204)
+@router.put("/cookies", status_code=204, max_body_size=2 * MAX_COOKIES_BYTES)
 async def upload_cookies(
     request: Request,
     file: UploadFile = File(...),
