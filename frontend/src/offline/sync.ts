@@ -3,7 +3,6 @@ import { useEffect, useRef } from "react";
 import { ApiError, api } from "../lib/api";
 import { checkConnection, useConnection } from "../lib/connection";
 import type { AlbumDetail, Playlist, PlaylistDetail, Track } from "../lib/types";
-import { nativeApp } from "../native/app";
 import {
   clearFiles,
   deleteTrack,
@@ -16,7 +15,6 @@ import {
   type OfflineSource,
   type OfflineState,
 } from "./files";
-import { downloadInApp, followApp } from "./nativeFiles";
 import {
   missingTracks,
   setOfflineLoading,
@@ -145,8 +143,6 @@ async function deleteUnwanted(): Promise<void> {
 }
 
 async function downloadMissing(): Promise<OfflineStatus | null> {
-  // The app goes on by itself, also when it is closed, and reports every track.
-  if (nativeApp !== null) return downloadInApp(nativeApp, [...wantedTracks(useOffline.getState().sources).values()]);
   const failed = new Set<string>();
   let saved = 0;
   while (true) {
@@ -184,8 +180,7 @@ async function refreshSource(source: OfflineSource): Promise<void> {
   if (source.type === "playlist") {
     const { entries, ...playlist } = await api.getFresh<PlaylistDetail>(`/api/playlists/${source.id}`);
     updateSource(source.key, { name: playlist.name, tracks: entries.map((entry) => entry.track), playlist });
-    // The app keeps only the covers of songs.
-    if (nativeApp === null) await savePlaylistCover(playlist);
+    await savePlaylistCover(playlist);
   } else if (source.type === "album") {
     const { tracks, duration_s: _, ...album } = await api.getFresh<AlbumDetail>(`/api/albums/${source.id}`);
     updateSource(source.key, { name: album.title, tracks, album });
@@ -247,9 +242,6 @@ async function runOnce(): Promise<void> {
         // Only warms the service worker cache.
       }
       await deleteUnwanted();
-      stopped = await downloadMissing();
-    } else if (nativeApp !== null) {
-      // It waits for the connection by itself, also when this page is gone by then.
       stopped = await downloadMissing();
     }
     await saveStateSafe();
@@ -344,8 +336,6 @@ export async function clearOffline(): Promise<void> {
 }
 
 export function useOfflineSync(userId: number | null): void {
-  useEffect(() => (nativeApp === null ? undefined : followApp(nativeApp)), []);
-
   const online = useConnection((state) => state.online);
   const wasOnline = useRef(online);
 

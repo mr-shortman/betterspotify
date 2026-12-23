@@ -2,12 +2,11 @@
  * The offline mode: a switch per device, after which it uses no network at all and plays its downloads. The state is in
  * `lib/connection.ts`; there `online` is false as well, so everything that knows what to do without a connection
  * does it. `lib/api.ts`, the probe, the event stream, the player and the downloads stop there; the service worker
- * (`pwaCaching.ts`) and the Android app load things on their own and are told here.
+ * (`pwaCaching.ts`) loads things on its own and is told here.
  */
 import { useEffect } from "react";
 import { useUploader } from "../import/uploader";
 import { OFFLINE_MODE_KEY, setOfflineMode, useConnection } from "../lib/connection";
-import { nativeApp } from "../native/app";
 import { partyOf, partySync, useParty } from "../party/sync";
 import { playerSync } from "../player/session";
 import { stopDownloads } from "./sync";
@@ -17,11 +16,6 @@ export const MODE_CACHE = "bs-offline-mode";
 
 /** Without an answer the switch must not hang. */
 const FAREWELL_MS = 2000;
-
-/** The app plays and downloads by itself, so an old one would go on using the network. */
-export function offlineModeSupported(): boolean {
-  return nativeApp === null || (nativeApp.config.features ?? []).includes("offline_mode");
-}
 
 async function tellServiceWorker(on: boolean): Promise<void> {
   if (typeof caches === "undefined") return;
@@ -63,7 +57,7 @@ export function switchOfflineMode(on: boolean): Promise<void> {
   return switching;
 }
 
-export function useOfflineMode(userId: number | null): void {
+export function useOfflineMode(): void {
   const on = useConnection((state) => state.offlineMode);
 
   useEffect(() => {
@@ -79,10 +73,6 @@ export function useOfflineMode(userId: number | null): void {
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
-
-  useEffect(() => {
-    if (userId !== null) nativeApp?.send({ type: "offline_mode", on, userId });
-  }, [on, userId]);
 }
 
 /** Pages for somebody who is not logged in are useless without the server. */

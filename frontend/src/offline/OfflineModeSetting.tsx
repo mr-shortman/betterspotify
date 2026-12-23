@@ -5,7 +5,7 @@ import { useConnection } from "../lib/connection";
 import { partyOf, useParty } from "../party/sync";
 import { ConfirmDialog } from "../ui/Dialog";
 import { offlineSupported } from "./files";
-import { offlineModeSupported, switchOfflineMode } from "./mode";
+import { switchOfflineMode } from "./mode";
 import { useOffline } from "./store";
 
 const messages = defineMessages({
@@ -13,7 +13,6 @@ const messages = defineMessages({
     title: "Offline mode",
     hint: "This device uses no internet and only plays what is downloaded on it. Other devices cannot control it meanwhile.",
     empty: "Nothing is downloaded yet, so there would be nothing to play.",
-    oldApp: "Update the Android app to use the offline mode.",
     partyTitle: "Leave the party?",
     partyMessage: "In offline mode this device cannot be part of a party.",
     partyConfirm: "Leave and go offline",
@@ -22,7 +21,6 @@ const messages = defineMessages({
     title: "Offlinemodus",
     hint: "Dieses Gerät nutzt kein Internet und spielt nur, was darauf heruntergeladen ist. Andere Geräte können es so lange nicht steuern.",
     empty: "Es ist noch nichts heruntergeladen, also gäbe es nichts zu hören.",
-    oldApp: "Aktualisiere die Android-App, um den Offlinemodus zu nutzen.",
     partyTitle: "Party verlassen?",
     partyMessage: "Im Offlinemodus kann dieses Gerät nicht in einer Party sein.",
     partyConfirm: "Verlassen und offline gehen",
@@ -38,7 +36,6 @@ export function OfflineModeSetting() {
   const [wanted, setWanted] = useState<boolean | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   if (!offlineSupported()) return null;
-  const supported = offlineModeSupported();
 
   async function change(next: boolean) {
     // Saying goodbye to the server takes a moment.
@@ -63,14 +60,13 @@ export function OfflineModeSetting() {
           aria-label={t("title")}
           aria-describedby={hintId}
           checked={wanted ?? on}
-          disabled={wanted !== null || (!supported && !on)}
+          disabled={wanted !== null}
           onChange={(event) => {
             if (event.target.checked && inParty) setConfirmOpen(true);
             else void change(event.target.checked);
           }}
         />
       </label>
-      {!supported && <p className="mt-2 text-sm">{t("oldApp")}</p>}
       <ConfirmDialog
         open={confirmOpen}
         title={t("partyTitle")}

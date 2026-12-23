@@ -7,7 +7,6 @@ import { useEffect } from "react";
 import { api, ApiError } from "../lib/api";
 import { checkConnection, useConnection } from "../lib/connection";
 import { clientId, readDeviceVolume, supportsVolume } from "../lib/device";
-import { nativeApp, type Handover } from "../native/app";
 import type {
   AliveAnswer,
   PlayerChanges,
@@ -156,8 +155,6 @@ export class PlayerSync {
   private needsLoad = false;
   private pumping = false;
   private transferring = false;
-  /** The Android app holds the session while this page sleeps. */
-  private suspended = false;
   /** The page shows a party; the own session waits. */
   private held = false;
   /** The offline mode is about to begin: what the server says from now on is too late. */
@@ -184,7 +181,6 @@ export class PlayerSync {
   /** With `streamed` the event stream delivers the first session. */
   start(userId: number, streamed = false): void {
     this.stop();
-    this.suspended = nativeApp?.suspended ?? false;
     this.userId = userId;
     this.phase = "starting";
     if (streamed && useConnection.getState().online) this.syncTimer = setTimeout(() => this.load(), SYNC_WAIT_MS);
@@ -263,37 +259,6 @@ export class PlayerSync {
     return this.phase === "synced";
   }
 
-  /**
-   * The page goes to sleep and the app holds the session with the same client id. What has not been sent yet is up to
-   * the app as well: it plays the result.
-   */
-  suspend(): Handover {
-    this.suspended = true;
-    const { queue, originalQueue, context, shuffle } = usePlayer.getState();
-    const clean = this.phase === "synced" && this.pending.length === 0 && !this.pumping && !this.transferring;
-    return {
-      revision: this.base?.revision ?? -1,
-      positionRevision: this.base?.positionRevision ?? -1,
-      queueRevision: this.base?.queueRevision ?? null,
-      originalQueue: originalQueue ? ids(originalQueue) : null,
-      queued: queuedPositions(queue),
-      context,
-      shuffle,
-      clean,
-      actionAgeMs: Math.max(0, Math.round(performance.now() - this.lastActionAt)),
-    };
-  }
-
-  /** The page is in charge again; `load` has to follow. With `unsent` the server does not know what the app did. */
-  wake(unsent: boolean): void {
-    this.suspended = false;
-    this.pending = [];
-    this.positionSet = false;
-    this.incoming = null;
-    if (unsent) this.goOffline();
-    else if (this.dirty) this.setDirty(false);
-  }
-
   /** A party begins or ends for this page (`party/sync.ts`). Afterwards the own session is loaded again. */
   hold(held: boolean): void {
     if (this.held === held) return;
@@ -311,7 +276,7 @@ export class PlayerSync {
   }
 
   private get resting(): boolean {
-    return this.suspended || this.held || this.parting;
+    return this.held || this.parting;
   }
 
   private stopWaiting(): void {
@@ -963,8 +928,7 @@ export function usePlayerSync(userId: number | null): void {
     if (userId === null) return;
     playerSync.start(userId, typeof EventSource !== "undefined");
     function onPageHide() {
-      // In the app the music goes on without this page.
-      if (nativeApp === null) playerSync.leave();
+      playerSync.leave();
     }
     function onPageShow(event: PageTransitionEvent) {
       if (event.persisted) playerSync.load();

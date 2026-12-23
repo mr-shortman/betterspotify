@@ -1,115 +1,168 @@
 package app.betterspotify
 
 import android.app.Application
-import android.content.SharedPreferences
-import android.os.SystemClock
-import android.webkit.CookieManager
-import androidx.core.content.edit
+import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.media3.exoplayer.ExoPlayer
 import app.betterspotify.net.Api
+import app.betterspotify.net.Login
+import app.betterspotify.net.request
 import app.betterspotify.offline.Downloads
 import app.betterspotify.offline.OfflineFiles
-import app.betterspotify.player.PlayOutbox
 import app.betterspotify.player.PlayerCore
 import app.betterspotify.player.ServiceLink
 import app.betterspotify.player.SessionPlayer
-import app.betterspotify.session.BackgroundParty
-import app.betterspotify.session.BackgroundSession
-import app.betterspotify.session.HttpSessionApi
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
 import java.io.File
-import java.security.SecureRandom
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
-/** Everything that lives as long as the process, no matter whether the window is open. */
-class App : Application() {
+/** Everything that lives as long as the process, no matter whether the window is open or somebody is logged in. */
+class App : Application(), SingletonImageLoader.Factory {
     val scope: CoroutineScope = MainScope()
 
-    /** One per process. The page uses the same one, so the server sees a single device. */
-    val clientId: String = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
+    /** One per process: the server tells the devices apart by it. */
+    val clientId: String = Settings.randomId()
+    val settings: Settings by lazy { Settings(this) }
+    val offlineMode: Boolean get() = settings.offlineMode
 
-    private val settings: SharedPreferences by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
-
-    /** `https://host`, the only place this app talks to. */
-    var server: String?
-        get() = settings.getString(SERVER, null)
-        set(value) = settings.edit { putString(SERVER, value) }
-
-    /** Who is logged in, as the page said last. */
-    var userId: Long?
-        get() = if (settings.contains(USER)) settings.getLong(USER, 0) else null
-        set(value) = settings.edit { if (value == null) remove(USER) else putLong(USER, value) }
-
-    /** The switch of the page: this app uses no network and plays its downloads. Kept, because it counts before there is a page. */
-    val offlineMode: Boolean get() = offline ?: settings.getBoolean(OFFLINE, false).also { offline = it }
-
-    /** Asked for every request, on many threads. */
-    @Volatile
-    private var offline: Boolean? = null
-
-    val api: Api by lazy {
-        Api({ server }, { server?.let { CookieManager.getInstance().getCookie(it) } }, clientId, ::offlineMode)
-    }
-    val plays: PlayOutbox by lazy {
-        PlayOutbox(File(filesDir, "plays.json"), { userId }, { path, body -> api.send("POST", path, body) })
-    }
+    val api: Api by lazy { Api({ settings.server }, { settings.token }, clientId, ::offlineMode) }
     val files: OfflineFiles by lazy { OfflineFiles(File(filesDir, "offline")) }
-    val downloads: Downloads by lazy { Downloads(this, files, scope, ::offlineMode) }
+    val downloads: Downloads by lazy { Downloads(this, files, api, scope, ::offlineMode) }
+    val answers: AnswerCache by lazy { AnswerCache(File(cacheDir, "answers")) }
     val service: ServiceLink by lazy { ServiceLink(this) }
+    val core: PlayerCore by lazy {
+        PlayerCore(this, api, files, scope, ::offlineMode) { account?.connectivity?.check() ?: api.isReachable() }.apply {
+            listeners += { if (playing) service.hold() }
+        }
+    }
     private val sessionPlayers: Map<ExoPlayer, SessionPlayer> by lazy {
-        core.players.associateWith { SessionPlayer(core, it) }
+        core.players.associateWith { SessionPlayer(core, it) { account?.sync } }
     }
 
     /** What the notification shows; another one after every crossfade (`PlayerCore.onSwap`). */
     val sessionPlayer: SessionPlayer get() = sessionPlayers.getValue(core.exo)
-    val core: PlayerCore by lazy {
-        PlayerCore(this, api, files, plays, scope, ::offlineMode).apply {
-            addListener { if (it.state.playing) service.hold() }
+
+    /** Who is logged in. */
+    var account by mutableStateOf<Account?>(null)
+        private set
+
+    /** Whom to log in to: step 1 of the login finds it, null asks for it. */
+    var server by mutableStateOf<String?>(null)
+        private set
+
+    /** The server ended the login. */
+    var loggedOut by mutableStateOf(false)
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        server = settings.server
+        // Version 1 did not remember it: what is on this device came from the server it was connected to.
+        if (settings.filesServer == null) settings.filesServer = settings.server
+        scope.launch(Dispatchers.IO) {
+            // The app was a window around the web app once, with a login of its own.
+            File(applicationInfo.dataDir, "app_webview").deleteRecursively()
         }
     }
-    val background: BackgroundSession by lazy {
-        BackgroundSession(core, HttpSessionApi(api, clientId), scope, SystemClock::elapsedRealtime, ::letGo)
-    }
-    val backgroundParty: BackgroundParty by lazy {
-        BackgroundParty(core, HttpSessionApi(api, clientId), scope, SystemClock::elapsedRealtime, ::letGo)
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
+        .components { add(OkHttpNetworkFetcherFactory(callFactory = { api.client })) }
+        .crossfade(true)
+        .build()
+
+    /** The window or the service of the player starts; a download alone needs no account. */
+    fun open() {
+        val me = settings.me
+        if (account != null || settings.token == null || me == null) return
+        account = Account(this, me)
     }
 
-    fun setOfflineMode(on: Boolean) {
-        val changed = on != offlineMode
-        offline = on
-        settings.edit { putBoolean(OFFLINE, on) }
-        if (on && changed) {
-            api.cancelAll()
-            downloads.pause()
-            core.connectionForbidden()
-        }
-        if (on) return
-        if (changed) downloads.resume()
-        scope.launch { plays.sendWaiting() }
+    // --- login ---------------------------------------------------------------------------------------------
+
+    /** Step 1. Whoever connects wants the network. */
+    suspend fun connect(address: String) {
+        settings.offlineMode = false
+        val found = api.findServer(address)
+        settings.server = found
+        server = found
+        loggedOut = false
     }
 
-    /** Nothing to play any more: no notification, no service, no session. */
-    fun letGo() {
-        background.stop()
-        backgroundParty.stop()
-        core.clear()
-        service.release()
-    }
-
-    /** Another server: nothing of the old one stays. */
-    fun forgetServer() {
-        letGo()
-        downloads.clear()
-        plays.clear()
-        CookieManager.getInstance().removeAllCookies(null)
+    fun askForServer() {
         server = null
-        userId = null
+        loggedOut = false
+    }
+
+    /** Step 2. */
+    suspend fun logIn(username: String, password: String) {
+        settings.offlineMode = false
+        val login: Login = api.request("POST", "/api/auth/app-login", buildJsonObject {
+            put("username", username)
+            put("password", password)
+            put("device_name", "${Build.MANUFACTURER} ${Build.MODEL}".take(DEVICE_NAME))
+        })
+        // Ids of users, tracks and playlists mean something else on another server.
+        val last = settings.filesServer
+        if (last != null && last != settings.server) {
+            downloads.forget()
+            sessions.deleteRecursively()
+            settings.forgetLists()
+        }
+        settings.filesServer = settings.server
+        settings.logIn(login.token, login.user)
+        loggedOut = false
+        account = Account(this, login.user).apply { appeared() }
+    }
+
+    val sessions: File get() = File(filesDir, "sessions")
+
+    suspend fun logOut() {
+        try {
+            api.send("POST", "/api/auth/logout")
+        } catch (_: IOException) {
+            // The user leaves all the same; the login stays in the list of devices of the web app.
+        }
+        close()
+    }
+
+    /** Back to step 1. The old server may be gone, so nobody waits long for it. */
+    suspend fun changeServer() {
+        logOut()
+        askForServer()
+    }
+
+    fun refused() {
+        close()
+        loggedOut = true
+    }
+
+    private fun close() {
+        val closing = account ?: return
+        account = null
+        closing.close()
+        service.release()
+        core.clear()
+        downloads.close()
+        answers.clear()
+        settings.logOut()
+        // Whoever logs in next needs the server.
+        settings.offlineMode = false
+        SingletonImageLoader.get(this).memoryCache?.clear()
     }
 
     private companion object {
-        const val SERVER = "server"
-        const val USER = "user"
-        const val OFFLINE = "offline_mode"
+        const val DEVICE_NAME = 50
     }
 }

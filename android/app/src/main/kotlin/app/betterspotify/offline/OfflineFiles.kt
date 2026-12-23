@@ -1,19 +1,18 @@
 package app.betterspotify.offline
 
+import app.betterspotify.net.AppJson
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 
-import app.betterspotify.net.AppJson
-
-/** A track the page wants on this device. */
+/** A track the user wants on this device. */
 @Serializable
 data class Download(val id: Long, val youtubeId: String, val hasCover: Boolean)
 
 /**
- * Downloads on the device: `audio/{youtube_id}.m4a`, `covers/{youtube_id}_{size}.jpg`, the lists of the page
+ * Downloads on the device: `audio/{youtube_id}.m4a`, `covers/{youtube_id}_{size}.jpg`, the lists of the user
  * (`state.json`) and the tracks that should be here (`wanted.json`). A file is written next to its place and renamed, so
  * whatever has its final name is complete.
  */
@@ -119,7 +118,7 @@ class OfflineFiles(private val root: File) {
         private const val AUDIO = ".m4a"
         private val ID = Regex("[A-Za-z0-9_-]{1,64}")
 
-        /** Ids come from the page and become file names. */
+        /** Ids come from the server and become file names. */
         fun valid(youtubeId: String): Boolean = ID.matches(youtubeId)
     }
 }

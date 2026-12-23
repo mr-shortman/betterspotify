@@ -8,7 +8,7 @@ import { create } from "zustand";
 import { defineMessages, translator, useLocale } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import { canSpeakInParty, clientId, supportsVolume } from "../lib/device";
+import { clientId, supportsVolume } from "../lib/device";
 import type {
   AliveAnswer,
   Party,
@@ -18,7 +18,6 @@ import type {
   PartyView,
   Track,
 } from "../lib/types";
-import { nativeApp } from "../native/app";
 import { effectiveVolume, useNormalization } from "../player/normalization";
 import { nextRepeat, trackUrl, type QueueTrack } from "../player/queue";
 import { playerSync } from "../player/session";
@@ -273,8 +272,7 @@ export class PartySync {
       state.setVolume(mine.volume);
     }
     const calibrating = party.calibration_at_ms !== null;
-    if (nativeApp !== null && !calibrating) this.stopFollower();
-    else this.speak().set(calibrating ? tickLine(party.calibration_at_ms) : this.timeline(party));
+    this.speak().set(calibrating ? tickLine(party.calibration_at_ms) : this.timeline(party));
   }
 
   private timeline(party: Party): Timeline | null {
@@ -299,7 +297,6 @@ export class PartySync {
 
   // --- this page as a speaker ------------------------------------------------------------------------
 
-  /** The Android app plays the music by itself (`player/nativeEngine.ts`); there the page only ticks. */
   private speak(): Follower {
     if (this.follower === null) {
       this.follower = this.createFollower(this.clock, () => {
@@ -353,7 +350,7 @@ export class PartySync {
 
   /** Switch a device on or off as a speaker. */
   async setSpeaker(kind: PartySpeaker["kind"], id: string, on: boolean): Promise<void> {
-    if (on && nativeApp === null && isThisPage({ kind, id })) {
+    if (on && isThisPage({ kind, id })) {
       const party = partyOf(useParty.getState());
       this.speak().unlock(party === null ? null : this.timeline(party));
     }
@@ -466,7 +463,7 @@ export class PartySync {
     const party = partyOf(useParty.getState());
     this.follower?.retry();
     if (party === null || party.is_playing) return;
-    if (party.speakers.length === 0 && canSpeakInParty()) {
+    if (party.speakers.length === 0) {
       // Nobody would hear it otherwise.
       try {
         await this.setSpeaker("client", clientId, true);
@@ -541,9 +538,8 @@ export class PartySync {
       usePlayer.getState().setPosition(positionMs);
       this.onCurrent((entryId) => ({ type: "seek", entry_id: entryId, position_ms: positionMs }));
     },
-    // The server changes the tracks, and the Android app does not play a party.
+    // The server changes the tracks.
     ended: () => {},
-    follow: () => {},
   };
 }
 

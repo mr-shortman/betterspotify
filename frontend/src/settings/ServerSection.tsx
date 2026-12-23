@@ -1,5 +1,5 @@
 /**
- * Settings → Account: which server this is, and the way to another one. The apps ask for the new address themselves.
+ * Settings → Account: which server this is, and the way to another one. The desktop app asks for the new address itself.
  * In a browser the web app belongs to its server, so changing means opening the page of the other one; its answer
  * cannot be checked before, because the page may only talk to its own server.
  */
@@ -8,16 +8,13 @@ import { desktopShell } from "../desktop/shell";
 import { defineMessages, useT } from "../i18n";
 import { useConnection } from "../lib/connection";
 import { isInstalled, openServer, originOf } from "../lib/serverAddress";
-import { appMismatch, nativeApp } from "../native/app";
 import { Button } from "../ui/Button";
-import { ConfirmDialog, Dialog } from "../ui/Dialog";
+import { Dialog } from "../ui/Dialog";
 
 const messages = defineMessages({
   en: {
     title: "Server",
     change: "Change server",
-    appMessage:
-      "You can enter another address. The downloads on this device are deleted once you connect to another server.",
     webMessage: "Opens betterspotify on another server. You need an account there. Your login and downloads here stay.",
     installed:
       "The installed app always starts with {server}. For the other server, open its address in the browser and install the app from there.",
@@ -30,8 +27,6 @@ const messages = defineMessages({
   de: {
     title: "Server",
     change: "Server wechseln",
-    appMessage:
-      "Du kannst eine andere Adresse eingeben. Sobald du dich mit einem anderen Server verbindest, werden die Downloads auf diesem Gerät gelöscht.",
     webMessage:
       "Öffnet betterspotify auf einem anderen Server. Du brauchst dort ein Konto. Deine Anmeldung und deine Downloads hier bleiben.",
     installed:
@@ -49,7 +44,6 @@ export function ServerSection() {
   const [open, setOpen] = useState(false);
   const shell = desktopShell();
   const offlineMode = useConnection((state) => state.offlineMode);
-  const close = () => setOpen(false);
 
   return (
     <section className="flex items-center justify-between gap-6">
@@ -57,24 +51,10 @@ export function ServerSection() {
         <h2>{t("title")}</h2>
         <p className="mt-0.5 truncate text-sm text-text-muted">{window.location.host}</p>
       </div>
-      {/* An app that does not fit this server cannot be told to ask for another one. */}
-      {!appMismatch && (
-        <Button disabled={offlineMode} onClick={() => (shell ? shell.changeServer() : setOpen(true))}>
-          {t("change")}
-        </Button>
-      )}
-      {nativeApp ? (
-        <ConfirmDialog
-          open={open}
-          title={t("change")}
-          message={t("appMessage")}
-          confirmLabel={t("change")}
-          onConfirm={() => nativeApp?.send({ type: "change_server" })}
-          onClose={close}
-        />
-      ) : (
-        open && <AddressDialog onClose={close} />
-      )}
+      <Button disabled={offlineMode} onClick={() => (shell ? shell.changeServer() : setOpen(true))}>
+        {t("change")}
+      </Button>
+      {open && <AddressDialog onClose={() => setOpen(false)} />}
     </section>
   );
 }

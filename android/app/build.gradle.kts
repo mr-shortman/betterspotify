@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.kotlin.compose)
 }
 
 // See android/README.md: every update of an installed app has to be signed with the same key.
@@ -20,8 +21,8 @@ android {
         applicationId = "app.betterspotify"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
     }
 
     signingConfigs {
@@ -49,6 +50,7 @@ android {
 
     buildFeatures {
         buildConfig = true
+        compose = true
     }
 
     lint {
@@ -65,6 +67,12 @@ android {
 kotlin {
     compilerOptions {
         allWarningsAsErrors = true
+        optIn.addAll(
+            "androidx.compose.foundation.ExperimentalFoundationApi",
+            "androidx.compose.foundation.layout.ExperimentalLayoutApi",
+            "androidx.compose.material3.ExperimentalMaterial3Api",
+            "kotlinx.serialization.ExperimentalSerializationApi",
+        )
     }
 }
 
@@ -78,8 +86,13 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.androidx.core)
     implementation(libs.androidx.activity)
-    implementation(libs.androidx.webkit)
     implementation(libs.androidx.work)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.navigation)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.okhttp)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

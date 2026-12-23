@@ -1,14 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Colors of the web app before it has loaded: ocean, dark (docs/design.md). -->
 <resources>
-    <color name="canvas">#031119</color>
-    <color name="surface">#0D1E28</color>
-    <color name="surface_raised">#0B2B3A</color>
-    <color name="text">#EEF3F6</color>
-    <color name="text_muted">#9FB0BA</color>
-    <color name="danger">#FF9B8F</color>
-    <color name="accent">#5ED2FF</color>
-    <color name="on_accent">#001929</color>
+    <!-- Before the app draws: the canvas of docs/design.md in ocean. -->
+    <color name="canvas">#DFF0F9</color>
     <!-- The app icon (assets/icon.svg). -->
     <color name="icon_ground">#F9C737</color>
     <color name="icon_note">#17191C</color>

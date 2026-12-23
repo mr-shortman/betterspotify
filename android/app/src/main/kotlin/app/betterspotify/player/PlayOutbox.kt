@@ -22,7 +22,7 @@ import kotlinx.serialization.json.putJsonArray
 /**
  * Plays on their way to the server, like `player/playOutbox.ts` in the web app. One that does not arrive waits in
  * [file] with the time it was heard at. The server counts a play with the same time only once, so sending again is safe.
- * [user] is null with a page that does not say who is logged in; its server does not take old plays either.
+ * [user] is null when nobody is logged in.
  */
 class PlayOutbox(
     private val file: File,

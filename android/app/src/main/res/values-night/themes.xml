@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Whether this theme is light or dark is what the page gets as prefers-color-scheme. -->
     <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/canvas</item>
-        <item name="android:colorAccent">@color/accent</item>
     </style>
 </resources>

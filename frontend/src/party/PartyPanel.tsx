@@ -5,7 +5,7 @@ import { Crown, LogOut, Metronome, QrCode as QrIcon, User, UserPlus, Volume2, X 
 import { useMe } from "../auth/useMe";
 import { defineMessages, useT } from "../i18n";
 import { api } from "../lib/api";
-import { canSpeakInParty, clientId, deviceId, deviceType, useDeviceName } from "../lib/device";
+import { clientId, deviceId, deviceType, useDeviceName } from "../lib/device";
 import type { Device, Party, PartySpeaker, Target } from "../lib/types";
 import { CrossfadeControl } from "../player/CrossfadeControl";
 import { DEVICE_ICONS } from "../player/deviceIcons";
@@ -192,16 +192,14 @@ function Speakers({ party, userId, isHost }: { party: Party; userId: number; isH
       <h3 className="px-3.5 text-sm text-text-muted">{t("speakers")}</h3>
       {party.speakers.length === 0 && <p className="px-3.5 pt-1 text-sm">{t("noSpeaker")}</p>}
       <ul className="mt-1">
-        {canSpeakInParty() && (
-          <SpeakerRow
-            type={deviceType()}
-            name={t("thisDevice")}
-            hint={thisName}
-            speaker={here}
-            canChange
-            onSwitch={change("client", clientId)}
-          />
-        )}
+        <SpeakerRow
+          type={deviceType()}
+          name={t("thisDevice")}
+          hint={thisName}
+          speaker={here}
+          canChange
+          onSwitch={change("client", clientId)}
+        />
         {others.map((device) => {
           const speaker = find(device.kind, device.id);
           return (

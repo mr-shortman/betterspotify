@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { Check, CircleArrowDown } from "lucide-react";
 import { defineMessages, useT } from "../i18n";
 import { useConnection } from "../lib/connection";
-import { nativeApp } from "../native/app";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import { useToast } from "../ui/Toast";
@@ -18,7 +17,6 @@ const messages = defineMessages({
     downloaded: "Downloaded",
     progress: "{done}/{total}",
     started: "Downloading. Keep the app open until it is done.",
-    startedApp: "Downloading. This goes on when you close the app.",
     removeTitle: "Remove download",
     removeMessage: "The tracks are deleted from this device. They stay in the library.",
     removeConfirm: "Remove",
@@ -29,7 +27,6 @@ const messages = defineMessages({
     downloaded: "Heruntergeladen",
     progress: "{done}/{total}",
     started: "Wird heruntergeladen. Lass die App offen, bis es fertig ist.",
-    startedApp: "Wird heruntergeladen. Das läuft weiter, wenn du die App schließt.",
     removeTitle: "Download entfernen",
     removeMessage: "Die Titel werden von diesem Gerät gelöscht. In der Bibliothek bleiben sie.",
     removeConfirm: "Entfernen",
@@ -68,7 +65,7 @@ function DownloadControl({ source }: { source: OfflineSource }) {
       setConfirmOpen(true);
       return;
     }
-    useToast.getState().show(t(nativeApp === null ? "started" : "startedApp"));
+    useToast.getState().show(t("started"));
     void enableSource(source);
   }
 

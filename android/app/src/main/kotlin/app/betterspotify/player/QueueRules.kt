@@ -1,50 +1,288 @@
 package app.betterspotify.player
 
+import app.betterspotify.net.PlayerContext
+import app.betterspotify.net.Repeat
+import app.betterspotify.net.Track
+import kotlin.random.Random
+
+/** The shared part of the session as this app sees it. */
+data class PlayState(
+    val queue: List<Track> = emptyList(),
+    /** The context before it was shuffled, without what the user queued. */
+    val originalQueue: List<Track>? = null,
+    /** Positions in [queue] of what the user queued, in ascending order. */
+    val queued: List<Int> = emptyList(),
+    val index: Int = -1,
+    val context: PlayerContext = PlayerContext(),
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0,
+    val shuffle: Boolean = false,
+    val repeat: Repeat = Repeat.OFF,
+    /** Counts the starts of a track and the jumps in it, so that the player sees them also when nothing else changed. */
+    val seeks: Int = 0,
+) {
+    val current: Track? get() = queue.getOrNull(index)
+
+    /** The position after the queued tracks that come next. */
+    val queuedEnd: Int
+        get() {
+            val positions = queued.toSet()
+            var end = index + 1
+            while (end < queue.size && end in positions) end += 1
+            return end
+        }
+}
+
 /**
- * The part of the queue rules that has to work without the page: what comes after a track, and what the buttons of the
- * notification do. The web app (`player/store.ts`) and the server (`queue_rules.py`) follow the same rules, all run the
- * cases of `shared/queue-cases.json`; change them together. Everything that reorders the queue stays with those two.
+ * What the player actions do to the queue: the rules of `frontend/src/player/store.ts` and `queue_rules.py`. All of them run
+ * the cases of `shared/queue-cases.json`; change them together.
+ *
+ * The queue is one list in the order it plays. `queued` names the positions of the tracks the user put there; the others
+ * come from the context (playlist, album, …). What is queued and has not played yet always stands right after the current
+ * track.
  */
-object QueueRules {
-    const val RESTART_AFTER_MS = 3000L
+class QueueRules(
+    private val online: Boolean = true,
+    /** Ready, and reachable now: online or downloaded. */
+    private val isPlayable: (Track) -> Boolean = Track::isReady,
+    private val random: () -> Double = Random::nextDouble,
+) {
+    /** What [clearUpcoming] drops. */
+    enum class Part { ALL, QUEUED, CONTEXT }
 
-    data class Step(val index: Int, val positionMs: Long, val playing: Boolean)
+    private data class Item(val track: Track, val queued: Boolean)
 
-    private fun following(size: Int, index: Int, repeat: Repeat): Int? = when {
-        size <= 0 -> null
-        index + 1 < size -> index + 1
-        repeat == Repeat.ALL -> 0
-        else -> null
+    private val PlayState.items: List<Item>
+        get() {
+            val positions = queued.toSet()
+            return queue.mapIndexed { position, track -> Item(track, position in positions) }
+        }
+
+    private fun PlayState.with(items: List<Item>, index: Int) = copy(
+        queue = items.map(Item::track),
+        queued = items.indices.filter { items[it].queued },
+        index = index,
+    )
+
+    // --- filling the queue -------------------------------------------------------------------------------
+
+    /** What the user queued stays and plays after the first track of the new context. */
+    fun playContext(state: PlayState, tracks: List<Track>, index: Int, context: PlayerContext): PlayState {
+        val playable = tracks.filter(isPlayable)
+        if (playable.isEmpty() && !online) return state
+        val chosen = tracks.getOrNull(index)
+        var start = if (chosen == null) -1 else playable.indexOfFirst { it.id == chosen.id }
+        if (start < 0) start = minOf(maxOf(index, 0), playable.size - 1)
+        val items = state.items
+        val end = minOf(state.queuedEnd, items.size)
+        val queued = items.subList(minOf(state.index + 1, end), end)
+        val all = insert(queued, context(playable), start + 1)
+        return begin(state, all, if (start < 0 && queued.isNotEmpty()) 0 else start).copy(context = context)
     }
 
-    /** The next entry that [available] allows; the direct neighbour when there is none. */
-    fun nextAvailable(size: Int, index: Int, repeat: Repeat, available: (Int) -> Boolean): Int? {
-        val base = following(size, index, repeat) ?: return null
-        var position = base
-        repeat(size) {
-            if (available(position)) return position
-            position = following(size, position, repeat) ?: return base
+    fun playNext(state: PlayState, tracks: List<Track>) = enqueue(state, tracks, state.index + 1)
+
+    /** After what is already queued, before the context goes on. */
+    fun addToQueue(state: PlayState, tracks: List<Track>) = enqueue(state, tracks, state.queuedEnd)
+
+    private fun enqueue(state: PlayState, tracks: List<Track>, at: Int): PlayState {
+        val added = tracks.filter(Track::isReady).map { Item(it, true) }
+        if (added.isEmpty()) return state
+        if (state.queue.isEmpty()) return begin(state, added, 0)
+        val (items, index) = limit(insert(added, state.items, at), state.index)
+        return state.with(items, index)
+    }
+
+    private fun begin(state: PlayState, items: List<Item>, index: Int): PlayState {
+        val (kept, start) = limit(items, index)
+        return restart(state.with(kept, start).copy(originalQueue = null, shuffle = false, isPlaying = items.isNotEmpty()))
+    }
+
+    // --- changing the queue ------------------------------------------------------------------------------
+
+    /** Only the context is shuffled, what is queued keeps its order and place. */
+    fun setShuffle(state: PlayState, on: Boolean): PlayState {
+        if (on == state.shuffle) return state
+        val items = state.items
+        val end = minOf(state.queuedEnd, items.size)
+        val ownOrder = items.filterNot(Item::queued).map(Item::track)
+        if (on) {
+            val shuffled = items.subList(0, end) + shuffled(items.subList(end, items.size).filterNot(Item::queued))
+            return state.with(shuffled, state.index).copy(shuffle = true, originalQueue = ownOrder)
+        }
+        val original = state.originalQueue ?: ownOrder
+        val at = contextPosition(state, original)
+        // A queued track that plays now is not part of the original order.
+        val playsQueued = items.getOrNull(state.index)?.queued == true
+        val first = minOf(if (playsQueued) state.index else state.index + 1, end)
+        val all = insert(items.subList(first, end), context(original), at + 1)
+        val (restored, index) = limit(all, if (playsQueued) at + 1 else at)
+        return state.with(restored, index).copy(shuffle = false, originalQueue = null)
+    }
+
+    /**
+     * Only entries after the current one can be moved. An entry becomes queued or part of the context like the one whose
+     * place it takes.
+     */
+    fun move(state: PlayState, from: Int, to: Int): PlayState {
+        val movable = maxOf(0, state.index + 1) until state.queue.size
+        if (from == to || from !in movable || to !in movable) return state
+        val items = state.items.toMutableList()
+        val queued = items[to].queued
+        val moved = items.removeAt(from)
+        var original = state.originalQueue
+        if (original != null && queued != moved.queued) {
+            val changed = original.toMutableList()
+            if (!queued) {
+                changed.add(contextPosition(state, original) + 1, moved.track)
+            } else {
+                val at = changed.indexOfFirst { it.id == moved.track.id }
+                if (at >= 0) changed.removeAt(at)
+            }
+            original = changed.take(MAX_QUEUE)
+        }
+        items.add(to, moved.copy(queued = queued))
+        return state.with(items, state.index).copy(originalQueue = original)
+    }
+
+    fun remove(state: PlayState, index: Int): PlayState {
+        if (index !in state.queue.indices || index == state.index) return state
+        val items = state.items.toMutableList()
+        val removed = items.removeAt(index)
+        var original = state.originalQueue
+        if (!removed.queued && original != null) {
+            val at = original.indexOfFirst { it.id == removed.track.id }
+            if (at >= 0) original = original.toMutableList().apply { removeAt(at) }
+        }
+        return state.with(items, if (index < state.index) state.index - 1 else state.index).copy(originalQueue = original)
+    }
+
+    /** Drops what comes after the current entry: what the user queued, the rest of the context, or both. */
+    fun clearUpcoming(state: PlayState, part: Part = Part.ALL): PlayState {
+        val items = state.items
+        val end = minOf(state.queuedEnd, items.size)
+        var kept = items.take(if (part == Part.CONTEXT) end else state.index + 1)
+        if (part == Part.QUEUED) kept = kept + items.drop(end)
+        if (kept.size == items.size) return state
+        val next = state.with(kept, state.index)
+        if (part == Part.QUEUED) return next
+        val ids = kept.filterNot(Item::queued).map { it.track.id }.toSet()
+        return next.copy(originalQueue = state.originalQueue?.filter { it.id in ids })
+    }
+
+    // --- moving in it ------------------------------------------------------------------------------------
+
+    /** When the entry belongs to the context, what is queued still comes next. */
+    fun jump(state: PlayState, to: Int): PlayState {
+        if (to !in state.queue.indices) return state
+        val end = state.queuedEnd
+        val next = if (to in state.index until end) {
+            state.copy(index = to)
+        } else {
+            val items = state.items
+            val before = items.take(to).filterNot(Item::queued)
+            val after = items.drop(to + 1).filterNot(Item::queued)
+            val queued = items.subList(state.index + 1, end)
+            state.with(before + items[to] + queued + after, before.size)
+        }
+        return restart(next.copy(isPlaying = true))
+    }
+
+    fun play(state: PlayState) = if (state.current != null) state.copy(isPlaying = true) else state
+
+    fun pause(state: PlayState) = state.copy(isPlaying = false)
+
+    fun next(state: PlayState): PlayState {
+        val index = nextIndex(state) ?: state.queue.indexOfFirst(isPlayable).takeIf { it >= 0 }
+        return restart(if (index == null) state.copy(isPlaying = false) else goOn(state, index))
+    }
+
+    fun previous(state: PlayState): PlayState {
+        val index = if (state.positionMs <= RESTART_AFTER_MS && state.index > 0) {
+            state.queue.subList(0, state.index).indexOfLast { online || isPlayable(it) }
+        } else {
+            -1
+        }
+        return restart(if (index >= 0) state.copy(index = index) else state)
+    }
+
+    /** The track played to its end. */
+    fun ended(state: PlayState): PlayState {
+        if (state.repeat == Repeat.ONE) return restart(state.copy(isPlaying = true))
+        // At the end of the queue "play" starts the last track again.
+        val index = nextIndex(state) ?: return restart(state.copy(isPlaying = false))
+        return restart(goOn(state, index))
+    }
+
+    fun seek(state: PlayState, positionMs: Long) =
+        state.copy(positionMs = maxOf(0, positionMs), seeks = state.seeks + 1)
+
+    /** What plays after the current track; without a connection only what is downloaded. */
+    fun nextIndex(state: PlayState): Int? {
+        val base = following(state, state.index) ?: return null
+        if (online) return base
+        var position: Int? = base
+        repeat(state.queue.size) {
+            val at = position ?: return base
+            if (isPlayable(state.queue[at])) return at
+            position = following(state, at)
         }
         return base
     }
 
-    /** The "next" button: after the last track the queue begins again. */
-    fun next(size: Int, index: Int, playing: Boolean, repeat: Repeat, playable: (Int) -> Boolean): Step? {
-        if (size == 0) return null
-        val next = following(size, index, repeat) ?: (0 until size).firstOrNull(playable)
-        return if (next == null) Step(index, 0, false) else Step(next, 0, playing)
+    // --- helpers -----------------------------------------------------------------------------------------
+
+    /** When the queue goes round, what was queued has played and is dropped, unless there is nothing else. */
+    private fun goOn(state: PlayState, index: Int): PlayState {
+        val dropped = state.queued.filter { it != index }.toSet()
+        if (index >= state.index || dropped.isEmpty() || state.queued.size >= state.queue.size) return state.copy(index = index)
+        val kept = state.items.filterIndexed { position, _ -> position !in dropped }
+        return state.with(kept, index - dropped.count { it < index })
     }
 
-    fun previous(index: Int, positionMs: Long, playing: Boolean): Step? = when {
-        index < 0 -> null
-        positionMs <= RESTART_AFTER_MS && index > 0 -> Step(index - 1, 0, playing)
-        else -> Step(index, 0, playing)
+    /** Where the context stands in its original order; -1 when nothing of it has played. */
+    private fun contextPosition(state: PlayState, original: List<Track>): Int {
+        val played = state.items.take(state.index + 1).lastOrNull { !it.queued } ?: return -1
+        val at = original.indexOfFirst { it.id == played.track.id }
+        return if (at >= 0) at else minOf(state.index, original.size - 1)
     }
 
-    /** The track played to its end. ExoPlayer does this by itself; the end of the queue is left to the player. */
-    fun ended(size: Int, index: Int, repeat: Repeat): Step {
-        if (repeat == Repeat.ONE) return Step(index, 0, true)
-        val next = following(size, index, repeat) ?: return Step(index, 0, false)
-        return Step(next, 0, true)
+    private fun context(tracks: List<Track>) = tracks.map { Item(it, false) }
+
+    private fun following(state: PlayState, index: Int): Int? = when {
+        index + 1 < state.queue.size -> index + 1
+        state.repeat == Repeat.ALL && state.queue.isNotEmpty() -> 0
+        else -> null
+    }
+
+    private fun restart(state: PlayState) = state.copy(positionMs = 0, seeks = state.seeks + 1)
+
+    private fun insert(added: List<Item>, into: List<Item>, at: Int): List<Item> {
+        val position = at.coerceIn(0, into.size)
+        return into.take(position) + added + into.drop(position)
+    }
+
+    /** Fisher-Yates. */
+    private fun shuffled(items: List<Item>): List<Item> {
+        val list = items.toMutableList()
+        for (i in list.lastIndex downTo 1) {
+            val other = (random() * (i + 1)).toInt()
+            val item = list[i]
+            list[i] = list[other]
+            list[other] = item
+        }
+        return list
+    }
+
+    private fun limit(items: List<Item>, index: Int): Pair<List<Item>, Int> {
+        if (items.size <= MAX_QUEUE) return items to index
+        val from = maxOf(0, index - KEEP_BEFORE)
+        return items.drop(from).take(MAX_QUEUE) to index - from
+    }
+
+    companion object {
+        const val MAX_QUEUE = 1000
+        private const val KEEP_BEFORE = 100
+        private const val RESTART_AFTER_MS = 3000L
     }
 }

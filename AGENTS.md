@@ -19,7 +19,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 
 ## Conventions
 
-- Everything in the repo is English. UI texts are English **and** German through `defineMessages`.
+- Everything in the repo is English. UI texts are English **and** German through `defineMessages` (Android: `values/` and `values-de/`).
 - Ask before you add a dependency. Dependencies of `bridge/`, `analyzer/`, `desktop/` and `android/` stay in their own package.
 - Never edit a merged Alembic migration, add a new one. `data/` and `.env` are real user data.
 - Colors only through the roles of `index.css` (`bg-surface`, `text-accent`, …): the whole app changes its hue with the cover.
@@ -34,14 +34,16 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 
 | When you change | also change |
 |---|---|
-| Output models of the API | `frontend/src/lib/types.ts` |
-| Error codes | `frontend/src/i18n/errors.ts` |
+| Output models of the API | `frontend/src/lib/types.ts`, and `Models.swift` and `Models.kt` when the apps use it |
+| Error codes | `frontend/src/i18n/errors.ts`, and `ErrorText.kt` when the Android app can run into it |
 | Queue rules: `player/store.ts`, `queue_rules.py`, `QueueRules.kt`, `QueueRules.swift` | `shared/queue-cases.json` |
 | Typo rules: `fuzzy.py`, `frontend/src/lib/fuzzy.ts` | `shared/search-cases.json` |
-| Messages page ↔ Android app: `native/app.ts`, `web/Protocol.kt` | `shared/app-messages.json` |
-| `player/session.ts` | `BackgroundSession.kt` (same job while the Android page sleeps) and `PlayerSync.swift`, and the other way round |
-| Party in the Android app: `syncParty` in `player/nativeEngine.ts` | `BackgroundParty.kt` (same job while the page sleeps) |
-| Offline: `offline/answers.ts`, `player/playOutbox.ts` | `OfflineLibrary.swift`, `PlayOutbox.swift`, `PlayOutbox.kt` |
+| `player/session.ts` | `PlayerSync.swift` and `PlayerSync.kt`, and the other way round |
+| Party: `party/sync.ts` | `PartySync.swift` and `PartySync.kt` |
+| Event stream: `events/stream.ts`, `events/topics.ts` | `ServerStream.swift`, `ServerStream.kt` |
+| Offline: `offline/answers.ts`, `player/playOutbox.ts` | `OfflineLibrary` and `PlayOutbox` in Swift and Kotlin |
+| Format of the downloads: `OfflineSource` in `offline/files.ts` | nothing: `OfflinePlan.kt` keeps the old one on purpose |
+| Colors: `index.css` | `Oklch.swift`, `ui/Theme.kt` |
 | Crossfade: `player/crossfade.ts` | `Crossfade.kt`, for parties `PartyHub._plan` and `PartyTimeline.gains` (iOS) |
 | `desktop/src/preload.cts` | `frontend/src/desktop/shell.ts` (only extend: shell and server are updated separately) |
 | Models of the search by sound, or how they are used: `sound.MODELS` | `analyzer/…/models.py`: a new key in both, all songs are then analyzed again |

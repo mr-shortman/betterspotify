@@ -7,7 +7,6 @@ import { useOffline } from "../offline/store";
 import { crossfadeMs, fadeGains, useCrossfade } from "./crossfade";
 import { JOIN_AHEAD_MS, StartDelay } from "./gapless";
 import { effectiveVolume, useNormalization } from "./normalization";
-import { createNativeEngine } from "./nativeEngine";
 import type { PlayerStoreState } from "./store";
 import { playerSync } from "./session";
 import { automatically, currentTrack, usePlayer } from "./store";
@@ -535,7 +534,7 @@ export class AudioEngine {
 
 export function useAudioEngine(): void {
   useEffect(() => {
-    const engine = createNativeEngine() ?? new AudioEngine();
+    const engine = new AudioEngine();
     engine.start();
     return () => engine.stop();
   }, []);

@@ -22,10 +22,12 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import app.betterspotify.R
 import app.betterspotify.net.Api
+import app.betterspotify.net.MediaPath
+import app.betterspotify.net.Repeat
 import app.betterspotify.offline.OfflineFiles
 import java.io.FileNotFoundException
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.min
 import kotlin.math.pow
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +35,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Everything the page wants at once, so that the player changes only once. */
+/** Everything the player should do, at once, so that it changes only once. */
 data class Wanted(
     /** null: the queue is the one the player has. */
     val queue: List<Entry>?,
@@ -46,14 +48,14 @@ data class Wanted(
     val normalize: Boolean,
     val crossfadeMs: Long,
     /** The track began on another device. */
-    val takeover: Boolean,
-    /** The server counts the plays of a party. */
+    val takeover: Boolean = false,
+    /** The server counts the plays of a party, and every speaker starts at the same moment. */
     val party: Boolean = false,
 )
 
 /**
- * The player of the app. It has the whole queue and needs neither the page nor the server's session to go on: it changes
- * tracks, waits for the network, skips broken tracks and counts plays. Main thread only.
+ * The player of the app: Media3 with the whole queue, so that one track goes into the next without a gap. It is told what to
+ * play ([show]) and tells what happens by itself ([events]). Main thread only.
  *
  * For a crossfade there are two ExoPlayers. [exo] is the one everybody sees; shortly before the end of a track [spare] gets
  * the same queue at the next track, and when the fade begins the two change places. The old one plays its track to the end.
@@ -63,10 +65,11 @@ class PlayerCore(
     private val context: Context,
     private val api: Api,
     private val files: OfflineFiles,
-    private val plays: PlayOutbox,
     private val scope: CoroutineScope,
     private val offlineMode: () -> Boolean,
-) : MusicPlayer {
+    /** Asks the server whether it is there. */
+    private val isReachable: suspend () -> Boolean,
+) {
     /** One thread for both: they hand the audio focus over there, and that only works in a fixed order. */
     private val playback = HandlerThread("playback", Process.THREAD_PRIORITY_AUDIO).apply { start() }
 
@@ -90,33 +93,27 @@ class PlayerCore(
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
 
-    private val listeners = CopyOnWriteArrayList<(Change) -> Unit>()
     private val counter = PlayCounter(SystemClock::elapsedRealtime)
     private val awake = context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "betterspotify:waiting")
 
-    override var entries: List<Entry> = emptyList()
+    var entries: List<Entry> = emptyList()
         private set
-    override var repeat = Repeat.OFF
-        private set
-    override var volume = 1f
-        private set
-    override var crossfadeMs = 0L
-        private set
+    private var repeat = Repeat.OFF
+    private var volume = 1f
+    private var crossfadeMs = 0L
     private var normalize = false
     private var party = false
 
     /** The track [spare] is ready for, with the queue it has. */
     private var prepared: Prepared? = null
     private var fade: Fade? = null
-    private var waiting = false
+    var waiting = false
+        private set
     private var errors = 0
 
-    /** Inside a command, whose result is published once at its end. */
+    /** Inside a command: what the players say then is no news. */
     private var busy = false
-    private var entered = false
-    private var jumped = false
-    private var published = PlayerState()
     private var recovery: Job? = null
     private var ticker: Job? = null
     private var watcher: Job? = null
@@ -124,26 +121,28 @@ class PlayerCore(
     /** [exo] is another player now. */
     var onSwap: (() -> Unit)? = null
 
-    /** The position every [TICK_MS] while there is sound. */
-    var onTick: ((PlayerState) -> Unit)? = null
+    /** Something the notification shows is different. */
+    val listeners = mutableListOf<() -> Unit>()
 
-    /** A downloaded file is gone or broken; it plays from the server instead. */
-    var onMissing: ((String) -> Unit)? = null
+    /** Set once, before anything plays. */
+    lateinit var events: PlayerEvents
 
-    val entry: Entry? get() = entries.getOrNull(exo.currentMediaItemIndex)
+    val index: Int get() = exo.currentMediaItemIndex
+    val entry: Entry? get() = entries.getOrNull(index)
+    val positionMs: Long get() = exo.currentPosition
+    val durationMs: Long get() = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: entry?.durationMs ?: 0
 
-    override val state: PlayerState
-        get() {
-            val entry = entry ?: return PlayerState()
-            return PlayerState(
-                index = exo.currentMediaItemIndex,
-                trackId = entry.id,
-                playing = exo.playWhenReady && exo.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE,
-                positionMs = exo.currentPosition,
-                durationMs = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: entry.durationMs,
-                waiting = waiting,
-            )
-        }
+    /** What the user sees: also true while the player loads or waits for the network. */
+    val playing: Boolean
+        get() = entries.isNotEmpty() && exo.playWhenReady &&
+            exo.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+
+    /** There is sound right now. */
+    val sounding: Boolean get() = exo.isPlaying
+    val fading: Boolean get() = fade != null
+
+    /** Loading ended with an error. */
+    val stuck: Boolean get() = exo.playbackState == Player.STATE_IDLE
 
     init {
         for (player in players) player.addListener(Events(player))
@@ -157,80 +156,46 @@ class PlayerCore(
         player.setHandleAudioBecomingNoisy(on)
     }
 
-    override fun addListener(listener: (Change) -> Unit) {
-        listeners.add(listener)
-    }
-
-    override fun removeListener(listener: (Change) -> Unit) {
-        listeners.remove(listener)
-    }
-
     // --- commands ------------------------------------------------------------------------------------
 
-    fun show(wanted: Wanted) = command(Cause.PAGE) {
+    fun show(wanted: Wanted) = command {
         volume = wanted.volume
         normalize = wanted.normalize
         crossfadeMs = wanted.crossfadeMs
+        if (party && !wanted.party) setSpeed(1f)
         party = wanted.party
         applyRepeat(wanted.repeat)
         val queue = wanted.queue
         if (queue != null) {
             replaceQueue(queue, wanted.index, wanted.positionMs)
-        } else if (wanted.index != exo.currentMediaItemIndex && wanted.index in entries.indices) {
+        } else if (wanted.index != index && wanted.index in entries.indices) {
             enter(wanted.index, wanted.positionMs ?: 0)
         } else if (wanted.positionMs != null) {
             moveTo(wanted.positionMs)
         }
-        if (wanted.takeover) entry?.let { counter.takeOver(it.id, it.durationMs, wanted.positionMs ?: exo.currentPosition) }
+        if (wanted.takeover) entry?.let { counter.takeOver(it.id, it.durationMs, wanted.positionMs ?: positionMs) }
         applyVolume()
-        if (wanted.playing) start() else stop()
+        // During a call it is silent already, and pausing would keep it from going on afterwards.
+        if (wanted.playing) start() else if (playing) stop()
     }
 
-    override fun setQueue(entries: List<Entry>, index: Int, positionMs: Long?, cause: Cause) = command(cause) {
-        replaceQueue(entries, index, positionMs)
-        applyVolume()
-    }
-
-    override fun setRepeat(repeat: Repeat) = applyRepeat(repeat)
-
-    override fun setVolume(volume: Float) {
-        this.volume = volume
-        applyVolume()
-    }
-
-    override fun setCrossfade(crossfadeMs: Long) {
-        this.crossfadeMs = crossfadeMs
-    }
-
-    override fun jump(index: Int, positionMs: Long, cause: Cause) = command(cause) {
-        if (index in entries.indices) enter(index, positionMs)
-    }
-
-    override fun seek(positionMs: Long, cause: Cause) = command(cause) { moveTo(positionMs) }
-
-    override fun play(cause: Cause) = command(cause) { start() }
-
-    override fun pause(cause: Cause) = command(cause) { stop() }
-
-    fun next() = command(Cause.USER) { step(::isPlayable) }
-
-    fun previous() = command(Cause.USER) {
-        val now = state
-        val step = QueueRules.previous(now.index, now.positionMs, now.playing) ?: return@command
-        if (step.index == now.index) moveTo(0) else enter(step.index, 0)
+    /** A little faster or slower, for the speakers of a party. */
+    fun setSpeed(speed: Float) {
+        if (exo.playbackParameters.speed != speed) exo.setPlaybackSpeed(speed)
     }
 
     /** Another device plays, or nobody is logged in: no queue, no notification. */
-    fun clear() = command(Cause.PAGE) {
+    fun clear() = command {
         stop()
         unprepare()
+        setSpeed(1f)
         entries = emptyList()
         exo.stop()
         exo.clearMediaItems()
         counter.start(null, 0)
     }
 
-    private inline fun command(cause: Cause, failed: Boolean = false, block: () -> Unit) {
+    private inline fun command(block: () -> Unit) {
         // A command from a listener belongs to the one that runs.
         if (busy) return block()
         busy = true
@@ -239,20 +204,11 @@ class PlayerCore(
         } finally {
             busy = false
         }
-        publish(cause, failed)
+        changed()
     }
 
-    private fun publish(cause: Cause, failed: Boolean = false, interruption: Interruption? = null) {
-        val now = state
-        val change = Change(cause, now, entered, jumped, failed, interruption)
-        entered = false
-        jumped = false
-        val before = published
-        published = now
-        val same = now.index == before.index && now.trackId == before.trackId && now.playing == before.playing &&
-            now.waiting == before.waiting
-        if (same && !change.entered && !change.jumped && !failed && cause != Cause.PAGE) return
-        for (listener in listeners) listener(change)
+    private fun changed() {
+        for (listener in listeners.toList()) listener()
     }
 
     // --- parts of commands ---------------------------------------------------------------------------
@@ -289,27 +245,24 @@ class PlayerCore(
     }
 
     private fun enter(index: Int, positionMs: Long) {
-        val again = index == exo.currentMediaItemIndex
         exo.seekTo(index, positionMs)
-        if (again) jumped = true
         begin()
     }
 
     /** Another entry is the current one. */
     private fun begin() {
-        entered = true
         endFade()
         endWaiting()
         applyVolume()
         entry.let { counter.start(it?.id, it?.durationMs ?: 0) }
-        if (exo.playWhenReady) exo.prepare()
+        // The speakers of a party start together, so the track has to be there before.
+        if (exo.playWhenReady || party) exo.prepare()
     }
 
     private fun moveTo(positionMs: Long) {
         val entry = entry ?: return
         if (positionMs == 0L && exo.currentPosition > RESTART_MS) counter.start(entry.id, entry.durationMs)
         exo.seekTo(positionMs)
-        jumped = true
     }
 
     private fun start() {
@@ -322,13 +275,6 @@ class PlayerCore(
         endWaiting()
         exo.pause()
         endFade()
-    }
-
-    private fun step(playable: (Int) -> Boolean) {
-        val now = state
-        val step = QueueRules.next(entries.size, now.index, now.playing, repeat, playable) ?: return
-        enter(step.index, step.positionMs)
-        if (!step.playing) stop()
     }
 
     private fun applyRepeat(repeat: Repeat) {
@@ -353,8 +299,6 @@ class PlayerCore(
         val gain = if (normalize) min(entry?.gainDb ?: 0.0, 0.0) else 0.0
         return (volume * 10.0.pow(gain / 20) * factor).toFloat().coerceIn(0f, 1f)
     }
-
-    private fun isPlayable(index: Int): Boolean = entries[index].ready
 
     // --- crossfade -------------------------------------------------------------------------------------
 
@@ -401,7 +345,7 @@ class PlayerCore(
     private fun crossfade(next: Int, ms: Long) {
         val outgoing = entry ?: return
         if (ms < MIN_FADE_MS || spare.playbackState != Player.STATE_READY) return
-        command(Cause.AUTO) {
+        command {
             val before = exo
             exo = spare
             spare = before
@@ -422,9 +366,10 @@ class PlayerCore(
             applyVolume()
             exo.play()
             // Another app has the sound and does not give it away, for example a call.
-            if (!state.playing) endFade()
+            if (!playing) endFade()
             onSwap?.invoke()
         }
+        events.onEnded()
     }
 
     /** The outgoing track falls silent. */
@@ -458,11 +403,12 @@ class PlayerCore(
     private fun locate(spec: DataSpec): DataSpec {
         if (spec.uri.scheme != SCHEME) return spec
         val youtubeId = spec.uri.getQueryParameter("v").orEmpty()
+        if (youtubeId == TICK) return spec.withUri("android.resource://${context.packageName}/${R.raw.tick}".toUri())
         files.audio(youtubeId)?.let { return spec.withUri(Uri.fromFile(it)) }
         // ExoPlayer does not try again after this one.
         if (offlineMode()) throw FileNotFoundException("Not downloaded: $youtubeId")
-        val id = spec.uri.lastPathSegment
-        return spec.withUri(api.url("/api/tracks/$id/stream?v=${Uri.encode(youtubeId)}").toUri())
+        val id = spec.uri.lastPathSegment?.toLongOrNull() ?: throw FileNotFoundException("No track")
+        return spec.withUri(api.url(MediaPath.stream(id, youtubeId)).toUri())
     }
 
     // --- what happens by itself ------------------------------------------------------------------------
@@ -472,21 +418,19 @@ class PlayerCore(
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             if (busy || player !== exo) return
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
-            command(Cause.AUTO) {
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) jumped = true
-                begin()
-            }
+            command { begin() }
+            events.onEnded()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (busy || player !== exo || playbackState != Player.STATE_ENDED || entries.isEmpty()) return
-            command(Cause.AUTO) {
+            command {
                 exo.pause()
                 // The next "play" starts over.
-                exo.seekTo(exo.currentMediaItemIndex, 0)
-                jumped = true
+                exo.seekTo(index, 0)
                 entry?.let { counter.start(it.id, it.durationMs) }
             }
+            events.onEnded()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = outside()
@@ -496,8 +440,9 @@ class PlayerCore(
         /** Buttons are commands, so this is the system: another app wants the sound, or gives it back. */
         private fun outside() {
             if (busy || player !== exo) return
-            if (!state.playing) endFade()
-            publish(Cause.USER, interruption = if (exo.playWhenReady) Interruption.SHORT else Interruption.LOST)
+            if (!playing) endFade()
+            changed()
+            events.onInterruption(if (exo.playWhenReady) Interruption.SHORT else Interruption.LOST, playing)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -512,7 +457,7 @@ class PlayerCore(
                 while (true) {
                     delay(TICK_MS)
                     count()
-                    onTick?.invoke(state)
+                    events.onPosition(positionMs, durationMs)
                 }
             }
             watcher = scope.launch { watchForEnd() }
@@ -528,8 +473,7 @@ class PlayerCore(
 
     private fun count() {
         val play = counter.check() ?: return
-        if (party) return
-        scope.launch { plays.send(play) }
+        if (!party) events.onPlay(play)
     }
 
     /** The current track could not be loaded. The player is idle at its position. */
@@ -537,36 +481,30 @@ class PlayerCore(
         val broken = entry ?: return
         if (error.errorCode in FILE_ERRORS && files.has(broken.youtubeId)) {
             files.delete(broken.youtubeId)
-            onMissing?.invoke(broken.youtubeId)
+            events.onMissing(broken.youtubeId)
             exo.prepare()
             return
         }
         // Paused: the next "play" tries again.
         if (!exo.playWhenReady) return
-        val reachable = api.isReachable()
+        val reachable = isReachable()
         if (entry?.id != broken.id || !exo.playWhenReady) return
         if (reachable) {
             errors += 1
             if (errors >= MAX_ERRORS) {
                 errors = 0
-                command(Cause.AUTO, failed = true) { stop() }
+                events.onFailed()
             } else {
-                command(Cause.AUTO) { step(::isPlayable) }
+                events.onBroken()
             }
-            return
+        } else if (!events.onUnreachable()) {
+            waitForNetwork()
         }
-        val now = exo.currentMediaItemIndex
-        val next = QueueRules.nextAvailable(entries.size, now, repeat) { files.has(entries[it].youtubeId) }
-        if (next != null && files.has(entries[next].youtubeId)) {
-            command(Cause.AUTO) { enter(next, 0) }
-            return
-        }
-        if (offlineMode()) command(Cause.AUTO) { stop() } else waitForNetwork()
     }
 
     /** The offline mode begins: there is no network to wait for. What is loaded already plays to its end. */
     fun connectionForbidden() {
-        if (waiting) command(Cause.AUTO) { stop() }
+        if (waiting) recovery = scope.launch { if (!events.onUnreachable()) command { stop() } }
     }
 
     @SuppressLint("WakelockTimeout")
@@ -574,24 +512,31 @@ class PlayerCore(
         waiting = true
         // Without the player's own lock the device would sleep and never notice that the network is back.
         awake.acquire(MAX_WAIT_MS)
-        publish(Cause.AUTO)
+        events.onWaiting(true)
+        changed()
         while (waiting) {
             delay(RETRY_MS)
-            if (waiting && api.isReachable()) {
+            if (waiting && isReachable()) {
                 endWaiting()
                 exo.prepare()
-                publish(Cause.AUTO)
+                changed()
             }
         }
     }
 
     private fun endWaiting() {
-        waiting = false
+        if (waiting) {
+            waiting = false
+            events.onWaiting(false)
+        }
         if (awake.isHeld) awake.release()
     }
 
     companion object {
         const val SCHEME = "betterspotify"
+
+        /** Instead of the id of an audio: the ticks for matching the speakers of a party by ear (`scripts/tick.sh`). */
+        const val TICK = "tick"
         private const val TICK_MS = 500L
         private const val FADE_STEP_MS = 50L
 

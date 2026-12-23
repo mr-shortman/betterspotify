@@ -140,12 +140,12 @@ One session per user, one device that makes the sound, all others control it, li
 - **Volume belongs to the device** and does not move with the music. iOS reports `null`, because a page cannot set it.
 - **After an offline phase** the most recent user action wins. A paused device takes the state of the server, unless it changed something
   and nobody else did.
-- **The queue logic exists four times** (web app, server, Android, iOS), because the web app and the iOS app have to work offline and the
-  Android app without its page. The shared cases keep them equal.
+- **The queue logic exists four times** (web app, server, Android, iOS), because the apps have to work offline. The shared cases keep them
+  equal.
 - **What the user queues and the context (playlist, album, …) are two parts of one list.** `queued` marks the tracks of the user. They
   play right after the current track, before the context goes on, and stay when another context starts. Shuffle leaves them alone, and
-  repeat does not play them again. It is one list in playing order so that apps that only know "next" (Android, speakers) play it
-  correctly. An app that goes round by itself only sends the index; the server then drops what was queued with an extra revision.
+  repeat does not play them again. It is one list in playing order so that speakers, which only know "next", play it
+  correctly. A client that goes round and only sends the index gets it with an extra revision, in which the server dropped what was queued.
 - **A play is counted once**, by the side that makes the sound; for speakers by the server.
 - **No gaps between tracks.** A browser needs up to 100 ms from `play()` to the first sound, and `ended` comes after the last one. So the
   web app starts the next track that much earlier in its second element and learns the time from every start (`player/gapless.ts`). Media3 and
@@ -177,11 +177,11 @@ One session per user, one device that makes the sound, all others control it, li
   when they are closed. A song stays as long as one download wants it.
 - **The offline mode is a switch per device, not per account** (`offline/mode.ts`). `online` is false in it, so it is the same as having no
   connection, except that nothing asks whether the server is back. Everything that makes requests by itself is stopped at its source:
-  `lib/api.ts`, the probe, the event stream, the service worker, the Android app (`Api.kt`) and the iOS app (`NetworkGate`). Whoever adds a
+  `lib/api.ts`, the probe, the event stream, the service worker, in the Android app `Api.kt` and in the iOS app `NetworkGate`. Whoever adds a
   `fetch` elsewhere has to ask `offlineMode`. The only thing left is the browser itself, which looks for a new `sw.js` when the page loads.
 - **Switching it on says goodbye first** (`PlayerSync.part`): other devices see at once that this one is gone, and what is heard until it is
   switched off counts as the successor of that state. It also leaves a party.
-- **Without a connection the downloads answer the requests of the pages** (`offline/answers.ts`, `OfflineLibrary.swift`), so pages need no
+- **Without a connection the downloads answer the requests of the pages** (`offline/answers.ts`, `OfflineLibrary.swift`, `OfflineLibrary.kt`), so pages need no
   second way to load. Lists contain only what is here; playlists and albums stay complete, with the missing songs grayed out. One failed request
   is not enough for that: the server must really be gone.
 - **Plays without a connection wait on the device** (`playOutbox.ts`, `PlayOutbox.kt`, `PlayOutbox.swift`) and arrive with the time they
@@ -197,13 +197,12 @@ shows it.
 - **The server is the clock.** It says at which moment position 0 of the track is heard (`start_at_ms`), and changes the tracks. No
   device is in charge: any phone may go to sleep or leave. Without a speaker the music pauses.
 - **Speakers follow, they never report.** A page measures the clock of the server (`clock.ts`) and corrects itself with small changes of
-  the speed or, further away, a jump (`follower.ts`). Speakers of a bridge and the Android app only jump from 0.7 s on, so they
-  are less exact. The delay behind the browser (Bluetooth) cannot be measured, hence the slider per device. A delay that is the same for
+  the speed or, further away, a jump (`follower.ts`, `PartyPlayer.kt`, `PartySound.swift`). Speakers of a bridge only jump from 0.7 s on, so
+  they are less exact. The delay behind the browser (Bluetooth) cannot be measured, hence the slider per device. A delay that is the same for
   all would not help: it moves everybody and leaves the difference.
 - **Matching by ear:** the music waits and every page that is a speaker ticks, each with its own slider. The ticks are an AAC file on the
-  timeline of the party (`scripts/tick.sh`), not a generated beep: only what takes the way of the music also fits the music. In the
-  Android app the page ticks and the app plays, so there only the delay of the speaker is matched, not how exactly the app starts.
-  Speakers of a bridge do not tick.
+  timeline of the party (`scripts/tick.sh`), not a generated beep: only what takes the way of the music also fits the music. The
+  Android app plays the same file (`res/raw/tick.m4a`). Speakers of a bridge do not tick.
 - **`currentTime` of Firefox moves in steps of about 30 ms,** so the upper end of many samples counts, not their average. In a test
   with two browsers on one computer the sound was usually less than 20 ms apart, and up to 65 ms right after a start.
 - **In the web app the player store shows the party** (`role: "party"`), so every part of the player works unchanged. The actions of the
@@ -250,18 +249,31 @@ stream instead.
 
 ## 8. Android app (`android/`)
 
-A WebView with the web app, and Media3 for everything that has to work while the page sleeps: Android slows hidden pages down or stops
-them.
+Native: Kotlin, Compose and Media3 (decided 2026-12-23; before, it was a WebView around the web app). What is needed every day is in the app.
+The review of Spotify imports, uploads, cutting, the admin area, invites and the pairing of speakers stay in the web app, and the app opens
+the browser for them.
 
-- **Exactly one side talks to the server,** always with the same `client_id`: `player/session.ts` while the page is visible,
-  `BackgroundSession.kt` while it is hidden. `suspend` and `resume` hand over the state.
-- The page sends the **whole queue**, so the app can go on alone. What reorders the queue stays in `player/store.ts`.
-- Every `player` message has a number that comes back as `ack`; the page drops events that do not know its last message yet.
-- The page and the app agree on a protocol version. Without a common one the page plays like in a browser. `features` names what an app can
-  do beyond that; without `party` it only controls a party.
-- **In a party** the app plays the shared queue like its own, also with its repeat and crossfade, and `BackgroundParty.kt` does what `nativeEngine.ts` does while the page is
-  visible. During a call it stays a speaker and catches up; when another app plays music it stops being one.
-- The app uses the session cookie of the page and sends it only to that server; no redirects are followed.
+- **`App` lives as long as the process, `Account` as long as the login, the window only shows them.** So there is one session with the server
+  (`PlayerSync`), no matter whether the window is open; nothing is handed over.
+- **The player has the whole queue** (`PlayerCore`), so that Media3 changes tracks without a gap and also while the phone sleeps.
+  `PlayerEngine` keeps it and the session the same: a change of the session is played, and "the track is over" becomes an action of the session.
+  Which track comes next is decided only by `QueueRules`. When that is another one than Media3 took, the player follows.
+- **The buttons of the notification and of headphones are actions of the session,** so they also work in a party. What the system does (a
+  call, another app, unplugged headphones) is told apart from them: after a call the music goes on by itself.
+- **In a party** the player also has the whole queue and changes tracks by itself; `PartyPlayer` compares its position with the clock of the server
+  ten times a second. Below 250 ms it plays 2 % faster or slower for a while, above that it jumps. It learns how long this phone needs from "play" to the
+  sound. In the emulator it was mostly less than 15 ms off.
+- **Paused in the background** the app stays a device for ten minutes, like the notification. Then, or 8 s after it only showed another device, it closes the
+  stream and says goodbye.
+- **The volume** is one of the app, multiplied with the one of the phone, so that other devices can set it. While another device plays, the
+  buttons of the phone set the volume of that one.
+- **The colors change only while drawing.** Every cover fades the whole app for 700 ms; if the interface read the colors while composing, it would be
+  composed again for every frame. So text, icons and grounds come from `ui/Components.kt`, not from Material.
+- **Gestures** (`ui/Gestures.kt`): a swipe begins only when the finger clearly moves that way, so lists scroll without swiping their rows. A node with a
+  gesture must not disappear while it is touched: Compose then also ends the touches of everything in it.
+- The downloads have the format of the web app (`state.json`), so the ones from before the app was native are still there.
+- The login is a token of its own (`ba_…`) in the private storage of the app, which is in no backup. It goes only to the own server, and no
+  redirects are followed.
 
 ### Changing the server
 
@@ -303,7 +315,8 @@ one: it cannot check it first (the page may talk only to its own server), and an
 - iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.
 - Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app.
 - Offline mode: Android and iOS, especially switching it on while a song that is not downloaded plays.
-- Android phone: everything beyond the emulator, especially crossfade and switching between Wi-Fi and mobile data.
+- Android phone: everything beyond the emulator, especially how the gestures and their vibration feel, Bluetooth, crossfade, and switching
+  between Wi-Fi and mobile data.
 - Parties: two real devices in one room, Bluetooth, an iPhone as a speaker, a phone with the screen locked, speakers of a bridge.
 - Search by sound: time and memory on the real server, a library of thousands of songs, the analyzer in Docker with a graphics card.
 - Windows: the desktop app ran only in Wine. Tray, media keys, sound, shutdown and an update while the app runs are open.

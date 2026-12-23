@@ -4,7 +4,6 @@ import type { DesktopShell } from "../desktop/shell";
 import { useLocale } from "../i18n";
 import { useConnection } from "../lib/connection";
 import { openServer, originOf } from "../lib/serverAddress";
-import * as native from "../native/app";
 import { renderWithProviders } from "../test/render";
 import { ServerSection } from "./ServerSection";
 
@@ -12,10 +11,6 @@ vi.mock("../lib/serverAddress", async (original) => ({
   ...(await original<typeof import("../lib/serverAddress")>()),
   openServer: vi.fn(),
 }));
-vi.mock("../native/app", () => ({ nativeApp: null, appMismatch: false }));
-
-const app = native as { nativeApp: unknown; appMismatch: boolean };
-
 beforeEach(() => {
   useLocale.setState({ locale: "en" });
   vi.mocked(openServer).mockClear();
@@ -24,8 +19,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   delete window.betterspotifyDesktop;
-  app.nativeApp = null;
-  app.appMismatch = false;
 });
 
 function openDialog() {
@@ -81,21 +74,5 @@ describe("ServerSection", () => {
     openDialog();
     expect(changeServer).toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("lets the Android app ask for the address after a warning about the downloads", () => {
-    const send = vi.fn();
-    app.nativeApp = { send };
-    openDialog();
-    expect(send).not.toHaveBeenCalled();
-    const buttons = screen.getAllByRole("button", { name: "Change server" });
-    fireEvent.click(buttons[buttons.length - 1]!);
-    expect(send).toHaveBeenCalledWith({ type: "change_server" });
-  });
-
-  it("offers nothing in an Android app that does not understand this page", () => {
-    app.appMismatch = true;
-    renderWithProviders(<ServerSection />);
-    expect(screen.queryByRole("button", { name: "Change server" })).toBeNull();
   });
 });

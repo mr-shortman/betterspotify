@@ -1,7 +1,6 @@
 /** Play history: count listened time while playing and post a play once per play. */
 import { useEffect } from "react";
 import { useConnection } from "../lib/connection";
-import { nativeApp } from "../native/app";
 import { sendPlay, sendWaitingPlays } from "./playOutbox";
 import { currentTrack, usePlayer } from "./store";
 
@@ -73,8 +72,7 @@ export function usePlayHistory(userId: number | null): void {
   }, [online, userId]);
 
   useEffect(() => {
-    // The Android app counts by itself, because it also plays while this page sleeps.
-    if (nativeApp !== null || userId === null) return;
+    if (userId === null) return;
     const tracker = new PlayTracker();
     return usePlayer.subscribe((state, prev) => {
       const track = currentTrack(state);
