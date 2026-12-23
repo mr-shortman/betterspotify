@@ -220,10 +220,32 @@ struct ServerTests {
             #expect(phone.sync.active && phone.model.isPlaying && phone.model.index == round)
             phone.sync.pause()
             await other.waitUntil("paused") { !other.model.isPlaying }
-            await phone.sync.leave()
+            await phone.sync.sleep()
             phone.stop()
             other.stop()
         }
+    }
+
+    @Test func aSleepingPhoneStaysInTheList() async throws {
+        let token = try await login("sleep")
+        let phone = Phone("Sleeper", token: token), other = Phone("Other", token: token)
+        try await phone.startActive()
+        other.start()
+        defer { phone.stop(); other.stop() }
+        phone.sync.playContext(try await tracks(phone), context: PlayerContext(type: "tracks"))
+        await other.waitUntil("it plays") { other.model.role == .remote && other.model.isPlaying }
+        phone.sync.pause()
+        await other.waitUntil("paused") { !other.model.isPlaying }
+        phone.stream.stop()
+        await phone.sync.sleep()
+        await other.waitUntil("nobody is active") { other.model.role == .local }
+        let devices: [Device] = try await other.api.get("/api/devices")
+        // The server on GitHub may be older than this.
+        guard devices.contains(where: { $0.id == phone.id && $0.online }) else { return }
+        phone.stream.start()
+        await phone.waitUntil("awake") { phone.model.role == .local && phone.model.current != nil }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(phone.model.notice == nil && other.model.notice == nil)
     }
 
     @Test func playsOnWithoutConnection() async throws {

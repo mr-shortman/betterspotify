@@ -612,6 +612,69 @@ def test_a_device_that_does_not_answer_is_offline_although_connected(
     assert devices(a) == [("a", True), ("b", True)]
 
 
+def test_a_silent_phone_stays_in_the_list_for_10_minutes(
+    client: TestClient, player: Player, a: Browser
+) -> None:
+    phone = Browser(player, a.http, "alice", "phone", kind="phone")
+    a.play(make_tracks(client, 1))
+    phone.disconnect()
+    player.advance(595)
+    assert devices(a) == [("a", True), ("phone", True)]
+    # It is not lost, but nobody answers there.
+    response = a.transfer("client", "phone")
+    assert (response.status_code, code(response)) == (409, "device_asleep")
+    player.advance(10)
+    assert devices(a) == [("a", True), ("device-phone", False)]
+
+
+def sleep(browser: Browser) -> None:
+    """What the iOS app does before the system stops it."""
+    browser.disconnect()
+    body = {"client_id": browser.id, "sleeping": True}
+    assert browser.http.post("/api/player/leave", json=body).status_code == 204
+
+
+def test_a_phone_that_goes_to_sleep_gives_the_music_up_quietly(
+    client: TestClient, player: Player, a: Browser
+) -> None:
+    phone = Browser(player, a.http, "alice", "phone", kind="phone")
+    phone.play(make_tracks(client, 1))
+    phone.patch(is_playing=False)
+    sleep(phone)
+    session = a.session()
+    assert (session["active"], session["notice"]) == (None, None)
+    assert devices(a) == [("a", True), ("phone", True)]
+    assert code(a.transfer("client", "phone")) == "device_asleep"
+    player.advance(300)
+    phone.connect()
+    assert a.transfer("client", "phone").json()["pending"]["id"] == "phone"
+
+
+def test_a_phone_that_is_closed_is_offline_at_once(player: Player, a: Browser) -> None:
+    phone = Browser(player, a.http, "alice", "phone", kind="phone")
+    sleep(phone)
+    a.http.post("/api/player/leave", json={"client_id": "phone"})
+    assert devices(a) == [("a", True), ("device-phone", False)]
+
+
+def test_a_device_whose_stream_is_not_open_yet_can_take_the_music(
+    client: TestClient, player: Player, a: Browser, b: Browser
+) -> None:
+    a.play(make_tracks(client, 1))
+    b.http.post("/api/player/leave", json={"client_id": "b"})
+    assert b.transfer("client", "b").json()["active"]["id"] == "b"
+
+
+def test_an_awake_page_of_a_phone_is_listed_before_a_sleeping_one(player: Player, a: Browser) -> None:
+    first = Browser(player, a.http, "alice", "first", device_id="phone", kind="phone")
+    player.advance(1)
+    second = Browser(player, a.http, "alice", "second", device_id="phone", kind="phone")
+    assert first.answers
+    assert devices(a) == [("a", True), ("second", True)]
+    sleep(second)
+    assert devices(a) == [("a", True), ("first", True)]
+
+
 def test_a_short_interruption_is_not_visible(player: Player, a: Browser, b: Browser) -> None:
     b.disconnect()
     player.advance(8)

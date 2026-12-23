@@ -40,6 +40,9 @@ TICK_INTERVAL_S = 5
 LOST_AFTER_S = 45
 # A client whose stream closed stays online this long, so that a reconnect is not visible.
 RECONNECT_S = 10
+# A phone sleeps as soon as nobody looks at it. Without a goodbye it stays in the list of devices this long.
+SLEEPER_GONE_S = 600
+SLEEPERS = ("phone", "tablet")
 # A device that is asked to take over the music has to answer within this time.
 TRANSFER_TIMEOUT_S = 5
 # So many command ids per user are remembered, a repeated request must not skip two tracks.
@@ -83,6 +86,8 @@ class Client:
     last_report_at: float | None = None
     # The last answer to a ping.
     last_alive_at: float | None = None
+    # The app said that the system is about to stop it; it cannot be asked for anything until it is back.
+    asleep: bool = False
     was_online: bool = False
     party: bool = False
 
@@ -91,7 +96,14 @@ class Client:
         return max(self.connected_at, self.last_report_at or 0.0, self.last_alive_at or 0.0)
 
     def online(self, now: float) -> bool:
-        if now - self.last_heard() > LOST_AFTER_S:
+        """What the user sees: a phone in the pocket is not gone."""
+        if self.type in SLEEPERS and now - self.last_heard() <= SLEEPER_GONE_S:
+            return True
+        return self.awake(now)
+
+    def awake(self, now: float) -> bool:
+        """Whether it can make sound or take over the music."""
+        if self.asleep or now - self.last_heard() > LOST_AFTER_S:
             return False
         if self.connections > 0 or (
             self.last_report_at is not None and now - self.last_report_at <= LOST_AFTER_S
@@ -473,6 +485,7 @@ class PlayerHub:
         if target.kind == "client":
             client = self.clients[(session.user_id, target.id)]
             client.last_report_at = now
+            client.asleep = False
 
     # --- clients -----------------------------------------------------------------------------------
 
@@ -526,6 +539,7 @@ class PlayerHub:
         client.party = registration.party
         client.connections += 1
         client.connected_at = now
+        client.asleep = False
         self._remember_device(db, client)
         if renamed and self._active_client(user_id) is client:
             self.publish_session(self.session(db, user_id), skip_client=client.client_id)
@@ -552,6 +566,7 @@ class PlayerHub:
             if client is not None:
                 now = self.clock()
                 client.last_alive_at = now
+                client.asleep = False
                 self._update_presence(client, now)
             return {
                 "epoch": self.epoch,
@@ -560,20 +575,28 @@ class PlayerHub:
                 "versions": self.bus.versions(user_id, is_admin),
             }
 
-    def leave(self, user_id: int, client_id: str) -> None:
-        """The page closes."""
+    def leave(self, user_id: int, client_id: str, sleeping: bool = False) -> None:
+        """The page closes, or the system is about to stop an app that is still open (`sleeping`): that one
+        gives the music up as well, but stays in the list of devices."""
         with self.lock, self.session_factory() as db:
             client = self.clients.get((user_id, client_id))
             if client is None:
                 return
             session = self.session(db, user_id)
             if self._active_client(user_id) is client:
-                self.drop_active(db, session, "target_lost")
+                # Paused music needs no message, as in `tick`.
+                self.drop_active(db, session, "target_lost" if session.is_playing else None)
             if session.pending is not None and session.pending.target.id == client_id:
                 self._fail_transfer(db, session)
+            self.party.client_left(db, user_id, client_id)
+            if sleeping:
+                now = self.clock()
+                client.last_alive_at = now
+                client.asleep = True
+                self._update_presence(client, now)
+                return
             self._close_client(client)
             del self.clients[(user_id, client_id)]
-            self.party.client_left(db, user_id, client_id)
             if client.was_online:
                 self._went_offline(client)
                 self._devices_changed(user_id)
@@ -904,7 +927,11 @@ class PlayerHub:
         with self.lock, self.session_factory() as db:
             session = self.session(db, user_id)
             now = self.clock()
-            if kind == "client":
+            if kind == "client" and target_id == client_id:
+                # The caller is there, even when its event stream is not yet.
+                self._client(user_id, client_id)
+                online = True
+            elif kind == "client":
                 client = self.clients.get((user_id, target_id))
                 if client is None and db.get(Device, (user_id, target_id)) is None:
                     raise AppError(404, "device_not_found", "Device not found")
@@ -915,6 +942,12 @@ class PlayerHub:
                 online = self.outputs.is_online(int(target_id))
             if not online:
                 raise AppError(409, "device_offline", "Device is not reachable")
+            if (
+                kind == "client"
+                and target_id != client_id
+                and not self.clients[(user_id, target_id)].awake(now)
+            ):
+                raise AppError(409, "device_asleep", "The app on this device is not open")
             target = Target(kind, target_id)
             if session.active == target:
                 if session.pending is not None:
@@ -1000,6 +1033,7 @@ class PlayerHub:
             session, client = self._require_active(db, user_id, client_id)
             now = self.clock()
             client.last_report_at = now
+            client.asleep = False
             if volume != client.volume:
                 client.volume = volume
                 self._volume_changed(session, volume, skip_client=client_id)
@@ -1075,7 +1109,7 @@ class PlayerHub:
                 continue
             key = client.device_id or client.client_id
             known = chosen.get(key)
-            if known is None or client is active or (known is not active and _newer(client, known)):
+            if known is None or client is active or (known is not active and _better(client, known, now)):
                 chosen[key] = client
         online = [
             _client_out(client)
@@ -1170,8 +1204,9 @@ class PlayerHub:
         return user is not None and user.normalize_volume
 
 
-def _newer(client: Client, other: Client) -> bool:
-    return client.connected_at >= other.connected_at
+def _better(client: Client, other: Client, now: float) -> bool:
+    """Two clients of one device: the one that answers, then the newer one."""
+    return (client.awake(now), client.connected_at) >= (other.awake(now), other.connected_at)
 
 
 def _client_out(client: Client) -> dict[str, Any]:

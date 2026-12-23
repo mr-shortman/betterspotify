@@ -893,6 +893,7 @@ export class PlayerSync {
         ? { ...session.active, volume: state.target.volume }
         : session.active;
 
+    this.showNotice(session);
     this.phase = "synced";
     this.activeIsMe = me;
     this.positionSet = false;
@@ -914,7 +915,6 @@ export class PlayerSync {
       ...(sameTrack ? {} : { waitingForNetwork: false }),
     });
     this.base = baseOf(usePlayer.getState(), session);
-    this.showNotice(session);
     this.setDirty(false);
     if (becameActive) void this.report();
     return true;
@@ -952,6 +952,8 @@ export class PlayerSync {
     // Older than this page, or this device already said it itself.
     if (first || session.notice === null) return;
     if (session.notice === "play_blocked" && this.isMe(session)) return;
+    // The lost device is this one, and it is back.
+    if (session.notice === "target_lost" && this.activeIsMe) return;
     usePlayer.setState({ notice: { code: session.notice, name: session.notice_name, key } });
   }
 }

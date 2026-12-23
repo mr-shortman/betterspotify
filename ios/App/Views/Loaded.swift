@@ -116,6 +116,7 @@ func errorText(_ error: Error) -> String {
     case "spotify_unavailable": String(localized: "Spotify could not be read. Try again later.")
     case "spotify_playlist_not_found": String(localized: "Spotify does not know this playlist or it is private.")
     case "device_offline", "device_not_found": String(localized: "The device is not reachable.")
+    case "device_asleep": String(localized: "Open betterspotify on this device first.")
     case "order_mismatch": String(localized: "The playlist changed meanwhile. Please try again.")
     case "cannot_follow": String(localized: "This playlist cannot be followed.")
     case "party_not_found": String(localized: "This party does not exist any more.")

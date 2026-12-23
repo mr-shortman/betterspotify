@@ -295,7 +295,7 @@ class PartyHub:
         if speaker.kind == "output":
             return self.hub.outputs.is_online(int(speaker.id))
         client = self.hub.clients.get((speaker.user_id, speaker.id))
-        return client is not None and client.online(now)
+        return client is not None and client.awake(now)
 
     def _count(self, db: Session, party: Party, now: float) -> None:
         """A play counts for everybody in the party, also for those whose own device is silent."""
@@ -740,7 +740,7 @@ class PartyHub:
                 error = AppError(404, "device_not_found", "Device not found")
             elif not client.party:
                 error = AppError(409, "device_not_supported", "This device cannot play a party")
-            elif not client.online(self.hub.clock()):
+            elif not client.awake(self.hub.clock()):
                 error = AppError(409, "device_offline", "Device is not reachable")
             else:
                 name, device_type = client.name, client.type

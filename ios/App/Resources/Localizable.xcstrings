@@ -1481,6 +1481,16 @@
         }
       }
     },
+    "Open betterspotify on this device first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne zuerst betterspotify auf diesem Gerät."
+          }
+        }
+      }
+    },
     "Open the web app": {
       "localizations": {
         "de": {

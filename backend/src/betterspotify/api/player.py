@@ -151,6 +151,11 @@ class ClientIn(BaseModel):
     client_id: str
 
 
+class LeaveIn(ClientIn):
+    # The app is not closed, but the system stops it in the background.
+    sleeping: bool = False
+
+
 class PlayContextIn(BaseModel):
     type: Literal["play_context"]
     track_ids: TrackIds = Field(max_length=MAX_QUEUE)
@@ -318,7 +323,5 @@ def set_volume(
 
 
 @router.post("/leave", status_code=204)
-def leave(
-    body: ClientIn, user: User = Depends(current_user), player: PlayerHub = Depends(get_player)
-) -> None:
-    player.leave(user.id, body.client_id)
+def leave(body: LeaveIn, user: User = Depends(current_user), player: PlayerHub = Depends(get_player)) -> None:
+    player.leave(user.id, body.client_id, body.sleeping)

@@ -136,6 +136,9 @@ One session per user, one device that makes the sound, all others control it, li
 - **Playback never starts by itself** after opening or reloading an app.
 - **Lost** (closed, or silent for 45 s): pause at the last position, no active device. **Released** (10 minutes of pause): the same
   without a notice, so play on the phone does not start the PC at home.
+- **Asleep is not gone.** The system stops a phone soon after nobody looks at it. It then gives paused music up (`leave` with `sleeping`,
+  or 45 s of silence), but stays in the list of devices for 10 minutes; only closing the app removes it at once. Nothing can wake it, so
+  moving the music there answers `device_asleep`. An app that iOS already stopped cannot say that it is closed.
 - **A transfer to another app needs its confirmation;** until then the music stays where it is.
 - **Volume belongs to the device** and does not move with the music. iOS reports `null`, because a page cannot set it.
 - **After an offline phase** the most recent user action wins. A paused device takes the state of the server, unless it changed something
