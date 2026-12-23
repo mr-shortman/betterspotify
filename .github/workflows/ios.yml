@@ -77,7 +77,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: pages, mac: macos-26, tests: test1Login test4Search test5SettingsInGermanAndLight}
+          - {name: pages, mac: macos-26, tests: test1Login test4Search test5SettingsInGermanAndLight test7PlaylistTools}
           - {name: playlists, mac: macos-26-intel, tests: test7PlaylistTools}
           - {name: music, mac: macos-26, tests: test2Playing test3Library test6Party}
     steps:
