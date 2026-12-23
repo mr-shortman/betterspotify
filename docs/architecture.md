@@ -33,7 +33,7 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Archiving, stopping and deleting an import never deletes a loaded song.** Only songs that never loaded go with it.
 - **Not wanted:** recommendations, video, splitting mixes by chapters, subscriptions, Subsonic API.
 - **Ideas for later:** gapless playback, crossfade on iOS and speakers, counting plays made offline, downloading single tracks or albums
-  to a device, desktop app for Windows and macOS, lyrics (LRCLIB), MusicBrainz, statistics per user.
+  to a device, desktop app for macOS, lyrics (LRCLIB), MusicBrainz, statistics per user.
 
 ## 2. Server
 
@@ -202,7 +202,8 @@ The server cannot reach the speakers, and the speakers know neither the login no
 
 An Electron window around the web app of the server, which knows nothing about it except `window.betterspotifyDesktop`. That interface exists
 only on pages of the server, and the main process checks the sender of every message. Closing the window only hides it, so the computer stays
-a device; quitting gives the device up at once.
+a device; quitting gives the device up at once. When Windows shuts down there may be no time for that, and the server notices the closed
+stream instead.
 
 ## 8. Android app (`android/`)
 
@@ -225,3 +226,4 @@ them.
 - Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app.
 - Android phone: everything beyond the emulator, especially crossfade and switching between Wi-Fi and mobile data.
 - Parties: two real devices in one room, Bluetooth, an iPhone as a speaker, a phone with the screen locked, speakers of a bridge.
+- Windows: the desktop app ran only in Wine. Tray, media keys, sound, shutdown and an update while the app runs are open.

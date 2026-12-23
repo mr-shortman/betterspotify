@@ -2,7 +2,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, ipcMain, net, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
-import { Autostart, HIDDEN_FLAG } from "./autostart.js";
+import { HIDDEN_FLAG, LinuxAutostart, WindowsAutostart, type Autostart } from "./autostart.js";
 import { addTextFieldMenu, setAppMenu } from "./menu.js";
 import { localeFrom, texts, type Locale } from "./messages.js";
 import { findServer, isFrom, probe } from "./server.js";
@@ -17,12 +17,23 @@ const ICON = join(import.meta.dirname, "icon-192.png");
 /** `persistent-storage` keeps the offline music from being thrown away when the disk gets full. */
 const PERMISSIONS = ["clipboard-sanitized-write", "fullscreen", "persistent-storage"];
 
+/** `appId` of electron-builder.yml, which is also in the shortcuts of the installer: Windows compares them. */
+const APP_ID = "io.github.mr-shortman.betterspotify";
+
+function createAutostart(): Autostart {
+  const development = [process.execPath, app.getAppPath()] as const;
+  if (process.platform === "win32") return new WindowsAutostart(app, app.isPackaged ? [process.execPath] : development);
+  const autostart = new LinuxAutostart(
+    join(app.getPath("appData"), "autostart", "betterspotify.desktop"),
+    app.isPackaged ? [process.env.APPIMAGE ?? process.execPath] : development,
+  );
+  autostart.refresh();
+  return autostart;
+}
+
 function start(): void {
   const settings = new SettingsFile(join(app.getPath("userData"), "settings.json"));
-  const autostart = new Autostart(
-    join(app.getPath("appData"), "autostart", "betterspotify.desktop"),
-    app.isPackaged ? [process.env.APPIMAGE ?? process.execPath] : [process.execPath, app.getAppPath()],
-  );
+  const autostart = createAutostart();
   let locale: Locale = localeFrom(app.getLocale());
   let player: PlayerState = { track: null, isPlaying: false };
   let quitting = false;
@@ -189,11 +200,15 @@ function start(): void {
   app.on("before-quit", () => {
     quitting = true;
   });
+  // Windows shuts down or the user logs out: neither "close" nor "before-quit" come by themselves.
+  window.on("session-end", () => {
+    rememberSize();
+    app.quit();
+  });
   app.on("second-instance", (_event, argv) => {
     if (!argv.includes(HIDDEN_FLAG)) open();
   });
 
-  autostart.refresh();
   showTexts();
   if (!process.argv.includes(HIDDEN_FLAG)) {
     window.once("ready-to-show", () => {
@@ -205,5 +220,6 @@ function start(): void {
   else loadServer(knownServer);
 }
 
+if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 if (app.requestSingleInstanceLock()) void app.whenReady().then(start);
 else app.quit();

@@ -42,7 +42,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, deskt
 |---|---|
 | `backend/` | FastAPI app (`src/betterspotify`), Alembic migrations, pytest tests |
 | `frontend/` | React + Vite SPA, PWA |
-| `desktop/` | Desktop app for Linux: Electron around the web app |
+| `desktop/` | Desktop app for Linux and Windows: Electron around the web app |
 | `ios/` | Native iOS app (SwiftUI), built on GitHub, installed with SideStore ([docs/ios-app.md](docs/ios-app.md)) |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
 | `android/` | Android app: the web app with a native player and downloads ([android/README.md](android/README.md)) |
@@ -150,14 +150,18 @@ Environment variables of the server, in `.env`:
 
 Storage: about 1 MB per minute of music, 1,000 tracks are about 4 GB.
 
-### Desktop app (Linux)
+### Desktop app (Linux and Windows)
 
 An own window with tray, media keys and autostart. It loads the web app from the server, so update the server first.
 
 ```sh
 cd desktop && pnpm install && pnpm run package    # AppImage and pacman package in desktop/release/
 sudo pacman -U release/betterspotify-*.pacman     # Arch; elsewhere make the AppImage executable and start it
+pnpm run package:win                              # on Linux too (needs Wine): installer for Windows, betterspotify-*.exe
 ```
+
+The Windows installer is not signed, so Windows warns at its first start: "More info" → "Run anyway". It needs no administrator.
+To update, run a newer installer.
 
 The first start asks for the address of the server (`PUBLIC_URL`). Closing the window keeps the music playing; "Quit" is in
 the tray menu, or Ctrl+Q. Autostart is under Settings → Devices. GNOME shows tray icons only with the extension
