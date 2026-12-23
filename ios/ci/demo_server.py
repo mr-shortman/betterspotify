@@ -152,7 +152,7 @@ def seed(app: FastAPI) -> None:
         user = create_user(db, "demo", "demodemo", role="admin")
         other = create_user(db, "robin", "demodemo")
         # One each for the tests of ios/Core, which run at the same time.
-        for name in ("control", "offline", "likes", "tap"):
+        for name in ("control", "offline", "likes", "tap", "host", "friend"):
             create_user(db, name, "demodemo")
         tracks: list[Track] = []
         for album in ALBUMS:

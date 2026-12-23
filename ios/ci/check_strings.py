@@ -8,12 +8,12 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1] / "App"
 CALLS = (
     r"Text|Button|Label|Section|Toggle|Picker|TextField|SecureField|Tab|Menu|Link|LabeledContent|ContentUnavailableView|"
-    r"String\(localized:|\.navigationTitle|\.confirmationDialog|\.accessibilityLabel|ResultHead|shelf|section|link|field|offer"
+    r"String\(localized:|\.navigationTitle|\.confirmationDialog|\.accessibilityLabel|ResultHead|shelf|section|link|field|offer|head|\.alert"
 )
 STRING = r'"((?:[^"\\]|\\\((?:[^()]|\([^()]*\))*\)|\\.)*)"'
 PATTERNS = [
     rf"(?:{CALLS})\(?\s*{STRING}",
-    rf"(?:second|success|prompt|description: Text\(|title): ?{STRING}",
+    rf"(?:second|success|prompt|note|description: Text\(|title): ?{STRING}",
     # Both sides of a condition, the second line of an offer and of a device.
     rf"(?:\?|:) {STRING}(?=\s*[:),}}])",
     rf'offer\("[^"]*", {STRING}',
@@ -35,7 +35,9 @@ def used() -> set[str]:
             found |= {normal(match) for match in re.findall(pattern, source)}
     # Symbols, ids and formats have no capital letter at the start, names of fonts have a hyphen.
     return {
-        text for text in found - {"Instrument Sans"} if re.match(r"(?!\w+-\w+$)([A-Z][a-z]|% [a-z])", text)
+        text
+        for text in found - {"Instrument Sans"}
+        if re.match(r"(?!\w+-\w+$|[A-Z]+$)([A-Z][A-Za-z]|“|% [a-z])", text)
     }
 
 

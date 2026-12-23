@@ -94,6 +94,8 @@ struct TrackRow: View {
 
     private func addToQueue() {
         account.sync.addToQueue([track])
+        // A party answers itself.
+        if player.role == .party { return }
         account.toast = Toast(text: String(localized: "Added to the queue"))
     }
 
@@ -114,6 +116,7 @@ struct TrackMenu: View {
         Group {
             Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
                 account.sync.playNext([track])
+                if account.player.role == .party { return }
                 account.toast = Toast(text: String(localized: "Plays next"))
             }
             Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward", action: addToQueue)
@@ -171,6 +174,15 @@ struct PlayButtons: View {
     }
 
     var body: some View {
+        if player.role == .party {
+            Button { account.sync.addToQueue(tracks) } label: { Label("Add to the party", systemImage: "plus") }
+                .buttonStyle(MainButtonStyle())
+        } else {
+            buttons
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
         Button {
             if isThis { account.sync.toggle() } else { account.sync.playContext(tracks, context: context) }
         } label: {

@@ -61,6 +61,8 @@ struct PlaceLine: View {
             Text("Moving to \(pending.name)…").foregroundStyle(palette(.accent))
         } else if player.waitingForNetwork {
             Text("Waiting for connection…").foregroundStyle(palette(.accent))
+        } else if player.role == .party {
+            Label("Party", systemImage: "party.popper").foregroundStyle(palette(.accent))
         } else if player.role == .remote, let target = player.target {
             Label(target.name, systemImage: deviceSymbol(target.type)).foregroundStyle(palette(.accent))
         } else {
@@ -180,8 +182,11 @@ struct PlayerView: View {
 
     private var controls: some View {
         HStack {
+            // A party has one queue for everybody, without shuffle and repeat.
             toggle("shuffle", on: player.shuffle) { account.sync.setShuffle(!player.shuffle) }
                 .accessibilityLabel("Shuffle")
+                .opacity(player.role == .party ? 0 : 1)
+                .disabled(player.role == .party)
             Spacer()
             Button { account.sync.previous() } label: {
                 Image(systemName: "backward.fill").font(.title).frame(width: 56, height: 56).contentShape(.rect)
@@ -210,6 +215,8 @@ struct PlayerView: View {
                 account.sync.setRepeat(modes[(modes.firstIndex(of: player.repeatMode)! + 1) % modes.count])
             }
             .accessibilityLabel("Repeat")
+            .opacity(player.role == .party ? 0 : 1)
+            .disabled(player.role == .party)
         }
         .sensoryFeedback(.selection, trigger: player.isPlaying)
     }
@@ -229,18 +236,21 @@ struct PlayerView: View {
         HStack {
             Button { sheet = .devices } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: deviceSymbol(player.role == .remote ? player.target?.type ?? "" : "phone"))
+                    Image(systemName: player.role == .party
+                        ? "party.popper" : deviceSymbol(player.role == .remote ? player.target?.type ?? "" : "phone"))
                     Group {
-                        if player.role == .remote, let target = player.target { Text(target.name) } else { Text("This device") }
+                        if player.role == .party {
+                            Text("Party")
+                        } else if player.role == .remote, let target = player.target { Text(target.name) } else { Text("This device") }
                     }
                     .style(.second).lineLimit(1)
                 }
                 .frame(minHeight: 44).contentShape(.rect)
             }
-            .foregroundStyle(palette(player.role == .remote ? .accent : .text))
+            .foregroundStyle(palette(player.role == .local ? .text : .accent))
             .accessibilityIdentifier("devices")
             Spacer()
-            if player.role == .local {
+            if account.makesSound {
                 RoutePicker(color: UIColor(palette(.text)), active: UIColor(palette(.accent))).frame(width: 44, height: 44)
             }
             Button { sheet = .queue } label: {
@@ -332,28 +342,11 @@ struct QueueView: View {
                 if let track = player.current {
                     Section { row(track, at: player.index) } header: { Text("Now playing").style(.second) }
                 }
-                Section {
-                    // A track can be in the queue twice, so its place belongs to its identity.
-                    ForEach(Array(player.upcoming.enumerated()), id: \.offset) { offset, track in
-                        row(track, at: player.index + 1 + offset)
-                    }
-                    .onMove { from, to in
-                        guard let first = from.first else { return }
-                        let start = player.index + 1
-                        account.sync.move(from: start + first, to: start + (to > first ? to - 1 : to))
-                    }
-                    .onDelete { offsets in
-                        for offset in offsets.sorted(by: >) { account.sync.remove(at: player.index + 1 + offset) }
-                    }
-                } header: {
-                    HStack {
-                        Text("Next up").style(.second)
-                        Spacer()
-                        if !player.upcoming.isEmpty {
-                            Button("Clear") { account.sync.clearUpcoming() }.style(.second)
-                                .foregroundStyle(palette(.accent))
-                        }
-                    }
+                let upcoming = Array(player.upcoming)
+                let queued = min(player.upcomingQueued, upcoming.count)
+                section("In the queue", upcoming, 0..<queued) { account.sync.clearUpcoming(.queued) }
+                section(queued > 0 ? "Then" : "Next up", upcoming, queued..<upcoming.count) {
+                    account.sync.clearUpcoming(.context)
                 }
                 if player.upcoming.isEmpty {
                     Text("Nothing comes after this track.").style(.second).foregroundStyle(palette(.muted)).plainRow()
@@ -369,10 +362,47 @@ struct QueueView: View {
         .buttonStyle(.plain)
     }
 
+    /// The part `range` of what comes next; what the user queued stands apart from the playlist or album.
+    @ViewBuilder private func section(
+        _ title: LocalizedStringKey, _ upcoming: [Track], _ range: Range<Int>, clear: @escaping () -> Void
+    ) -> some View {
+        let start = player.index + 1 + range.lowerBound
+        if !range.isEmpty {
+            Section {
+                // A track can be in the queue twice, so its place belongs to its identity.
+                ForEach(Array(upcoming[range].enumerated()), id: \.offset) { offset, track in
+                    row(track, at: start + offset)
+                }
+                .onMove { from, to in
+                    guard let first = from.first else { return }
+                    account.sync.move(from: start + first, to: start + (to > first ? to - 1 : to))
+                }
+                .onDelete { offsets in
+                    for offset in offsets.sorted(by: >) { account.sync.remove(at: start + offset) }
+                }
+            } header: {
+                HStack {
+                    Text(title).style(.second)
+                    Spacer()
+                    Button("Clear", action: clear).style(.second).foregroundStyle(palette(.accent))
+                }
+            }
+        }
+    }
+
+    /// In a party also who added the song.
+    private func second(_ track: Track, at index: Int) -> String {
+        guard player.role == .party, account.party.entries.indices.contains(index),
+            let by = account.party.entries[index].addedBy
+        else { return track.artist.name }
+        return track.artist.name + " · " + (by.name ?? String(localized: "Anonymous guest"))
+    }
+
     private func row(_ track: Track, at index: Int) -> some View {
         Button { account.sync.jump(to: index) } label: {
-            ResultRow(title: track.title, second: track.artist.name) { Cover(track) }
+            ResultRow(title: track.title, second: second(track, at: index)) { Cover(track) }
         }
+        .accessibilityIdentifier("queue-\(track.title)")
         .plainRow()
         .deleteDisabled(index == player.index)
         .moveDisabled(index == player.index)
@@ -397,43 +427,50 @@ struct DevicesView: View {
 
     var body: some View {
         NavigationStack {
-            Loaded(path: "/api/devices", topics: ["devices"], also: player.target?.id ?? "") { (devices: [Device]) in
-                List {
-                    row(
-                        name: account.deviceName, second: "This device", symbol: "iphone",
-                        active: player.role == .local, enabled: true
-                    ) {
-                        if player.role == .remote { move { try await account.sync.transferHere() } }
-                    }
-                    ForEach(devices.filter { $0.id != account.api.clientId }) { device in
-                        let active = player.role == .remote && player.target?.id == device.id
-                        row(
-                            name: device.name, second: device.online ? nil : "Not reachable",
-                            symbol: deviceSymbol(device.type), active: active, enabled: device.online
-                        ) {
-                            if !active { move { try await account.sync.transfer(kind: device.kind, id: device.id) } }
-                        }
-                    }
-                    if player.role == .remote, let volume = player.target?.volume {
-                        HStack(spacing: 12) {
-                            Image(systemName: "speaker.fill")
-                            Slider(value: Binding { volume } set: { account.sync.setVolume($0) }, in: 0...1)
-                                .accessibilityLabel("Volume")
-                            Image(systemName: "speaker.wave.3.fill")
-                        }
-                        .foregroundStyle(palette(.muted))
-                        .padding(.vertical, 8)
-                        .plainRow()
-                    }
-                }
-                .listStyle(.plain)
+            Group {
+                if let party = account.party.party { PartyPanel(party: party) } else { devices }
             }
             .page()
-            .navigationTitle("Devices")
+            .navigationTitle(account.party.party == nil ? "Devices" : "Party")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .buttonStyle(.plain)
+    }
+
+    private var devices: some View {
+        Loaded(path: "/api/devices", topics: ["devices"], also: player.target?.id ?? "") { (devices: [Device]) in
+            List {
+                row(
+                    name: account.deviceName, second: "This device", symbol: "iphone",
+                    active: player.role == .local, enabled: true
+                ) {
+                    if player.role == .remote { move { try await account.sync.transferHere() } }
+                }
+                ForEach(devices.filter { $0.id != account.api.clientId }) { device in
+                    let active = player.role == .remote && player.target?.id == device.id
+                    row(
+                        name: device.name, second: device.online ? nil : "Not reachable",
+                        symbol: deviceSymbol(device.type), active: active, enabled: device.online
+                    ) {
+                        if !active { move { try await account.sync.transfer(kind: device.kind, id: device.id) } }
+                    }
+                }
+                if player.role == .remote, let volume = player.target?.volume {
+                    HStack(spacing: 12) {
+                        Image(systemName: "speaker.fill")
+                        Slider(value: Binding { volume } set: { account.sync.setVolume($0) }, in: 0...1)
+                            .accessibilityLabel("Volume")
+                        Image(systemName: "speaker.wave.3.fill")
+                    }
+                    .foregroundStyle(palette(.muted))
+                    .padding(.vertical, 8)
+                    .plainRow()
+                }
+                PartyEntrance()
+            }
+            .listStyle(.plain)
+        }
     }
 
     private func move(_ run: @escaping @MainActor () async throws -> Void) {

@@ -32,6 +32,11 @@ struct MainView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var navigator = Navigator()
+    /// Invitations that were already shown.
+    @State private var seen: Set<String> = []
+
+    private var invitation: PartyInvitation? { account.party.invitations.first { !seen.contains($0.id) } }
+
     @Namespace private var space
 
     var body: some View {
@@ -60,6 +65,17 @@ struct MainView: View {
         .environment(\.palette, palette)
         .tint(palette(.accent))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.7), value: palette)
+        .alert(
+            "Party", isPresented: Binding { invitation != nil } set: { if !$0, let invitation { seen.insert(invitation.id) } },
+            presenting: invitation
+        ) { invitation in
+            Button("Join") { account.attempt { try await account.party.accept(invitation) } }
+            Button("Decline", role: .destructive) { account.attempt { try await account.party.decline(invitation) } }
+            // It stays in the list of the devices.
+            Button("Later", role: .cancel) {}
+        } message: { invitation in
+            Text("\(invitation.host.username) invites you to a party")
+        }
         .onChange(of: player.notice) { _, notice in
             guard let notice else { return }
             account.toast = Toast(text: noticeText(notice))

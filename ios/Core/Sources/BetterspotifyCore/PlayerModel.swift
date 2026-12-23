@@ -7,6 +7,8 @@ public enum PlayerRole: Sendable {
     case local
     /// Another device makes the sound and this app only controls it.
     case remote
+    /// The player shows a party (`PartySync`); the own session waits.
+    case party
 }
 
 /// Something the user should know about the active device.
@@ -43,6 +45,14 @@ public final class PlayerModel {
     public init() {}
 
     public var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
+
+    /// How many of `upcoming` the user queued; they come first.
+    public var upcomingQueued: Int {
+        let positions = Set(queued)
+        var end = index + 1
+        while end < queue.count, positions.contains(end) { end += 1 }
+        return end - index - 1
+    }
 
     public var upcoming: ArraySlice<Track> { index + 1 < queue.count ? queue[max(0, index + 1)...] : [] }
 

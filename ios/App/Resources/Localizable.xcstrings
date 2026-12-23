@@ -11,6 +11,16 @@
         }
       }
     },
+    "%@ invites you to a party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ lädt dich zu einer Party ein"
+          }
+        }
+      }
+    },
     "%@ is no longer reachable. The music is paused.": {
       "localizations": {
         "de": {
@@ -47,6 +57,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld von %lld fertig"
+          }
+        }
+      }
+    },
+    "%lld people": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Leute"
+          }
+        }
+      }
+    },
+    "%lld songs are in the party queue": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Songs sind in der Party-Warteschlange"
           }
         }
       }
@@ -141,6 +171,16 @@
         }
       }
     },
+    "Add to the party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zur Party hinzufügen"
+          }
+        }
+      }
+    },
     "Add tracks from their menu.": {
       "localizations": {
         "de": {
@@ -217,6 +257,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Schon in „%@“"
+          }
+        }
+      }
+    },
+    "Also guests with the link": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch Gäste mit dem Link"
+          }
+        }
+      }
+    },
+    "Anonymous guest": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anonymer Gast"
           }
         }
       }
@@ -351,6 +411,16 @@
         }
       }
     },
+    "Decline": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ablehnen"
+          }
+        }
+      }
+    },
     "Delete all downloads": {
       "localizations": {
         "de": {
@@ -471,6 +541,36 @@
         }
       }
     },
+    "End the party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Party beenden"
+          }
+        }
+      }
+    },
+    "End the party?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Party beenden?"
+          }
+        }
+      }
+    },
+    "Everybody in the party changes the same queue. It begins with yours.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle in der Party ändern dieselbe Warteschlange. Sie beginnt mit deiner."
+          }
+        }
+      }
+    },
     "Everyone": {
       "localizations": {
         "de": {
@@ -581,6 +681,26 @@
         }
       }
     },
+    "Guest": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gast"
+          }
+        }
+      }
+    },
+    "Guests with a link": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gäste mit Link"
+          }
+        }
+      }
+    },
     "Haven't heard in a while": {
       "localizations": {
         "de": {
@@ -607,6 +727,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Honig"
+          }
+        }
+      }
+    },
+    "Host": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gastgeber"
           }
         }
       }
@@ -691,6 +821,46 @@
         }
       }
     },
+    "In the queue": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In der Warteschlange"
+          }
+        }
+      }
+    },
+    "Invite": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einladen"
+          }
+        }
+      }
+    },
+    "Invite people": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leute einladen"
+          }
+        }
+      }
+    },
+    "Invited": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eingeladen"
+          }
+        }
+      }
+    },
     "Is being downloaded": {
       "localizations": {
         "de": {
@@ -707,6 +877,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Spielt"
+          }
+        }
+      }
+    },
+    "Join": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beitreten"
+          }
+        }
+      }
+    },
+    "Later": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Später"
+          }
+        }
+      }
+    },
+    "Leave the party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Party verlassen"
           }
         }
       }
@@ -781,6 +981,16 @@
         }
       }
     },
+    "Link for guests": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link für Gäste"
+          }
+        }
+      }
+    },
     "Live streams are not supported.": {
       "localizations": {
         "de": {
@@ -851,6 +1061,16 @@
         }
       }
     },
+    "Move it when this device is not in time with the others, for example with Bluetooth.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verschiebe den Regler, wenn dieses Gerät nicht im Takt der anderen ist, zum Beispiel mit Bluetooth."
+          }
+        }
+      }
+    },
     "Moving to %@…": {
       "localizations": {
         "de": {
@@ -887,6 +1107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Netzwerkproblem beim Herunterladen."
+          }
+        }
+      }
+    },
+    "New link": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuer Link"
           }
         }
       }
@@ -1051,6 +1281,16 @@
         }
       }
     },
+    "Only invited people": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur Eingeladene"
+          }
+        }
+      }
+    },
     "Only me": {
       "localizations": {
         "de": {
@@ -1071,12 +1311,42 @@
         }
       }
     },
+    "Only you so far": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bisher nur du"
+          }
+        }
+      }
+    },
     "Open the web app": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Web-App öffnen"
+          }
+        }
+      }
+    },
+    "Party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Party"
+          }
+        }
+      }
+    },
+    "Party of %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Party von %@"
           }
         }
       }
@@ -1107,6 +1377,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pausiert"
+          }
+        }
+      }
+    },
+    "People": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leute"
           }
         }
       }
@@ -1201,6 +1481,26 @@
         }
       }
     },
+    "Private songs cannot be played in a party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Songs lassen sich in einer Party nicht abspielen"
+          }
+        }
+      }
+    },
+    "QR code of the link": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR-Code des Links"
+          }
+        }
+      }
+    },
     "Queue": {
       "localizations": {
         "de": {
@@ -1261,12 +1561,32 @@
         }
       }
     },
+    "Remove guests": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gäste entfernen"
+          }
+        }
+      }
+    },
     "Remove the download?": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Download entfernen?"
+          }
+        }
+      }
+    },
+    "Remove the guests?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gäste entfernen?"
           }
         }
       }
@@ -1371,6 +1691,26 @@
         }
       }
     },
+    "Share": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teilen"
+          }
+        }
+      }
+    },
+    "Show link and QR code": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link und QR-Code zeigen"
+          }
+        }
+      }
+    },
     "Shuffle": {
       "localizations": {
         "de": {
@@ -1431,6 +1771,26 @@
         }
       }
     },
+    "Sound delay of this device": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tonverzögerung dieses Geräts"
+          }
+        }
+      }
+    },
+    "Speakers": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lautsprecher"
+          }
+        }
+      }
+    },
     "Spotify could not be read. Try again later.": {
       "localizations": {
         "de": {
@@ -1457,6 +1817,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Spotify-Playlist"
+          }
+        }
+      }
+    },
+    "Start a party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Party starten"
+          }
+        }
+      }
+    },
+    "Switch on a speaker first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schalte zuerst einen Lautsprecher ein."
+          }
+        }
+      }
+    },
+    "Switch on a speaker to hear the music.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schalte einen Lautsprecher ein, um die Musik zu hören."
           }
         }
       }
@@ -1521,12 +1911,62 @@
         }
       }
     },
+    "The link stops working and the guests leave the party. Their songs stay in the queue.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Link funktioniert nicht mehr und die Gäste verlassen die Party. Ihre Songs bleiben in der Warteschlange."
+          }
+        }
+      }
+    },
     "The matches are reviewed in the web app.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Die Treffer prüfst du in der Web-App."
+          }
+        }
+      }
+    },
+    "The music stops for everybody. Your own queue comes back.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Musik hört für alle auf. Deine eigene Warteschlange kommt zurück."
+          }
+        }
+      }
+    },
+    "The old link stops working. Guests who are already here stay.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der alte Link funktioniert dann nicht mehr. Gäste, die schon da sind, bleiben."
+          }
+        }
+      }
+    },
+    "The party has too many guests.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Party hat zu viele Gäste."
+          }
+        }
+      }
+    },
+    "The party is over": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Party ist vorbei"
           }
         }
       }
@@ -1641,6 +2081,26 @@
         }
       }
     },
+    "Then": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danach"
+          }
+        }
+      }
+    },
+    "There is nobody else on this server yet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf diesem Server gibt es noch niemand anderen."
+          }
+        }
+      }
+    },
     "This device": {
       "localizations": {
         "de": {
@@ -1651,12 +2111,32 @@
         }
       }
     },
+    "This device cannot play along in a party.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät kann in einer Party nicht mitspielen."
+          }
+        }
+      }
+    },
     "This link is not supported.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Dieser Link wird nicht unterstützt."
+          }
+        }
+      }
+    },
+    "This party does not exist any more.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Party gibt es nicht mehr."
           }
         }
       }
@@ -1811,6 +2291,26 @@
         }
       }
     },
+    "Whoever has this link can add songs of the shared library until the party ends. No account needed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wer diesen Link hat, kann bis zum Ende der Party Songs der gemeinsamen Bibliothek hinzufügen. Ein Konto ist nicht nötig."
+          }
+        }
+      }
+    },
+    "Without an account; they can add songs.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne Konto; sie können Songs hinzufügen."
+          }
+        }
+      }
+    },
     "Wrong username or password.": {
       "localizations": {
         "de": {
@@ -1821,12 +2321,32 @@
         }
       }
     },
+    "You are already in a party.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du bist schon in einer Party."
+          }
+        }
+      }
+    },
     "You are not allowed to do that.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Das darfst du nicht."
+          }
+        }
+      }
+    },
+    "You are not in a party.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du bist in keiner Party."
           }
         }
       }
@@ -1877,6 +2397,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deine anderen Geräte zeigen diesen Namen."
+          }
+        }
+      }
+    },
+    "Your party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Party"
+          }
+        }
+      }
+    },
+    "“%@” is in the party queue": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ ist in der Party-Warteschlange"
           }
         }
       }

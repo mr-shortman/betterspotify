@@ -18,6 +18,7 @@ final class AudioEngine {
     private unowned let account: Account
     private let player = AVQueuePlayer()
     private let nowPlaying: NowPlaying
+    private let sound: SoundSession
     private var current: Slot?
     private var next: Slot?
     private var seeks = -1
@@ -28,7 +29,6 @@ final class AudioEngine {
     private var advancing = false
     private var needsReload = false
     private var errors = 0
-    private var sessionActive = false
     private var interrupted = false
     private var wasRemote = false
     private var updating = false
@@ -41,8 +41,9 @@ final class AudioEngine {
     private var model: PlayerModel { account.player }
     private var sync: PlayerSync { account.sync }
 
-    init(account: Account) {
+    init(account: Account, sound: SoundSession) {
         self.account = account
+        self.sound = sound
         nowPlaying = NowPlaying(account: account)
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(value: 1, timescale: 2), queue: .main
@@ -63,7 +64,7 @@ final class AudioEngine {
         observe(AVAudioSession.interruptionNotification) { [weak self] in self?.interruption($0) }
         observe(AVAudioSession.routeChangeNotification) { [weak self] in self?.routeChanged($0) }
         observe(AVAudioSession.mediaServicesWereResetNotification) { [weak self] _ in
-            self?.sessionActive = false
+            self?.sound.lost()
             self?.reload()
         }
     }
@@ -84,7 +85,7 @@ final class AudioEngine {
         observations = []
         itemObservation = nil
         nowPlaying.clear()
-        release()
+        sound.end()
     }
 
     // MARK: - Following the model
@@ -99,8 +100,12 @@ final class AudioEngine {
             if !wasRemote { player.pause() }
             wasRemote = true
             counter.stop()
-            nowPlaying.clear()
-            release()
+            if account.party.speaking {
+                nowPlaying.update()
+            } else {
+                nowPlaying.clear()
+                sound.end()
+            }
             return
         }
         guard let track = model.current else {
@@ -135,16 +140,8 @@ final class AudioEngine {
     }
 
     private func makeSlot(_ track: Track) -> Slot {
-        if let file = account.downloads.audioFile(track.youtubeId) {
-            return Slot(item: AVPlayerItem(url: file), track: track, isLocal: true)
-        }
-        let asset = AVURLAsset(
-            url: account.api.url(MediaPath.stream(track)),
-            options: ["AVURLAssetHTTPHeaderFieldsKey": account.api.headers])
-        let item = AVPlayerItem(asset: asset)
-        // Enough for a tunnel or a change of network.
-        item.preferredForwardBufferDuration = 120
-        return Slot(item: item, track: track, isLocal: false)
+        let (item, isLocal) = account.playerItem(track)
+        return Slot(item: item, track: track, isLocal: isLocal)
     }
 
     private func load(_ track: Track) {
@@ -241,26 +238,12 @@ final class AudioEngine {
     // MARK: - What the player does
 
     private func start() {
-        if !sessionActive {
-            do {
-                let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
-                try session.setActive(true)
-                sessionActive = true
-            } catch {
-                Task { await sync.playBlocked() }
-                return
-            }
+        do { try sound.begin() } catch {
+            Task { await sync.playBlocked() }
+            return
         }
         interrupted = false
         player.play()
-    }
-
-    /// Lets other apps go on with their sound.
-    private func release() {
-        guard sessionActive else { return }
-        sessionActive = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private func tick(_ time: CMTime) {
@@ -354,7 +337,7 @@ final class AudioEngine {
             let type = AVAudioSession.InterruptionType(rawValue: raw)
         else { return }
         if type == .began {
-            sessionActive = false
+            sound.lost()
             guard model.role == .local, model.isPlaying else { return }
             sync.pause()
             interrupted = true

@@ -13,6 +13,9 @@ private final class Phone {
     let api: API
     let model = PlayerModel()
     let sync: PlayerSync
+    let party: PartySync
+    var timeline: PartyTimeline?
+    var messages: [PartySync.Message] = []
     let connectivity: Connectivity
     var stream: ServerStream!
     var topics: [String] = []
@@ -40,13 +43,19 @@ private final class Phone {
         sync = PlayerSync(
             model: model, transport: line, clientId: id, connectivity: connectivity, local: local, settings: settings,
             isDownloaded: { _ in true }, save: { save($0) })
+        party = PartySync(model: model, session: sync, transport: line, clientId: id)
         save = { [weak self] in self?.saved = $0 }
-        let path = "/api/events?client_id=\(id)&device_id=\(id)&name=\(name)&type=phone"
+        party.onTimeline = { [weak self] in self?.timeline = $0 }
+        party.onMessage = { [weak self] in self?.messages.append($0) }
+        let path = "/api/events?client_id=\(id)&device_id=\(id)&name=\(name)&type=phone&party=true"
         stream = ServerStream(
             api: api, path: { path },
             handlers: .init(
                 onEvent: { [weak self] in self?.receive($0) },
-                isCurrent: { [weak self] in self?.sync.isCurrent($0) ?? true }, onLoggedOut: {}, onTrouble: {}))
+                isCurrent: { [weak self] in
+                    guard let self else { return true }
+                    return self.sync.isCurrent($0) && self.party.isCurrent($0)
+                }, onLoggedOut: {}, onTrouble: {}))
     }
 
     func start() {
@@ -63,6 +72,7 @@ private final class Phone {
 
     func stop() {
         stream.stop()
+        party.stop()
         sync.stop()
         connectivity.stop()
     }
@@ -70,7 +80,11 @@ private final class Phone {
     private func receive(_ event: ServerEvent) {
         let data = Data(event.data.utf8)
         switch event.type {
-        case "sync": (try? Json.decode(SyncEvent.self, from: data)).map { sync.receive($0.player) }
+        case "sync":
+            guard let state = try? Json.decode(SyncEvent.self, from: data) else { return }
+            state.party.map(party.receive)
+            sync.receive(state.player)
+        case "party": (try? Json.decode(PartyView.self, from: data)).map(party.receive)
         case "player": (try? Json.decode(PlayerSession.self, from: data)).map(sync.receive)
         case "changed": (try? Json.decode(ChangedEvent.self, from: data)).map { topics.append($0.topic) }
         case "transfer_request":
@@ -243,6 +257,78 @@ struct ServerTests {
         #expect(!phone.model.isPlaying && phone.model.positionMs == 5000)
         phone.sync.play()
         #expect(phone.model.isPlaying)
+    }
+
+    @Test func partyOfTwo() async throws {
+        let one = Phone("One", token: try await login("host")), two = Phone("Two", token: try await login("friend"))
+        let time: ServerClock.Answer? = try? await one.api.get("/api/time")
+        // The server on GitHub may be older than the party mode.
+        guard time != nil else { return }
+        try await one.startActive()
+        two.start()
+        defer { one.stop(); two.stop() }
+        if one.party.party != nil { try await one.party.leave(forAll: true) }
+        if two.party.party != nil { try await two.party.leave(forAll: true) }
+        let songs = try await tracks(one)
+        one.sync.playContext(Array(songs[0..<3]), at: 0, context: PlayerContext(type: "tracks"))
+        await one.waitUntil("the own music") { one.sync.active && one.model.isPlaying }
+
+        try await one.party.start(open: false)
+        #expect(one.model.role == .party && one.party.party?.host.username == "host")
+        await one.waitUntil("the queue of the host") { one.model.queue.map(\.id) == songs[0..<3].map(\.id) }
+        let users: [UserRef] = try await one.api.get("/api/party/users")
+        let friend = try #require(users.first { $0.username == "friend" })
+        try await one.party.change("POST", "/invitations", ["user_ids": [friend.id]])
+        await two.waitUntil("invited") { !two.party.invitations.isEmpty }
+        try await two.party.accept(two.party.invitations[0])
+        await two.waitUntil("sees the party") { two.model.role == .party && two.model.queue == one.model.queue }
+        await one.waitUntil("sees the friend") { one.party.party?.members.count == 2 }
+
+        try await two.party.setSpeaking(true)
+        try await one.party.setSpeaking(true)
+        #expect(two.party.speaking)
+        if !one.model.isPlaying { one.sync.play() }
+        await two.waitUntil("both play the same at the same time") {
+            guard let a = one.timeline, let b = two.timeline else { return false }
+            return a.playing && b.playing && a.sounds(like: b) && b.next?.track.id == songs[1].id
+        }
+        await two.waitUntil("the clock is known") {
+            guard let line = two.timeline, let start = two.party.clock.localTime(of: line.startAtMs) else { return false }
+            let heard = ServerClock.local - start
+            return heard > 0 && abs(heard - Double(two.model.positionMs)) < 700
+        }
+
+        two.sync.playContext(songs, at: 7, context: PlayerContext(type: "tracks"))
+        await one.waitUntil("a tap adds the song") { one.model.queue.count == 4 && one.model.upcomingQueued == 1 }
+        #expect(one.model.queue[1].id == songs[7].id && one.model.index == 0)
+        #expect(one.party.entries[1].addedBy?.name == "friend")
+        await two.waitUntil("says so") { two.messages == [.added(title: songs[7].title)] }
+        // Both skip at once: one song is skipped.
+        one.sync.next()
+        two.sync.next()
+        await one.waitUntil("one song further") { one.model.current?.id == songs[7].id }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(one.model.current?.id == songs[7].id && two.model.current?.id == songs[7].id)
+        two.sync.seek(toMs: 10000)
+        await one.waitUntil("seek") { (10000..<14000).contains(one.model.positionMs) }
+        one.sync.move(from: 3, to: 2)
+        await two.waitUntil("moved") { two.model.queue.map(\.id).suffix(2) == [songs[2].id, songs[1].id] }
+        two.sync.remove(at: 3)
+        await one.waitUntil("removed") { one.model.queue.count == 3 }
+        one.sync.pause()
+        await two.waitUntil("paused") { !two.model.isPlaying && two.timeline?.playing == false }
+
+        try await two.party.leave()
+        #expect(two.model.role != .party && two.timeline == nil && !two.party.speaking)
+        await one.waitUntil("alone again") { one.party.party?.members.count == 1 }
+        try await one.party.leave(forAll: true)
+        await one.waitUntil("the own queue is back") {
+            one.model.role == .local && one.model.queue.map(\.id) == songs[0..<3].map(\.id)
+        }
+        one.sync.play()
+        await one.waitUntil("and plays") { one.sync.active && one.model.isPlaying }
+        one.sync.pause()
+        await one.waitUntil("paused at the end") { !one.model.isPlaying }
     }
 
     @Test func likesReachTheOtherApp() async throws {

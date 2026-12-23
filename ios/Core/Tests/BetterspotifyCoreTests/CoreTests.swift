@@ -89,6 +89,21 @@ import Testing
     #expect(plan.wanted.map(\.id) == [1, 3])
 }
 
+@Test @MainActor func queuedTracksStandApart() {
+    let model = PlayerModel()
+    let rules = QueueRules()
+    var state = PlayState()
+    rules.playContext(&state, tracks: (1...3).map { track($0) }, index: 0, context: PlayerContext())
+    rules.addToQueue(&state, tracks: [track(8), track(9)])
+    model.state = state
+    #expect(model.upcoming.map(\.id) == [8, 9, 2, 3] && model.upcomingQueued == 2)
+    rules.clearUpcoming(&state, .queued)
+    model.state = state
+    #expect(model.upcoming.map(\.id) == [2, 3] && model.upcomingQueued == 0)
+    model.state = PlayState()
+    #expect(model.upcomingQueued == 0)
+}
+
 @Test func withoutConnectionOnlyDownloadedTracksPlay() {
     let rules = QueueRules(online: false, isPlayable: { [1, 4].contains($0.id) })
     var state = PlayState()

@@ -75,6 +75,9 @@ public final class PlayerSync {
     private var local: LocalSession?
 
     private var started = false
+    /// The party that takes the actions while the own session waits.
+    private weak var party: PartySync?
+    private var held = false
     private var phase = Phase.starting
     private var base: Base?
     private var activeIsMe = false
@@ -166,7 +169,7 @@ public final class PlayerSync {
 
     /// Get the session again.
     public func load() {
-        guard started else { return }
+        guard started, !held else { return }
         stopWaiting()
         needsLoad = true
         pump()
@@ -194,13 +197,13 @@ public final class PlayerSync {
 
     /// Whether this app has seen what the server knows. A running request brings its own answer.
     public func isCurrent(_ answer: AliveAnswer) -> Bool {
-        if !started || pumping || transferring || reporting { return true }
+        if !started || held || pumping || transferring || reporting { return true }
         return answer.epoch == epoch && seq >= answer.seq
     }
 
     /// A session from an event or an answer.
     public func receive(_ session: PlayerSession) {
-        guard started, note(session), session.revision > blockedRevision else { return }
+        guard started, !held, note(session), session.revision > blockedRevision else { return }
         stopWaiting()
         // Now and not when it is applied: the next session may replace this one before.
         showNotice(session)
@@ -208,23 +211,45 @@ public final class PlayerSync {
         pump()
     }
 
+    /// A party begins, or ends with nil. Afterwards the own session is loaded again.
+    func hold(_ party: PartySync?) {
+        self.party = party
+        guard held != (party != nil) else { return }
+        held = party != nil
+        pending = []
+        positionSet = false
+        incoming = nil
+        activeIsMe = false
+        stopWaiting()
+        if held { return }
+        base = nil
+        phase = .starting
+        model.reset()
+        load()
+    }
+
     /// The app goes to sleep without playing: the server should not wait for it.
     public func leave() async {
-        guard started, !(model.role == .local && model.isPlaying) else { return }
-        phase = .offline
-        activeIsMe = false
-        saveLocal()
+        guard started, held || !(model.role == .local && model.isPlaying) else { return }
+        if !held {
+            phase = .offline
+            activeIsMe = false
+            saveLocal()
+        }
         try? await run("POST", "/api/player/leave", ["client_id": clientId])
     }
 
     // MARK: - Actions of the user
 
+    /// In a party a tap must not take the queue away from everybody: the song joins it.
     public func playContext(_ tracks: [Track], at index: Int = 0, context: PlayerContext) {
+        if let party { return tracks.indices.contains(index) ? party.add([tracks[index]]) : () }
         record { $1.playContext(&$0, tracks: tracks, index: index, context: context) }
     }
 
     /// Starts anywhere in `tracks`, with everything else behind it in random order.
     public func playShuffled(_ tracks: [Track], context: PlayerContext) {
+        if let party { return party.add(tracks.shuffled()) }
         let ready = tracks.filter(\.isReady)
         guard let first = ready.indices.randomElement() else { return }
         record {
@@ -236,24 +261,84 @@ public final class PlayerSync {
         }
     }
 
-    public func playNext(_ tracks: [Track]) { record { $1.playNext(&$0, tracks: tracks) } }
-    public func addToQueue(_ tracks: [Track]) { record { $1.addToQueue(&$0, tracks: tracks) } }
-    public func setShuffle(_ on: Bool) { record { $1.setShuffle(&$0, on) } }
-    public func setRepeat(_ mode: RepeatMode) { record { state, _ in state.repeat = mode } }
-    public func move(from: Int, to: Int) { record { $1.move(&$0, from: from, to: to) } }
-    public func remove(at index: Int) { record { $1.remove(&$0, at: index) } }
-    public func clearUpcoming() { record { $1.clearUpcoming(&$0) } }
-    public func jump(to index: Int) { record { $1.jump(&$0, to: index) } }
-    public func play() { record { $1.play(&$0) } }
-    public func pause() { record { $1.pause(&$0) } }
+    public func playNext(_ tracks: [Track]) {
+        if let party { return party.add(tracks, atFront: true) }
+        record { $1.playNext(&$0, tracks: tracks) }
+    }
+
+    public func addToQueue(_ tracks: [Track]) {
+        if let party { return party.add(tracks) }
+        record { $1.addToQueue(&$0, tracks: tracks) }
+    }
+
+    public func setShuffle(_ on: Bool) {
+        if held { return }
+        record { $1.setShuffle(&$0, on) }
+    }
+
+    public func setRepeat(_ mode: RepeatMode) {
+        if held { return }
+        record { state, _ in state.repeat = mode }
+    }
+
+    public func move(from: Int, to: Int) {
+        if let party { return party.move(from: from, to: to) }
+        record { $1.move(&$0, from: from, to: to) }
+    }
+
+    public func remove(at index: Int) {
+        if let party { return party.remove(at: index) }
+        record { $1.remove(&$0, at: index) }
+    }
+
+    public func clearUpcoming(_ part: QueueRules.Part = .all) {
+        if let party { return party.clear(part) }
+        record { $1.clearUpcoming(&$0, part) }
+    }
+
+    public func jump(to index: Int) {
+        if let party { return party.jump(to: index) }
+        record { $1.jump(&$0, to: index) }
+    }
+
+    public func play() {
+        if let party { return party.play() }
+        record { $1.play(&$0) }
+    }
+
+    public func pause() {
+        if let party { return party.pause() }
+        record { $1.pause(&$0) }
+    }
+
     public func toggle() { if model.isPlaying { pause() } else { play() } }
-    public func next() { record { $1.next(&$0) } }
-    public func previous() { record { $1.previous(&$0) } }
-    public func seek(toMs position: Int) { record { $1.seek(&$0, toMs: position) } }
+    public func next() {
+        if let party { return party.next() }
+        record { $1.next(&$0) }
+    }
+
+    public func previous() {
+        if let party { return party.previous() }
+        record { $1.previous(&$0) }
+    }
+
+    public func seek(toMs position: Int) {
+        if let party { return party.seek(toMs: position) }
+        record { $1.seek(&$0, toMs: position) }
+    }
+
     /// The track played to its end.
-    public func ended() { record(automatic: true) { $1.ended(&$0) } }
+    public func ended() {
+        if held { return }
+        record(automatic: true) { $1.ended(&$0) }
+    }
+
     /// The track cannot be played.
-    public func skipBroken() { record(automatic: true) { $1.next(&$0) } }
+    public func skipBroken() {
+        if held { return }
+        record(automatic: true) { $1.next(&$0) }
+    }
+
 
     /// What would play after the current track.
     public var nextTrack: Track? {
@@ -332,7 +417,7 @@ public final class PlayerSync {
 
     /// Another device wants the music to play here.
     public func acceptTransfer(_ transferId: String) async {
-        guard started else { return }
+        guard started, !held else { return }
         // Too late or no connection: the music stays where it is and the server tells everyone.
         if let session: PlayerSession = try? await send(
             "POST", "/api/player/transfer/\(escaped(transferId))/accept", [:])
@@ -417,7 +502,7 @@ public final class PlayerSync {
 
     /// Tell the server where the sound is. The answer repairs events that were missed.
     public func report() async {
-        guard activeIsMe, phase == .synced, let base else { return }
+        guard activeIsMe, phase == .synced, !held, let base else { return }
         if reporting {
             reportAgain = true
             return
@@ -458,11 +543,11 @@ public final class PlayerSync {
     // MARK: - Synchronization
 
     private func pump() {
-        guard !pumping, !transferring else { return }
+        guard !pumping, !transferring, !held else { return }
         pumping = true
         Task {
             do {
-                while started && !transferring {
+                while started && !transferring && !held {
                     if needsLoad {
                         needsLoad = false
                         let session: PlayerSession = try await transport.get("/api/player")
@@ -481,11 +566,13 @@ public final class PlayerSync {
                 contactLost(error)
             }
             pumping = false
+            // A party that ended meanwhile left something to load.
+            if started && !held && needsLoad { pump() }
         }
     }
 
     private func contactLost(_ error: Error) {
-        guard started else { return }
+        guard started, !held else { return }
         if !pending.isEmpty {
             pending = []
             setDirty(true)
@@ -524,7 +611,7 @@ public final class PlayerSync {
 
     /// Without the server this app only plays for itself. A remote control keeps what it showed, paused.
     private func goOffline() {
-        guard started else { return }
+        guard started, !held else { return }
         if phase == .starting && base == nil {
             base = Base(revision: local?.revision ?? -1)
             if local?.changedOffline == true { dirty = true }
@@ -554,7 +641,7 @@ public final class PlayerSync {
 
     /// Remember the session for a start without a connection.
     public func saveLocal() {
-        guard started, phase != .starting, let base else { return }
+        guard started, !held, phase != .starting, let base else { return }
         let state = model.state
         save(
             LocalSession(
@@ -698,6 +785,7 @@ public final class PlayerSync {
 
     /// The server now has exactly `state`.
     private func adopt(_ state: PlayState, _ session: PlayerSession) {
+        if held { return }
         note(session)
         let wasMe = activeIsMe
         base = Self.base(state, session)
@@ -772,6 +860,7 @@ public final class PlayerSync {
     /// Make the player show `session`. False when newer news arrived while its queue was loading.
     @discardableResult
     private func apply(_ session: PlayerSession, force: Bool = false) async throws -> Bool {
+        if held { return false }
         note(session)
         let me = isMe(session)
         let role: PlayerRole = session.active != nil && !me ? .remote : .local
@@ -784,7 +873,7 @@ public final class PlayerSync {
         var queues: (queue: [Track], original: [Track]?, queued: [Int])?
         if base?.queueRevision == nil || session.queueRevision != base?.queueRevision {
             queues = try await loadQueue(session)
-            guard started else { return false }
+            guard started, !held else { return false }
             if queues == nil {
                 needsLoad = true
                 return false
