@@ -1,4 +1,4 @@
-"""YouTube Music catalog: search, albums and artist discographies through the anonymous
+"""YouTube Music catalog: search, albums, artist discographies and radios through the anonymous
 web client's JSON API (`/youtubei/v1`). Only catalog data is read here; the audio goes through
 `downloader.py`. Unofficial: when YouTube changes the format, calls fail with `ytmusic_unavailable`."""
 
@@ -44,6 +44,11 @@ _ALBUMS_FILTER = "EgWKAQIYAWoMEA4QChADEAQQCRAF"
 _ARTISTS_FILTER = "EgWKAQIgAWoMEA4QChADEAQQCRAF"
 _RETRY_DELAYS_S = (1.0, 2.0)
 _MAX_PAGES = 50
+# Asks for the radio that plays album recordings; without it there are more copies by others.
+_RADIO_PARAMS = "wAEB"
+_RADIO_SONG = "MUSIC_VIDEO_TYPE_ATV"
+# Songs, official music videos and songs that a label uploaded. What users uploaded names them as the artist.
+_RADIO_TYPES = frozenset({_RADIO_SONG, "MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC"})
 _KINDS: dict[str, ReleaseKind] = {"album": "album", "ep": "ep", "single": "single"}
 _SEGMENT_SEPARATOR = "•"
 _NAME_SEPARATORS = frozenset({",", "&", ""})
@@ -111,6 +116,20 @@ class YtmSearchResult:
     artists: tuple[YtmArtistRef, ...]
 
 
+@dataclass(frozen=True)
+class YtmRadioSong:
+    track: YtmTrack
+    # A music video: its title is what somebody typed, and it names no album.
+    is_video: bool
+
+
+@dataclass(frozen=True)
+class YtmRadioPage:
+    songs: tuple[YtmRadioSong, ...]
+    # What `radio_page` needs for the next songs; None at the end.
+    next: tuple[str, str | None] | None
+
+
 class YtMusicClient(Protocol):
     def search(self, query: str) -> YtmSearchResult: ...
 
@@ -121,6 +140,10 @@ class YtMusicClient(Protocol):
     def release_tracks(self, release: YtmRelease) -> tuple[YtmTrack, ...]: ...
 
     def artist(self, channel_id: str) -> YtmArtist: ...
+
+    def radio(self, video_id: str) -> YtmRadioPage: ...
+
+    def radio_page(self, position: tuple[str, str | None]) -> YtmRadioPage: ...
 
 
 def _find(node: Any, key: str) -> Iterator[Any]:
@@ -329,6 +352,36 @@ def _parse_artist_row(row: dict[str, Any]) -> YtmArtistRef | None:
     return YtmArtistRef(channel_id=channel_id, name=name, thumbnail_url=_thumbnail(row.get("thumbnail")))
 
 
+def _parse_radio_song(row: dict[str, Any]) -> YtmRadioSong | None:
+    """An entry of a radio. The second line is `artists • album • year` for songs and `artists • views •
+    likes` for music videos, so only what links to an album is one."""
+    video_id = row.get("videoId")
+    kind = next(_find(row.get("navigationEndpoint"), "musicVideoType"), None)
+    title = _joined(row.get("title"))
+    byline = row.get("longBylineText")
+    segments = _segments(byline)
+    if not isinstance(video_id, str) or not VIDEO_ID_RE.fullmatch(video_id) or "unplayableText" in row:
+        return None
+    if kind not in _RADIO_TYPES or not title or not segments:
+        return None
+    artists = _names(segments[0])
+    if not artists:
+        return None
+    album = next(
+        (run["text"].strip() for run in _runs(byline) if ALBUM_ID_RE.fullmatch(_browse_id(run))), None
+    )
+    track = YtmTrack(
+        youtube_id=video_id,
+        title=title,
+        artists=artists,
+        album=album,
+        duration_s=_duration(_joined(row.get("lengthText"))),
+        thumbnail_url=_thumbnail(row.get("thumbnail")),
+        artist_ids=_artist_ids(byline, artists),
+    )
+    return YtmRadioSong(track=track, is_video=kind != _RADIO_SONG)
+
+
 def _parsed[T](rows: Iterator[dict[str, Any]], parse: Callable[[dict[str, Any]], T | None]) -> tuple[T, ...]:
     return tuple(item for row in rows if (item := parse(row)) is not None)
 
@@ -436,6 +489,41 @@ class WebYtMusicClient:
 
     def artist(self, channel_id: str) -> YtmArtist:
         return self._cached(("artist", channel_id), lambda: self._fetch_artist(channel_id))
+
+    def radio(self, video_id: str) -> YtmRadioPage:
+        """Songs that fit a song, which is the first entry itself. Never cached: every request brings
+        others."""
+        return self._radio_page(
+            {"videoId": video_id, "playlistId": f"RDAMVM{video_id}", "params": _RADIO_PARAMS}
+        )
+
+    def radio_page(self, position: tuple[str, str | None]) -> YtmRadioPage:
+        token, visitor = position
+        return self._radio_page({"continuation": token}, visitor)
+
+    def _radio_page(self, body: dict[str, Any], visitor: str | None = None) -> YtmRadioPage:
+        body = {**body, "enablePersistentPlaylistPanel": True, "isAudioOnly": True}
+        payload = self._post("next", body, visitor)
+        panel: Any = next(_find(payload.get("continuationContents"), "playlistPanelContinuation"), None)
+        if panel is None:
+            panel = next(_find(payload.get("contents"), "playlistPanelRenderer"), None)
+        if not isinstance(panel, dict):
+            raise YtMusicError("ytmusic_unavailable", "YouTube Music returned no radio")
+        rows = (
+            row for row in _find(panel.get("contents"), "playlistPanelVideoRenderer") if isinstance(row, dict)
+        )
+        songs = _parsed(rows, _parse_radio_song)
+        token = next(
+            (
+                data.get("continuation")
+                for data in _find(panel.get("continuations"), "nextRadioContinuationData")
+                if isinstance(data, dict)
+            ),
+            None,
+        )
+        return YtmRadioPage(
+            songs, (token, visitor or _visitor_data(payload)) if isinstance(token, str) else None
+        )
 
     def _search(self, query: str, params: str, parse: Callable[[dict[str, Any]], T | None]) -> tuple[T, ...]:
         normalized = " ".join(query.split())

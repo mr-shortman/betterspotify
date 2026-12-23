@@ -13,6 +13,7 @@ from betterspotify.errors import AppError
 from betterspotify.events import EventBus, publish_changed
 from betterspotify.models import Track, User
 from betterspotify.player import PlayerHub
+from betterspotify.radio import RadioHub
 from betterspotify.schemas import AdminUserOut, UserOut
 from betterspotify.security import require_admin
 
@@ -38,7 +39,7 @@ def list_users(
     counts = dict(
         db.execute(
             select(Track.added_by, func.count(Track.id))
-            .where(Track.added_by.is_not(None))
+            .where(Track.added_by.is_not(None), Track.temporary_until.is_(None))
             .group_by(Track.added_by)
         ).all()
     )
@@ -99,6 +100,8 @@ def delete_user(
     db.commit()
     player: PlayerHub = request.app.state.player
     player.user_deleted(user_id)
+    radio: RadioHub = request.app.state.radio
+    radio.user_deleted(user_id)
     bus: EventBus = request.app.state.events
     bus.close_streams(user_id)
     publish_changed(request, "playlists")

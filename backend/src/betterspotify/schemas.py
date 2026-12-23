@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from betterspotify.models import Album, AlbumFavorite, Artist, Like, Track, User
-from betterspotify.visibility import visible_to
+from betterspotify.visibility import in_library
 
 
 def utc_zulu(value: datetime) -> str:
@@ -88,6 +88,8 @@ class TrackOut(ApiModel):
     soundcloud_url: str | None
     uploaded: bool
     private: bool
+    # Loaded by the radio; it disappears unless the user keeps it.
+    temporary: bool
     cut: TrackCutOut | None
     title: str
     artist: ArtistRefOut
@@ -149,6 +151,7 @@ def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
         soundcloud_url=track.soundcloud_url,
         uploaded=track.uploaded,
         private=track.private_to is not None,
+        temporary=track.temporary_until is not None,
         cut=_cut_out(track),
         title=track.title,
         artist=ArtistRefOut.model_validate(track.artist),
@@ -198,14 +201,14 @@ class AlbumDetailOut(AlbumOut):
 
 
 def artist_outs(db: Session, artists: Sequence[Artist], user: User) -> list[ArtistOut]:
-    """Artist outputs with the counts of the tracks `user` sees; one grouped query for all (no N+1)."""
+    """Artist outputs with the counts of the tracks `user` has; one grouped query for all (no N+1)."""
     ids = [artist.id for artist in artists]
     if not ids:
         return []
     counts = dict(
         db.execute(
             select(Track.artist_id, func.count(Track.id))
-            .where(Track.artist_id.in_(ids), visible_to(user.id))
+            .where(Track.artist_id.in_(ids), in_library(user.id))
             .group_by(Track.artist_id)
         ).all()
     )
@@ -223,7 +226,7 @@ def album_outs(db: Session, albums: Sequence[Album], user: User) -> list[AlbumOu
     counts = dict(
         db.execute(
             select(Track.album_id, func.count(Track.id))
-            .where(Track.album_id.in_(ids), visible_to(user.id))
+            .where(Track.album_id.in_(ids), in_library(user.id))
             .group_by(Track.album_id)
         ).all()
     )
@@ -234,7 +237,7 @@ def album_outs(db: Session, albums: Sequence[Album], user: User) -> list[AlbumOu
             Track.album_id.in_(ids),
             Track.status == "ready",
             Track.has_cover.is_(True),
-            visible_to(user.id),
+            in_library(user.id),
         )
         .order_by(Track.added_at.asc(), Track.id.asc())
     ).all()

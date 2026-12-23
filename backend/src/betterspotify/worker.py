@@ -42,7 +42,7 @@ from betterspotify.downloader import (
 from betterspotify.events import Event, EventPublisher, track_event
 from betterspotify.importer import JobItemOut, job_event, move_spotify_matches, refresh_job
 from betterspotify.metadata import extract_metadata
-from betterspotify.models import ImportJob, ImportJobItem, Track, set_server_state, utcnow
+from betterspotify.models import RADIO_JOB_URL, ImportJob, ImportJobItem, Track, set_server_state, utcnow
 from betterspotify.uploads import UPLOAD_JOB_URL, delete_unneeded
 from betterspotify.ytdlp_admin import RestartController
 
@@ -502,6 +502,8 @@ class Worker:
             self._publish_track(track)
 
     def _publish_item(self, job: ImportJob, item: ImportJobItem) -> None:
+        if job.url == RADIO_JOB_URL:
+            return  # `radio.py` tells the user about its songs.
         self._events.publish(
             Event(
                 type="job_item",
@@ -512,7 +514,9 @@ class Worker:
         )
 
     def _publish_job(self, job: ImportJob) -> None:
-        self._events.publish(job_event(job))
+        if job.url != RADIO_JOB_URL:
+            self._events.publish(job_event(job))
 
     def _publish_track(self, track: Track) -> None:
-        self._events.publish(track_event(track))
+        if track.temporary_until is None:
+            self._events.publish(track_event(track))

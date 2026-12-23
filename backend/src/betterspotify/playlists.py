@@ -21,7 +21,7 @@ from betterspotify.models import (
     utcnow,
 )
 from betterspotify.schemas import ApiModel, TrackOut, UserRefOut, UtcDateTime, track_outs
-from betterspotify.visibility import ID_CHUNK, is_visible, visible_to
+from betterspotify.visibility import ID_CHUNK, is_visible, keep_track, visible_to
 
 
 def can_see(playlist: Playlist, user: User) -> bool:
@@ -118,6 +118,12 @@ def add_tracks(
             for track_id in new_ids
         ]
         db.add_all(new_entries)
+        # Putting a song of the radio into a playlist keeps it.
+        for start in range(0, len(new_ids), ID_CHUNK):
+            chunk = new_ids[start : start + ID_CHUNK]
+            temporary = select(Track).where(Track.id.in_(chunk), Track.temporary_until.is_not(None))
+            for track in db.scalars(temporary).all():
+                keep_track(db, track, user.import_private)
         merged = entries[:insert_at] + new_entries + entries[insert_at:]
         for index, entry in enumerate(merged):
             entry.position = index

@@ -49,7 +49,7 @@ from betterspotify.schemas import TrackOut, track_out, track_outs
 from betterspotify.security import current_user
 from betterspotify.sharing import make_private, make_shared
 from betterspotify.sound import SoundHub
-from betterspotify.visibility import get_visible_track, visible_to
+from betterspotify.visibility import get_visible_track, in_library, keep_track, visible_to
 from betterspotify.worker import Worker
 from betterspotify.youtube_url import UrlError, YoutubeRef, parse_youtube_url
 
@@ -188,7 +188,7 @@ def list_tracks(
         if not ranked_ids:
             return TrackPage(items=[], next_cursor=None)
 
-    statement = select(Track).where(visible_to(user.id)).options(*_track_options())
+    statement = select(Track).where(in_library(user.id)).options(*_track_options())
     if artist_id is not None:
         statement = statement.where(Track.artist_id == artist_id)
     if album_id is not None:
@@ -514,6 +514,19 @@ def replace_track_source(
     bus.publish(job_event(job))
     worker: Worker = request.app.state.worker
     worker.wake()
+    return track_out(db, track, user)
+
+
+@router.post("/{track_id}/keep", response_model=TrackOut)
+def keep_radio_track(
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> TrackOut:
+    """Take a song of the radio into the library, shared or private like a new import. Idempotent."""
+    track = get_visible_track(db, track_id, user.id)
+    keep_track(db, track, user.import_private)
+    db.commit()
     return track_out(db, track, user)
 
 

@@ -89,6 +89,7 @@ def _move(db: Session, settings: Settings, track: Track, private_to: int | None)
     )
     if twin is None:
         track.private_to = private_to
+        track.temporary_until = None
         db.commit()
         return track
     if twin.status != "ready" and track.status == "ready":

@@ -18,7 +18,7 @@ from collections import defaultdict, deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -52,6 +52,14 @@ MAX_ERRORS = 3
 
 TargetKind = Literal["client", "output"]
 Notice = Literal["target_lost", "taken_over", "play_blocked", "tracks_failed", "transfer_failed"]
+
+
+class RadioListener(Protocol):
+    """What `radio.py` wants to know of the sessions. Called with the lock held and before the commit."""
+
+    def left(self, db: Session, user_id: int, track_id: int, position_ms: int, skipped: bool) -> None: ...
+
+    def heard(self, db: Session, user_id: int, track_id: int, played_ms: int) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -127,6 +135,16 @@ class PendingTransfer:
     until: float
 
 
+@dataclass(frozen=True)
+class _Playing:
+    """What played before a change."""
+
+    track_id: int | None
+    index: int
+    position_ms: int
+    context: dict[str, Any]
+
+
 @dataclass
 class PlayerSession:
     user_id: int
@@ -160,6 +178,8 @@ class PlayerSession:
     errors: int = 0
     # The current play began on another device, which may already have counted it for the history.
     continued: bool = False
+    # The music stopped because the queue ended, not because somebody wanted it. A radio goes on from there.
+    ran_dry: bool = False
 
     @property
     def track_id(self) -> int | None:
@@ -218,6 +238,7 @@ class PlayerHub:
         self._commands: defaultdict[int, deque[str]] = defaultdict(lambda: deque(maxlen=KNOWN_COMMANDS))
         self.outputs = OutputHub(self, bridge_bus)
         self.party = PartyHub(self)
+        self.radio: RadioListener | None = None
 
     # --- lifecycle ---------------------------------------------------------------------------------
 
@@ -724,7 +745,11 @@ class PlayerHub:
     ) -> dict[str, Any]:
         """`correction` is a queue the caller does not know; the second revision makes it load that."""
         now = self.clock()
+        before = _Playing(session.track_id, session.index, session.position(now), session.context)
         self._apply_changes(db, session, changes, now)
+        session.ran_dry = automatic and not session.is_playing and session.index == len(session.queue) - 1
+        # Pausing, another device and another playlist are no opinion on the song.
+        self._left(db, session, before, skipped=not automatic and session.index > before.index)
         if correction:
             session.revision += 1
             self._correct_queue(session, correction)
@@ -735,6 +760,48 @@ class PlayerHub:
             self._activate(session, Target("client", client_id), now)
         self.outputs.apply(db, session)
         return self.commit(db, session, skip_client=client_id)
+
+    def _left(self, db: Session, session: PlayerSession, before: _Playing, *, skipped: bool) -> None:
+        """Tell the radio about the song that played before, when it was one of its context."""
+        if self.radio is None or before.context.get("type") != "radio" or before.track_id is None:
+            return
+        if before.track_id != session.track_id:
+            skipped = skipped and session.context == before.context
+            self.radio.left(db, session.user_id, before.track_id, before.position_ms, skipped)
+
+    def heard(self, db: Session, session: PlayerSession, track_id: int, played_ms: int) -> None:
+        """A play was counted. Called with the lock held; the caller commits."""
+        if self.radio is not None and session.context.get("type") == "radio":
+            self.radio.heard(db, session.user_id, track_id, played_ms)
+
+    def plays_counted(self, user_id: int, plays: Iterable[tuple[int, int]]) -> None:
+        """A device counted plays (track id, time). Only after the commit of the caller: whoever writes to the
+        database must not wait for the lock."""
+        with self.lock, self.session_factory() as db:
+            session = self.session(db, user_id)
+            for track_id, played_ms in plays:
+                self.heard(db, session, track_id, played_ms)
+            db.commit()
+
+    def extend_context(self, db: Session, session: PlayerSession, track_ids: list[int]) -> None:
+        """The radio has more songs. When the music waits for them, it goes on. Called with the lock held;
+        commits."""
+        changes = queue_rules.extend_context(self._queue_state(session), track_ids)
+        if not changes:
+            return
+        now = self.clock()
+        session.revision += 1
+        self._correct_queue(session, changes)
+        if "original_queue" in changes:
+            session.original_queue = changes["original_queue"]
+        if session.ran_dry and session.active is not None:
+            session.index += 1
+            self.enter(db, session, now)
+            session.set_playing(True, now)
+            session.position_revision = session.revision
+        session.ran_dry = False
+        self.outputs.apply(db, session)
+        self.commit(db, session)
 
     def _begin_again(self, session: PlayerSession, index: int) -> dict[str, Any]:
         """An app that goes round by itself only sends the index: the queue it does not know yet."""
@@ -1142,7 +1209,9 @@ class PlayerHub:
                 return
         index = self._next_index(db, session, repeat_one=not failed)
         session.position_revision = session.revision
+        before = _Playing(session.track_id, session.index, session.position(now), session.context)
         if index is None:
+            session.ran_dry = not failed
             session.set_playing(False, now)
             session.set_position(0, now)
             return
@@ -1151,6 +1220,7 @@ class PlayerHub:
         if correction:
             self._correct_queue(session, correction)
         self.enter(db, session, now)
+        self._left(db, session, before, skipped=False)
 
     def _next_index(self, db: Session, session: PlayerSession, repeat_one: bool) -> int | None:
         if repeat_one and session.repeat == "one":

@@ -2,10 +2,10 @@
 
 One tick: the daily SQLite backup when the last one is missing or older than 24 h, the daily yt-dlp upgrade
 check (failures are logged, never raised, and still set the check time so the tick does not retry every hour;
-a changed version requests the self-restart), and deletion of expired sessions, old invites, devices,
-unused outputs and own files that nobody imported. Finished imports go to the archive. `run()` ticks at
-startup and then every hour; exceptions are logged and the loop continues. Started in `lifespan` only when
-`settings.run_background_tasks` is on."""
+a changed version requests the self-restart), and deletion of expired sessions, old invites, devices, unused
+outputs, own files that nobody imported and songs of the radio that nobody kept. Finished imports go to the
+archive. `run()` ticks at startup and then every hour; exceptions are logged and the loop continues. Started
+in `lifespan` only when `settings.run_background_tasks` is on."""
 
 import asyncio
 import logging
@@ -21,6 +21,7 @@ from betterspotify.events import EventBus, changed
 from betterspotify.jobs import archive_settled
 from betterspotify.models import Invite, UserSession, get_server_state, set_server_state, utcnow
 from betterspotify.player import PlayerHub
+from betterspotify.radio import RadioHub
 from betterspotify.uploads import clean_up
 from betterspotify.ytdlp_admin import RestartController, UpgradeResult, upgrade_ytdlp
 
@@ -51,6 +52,7 @@ class Scheduler:
         self._sessionmaker = app_state.sessionmaker
         self._player: PlayerHub = app_state.player
         self._events: EventBus = app_state.events
+        self._radio: RadioHub = app_state.radio
         self._restart: RestartController = app_state.restart
         self.upgrader: Callable[[], UpgradeResult] = upgrade_ytdlp
         self.now: Callable[[], datetime] = utcnow
@@ -61,6 +63,7 @@ class Scheduler:
         await self._maybe_backup(now)
         await self._maybe_check_ytdlp(now)
         self._cleanup(now)
+        await asyncio.to_thread(self._radio.clean_up)
         if await asyncio.to_thread(fill_missing_colors, self._sessionmaker, self._settings):
             self._events.publish(changed("library"))
 
