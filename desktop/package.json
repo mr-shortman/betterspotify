@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "start": "pnpm build && electron .",
-    "package": "pnpm build && electron-builder --linux"
+    "package": "pnpm build && electron-builder --linux",
+    "package:win": "pnpm build && electron-builder --win"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

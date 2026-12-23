@@ -1,9 +1,15 @@
-/** Autostart through an entry in ~/.config/autostart: Electron's login items do not exist on Linux. */
+/** Autostart: a file in ~/.config/autostart on Linux, where Electron's login items do not exist, the registry on Windows. */
+import type { App } from "electron";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 /** Starts the app in the tray, without a window. */
 export const HIDDEN_FLAG = "--hidden";
+
+export interface Autostart {
+  isEnabled(): boolean;
+  set(enabled: boolean): void;
+}
 
 function quoted(argument: string): string {
   // Two levels of the desktop entry spec: quoting for Exec, then escaping of backslashes in every string value.
@@ -23,7 +29,7 @@ export function autostartEntry(command: readonly string[]): string {
   ].join("\n");
 }
 
-export class Autostart {
+export class LinuxAutostart implements Autostart {
   constructor(
     private readonly path: string,
     private readonly command: readonly string[],
@@ -52,5 +58,26 @@ export class Autostart {
   /** An AppImage may have been moved or replaced by a newer one since. */
   refresh(): void {
     if (this.isEnabled()) this.set(true);
+  }
+}
+
+export class WindowsAutostart implements Autostart {
+  private readonly command: { path: string; args: string[] };
+
+  constructor(
+    private readonly app: Pick<App, "getLoginItemSettings" | "setLoginItemSettings">,
+    [path, ...args]: readonly [string, ...string[]],
+  ) {
+    // Electron writes both into the registry as they are, and the home folder may have a space in its name.
+    this.command = { path: `"${path}"`, args: [...args.map((arg) => `"${arg}"`), HIDDEN_FLAG] };
+  }
+
+  /** False as well when the task manager or the settings of Windows switched the entry off. */
+  isEnabled(): boolean {
+    return this.app.getLoginItemSettings(this.command).executableWillLaunchAtLogin;
+  }
+
+  set(enabled: boolean): void {
+    this.app.setLoginItemSettings({ ...this.command, openAtLogin: enabled });
   }
 }

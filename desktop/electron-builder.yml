@@ -22,6 +22,13 @@ linux:
     entry:
       StartupWMClass: betterspotify
       Keywords: music;player;
+win:
+  target:
+    - target: nsis
+      arch: x64
+  icon: ../frontend/public/icons/icon-512.png
+nsis:
+  include: installer.nsh
 pacman:
   # The defaults name packages that Arch no longer has.
   depends:
