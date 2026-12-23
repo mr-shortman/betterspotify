@@ -124,7 +124,11 @@ fun SettingsPage() {
             }
         }
         item("version") {
-            Label("Homejam ${BuildConfig.VERSION_NAME}", Modifier.padding(16.dp), Type.second, Role.MUTED)
+            Group(R.string.app) {
+                Fact(text(R.string.version), BuildConfig.VERSION_NAME)
+                val offer = app.update.offer
+                if (offer != null) UpdateOffer(app.update, offer) else UpdateCheck(app.update)
+            }
         }
     }
 

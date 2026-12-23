@@ -523,3 +523,7 @@ fun <T> decode(serializer: KSerializer<T>, text: String): T = try {
 } catch (_: IllegalArgumentException) {
     throw ApiException(200, "unknown_error")
 }
+
+/** The newest version of this app that the server has. */
+@Serializable
+data class AndroidApp(val versionCode: Int, val versionName: String, val sizeBytes: Long)

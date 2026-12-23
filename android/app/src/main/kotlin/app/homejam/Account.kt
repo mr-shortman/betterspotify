@@ -119,7 +119,8 @@ class Account(private val app: App, me: Me) {
     )
     private val versions = KnownVersions()
     private val stream = ServerStream(scope, api, { api.events(streamPath()) }, clock, Handlers())
-    private var inFront = false
+    var inFront = false
+        private set
     private var sleeping: Job? = null
     private val farewell: Job?
     private val network = app.getSystemService(ConnectivityManager::class.java)
@@ -208,6 +209,7 @@ class Account(private val app: App, me: Me) {
         }
         downloads.refresh()
         scope.launch { loadMe() }
+        app.update.appeared()
     }
 
     fun disappeared() {

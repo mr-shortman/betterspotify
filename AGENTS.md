@@ -51,6 +51,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Models of the search by sound, or how they are used: `sound.MODELS` | `analyzer/…/models.py`: a new key in both, all songs are then analyzed again |
 | Protocol of the analyzer: `api/analyzer.py` | `analyzer/…/server.py` and `FakeServer` in its tests |
 | Compose file of the analyzer: `compose.analyzer.yaml` | `analyzerComposeFile` in `admin/AnalyzersSection.tsx` |
+| `android.json` of the Android app: `api/apps.py` | `scripts/release-android.sh` |
 | Topics: `events.TOPICS` | `frontend/src/events/topics.ts` |
 
 ## Docs and branches

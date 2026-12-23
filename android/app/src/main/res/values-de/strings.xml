@@ -347,6 +347,25 @@
         <item quantity="other">%1$d Titel sind in der Party-Warteschlange</item>
     </plurals>
 
+    <!-- Updates of the app -->
+    <string name="app">App</string>
+    <string name="version">Version</string>
+    <string name="update_title">Version %1$s ist da</string>
+    <string name="update_note">Für das Update stoppt die Musik, und Homejam schließt sich. Öffne es danach wieder, falls es nicht von selbst zurückkommt.</string>
+    <string name="update_permission_note">Android fragt einmal, ob Homejam Apps installieren darf. Erlaube es und komm hierher zurück.</string>
+    <string name="update_do">Aktualisieren</string>
+    <string name="update_check">Nach Update suchen</string>
+    <string name="update_none">Das ist die neueste Version.</string>
+    <string name="update_loading">Lädt … %1$d %%</string>
+    <string name="update_installing">Wird installiert …</string>
+    <string name="update_failed">Das Update hat nicht geklappt. Versuch es noch einmal.</string>
+    <string name="update_no_space">Auf diesem Gerät ist nicht genug Platz für das Update.</string>
+    <string name="update_other_key">Diese Version ist mit einem anderen Schlüssel signiert, deshalb lehnt Android sie ab. Sag dem Betreiber des Servers Bescheid.</string>
+    <string name="update_hide">Ausblenden</string>
+    <string name="update_channel">Updates</string>
+    <string name="update_done">Homejam ist aktualisiert</string>
+    <string name="update_done_text">Version %1$s. Tippe zum Öffnen.</string>
+
     <!-- Errors: the codes of frontend/src/i18n/errors.ts -->
     <string name="error_unknown">Etwas ist schiefgelaufen.</string>
     <string name="error_bad_request">Die Anfrage war ungültig.</string>

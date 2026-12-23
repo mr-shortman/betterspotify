@@ -128,6 +128,7 @@ With "reduce motion" in the system nothing moves; colors change at once.
    login shows the server and leads back to it. The web app is already at its server: it only has the login and shows no steps.
 14. **A song that will disappear says so and is kept with one tap:** songs of the radio are marked as new on its page, and "Keep"
    stands next to them and in the full-screen player, not only in the menu.
+15. **A new version of the Android app** stands on top of the home page until it is installed or hidden, and always in the settings.
 
 ## 7. Layout by width
 

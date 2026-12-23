@@ -19,7 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.homejam.App
 import app.homejam.R
 import app.homejam.net.HomeData
 import app.homejam.net.PlayerContext
@@ -36,7 +38,19 @@ fun HomePage() = Loaded<HomeData>("/api/home", "library", "playlists", "history"
         in 11..17 -> R.string.good_day
         else -> R.string.good_evening
     }
+    val update = (LocalContext.current.applicationContext as App).update
+    val offer = update.offer?.takeIf { it.versionCode != account.settings.updateHidden }
     TabPage(text(greeting)) {
+        if (offer != null) {
+            item("update") {
+                Column(
+                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).fillMaxWidth()
+                        .ground(Role.SURFACE, Shapes.large).padding(16.dp),
+                ) {
+                    UpdateOffer(update, offer) { account.settings.hideUpdate(offer.versionCode) }
+                }
+            }
+        }
         if (home.isEmpty) {
             item {
                 if (account.connectivity.online) {

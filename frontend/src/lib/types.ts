@@ -818,3 +818,10 @@ export type ServerEvent =
   | { type: "changed"; data: ChangedEvent }
   | { type: "spotify_import"; data: SpotifyImport }
   | { type: "spotify_import_track"; data: { import_id: number; track: SpotifyImportTrack } };
+
+/** The newest Android app that the server has. */
+export interface AndroidApp {
+  version_code: number;
+  version_name: string;
+  size_bytes: number;
+}

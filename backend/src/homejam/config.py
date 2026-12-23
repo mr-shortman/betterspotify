@@ -84,6 +84,11 @@ class Settings(BaseSettings):
         return self.data_dir / "models"
 
     @property
+    def apps_dir(self) -> Path:
+        """The Android app, see `api/apps.py`."""
+        return self.data_dir / "apps"
+
+    @property
     def backups_dir(self) -> Path:
         return self.data_dir / "backups"
 
