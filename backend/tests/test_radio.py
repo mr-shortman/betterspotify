@@ -22,7 +22,9 @@ from betterspotify.models import (
     User,
     utcnow,
 )
-from betterspotify.radio import KEEP_FOR, PAUSE_S, RECENT, RadioHub, RunningRadio
+from betterspotify.queue_rules import KEEP_PLAYED
+from betterspotify.radio import KEEP_FOR, MAX_TEMPORARY, PAUSE_S, RECENT, RadioHub, RunningRadio
+from betterspotify.radio_rules import AHEAD
 from betterspotify.ytmusic import YtmRadioPage, YtmRadioSong, YtmTrack, YtMusicError
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_track, db_session
@@ -264,6 +266,28 @@ def test_the_radio_asks_for_more_before_it_ends(bob: Listener) -> None:
     assert bob.music.seeds == [SEED_ID]
     assert len(bob.view["entries"]) == 32
     assert len(bob.queue()) >= 13
+
+
+def test_a_radio_runs_for_hours(bob: Listener) -> None:
+    """Without silence, without the same song twice, and without filling the disk."""
+    bob.music.pages = [
+        [suggestion(number) for number in range(start, start + 49)] for start in range(1, 400, 49)
+    ]
+    bob.start()
+    bob.hub.tick()
+    played: list[int] = []
+    for _ in range(130):
+        bob.loaded()
+        bob.next(automatic=True)
+        bob.hub.tick()
+        session = bob.page.session()
+        assert session["is_playing"] is True
+        played.append(session["track_id"])
+        assert len(bob.http.get("/api/player/queue").json()["queue"]) > session["index"] + 1
+        assert session["index"] <= KEEP_PLAYED + AHEAD
+    assert len(set(played)) == 130
+    assert len(bob.temporary()) == MAX_TEMPORARY
+    assert bob.music.seeds == [SEED_ID]
 
 
 def test_a_radio_survives_a_restart(bob: Listener) -> None:

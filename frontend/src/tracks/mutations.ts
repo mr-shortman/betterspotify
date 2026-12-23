@@ -12,7 +12,7 @@ export type TrackEditChanges = {
 };
 
 /** Caches that embed track data: lists, detail, likes, playlist entries, album/artist tracks, search, home. */
-function invalidateTrackCaches(queryClient: QueryClient, trackId: number): void {
+export function invalidateTrackCaches(queryClient: QueryClient, trackId: number): void {
   const keys = [
     ["tracks"],
     ["track", trackId],
@@ -22,6 +22,7 @@ function invalidateTrackCaches(queryClient: QueryClient, trackId: number): void 
     ["artist"],
     ["search"],
     ["home"],
+    ["radio"],
   ];
   for (const queryKey of keys) {
     void queryClient.invalidateQueries({ queryKey });
@@ -102,7 +103,8 @@ export function useSetInPlaylist() {
       if (wanted) await api.post(path, { track_ids: [trackId] });
       else await api.delete(path, { track_ids: [trackId] });
     },
-    onSuccess: (_data, { playlistId }) => {
+    onSuccess: (_data, { playlistId, trackId, wanted }) => {
+      if (wanted) usePlayer.getState().updateKept(trackId);
       void queryClient.invalidateQueries({ queryKey: ["playlist", playlistId] });
     },
   });

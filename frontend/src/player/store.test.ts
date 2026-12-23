@@ -245,6 +245,42 @@ describe("player store", () => {
   });
 });
 
+describe("radio", () => {
+  it("goes on with the track that plays, without starting it again", () => {
+    usePlayer.getState().playContext([track(1), track(2), track(3)], 1, ctx);
+    usePlayer.getState().addToQueue([track(9)]);
+    usePlayer.setState({ positionMs: 42_000, durationMs: 180_000, seekRequest: null, repeat: "one", shuffle: true });
+    usePlayer.getState().startRadio(track(2));
+    const state = usePlayer.getState();
+    expect(state.queue.map(({ id }) => id)).toEqual([2, 9]);
+    expect(state.queue.map(({ queued }) => queued ?? false)).toEqual([false, true]);
+    expect(state).toMatchObject({
+      index: 0,
+      positionMs: 42_000,
+      durationMs: 180_000,
+      seekRequest: null,
+      isPlaying: true,
+      repeat: "off",
+      shuffle: false,
+      context: { type: "radio", id: 2 },
+    });
+  });
+
+  it("starts another track from the beginning", () => {
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    usePlayer.setState({ positionMs: 42_000 });
+    usePlayer.getState().startRadio(track(2));
+    expect(usePlayer.getState()).toMatchObject({ positionMs: 0, isPlaying: true, context: { type: "radio", id: 2 } });
+    expect(currentTrack(usePlayer.getState())?.id).toBe(2);
+  });
+
+  it("knows that a liked song stays", () => {
+    usePlayer.getState().playContext([track(1, { temporary: true })], 0, ctx);
+    usePlayer.getState().updateLiked(1, true);
+    expect(currentTrack(usePlayer.getState())).toMatchObject({ liked: true, temporary: false });
+  });
+});
+
 describe("queue limit", () => {
   const many = Array.from({ length: 1500 }, (_, index) => track(index + 1));
 

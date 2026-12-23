@@ -90,6 +90,7 @@ The simulator cannot show these:
 - [ ] Offline mode: switch it on while a song that is not downloaded plays; the next downloaded one follows, and the plays appear on the
       server after switching it off
 - [ ] Party: two devices are in time, also with a locked iPhone; Bluetooth with the delay slider
+- [ ] Radio, started on another device: it plays on with a locked screen while the server adds songs, and "next" works
 - [ ] AirPlay and Bluetooth
 - [ ] Settings → Change server: logging in to another server deletes the downloads, logging in to the same one keeps them
 - [ ] Login and downloads are still there after "Refresh All"

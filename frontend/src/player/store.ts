@@ -58,6 +58,8 @@ export type FollowChange = Partial<Pick<PlayerStoreState, "index" | "isPlaying" 
 
 export interface PlayerStore extends PlayerStoreState {
   playContext: (tracks: Track[], startIndex: number, context: PlayerContext) => void;
+  /** The radio of a track begins with the track; when it plays already it goes on where it is. */
+  startRadio: (track: Track) => void;
   playNext: (tracks: Track[]) => void;
   addToQueue: (tracks: Track[]) => void;
   toggleShuffle: () => void;
@@ -72,6 +74,8 @@ export interface PlayerStore extends PlayerStoreState {
   updateSource: (trackId: number, youtubeId: string) => void;
   /** The queue holds copies of the tracks, so a like has to be written into them. */
   updateLiked: (trackId: number, liked: boolean) => void;
+  /** A song of the radio stays in the library. */
+  updateKept: (trackId: number) => void;
   play: () => void;
   pause: () => void;
   toggle: () => void;
@@ -119,6 +123,7 @@ let automatic = false;
 
 type SharedAction =
   | "playContext"
+  | "startRadio"
   | "playNext"
   | "addToQueue"
   | "toggleShuffle"
@@ -216,6 +221,24 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       seekRequest: again ? 0 : null,
       shuffle: false,
       waitingForNetwork: false,
+    });
+  }),
+
+  startRadio: shared("startRadio", (track: Track) => {
+    const state = get();
+    const again = currentTrack(state)?.id === track.id;
+    const queued = state.queue.slice(state.index + 1, queuedEnd(state.queue, state.index));
+    set({
+      queue: [withQueued(track, false), ...queued],
+      originalQueue: null,
+      index: 0,
+      context: { type: "radio", id: track.id },
+      isPlaying: true,
+      shuffle: false,
+      // Otherwise the first song would never end.
+      repeat: "off",
+      waitingForNetwork: false,
+      ...(again ? {} : { positionMs: 0, durationMs: 0, seekRequest: null }),
     });
   }),
 
@@ -398,6 +421,15 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
   updateLiked: (trackId, liked) => {
     const update = <T extends Track>(list: T[]) => list.map((track) => (track.id === trackId ? { ...track, liked } : track));
     const state = get();
+    set({ queue: update(state.queue), originalQueue: state.originalQueue ? update(state.originalQueue) : null });
+    if (liked) state.updateKept(trackId);
+  },
+
+  updateKept: (trackId) => {
+    const isKept = (track: Track) => track.id === trackId && track.temporary === true;
+    const state = get();
+    if (!state.queue.some(isKept)) return;
+    const update = <T extends Track>(list: T[]) => list.map((track) => (isKept(track) ? { ...track, temporary: false } : track));
     set({ queue: update(state.queue), originalQueue: state.originalQueue ? update(state.originalQueue) : null });
   },
 

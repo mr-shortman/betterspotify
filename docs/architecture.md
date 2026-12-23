@@ -41,7 +41,12 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Spotify imports are reviewed before anything is downloaded.** They are playlists and artists without a later re-sync. Links end at 500
   tracks, CSV files have no limit.
 - **Archiving, stopping and deleting an import never deletes a loaded song.** Only songs that never loaded go with it.
-- **Planned next:** recommendations. **Not wanted:** video, splitting mixes by chapters, subscriptions, Subsonic API.
+- **The radio is the only recommendation** (decided 2026-12-23, before that they were not wanted): it begins with a song somebody
+  chose. YouTube Music suggests what follows, never what others on this server hear, because that would tell what they hear.
+- **Songs of a radio are borrowed.** They belong only to the listener, are in no list and disappear after 48 hours. A like, a playlist
+  or "Keep" makes them normal songs, private or shared like an import. Nothing comes into the shared library by itself.
+- **What somebody skips in a radio is only for them,** also hidden from admins, and can be deleted in the settings.
+- **Not wanted:** video, splitting mixes by chapters, subscriptions, Subsonic API.
 - **Ideas for later:** crossfade of the own music on iOS and on speakers, speakers without gaps, likes and playlist changes without a
   connection, desktop app for macOS, lyrics (LRCLIB), MusicBrainz, statistics per user.
 
@@ -227,7 +232,33 @@ shows it.
 - **The iOS app follows with its own port** (`PartySync.swift`, `PartySound.swift`, see [ios-app.md](ios-app.md)). It does not tick when speakers are
   matched by ear: it is silent meanwhile, and only has the slider.
 
-## 6. Bridge (`bridge/`)
+## 6. Radio (`radio.py`, `radio_rules.py`)
+
+- **The app plays the song, the server adds the rest.** A browser only starts the sound inside the tap, so the app plays the song at
+  once with the context `radio` (its id is the track) and asks for the radio in a second request. The server only touches the queue
+  while the session has this context. Whoever plays something else thereby ends the radio; pausing stops the loading.
+- **Songs go to the end of the context, not to what the user queued,** which stays first. Only the server applies this rule
+  (`queue_rules.extend_context`), so the apps have no copy and `queue-cases.json` no case of it. It also drops what played long ago.
+- **Three songs in advance, and those that are there may overtake.** A download takes at least the pause between two of them. A song
+  that is already there therefore always follows the current one, even if it was suggested later. If the queue ends all the same, the
+  music goes on by itself when the next song arrives.
+- **An own file has no id that YouTube knows,** so its song is searched first, with the rules of the Spotify matches. Without a good
+  match there is no radio: one for another song would be worse. Private files are never searched, because their titles would leave the
+  server.
+- **What users uploaded to YouTube is left out:** there the uploader stands in the place of the artist.
+- **The same title counts as the same song,** also by another artist: a cover cannot be told from another song with this name.
+- **The same hits come back in every second radio,** hence everything that was heard or skipped in one stays away for 14 days, not only
+  what was skipped.
+- **When YouTube blocks,** songs that sound alike play instead, or else songs of the artist and liked ones. The page says so.
+- **A song counts as skipped when the user goes on before it counts as heard.** Pauses, errors, another device and another playlist say
+  nothing. It is remembered by the id of the video, because the track is usually deleted soon.
+- **Jobs load the songs like imports,** so they share the pace, the retries and the recovery after a restart. No list shows these jobs,
+  and they are deleted when they are done.
+- **A song that is kept while the library has the same one stays private.** Joining the two would exchange the track that is playing.
+- **In lists `in_library` instead of `visible_to`:** a borrowed song may be played, liked and opened, but nobody has it.
+- The iOS app plays and controls a radio, but cannot start one or show its page yet. Liking a song keeps it there as well.
+
+## 7. Bridge (`bridge/`)
 
 The server cannot reach the speakers, and the speakers know neither the login nor a VPN. The bridge runs at home, connects
 **outwards** and passes the audio on under secret, expiring addresses.
@@ -241,14 +272,14 @@ The server cannot reach the speakers, and the speakers know neither the login no
 - **Snapcast:** every playing speaker gets its own stream, so different people hear different music. ffmpeg decodes and the bridge sets the
   pace, because snapserver reads far ahead when it can.
 
-## 7. Desktop app (`desktop/`)
+## 8. Desktop app (`desktop/`)
 
 An Electron window around the web app of the server, which knows nothing about it except `window.betterspotifyDesktop`. That interface exists
 only on pages of the server, and the main process checks the sender of every message. Closing the window only hides it, so the computer stays
 a device; quitting gives the device up at once. When Windows shuts down there may be no time for that, and the server notices the closed
 stream instead.
 
-## 8. Android app (`android/`)
+## 9. Android app (`android/`)
 
 A WebView with the web app, and Media3 for everything that has to work while the page sleeps: Android slows hidden pages down or stops
 them.
@@ -269,7 +300,7 @@ Settings → Account in every app. Android and iOS delete their downloads and th
 of users, tracks and playlists mean something else there. The web app belongs to its server, so there it only opens the address of the other
 one: it cannot check it first (the page may talk only to its own server), and an installed PWA keeps starting with the old one.
 
-## 9. Search by sound (`sound.py`, `analyzer/`)
+## 10. Search by sound (`sound.py`, `analyzer/`)
 
 - **Two models, because they are good at different things** (compared on 2026-12-23 with 200 songs and 20 texts in German and English):
   MuQ-MuLan hears genre and instruments; MOSS-Music writes a card about the song with mood, lyrics and fitting situations, and
@@ -298,7 +329,7 @@ one: it cannot check it first (the page may talk only to its own server), and an
 - The code of MOSS-Music is copied into the analyzer from its repository. The copy next to its weights computes something else.
 - The iOS app does not have it yet.
 
-## 10. Not yet tried on real devices
+## 11. Not yet tried on real devices
 
 - iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.
 - Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app.
@@ -306,4 +337,5 @@ one: it cannot check it first (the page may talk only to its own server), and an
 - Android phone: everything beyond the emulator, especially crossfade and switching between Wi-Fi and mobile data.
 - Parties: two real devices in one room, Bluetooth, an iPhone as a speaker, a phone with the screen locked, speakers of a bridge.
 - Search by sound: time and memory on the real server, a library of thousands of songs, the analyzer in Docker with a graphics card.
+- Radio: two hours without a break on the real server, also with a locked phone, and whether YouTube puts up with it.
 - Windows: the desktop app ran only in Wine. Tray, media keys, sound, shutdown and an update while the app runs are open.

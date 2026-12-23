@@ -206,6 +206,7 @@ describe("applyServerEvent", () => {
       ["history"],
       ["home"],
       ["search"],
+      ["radio"],
       ["jobs"],
       ["job"],
     ]);
