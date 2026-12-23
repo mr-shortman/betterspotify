@@ -51,7 +51,7 @@ struct SortMenu: View {
         }
         .accessibilityLabel(Text("Sort"))
         .accessibilityValue(sort.key == .custom ? Text(title(sort.key)) : Text(title(sort.key)) + Text(verbatim: ", ") + Text(direction(sort.ascending)))
-        .accessibilityIdentifier("sort")
+        .accessibilityIdentifier("sort-\(keys[0].rawValue)")
     }
 
     private func title(_ key: SortKey) -> LocalizedStringKey {

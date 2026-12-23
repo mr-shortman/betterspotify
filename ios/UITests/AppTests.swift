@@ -209,6 +209,13 @@ final class AppTests: XCTestCase {
         picture("09-album")
     }
 
+    /// An entry of the menu that just opened.
+    private func choose(_ title: String, line: UInt = #line) {
+        let entry = app.buttons[title].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 20), "\(title) is missing in the menu", line: line)
+        if entry.exists { entry.tap() }
+    }
+
     func test7PlaylistTools() async throws {
         launch()
         logIn()
@@ -216,26 +223,33 @@ final class AppTests: XCTestCase {
         app.tabBars.buttons["Library"].tap()
         XCTAssertTrue(app.staticTexts["Morning Coffee"].waitForExistence(timeout: 40))
         app.staticTexts["Morning Coffee"].tap()
-        tap("sort")
-        app.buttons["Title"].firstMatch.tap()
+        tap("sort-custom")
+        choose("Title")
         func top(_ title: String) -> CGFloat { app.buttons["track-\(title)"].frame.minY }
-        wait("sorted by title") { top("First Frost") < top("Glass Harbor") && top("Glass Harbor") < top("Letters Home") }
+        wait("sorted by title") { top("First Frost") > 0 && top("First Frost") < top("Glass Harbor") && top("Glass Harbor") < top("Letters Home") }
         sleep(1)
         picture("17-playlist-sorted")
         app.navigationBars.buttons.firstMatch.tap()
+        // The same for the list of playlists, which begins with the one that changed last.
+        tap("sort-updated")
+        choose("Name")
+        wait("playlists by name") {
+            self.app.staticTexts["Morning Coffee"].frame.minY < self.app.staticTexts["Night Drive"].frame.minY
+        }
+        picture("20-library-sorted")
         app.staticTexts["Morning Coffee"].firstMatch.tap()
         wait("remembered") { top("First Frost") > 0 && top("First Frost") < top("Parallel Streets") }
 
         let paths = try await ask("GET", "/openapi.json")["paths"] as? [String: Any]
         if paths?["/api/playlists/merge"] == nil { return }
         tap("playlist-menu")
-        app.buttons["Fork playlist"].firstMatch.tap()
+        choose("Fork playlist")
         XCTAssertTrue(app.textFields["fork-name"].waitForExistence(timeout: 20))
         picture("18-fork")
         tap("send")
         XCTAssertTrue(app.staticTexts["Morning Coffee (copy)"].waitForExistence(timeout: 20), "opens the copy")
         tap("playlist-menu")
-        app.buttons["Merge playlists"].firstMatch.tap()
+        choose("Merge playlists")
         tap("merge-Night Drive")
         picture("19-merge")
         tap("send")
