@@ -26,7 +26,7 @@ export const TOPIC_KEYS: Record<Topic, QueryKey[]> = {
   likes: LIBRARY_KEYS,
   history: [["history"], ["home"]],
   me: [["me"]],
-  devices: [["devices"], ["outputs"], ["bridges"]],
+  devices: [["devices"], ["outputs"], ["bridges"], ["analyzers"]],
   jobs: [["jobs"], ["job"]],
   spotify_imports: [["spotify-imports"], ["spotify-import"]],
   uploads: [["uploads"]],

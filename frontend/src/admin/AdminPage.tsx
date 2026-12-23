@@ -6,6 +6,7 @@ import { JobList } from "../import/JobList";
 import { api } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import type { AdminStats } from "../lib/types";
+import { AnalyzersSection } from "./AnalyzersSection";
 import { CookiesSection } from "./CookiesSection";
 import { InvitesSection } from "./InvitesSection";
 import { StorageSection } from "./StorageSection";
@@ -50,6 +51,7 @@ export function AdminPage() {
           <UsersSection />
           <InvitesSection />
           <StorageSection storage={stats.data.storage} tracks={stats.data.tracks} />
+          <AnalyzersSection />
           <YtdlpSection stats={stats.data} />
           <CookiesSection cookies={stats.data.cookies} />
           <section className="space-y-3">

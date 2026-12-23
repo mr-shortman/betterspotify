@@ -104,11 +104,11 @@ def _upload_outs(db: Session, user_id: int, uploads: list[Upload]) -> list[Uploa
     return result
 
 
-async def _receive(request: Request, target: Path) -> None:
+async def receive_body(request: Request, target: Path, max_bytes: int) -> None:
     """Write the request body to `target` piece by piece; it never lies in memory as a whole."""
-    too_large = AppError(413, "too_large", f"At most {MAX_FILE_BYTES} bytes per file")
+    too_large = AppError(413, "too_large", f"At most {max_bytes} bytes per file")
     length = request.headers.get("content-length", "")
-    if length.isdigit() and int(length) > MAX_FILE_BYTES:
+    if length.isdigit() and int(length) > max_bytes:
         raise too_large
     received = 0
     buffer = bytearray()
@@ -116,7 +116,7 @@ async def _receive(request: Request, target: Path) -> None:
         with target.open("wb") as file:
             async for chunk in request.stream():
                 received += len(chunk)
-                if received > MAX_FILE_BYTES:
+                if received > max_bytes:
                     raise too_large
                 buffer += chunk
                 if len(buffer) >= WRITE_SIZE:
@@ -131,7 +131,7 @@ async def _receive(request: Request, target: Path) -> None:
         raise
 
 
-# `_receive` has the real limit; it reads the body only after the login was checked.
+# `receive_body` has the real limit; it reads the body only after the login was checked.
 @router.post("", response_model=UploadOut, status_code=201, max_body_size=2 * MAX_FILE_BYTES)
 async def upload_file(
     request: Request,
@@ -152,7 +152,7 @@ async def upload_file(
             return _upload_outs(session, user_id, [upload])[0]
 
     try:
-        await _receive(request, temporary)
+        await receive_body(request, temporary, MAX_FILE_BYTES)
         out = await run_in_threadpool(store)
     finally:
         temporary.unlink(missing_ok=True)

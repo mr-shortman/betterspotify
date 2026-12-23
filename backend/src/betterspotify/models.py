@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     UniqueConstraint,
     text,
@@ -74,6 +75,8 @@ class User(Base):
     crossfade_s: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     # What imports do when nobody says whether they are private.
     import_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    # Whether analyzers of others get the private songs as well (sound.py).
+    analyze_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -333,6 +336,42 @@ class UserOutput(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     output_id: Mapped[int] = mapped_column(ForeignKey("outputs.id", ondelete="CASCADE"), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Analyzer(Base):
+    """A program on a stronger computer that computes fingerprints of songs (sound.py)."""
+
+    __tablename__ = "analyzers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(50))
+    token_hash: Mapped[str] = mapped_column(String, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class Fingerprint(Base):
+    """What a model says about some audio. It belongs to the audio (`Track.youtube_id`) and not to a track: a
+    new source or a cut gives the track another id, so it is analyzed again."""
+
+    __tablename__ = "fingerprints"
+
+    audio_id: Mapped[str] = mapped_column(String, primary_key=True)
+    model: Mapped[str] = mapped_column(String, primary_key=True)
+    # float32, little endian, of length 1.
+    vector: Mapped[bytes] = mapped_column(LargeBinary)
+    # Only from models that write one. It takes hours to make, so it is kept for other text models.
+    description: Mapped[str | None] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class FingerprintFailure(Base):
+    __tablename__ = "fingerprint_failures"
+
+    audio_id: Mapped[str] = mapped_column(String, primary_key=True)
+    model: Mapped[str] = mapped_column(String, primary_key=True)
+    count: Mapped[int] = mapped_column(Integer)
 
 
 class Upload(Base):

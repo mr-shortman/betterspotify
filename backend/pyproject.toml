@@ -7,9 +7,13 @@ dependencies = [
     "alembic>=1.20.1",
     "argon2-cffi>=25.1.0",
     "fastapi>=0.165.2",
+    "numpy>=2",
+    "onnxruntime>=1.23",
     "pydantic-settings>=2.16.4",
     "python-multipart>=0.0.34",
     "sqlalchemy>=2",
+    # 1.0 has another API.
+    "tokenizers>=0.22,<1",
     "uvicorn[standard]>=0.55.0",
     "yt-dlp[default]>=2026.11.23",
 ]
@@ -43,7 +47,7 @@ warn_unused_ignores = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["yt_dlp", "yt_dlp.*"]
+module = ["yt_dlp", "yt_dlp.*", "onnxruntime"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

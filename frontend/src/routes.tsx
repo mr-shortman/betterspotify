@@ -21,6 +21,7 @@ import { PlaylistPage } from "./playlists/PlaylistPage";
 import { SearchPage } from "./search/SearchPage";
 import { SharePage } from "./share/SharePage";
 import { SettingsPage } from "./settings/SettingsPage";
+import { SimilarPage } from "./tracks/SimilarPage";
 import { YtMusicAlbumPage } from "./ytmusic/YtMusicAlbumPage";
 import { YtMusicArtistPage } from "./ytmusic/YtMusicArtistPage";
 
@@ -48,6 +49,7 @@ export const routes: RouteObject[] = [
           { path: "playlists/:id", element: <PlaylistPage /> },
           { path: "artists/:id", element: <ArtistPage /> },
           { path: "albums/:id", element: <AlbumPage /> },
+          { path: "tracks/:id/similar", element: <SimilarPage /> },
           { path: "ytmusic/albums/:id", element: <YtMusicAlbumPage /> },
           { path: "ytmusic/artists/:id", element: <YtMusicArtistPage /> },
           { path: "import", element: <ImportPage /> },

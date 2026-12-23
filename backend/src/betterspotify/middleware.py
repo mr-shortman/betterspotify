@@ -15,14 +15,14 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # send it as the user; the iOS shortcut sends no Origin header.
 # The login of native apps sets no cookie: a foreign page gains nothing from calling it.
 _TOKEN_PATHS = frozenset({"/api/shortcut/import", "/api/auth/app-login"})
-# Same for the bridge protocol: only the bridge token counts there.
-_TOKEN_PREFIX = "/api/bridge/"
+# Same for the protocols of bridges and analyzers: only their tokens count there.
+_TOKEN_PREFIXES = ("/api/bridge/", "/api/analyzer/")
 
 
 def _needs_origin(method: str, path: str) -> bool:
     if method in _SAFE_METHODS or not path.startswith("/api/"):
         return False
-    return path not in _TOKEN_PATHS and not path.startswith(_TOKEN_PREFIX)
+    return path not in _TOKEN_PATHS and not path.startswith(_TOKEN_PREFIXES)
 
 
 def has_bearer(headers: Headers) -> bool:

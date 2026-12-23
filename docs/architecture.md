@@ -31,6 +31,12 @@ why. Names, fields and limits are in the code; when this document and the code d
   Matches of Spotify imports come only from YouTube Music, SoundCloud tracks only from a pasted link. Mix lists (`list=RD…`) count as the
   single video, because they are endless and personal.
 - **Cutting a track changes it for everybody**, like its metadata, but never loses anything: the whole audio stays on the server.
+- **The search by sound needs a second computer, once per song.** The server is small, the models are not. An analyzer listens to the songs
+  and brings what it found; searching works without it. Nobody else is involved: neither audio nor search texts leave the
+  computers of the owner.
+- **Private songs are analyzed only when their user allows it,** because the admin who runs the analyzer could notice them. Until then
+  nobody learns that they exist, also not from the progress, which is only shown as totals.
+- **Only admins add analyzers:** their results count for everybody.
 - **Album and artist downloads create no playlist.** The tracks appear under artists and albums.
 - **Spotify imports are reviewed before anything is downloaded.** They are playlists and artists without a later re-sync. Links end at 500
   tracks, CSV files have no limit.
@@ -66,6 +72,8 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **The full-text index is written only by `catalog.reindex_tracks` and `catalog.remove_from_index`.** Every path that creates, edits,
   merges or deletes tracks, artists or albums has to call them.
 
+- **Requests are logged without what follows the `?`:** what somebody searches for is nobody's business.
+
 ### Logins and tokens
 
 | Prefix | Opens | Origin check |
@@ -74,6 +82,7 @@ why. Names, fields and limits are in the code; when this document and the code d
 | `ba_` (native apps) | everything of the user, as `Authorization: Bearer` | no: a foreign page cannot send the header; cookies are ignored then |
 | `bs_` (iOS shortcut) | only `POST /api/shortcut/import` | no |
 | `bb_` (bridge) | only `/api/bridge/` | no |
+| `bn_` (analyzer) | only `/api/analyzer/`, as long as its owner is an admin | no |
 
 The database stores only HMACs of them. Event streams end together with their login.
 
@@ -234,10 +243,40 @@ them.
   visible. During a call it stays a speaker and catches up; when another app plays music it stops being one.
 - The app uses the session cookie of the page and sends it only to that server; no redirects are followed.
 
-## 9. Not yet tried on real devices
+## 9. Search by sound (`sound.py`, `analyzer/`)
+
+- **Two models, because they are good at different things** (compared on 2026-12-23 with 200 songs and 20 texts in German and English):
+  MuQ-MuLan hears genre and instruments; MOSS-Music writes a card about the song with mood, lyrics and fitting situations, and
+  Qwen3-Embedding compares the card with the search text. Alone the cards are worse at genres, and alone MuQ-MuLan is weak
+  at texts like "driving alone at night in the rain". Without a graphics card there is only the first one.
+- **Not taken:** CLaMP 3 (understands German less well), `larger_clap_music` (its published weights give every text the same vector), and
+  larger embedding models that were not clearly better. MUUNE looked best on paper, but has no published weights.
+- **MuQ-MuLan is only licensed for non-commercial use** (CC-BY-NC 4.0). MOSS-Music and Qwen3-Embedding are under Apache 2.0.
+- **A fingerprint belongs to the audio (`youtube_id`), not to the track.** So a cut or a new source is analyzed again by itself, and the same
+  song in private and shared is analyzed once.
+- **The analyzer always calls.** It reserves some songs for ten minutes. Reservations are only in memory, and it gets its own ones
+  back: killing either side costs at most the song it was at. A result that comes twice or late replaces the first.
+- **New songs first, and the quick model before the slow one,** so that a new song is found within a minute while the cards of an old library
+  take a night. A full graphics card only delays; it is not a failure of the song.
+- **The server compares by standard scores among the songs the user sees.** The cosines of the two models have different ranges, so they cannot be
+  added directly; and a score that knew the private songs of others would tell something about them.
+- **The halves for search texts come from the analyzer** as ONNX files with 8 bits, because making them needs PyTorch and many GB. They
+  run in a process of their own (`text_worker.py`) that ends after ten minutes without a search. That gives the memory back (1.7 GB), keeps
+  the computing behind the music, and a processor that cannot run them takes down only the search. They need no AVX2 (tried in an emulated
+  Ivy Bridge).
+- **onnxruntime reports to Microsoft by default.** `ORT_DISABLE_TELEMETRY` has to be in the environment before it is loaded; its own function
+  comes too late. Whoever starts it somewhere else has to do the same.
+- **A model is a key with a version.** After a change the old fingerprints stay in use until the new model knows the same songs and has its text
+  half. Vectors of different models are never compared.
+- The description of a song is stored but not shown: it is sometimes wrong. It takes hours to make, so another text model could use it again.
+- The code of MOSS-Music is copied into the analyzer from its repository. The copy next to its weights computes something else.
+- The iOS app does not have it yet.
+
+## 10. Not yet tried on real devices
 
 - iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.
 - Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app.
 - Android phone: everything beyond the emulator, especially crossfade and switching between Wi-Fi and mobile data.
 - Parties: two real devices in one room, Bluetooth, an iPhone as a speaker, a phone with the screen locked, speakers of a bridge.
+- Search by sound: time and memory on the real server, a library of thousands of songs, the analyzer in Docker with a graphics card.
 - Windows: the desktop app ran only in Wine. Tray, media keys, sound, shutdown and an update while the app runs are open.

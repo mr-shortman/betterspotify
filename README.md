@@ -32,8 +32,8 @@ Origin check refuses requests.
 Checks (must be green before a change is done):
 
 ```sh
-scripts/check.sh            # backend and bridge: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build · desktop: tsc, vitest · android: unit tests, lint, build (only with an Android SDK)
-scripts/check.sh backend    # or only one part: backend, frontend, bridge, desktop, android
+scripts/check.sh            # backend, bridge and analyzer: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build · desktop: tsc, vitest · android: unit tests, lint, build (only with an Android SDK)
+scripts/check.sh backend    # or only one part: backend, frontend, bridge, analyzer, desktop, android
 ```
 
 ## Repository layout
@@ -45,6 +45,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, deskt
 | `desktop/` | Desktop app for Linux and Windows: Electron around the web app |
 | `ios/` | Native iOS app (SwiftUI), built on GitHub, installed with SideStore ([docs/ios-app.md](docs/ios-app.md)) |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
+| `analyzer/` | Program for a stronger computer that listens to the songs, for the search by sound (own Python package and image) |
 | `android/` | Android app: the web app with a native player and downloads ([android/README.md](android/README.md)) |
 | `docs/` | Architecture with its decisions, design system |
 | `tasks/` | Workflow for small local models: task files and scripts ([tasks/README.md](tasks/README.md)) |
@@ -145,6 +146,7 @@ Environment variables of the server, in `.env`:
 | `MAX_PARALLEL_UPLOADS` | `2` | Own music files converted at the same time, besides the downloads |
 | `DOWNLOAD_PAUSE_S` | `10` | Minimum seconds between two download starts, `0` = no pause. Guards against YouTube's limit |
 | `SEARCH_PAUSE_S` | `3` | Minimum seconds between two searches of a Spotify import, `0` = no pause |
+| `SOUND_SEARCH` | `true` | `false` switches off the search by a description of the sound. It needs up to 2 GB of memory while somebody uses it, too much for a Raspberry Pi with 2 GB. "Sounds similar" works without it |
 | `SPOTIFY_PLAYLIST_QUERY_HASH`, `SPOTIFY_ARTIST_QUERY_HASH` | in `config.py` | Query hashes of Spotify's web player. Update them when Spotify imports fail with `spotify_unavailable` |
 | `FRONTEND_DIST` | unset (image: `/app/frontend`) | Built web app to serve |
 | `LOG_LEVEL` | `INFO` | |
@@ -216,6 +218,49 @@ devices of the home network to reach it, for example `sudo ufw allow from 192.16
 answers to the search (UDP, mDNS port 5353 and SSDP) are blocked. A speaker is found but nothing plays: TCP port 8010
 (`HTTP_PORT`), from which speakers load the audio, is blocked. With several networks on the host, `LAN_IP` sets the address the speakers use.
 `docker compose -f compose.bridge.yaml logs -f` shows what happens; `LOG_LEVEL=DEBUG` shows more.
+
+### Search by sound (analyzer)
+
+With the switch "By sound" the search finds songs by a description, like "driving alone at night in the rain", and the menu of a song has
+"Sounds similar". For that a program on a stronger computer listens to every song once: the analyzer. The computer only
+has to be on for new songs; searching works without it. Everything stays on your own computers.
+
+| | Processor (`DEVICE=cpu`) | NVIDIA card with 12 GB (`DEVICE=cuda`) |
+|---|---|---|
+| Finds | genres, instruments, energy | also moods, situations, what the lyrics are about |
+| Time per song | about 7 s with 8 threads of a Ryzen 9 9900X | about 10 s on an RTX 3060, of that 1 s until a song is found at all |
+| Memory | 6 GB | 8 GB, and 10.3 GB on the card |
+| Download at the first start | about 5 GB of models | about 23 GB of models |
+
+1. In the app open Settings → Admin, choose "Add analyzer" and copy the token. It is shown only once. The page also shows a ready
+   compose file; with the one of this repository instead, put the values into `.env` on that computer:
+
+   ```sh
+   SERVER_URL=https://music.example.com
+   ANALYZER_TOKEN=bn_...
+   DEVICE=cuda       # optional, also uncomment `deploy` in the compose file
+   ```
+
+2. Get the source code there and start it:
+
+   ```sh
+   docker compose -f compose.analyzer.yaml up -d --build
+   ```
+
+   Or without Docker, with [uv](https://docs.astral.sh/uv/) and ffmpeg; `analyzer/betterspotify-analyzer.service` is an example for a
+   systemd user service:
+
+   ```sh
+   cd analyzer && uv sync --extra models --no-dev
+   SERVER_URL=… ANALYZER_TOKEN=… DEVICE=cuda .venv/bin/python -m betterspotify_analyzer
+   ```
+
+It can be stopped at any time and goes on where it was. It runs with low priority; `THREADS` (default 4) limits the processor, and
+`DESCRIPTIONS=off` leaves out the large model on the graphics card. When another program needs the card, the analyzer waits and tries again every
+five minutes. The log shows progress and the time left.
+
+Private songs are analyzed only when their user switches that on under Settings → Account. The model MuQ-MuLan is licensed for
+non-commercial use only.
 
 ### Android app
 

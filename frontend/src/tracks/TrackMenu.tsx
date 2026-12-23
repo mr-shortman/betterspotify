@@ -1,6 +1,7 @@
 /** Context menu for a track row: button and right-click, with like, edit, delete, playlists. */
 import { useRef, useState } from "react";
 import {
+  AudioLines,
   Disc3,
   ExternalLink,
   Heart,
@@ -47,6 +48,7 @@ const messages = defineMessages({
     cut: "Cut",
     goToArtist: "Go to artist",
     goToAlbum: "Go to album",
+    similar: "Sounds similar",
     openOnYoutube: "Open on YouTube",
     openOnSoundcloud: "Open on SoundCloud",
     makePrivate: "Make private",
@@ -73,6 +75,7 @@ const messages = defineMessages({
     cut: "Schneiden",
     goToArtist: "Zum Künstler",
     goToAlbum: "Zum Album",
+    similar: "Klingt ähnlich",
     openOnYoutube: "Auf YouTube öffnen",
     openOnSoundcloud: "Auf SoundCloud öffnen",
     makePrivate: "Privat machen",
@@ -166,6 +169,12 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
           },
         ]
       : []),
+    {
+      label: t("similar"),
+      icon: <AudioLines size={16} aria-hidden="true" />,
+      onSelect: () => navigate(`/tracks/${track.id}/similar`),
+      disabled: !ready,
+    },
     { separator: true },
     {
       label: t("editDetails"),

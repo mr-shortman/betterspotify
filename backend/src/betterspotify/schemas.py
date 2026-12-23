@@ -41,6 +41,7 @@ class MeOut(UserOut):
     normalize_volume: bool
     crossfade_s: int
     import_private: bool
+    analyze_private: bool
 
 
 class InviteOut(ApiModel):
