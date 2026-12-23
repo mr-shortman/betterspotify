@@ -247,20 +247,6 @@ public final class PlayerSync {
         record { $1.playContext(&$0, tracks: tracks, index: index, context: context) }
     }
 
-    /// Starts anywhere in `tracks`, with everything else behind it in random order.
-    public func playShuffled(_ tracks: [Track], context: PlayerContext) {
-        if let party { return party.add(tracks.shuffled()) }
-        let ready = tracks.filter(\.isReady)
-        guard let first = ready.indices.randomElement() else { return }
-        record {
-            // The one that plays goes to the front, so that nothing is left out.
-            let turned = Array(ready[first...] + ready[..<first])
-            $1.playContext(&$0, tracks: turned, index: 0, context: context)
-            $1.setShuffle(&$0, true)
-            $0.originalQueue = ready.count <= QueueRules.maxQueue ? ready : $0.originalQueue
-        }
-    }
-
     public func playNext(_ tracks: [Track]) {
         if let party { return party.add(tracks, atFront: true) }
         record { $1.playNext(&$0, tracks: tracks) }

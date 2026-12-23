@@ -180,23 +180,6 @@ describe("ArtistPage", () => {
     expect(state.queue[state.index]?.id).toBe(12);
   });
 
-  it("shuffle-plays the artist with shuffle on when the queue has a different context", async () => {
-    mockFetch({ "GET /api/artists/1": () => artistDetail(1, "Alpha") });
-    usePlayer
-      .getState()
-      .playContext([track(99)], 0, { type: "artist", id: 9 });
-    const random = vi.spyOn(Math, "random").mockReturnValue(0);
-    renderArtistPage();
-    await screen.findByRole("heading", { name: "Alpha" });
-    fireEvent.click(screen.getByRole("button", { name: "Shuffle" }));
-    random.mockRestore();
-    const state = usePlayer.getState();
-    expect(state.context).toEqual({ type: "artist", id: 1 });
-    expect(state.shuffle).toBe(true);
-    expect(state.index).toBe(0);
-    expect(state.queue[state.index]?.id).toBe(11);
-  });
-
   it("sends PATCH on rename and updates the header", async () => {
     let renamed = false;
     const patchBodies: Record<string, unknown>[] = [];
@@ -364,20 +347,6 @@ describe("AlbumPage", () => {
     expect(state.shuffle).toBe(false);
     expect(state.index).toBe(0);
     expect(state.queue[state.index]?.id).toBe(51);
-  });
-
-  it("shuffle-plays the album with shuffle on when the queue has a different context", async () => {
-    mockFetch({ "GET /api/albums/5": () => albumDetail(5) });
-    const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
-    renderWithProviders(<AlbumPage />, { route: "/albums/5", path: "/albums/:id" });
-    await screen.findByRole("heading", { name: "Album 5" });
-    fireEvent.click(screen.getByRole("button", { name: "Shuffle" }));
-    random.mockRestore();
-    const state = usePlayer.getState();
-    expect(state.context).toEqual({ type: "album", id: 5 });
-    expect(state.shuffle).toBe(true);
-    expect(state.index).toBe(1);
-    expect(state.queue[state.index]?.id).toBe(52);
   });
 
   it("shows the not-found message for an unknown album", async () => {

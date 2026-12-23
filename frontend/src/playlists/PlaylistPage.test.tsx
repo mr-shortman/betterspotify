@@ -266,22 +266,30 @@ describe("PlaylistPage header", () => {
     expect(shuffleButton.getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("shuffle-plays the playlist with shuffle on when the queue has a different context", async () => {
+  it("only switches shuffle of the queue when something else plays", async () => {
     mockFetch({ "GET /api/playlists/1": () => detail(1, [entry(track(1)), entry(track(2)), entry(track(3))]) });
     usePlayer
       .getState()
-      .playContext([track(9)], 0, { type: "playlist", id: 2 });
-    const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
+      .playContext([track(7), track(8), track(9)], 1, { type: "playlist", id: 2 });
+    usePlayer.getState().pause();
     renderPage();
     await screen.findByText("Song 1");
-    fireEvent.click(screen.getByRole("button", { name: "Shuffle" }));
-    random.mockRestore();
+    const shuffleButton = screen.getByRole("button", { name: "Shuffle" });
+    fireEvent.click(shuffleButton);
     const state = usePlayer.getState();
-    expect(state.context).toEqual({ type: "playlist", id: 1 });
+    expect(state.context).toEqual({ type: "playlist", id: 2 });
     expect(state.shuffle).toBe(true);
-    expect(state.index).toBe(2);
-    expect(state.queue[state.index]?.id).toBe(3);
-    expect(screen.getByRole("button", { name: "Shuffle" }).getAttribute("aria-pressed")).toBe("true");
+    expect(state.isPlaying).toBe(false);
+    expect(state.queue[state.index]?.id).toBe(8);
+    expect(state.queue.map((item) => item.id).sort()).toEqual([7, 8, 9]);
+    expect(shuffleButton.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("cannot switch shuffle while nothing is loaded", async () => {
+    mockFetch({ "GET /api/playlists/1": () => detail(1, [entry(track(1)), entry(track(2))]) });
+    renderPage();
+    await screen.findByText("Song 1");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Shuffle" }).disabled).toBe(true);
   });
 
   it("shows the owner actions and visibility hints in German", async () => {

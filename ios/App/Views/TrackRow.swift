@@ -194,9 +194,12 @@ struct PlayButtons: View {
         }
         .buttonStyle(MainButtonStyle())
         .accessibilityIdentifier("play-all")
-        Button { account.sync.playShuffled(tracks, context: context) } label: { Image(systemName: "shuffle") }
-            .buttonStyle(QuietButtonStyle())
+        // The same switch as in the player: it never starts or changes the track.
+        Button { account.sync.setShuffle(!player.shuffle) } label: { Image(systemName: "shuffle") }
+            .buttonStyle(QuietButtonStyle(active: player.shuffle))
             .accessibilityLabel("Shuffle")
+            .accessibilityAddTraits(player.shuffle ? .isSelected : [])
+            .disabled(player.current == nil)
     }
 }
 
