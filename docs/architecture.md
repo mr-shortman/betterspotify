@@ -59,7 +59,8 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Similar artists are only suggested, never merged by themselves** (`artist_duplicates.py`): one typo can also be the difference
   between two real names. "Not the same" counts for everybody, like the artists themselves.
 - **`youtube_id` is the id of the audio, not always of a video:** own files get one made from their SHA-256 in the same form, because
-  covers, bridges and apps expect it. Replacing a source changes it, so stream URLs carry `?v={youtube_id}` and may be cached forever.
+  covers, bridges and apps expect it. Replacing a source changes it, so stream URLs carry `?v={youtube_id}`. Shared streams may be
+  cached by a browser per login. Private streams and covers use `no-store`.
 - **A cut track has an id of its own** (`cuts.py`), made from the id of the whole audio and the times, so every cache and every download on a
   device notices a new cut by itself. The whole audio stays under `source_id`: for other times, for taking the cut back, and for other
   tracks from the same long video. It is deleted with the last track that needs it (`catalog.own_files`).
@@ -72,46 +73,67 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **The full-text index is written only by `catalog.reindex_tracks` and `catalog.remove_from_index`.** Every path that creates, edits,
   merges or deletes tracks, artists or albums has to call them.
 
-- **Requests are logged without what follows the `?`:** what somebody searches for is nobody's business.
+- **Access logs omit queries, party links, invites and session IDs.** Provider URLs can carry signatures, so the server removes
+  URLs from log messages and exception text. The initial setup code is deliberately visible to the operator.
 
 ### Logins and tokens
 
 | Prefix | Opens | Origin check |
 |---|---|---|
-| Cookie `bs_session` | everything of the user | yes, also requests without an `Origin` are refused |
+| Cookie `__Host-bs_session` | everything of the user | yes, writes require the exact public origin |
+| Cookie `__Host-bs_party` | a guest's public party | yes, including joining |
 | `ba_` (native apps) | everything of the user, as `Authorization: Bearer` | no: a foreign page cannot send the header; cookies are ignored then |
 | `bs_` (iOS shortcut) | only `POST /api/shortcut/import` | no |
 | `bb_` (bridge) | only `/api/bridge/` | no |
 | `bn_` (analyzer) | only `/api/analyzer/`, as long as its owner is an admin | no |
 
-The database stores only HMACs of them. Event streams end together with their login.
+The database stores HMACs of login and API tokens. A party stores a hash of each guest token. HTTPS cookies are Secure,
+HttpOnly and SameSite=Lax, scoped to the host with path `/`. Local HTTP development drops the `__Host-` prefix and Secure flag.
+The routes that create a browser login always check the origin, even when an Authorization header is present.
+
+Login sessions expire after 30 days of inactivity or 90 days from creation. Changing a password ends other logins and
+replaces the current browser cookie. Native apps keep the current bearer because their protocol returns no replacement.
+Promotion to admin requires a fresh login. Demotion revokes open invites created by that admin. The server closes affected
+event streams. The final checks and writes for setup, logins, password changes, invites and role changes are serialized
+with SQLite `BEGIN IMMEDIATE`. Password hashing happens before taking the write lock.
 
 ### On the internet
 
 - **The first account needs a code from the log** (`setup_code.py`), because on an empty server whoever comes first becomes the admin.
-- **Two limits for logins:** per address (IPv6 per /64), and failed ones per account over all addresses. The second one lets a stranger
-  who knows a name block new logins for a while. That is accepted: nobody who is logged in notices it.
-- **Only the proxy may name the address of a visitor** (`TRUSTED_PROXIES`). Private networks are trusted by default, because Docker gives
-  the proxy such an address.
+- **Two limits for logins.** Setup, registration and logins share five attempts per minute per address (IPv6 per /64).
+  Login and password checks share 20 failures per account in 15 minutes. A check takes a slot until it succeeds or expires.
+  Someone who knows a name can temporarily block new logins for that account. Existing sessions keep working.
+- **Only the proxy may name the address of a visitor and the scheme** (`TRUSTED_PROXIES`). Docker requires an HTTPS origin.
+  The server compares the scheme and Host on every request except the local Docker health check. Both Traefik setups remove
+  the app's host port and use the proxy's fixed address. The base Compose file accepts private proxy addresses for Caddy and
+  host forwarding. A standalone Python process defaults to loopback.
 - **Only two passwords are checked at the same time,** the others wait briefly and are then refused: each check takes 64 MB.
-- **FastAPI reads the body before it checks the login.** Therefore a small limit counts everywhere, and an endpoint that takes more
-  (`max_body_size`) needs `LoginFirstRoute` or has to read the body itself after the check.
+- **FastAPI reads the body before it checks the login.** The default is 512 KiB, with 8 KiB for login, guest and password
+  requests. Larger limits require `LoginFirstRoute` or a handler that streams the body after checking credentials. The app
+  allows 60 seconds between chunks and 30 seconds in total to send a login or party guest request body. This leaves long
+  uploads, conversion and event streams usable.
 - **`test_every_other_endpoint_needs_a_login` lists what is public.** A new public endpoint has to be added there on purpose.
 - **The page loads scripts only from the server itself** (`middleware.py`). Inline scripts, `eval` and foreign hosts are blocked, in the
   browser only: tests do not notice it.
-- **ffmpeg opens uploads only as audio containers,** never as a playlist, which could name other files of the server.
-- **Traefik gets its route from a file,** not from labels: for labels it needs the socket of Docker, which gives all rights on the
-  computer to whoever takes over the proxy.
-- **yt-dlp updates itself without a review.** That is a risk, but without it downloads break within weeks. The container has no
-  rights beyond its own files.
+- **Media input is restricted.** ffmpeg reads local files in known containers, limits stream and pixel counts and drops
+  metadata from streamed audio. Media paths stay in the audio, cover and upload directories. yt-dlp uses the YouTube and
+  SoundCloud extractors and a 1 GiB audio limit. The Spotify and YouTube Music clients use fixed endpoints, refuse redirects
+  and cap catalog responses at 16 MiB.
+- **Six incoming audio or model uploads can run at once.** They check the free-space threshold during transfer and validate
+  credentials again before storage. Downloads also check space. Conversions, concurrent writers and backups still need room.
+- **Bundled Traefik reads a file and has no Docker socket.** Each client address or IPv6 /64 gets 100 requests per second,
+  a burst of 300 and 96 simultaneous requests. Loading a library needs many covers, and streams stay open. The app limits
+  total concurrency to 256. The single server process and its limits suit small installations.
+- **The app container runs unprivileged with a read-only root filesystem.** The data mount and temporary storage are writable.
+  Only the build uses uv. Code and installed packages belong to root. New database and backup files are private to the app user.
 
 ## 3. Sources that can break
 
 All of these are unofficial and change without notice.
 
-- **yt-dlp** updates itself at container start and daily. A new version needs a new process: the app finishes running items and exits, and
-  Docker's restart policy starts it again. The solver scripts for Deno must match its version, so always install
-  `yt-dlp[default]`.
+- **yt-dlp** ships with the matching Deno solver from `yt-dlp[default]` in the lockfile. A provider change can require a
+  prompt lockfile update and image rebuild. Runtime installation of new code is disabled by default. Only writable installs
+  outside Docker can opt into `YTDLP_UPDATES`. In that mode the worker finishes active items before a supervisor restarts it.
 - **Download pace:** YouTube allows guests about 300 videos per hour, therefore the pause between download starts. Single songs go
   before playlists, albums and artists. Only network and unknown errors are retried.
 - **The YouTube search** goes through yt-dlp as well (`ytsearch`).
@@ -175,6 +197,9 @@ One session per user, one device that makes the sound, all others control it, li
 - A download is a live copy of a playlist, an album, a single song or the liked songs and belongs to the device, not to the account.
   Logging out keeps it, another user logging in deletes it. The sync runs only while the app is open; only the Android and the iOS app go on
   when they are closed. A song stays as long as one download wants it.
+- The service worker skips automatic caching of private covers. An explicit offline download keeps its cover on the device.
+  Clearing downloads on an account change also clears the cover cache. The PWA has a separate cache for selected offline API
+  answers, cleared on login and logout. It never includes invites, token creation or the list of sessions.
 - **The offline mode is a switch per device, not per account** (`offline/mode.ts`). `online` is false in it, so it is the same as having no
   connection, except that nothing asks whether the server is back. Everything that makes requests by itself is stopped at its source:
   `lib/api.ts`, the probe, the event stream, the service worker, the Android app (`Api.kt`) and the iOS app (`NetworkGate`). Whoever adds a

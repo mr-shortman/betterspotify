@@ -560,7 +560,13 @@ export interface AdminStats {
     disk_free_bytes: number;
     disk_total_bytes: number;
   };
-  ytdlp: { version: string; last_check_at: string | null; last_update_at: string | null; restart_pending: boolean };
+  ytdlp: {
+    version: string;
+    updates_enabled: boolean;
+    last_check_at: string | null;
+    last_update_at: string | null;
+    restart_pending: boolean;
+  };
   last_download_success_at: string | null;
   last_backup_at: string | null;
   cookies: { present: boolean; uploaded_at: string | null };

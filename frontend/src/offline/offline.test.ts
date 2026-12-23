@@ -454,8 +454,9 @@ describe("offline sync", () => {
 
   it("clears all files and sources when another user logs in", async () => {
     const fake = installFakeCaches();
-    const a = track(1, { youtube_id: "A" });
+    const a = track(1, { youtube_id: "A", has_cover: true });
     stubFetch({
+      "GET /api/covers/A": () => coverResponse(),
       "GET /api/playlists/2": () => jsonResponse(playlistDetail(2, "Two", [a])),
       "GET /api/playlists": () => jsonResponse([]),
       "GET /api/tracks/1/stream": () => audioResponse(10),
@@ -464,8 +465,10 @@ describe("offline sync", () => {
     await loadOffline(1);
     await enableSource(playlistSource(2));
     expect(await storedIds()).toEqual(new Set(["A"]));
+    expect(await fake.has(COVERS_CACHE)).toBe(true);
 
     await loadOffline(2);
+    expect(await fake.has(COVERS_CACHE)).toBe(false);
     expect(await fake.has(AUDIO_CACHE)).toBe(false);
     expect(await fake.has(META_CACHE)).toBe(false);
     expect(await storedIds()).toEqual(new Set());

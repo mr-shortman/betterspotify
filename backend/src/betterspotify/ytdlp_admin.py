@@ -1,9 +1,8 @@
-"""yt-dlp update with graceful self-restart.
+"""Optional yt-dlp updates for writable installations outside Docker.
 
-yt-dlp is imported as a library, so an upgrade only takes effect after the process restarts. The update
-endpoint upgrades in place with `uv pip install`, requests a restart when the version changed, and the worker
-stops claiming items while the restart is pending and exits once nothing is running; Docker's restart policy
-starts the container again."""
+yt-dlp is imported as a library, so a change made by `uv pip install` takes effect on the next start.
+The worker stops claiming items and exits when the current ones finish. A supervisor restarts the server.
+The Docker image uses the version installed at build time."""
 
 import functools
 import os

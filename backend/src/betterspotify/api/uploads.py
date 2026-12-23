@@ -2,6 +2,7 @@
 
 import errno
 import secrets
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated
 
@@ -20,8 +21,9 @@ from betterspotify.errors import AppError
 from betterspotify.events import publish_changed
 from betterspotify.importer import JobDetailOut, job_detail_out
 from betterspotify.models import Track, Upload, User
+from betterspotify.ratelimit import too_many_attempts
 from betterspotify.schemas import ApiModel, UtcDateTime
-from betterspotify.security import current_user
+from betterspotify.security import MAX_LIST_BYTES, LoginFirstRoute, current_session, current_user
 from betterspotify.uploads import (
     MAX_FILE_BYTES,
     LibrarySongs,
@@ -32,7 +34,7 @@ from betterspotify.uploads import (
 )
 from betterspotify.visibility import wants_private
 
-router = APIRouter(prefix="/api/uploads", tags=["uploads"])
+router = APIRouter(prefix="/api/uploads", tags=["uploads"], route_class=LoginFirstRoute)
 
 WRITE_SIZE = 1024 * 1024
 MAX_DECISIONS = 10_000
@@ -104,25 +106,46 @@ def _upload_outs(db: Session, user_id: int, uploads: list[Upload]) -> list[Uploa
     return result
 
 
+def upload_slot(request: Request) -> Iterator[None]:
+    slots = request.app.state.upload_slots
+    if not slots.acquire(blocking=False):
+        raise too_many_attempts()
+    try:
+        yield
+    finally:
+        slots.release()
+
+
 async def receive_body(request: Request, target: Path, max_bytes: int) -> None:
     """Write the request body to `target` piece by piece; it never lies in memory as a whole."""
     too_large = AppError(413, "too_large", f"At most {max_bytes} bytes per file")
-    length = request.headers.get("content-length", "")
-    if length.isdigit() and int(length) > max_bytes:
+    settings = _settings(request)
+    length = request.headers.get("content-length", "0")
+    if not length.isdecimal() or len(length) > 20 or int(length) > max_bytes:
         raise too_large
+    if not paths.has_space(settings, int(length)):
+        raise AppError(507, "storage_full", "No space left on the server")
     received = 0
     buffer = bytearray()
     try:
-        with target.open("wb") as file:
+        with target.open("xb") as file:
+
+            def flush() -> None:
+                # Check again for chunked and concurrent transfers.
+                if not paths.has_space(settings, len(buffer)):
+                    raise AppError(507, "storage_full", "No space left on the server")
+                file.write(buffer)
+                buffer.clear()
+
             async for chunk in request.stream():
                 received += len(chunk)
                 if received > max_bytes:
                     raise too_large
                 buffer += chunk
                 if len(buffer) >= WRITE_SIZE:
-                    await run_in_threadpool(file.write, bytes(buffer))
-                    buffer.clear()
-            await run_in_threadpool(file.write, bytes(buffer))
+                    await run_in_threadpool(flush)
+            if buffer:
+                await run_in_threadpool(flush)
     except ClientDisconnect as exc:
         raise AppError(400, "bad_request", "The upload was cancelled") from exc
     except OSError as exc:
@@ -138,6 +161,7 @@ async def upload_file(
     file_name: Annotated[str, Query(min_length=1, max_length=255)],
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
+    _slot: None = Depends(upload_slot),
 ) -> UploadOut:
     """The body is the file itself, without a form around it."""
     settings = _settings(request)
@@ -148,6 +172,8 @@ async def upload_file(
 
     def store() -> UploadOut:
         with request.app.state.sessionmaker() as session:
+            # Check for logout or revocation before accepting a long upload.
+            current_session(request, session)
             upload = add_upload(session, settings, user_id, temporary, file_name)
             return _upload_outs(session, user_id, [upload])[0]
 
@@ -216,7 +242,7 @@ def delete_upload(
     publish_changed(request, "uploads", user_id)
 
 
-@router.post("/import", response_model=UploadImportOut)
+@router.post("/import", response_model=UploadImportOut, max_body_size=MAX_LIST_BYTES)
 def import_waiting(
     body: UploadImportRequest,
     request: Request,

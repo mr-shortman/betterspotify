@@ -56,15 +56,20 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, analy
 
 ## Deployment
 
-Requirements: Docker (with Compose) and a way to reach the server with HTTPS: a domain ([on the internet](#on-the-internet)) or
-[Tailscale](#with-tailscale).
+Use a current Docker Compose with [`!reset` support](https://docs.docker.com/reference/compose-file/merge/) and HTTPS
+through a domain [on the internet](#on-the-internet) or [Tailscale](#with-tailscale).
 
-1. Copy the example environment file and set `PUBLIC_URL` to the URL you will open and a random `SESSION_SECRET`:
+1. For a **new installation**, create a private directory for the data and copy the example environment file.
 
    ```sh
+   sudo install -d -o 1000 -g 1000 -m 700 data
    cp .env.example .env && chmod 600 .env
    openssl rand -hex 32   # paste into SESSION_SECRET
    ```
+
+   Set `PUBLIC_URL` to the exact HTTPS origin users open, such as `https://music.example.com`. Give the app its own hostname.
+   The standard Docker image runs as UID/GID 1000. With user namespace mapping, use the corresponding host IDs for `data/`.
+   On an existing installation, keep the current secret and data, and check their ownership and permissions.
 
 2. Start it as described in one of the next two sections.
 3. Open `PUBLIC_URL` and create the first account, which is the admin. The page asks for the setup code from the log, so that nobody
@@ -78,35 +83,70 @@ Everybody else needs an invite link of an admin.
 
 ### On the internet
 
-1. Point the DNS record of the domain (`A`, and `AAAA` if you have IPv6) to the server. At home, also forward the TCP ports 80 and
-   443 and the UDP port 443 of the router to it, and no others.
-2. Start the server together with [Caddy](https://caddyserver.com), which gets the certificate for `PUBLIC_URL` and renews it:
-
-   ```sh
-   docker compose -f compose.yaml -f compose.caddy.yaml up -d --build
-   ```
-
-   With `COMPOSE_FILE=compose.yaml:compose.caddy.yaml` in `.env`, plain `docker compose` commands use both files.
-
-If you prefer [Traefik](https://traefik.io), use `compose.traefik.yaml` instead of `compose.caddy.yaml`; it does the same. Only one
-program can have port 443: if the server was reachable with `tailscale serve` before, turn that off first
+Point the DNS record of the domain (`A`, and `AAAA` if you have IPv6) to the proxy. Expose only TCP 80 and 443 and, for HTTP/3,
+UDP 443. Keep port 8000 private. Only one proxy can bind port 443. If switching from Tailscale Serve, turn it off first
 (`sudo tailscale serve --https=443 off`).
 
-A reverse proxy that you already have works as well, without either file. It has to
+Choose **one** of the following setups. Set `COMPOSE_FILE` in `.env` so updates use the same files as the initial deployment.
+The examples use the Linux path separator.
 
-- forward to `127.0.0.1:8000`. Never publish port 8000 itself: it speaks HTTP without encryption;
-- send `X-Forwarded-For` with the address of the visitor, otherwise all of them share the limits for logins and party guests. When the proxy is not in a
-  private network, name it in `TRUSTED_PROXIES`;
-- not buffer `/api/events` and `/api/bridge/events` (server-sent events), and allow request bodies up to 1 GB for own music files,
-  also when they take long. Traefik stops after 60 seconds unless `respondingTimeouts.readTimeout` of the entry point is higher.
+#### Bundled Traefik
 
-What protects the server is described in [docs/architecture.md](docs/architecture.md#on-the-internet). What remains up to you:
+Set `COMPOSE_FILE=compose.yaml:compose.traefik.yaml`. Traefik handles certificates and redirects to HTTPS. The app has no
+published ports. The two containers use `172.30.250.0/29`, with Traefik at `.2` and the app at `.3`. If this overlaps an
+existing network, set `TRAEFIK_NETWORK_PREFIX` to the first three octets of an unused private subnet.
 
-- Give accounts only to people you trust. Every user can edit the shared songs and fill the disk.
+#### Existing Traefik in Docker
+
+Use a dedicated Docker network shared with Traefik. Give Traefik a fixed IP on it. Put the **actual network name and
+Traefik IP** in `.env`. For example, on a network named `music-proxy` with the proxy at `172.30.251.2`, use
+
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.proxy.yaml
+PROXY_NETWORK=music-proxy
+TRUSTED_PROXIES=172.30.251.2
+```
+
+In the existing proxy, route the HTTPS host to `http://betterspotify:8000`. This setup only connects the app to the network.
+Configure TLS, redirects and limits in your proxy. [docker/traefik.yaml](docker/traefik.yaml) shows the file-provider route,
+per-address limits and TLS options. Adapt the hostname, entry point and certificate resolver to your installation.
+
+#### Bundled Caddy or a proxy on the host
+
+For [Caddy](https://caddyserver.com), set `COMPOSE_FILE=compose.yaml:compose.caddy.yaml`. It obtains and renews the certificate.
+For a proxy running directly on the host use just `compose.yaml`, forward to `127.0.0.1:8000` and set `TRUSTED_PROXIES` to
+the proxy address as seen by the app, usually the Docker bridge gateway.
+
+#### Proxy settings and first start
+
+For your own proxy, check the following settings.
+
+- Preserve the public `Host`, set `X-Forwarded-Proto: https` and replace incoming `X-Forwarded-For` with the visitor's address.
+  Leave Traefik's `forwardedHeaders.insecure` off. If there is a trusted load balancer in front, configure its exact IPs.
+- Pass through range requests and stream `/api/events` and `/api/bridge/events` without buffering. Allow up to 1 GiB per
+  audio file and 2 GiB for analyzer models. Traefik's [read timeout](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/)
+  covers the entire request. The bundled configuration allows one hour for HTTPS uploads.
+- Keep shared caching off and exclude credentials, query strings, invitation URLs and party links from access logs.
+  Keep the Docker socket and the Traefik dashboard off the public network.
+
+```sh
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+```
+
+Check that the server is healthy, and that neither Traefik setup publishes a host port for the app. Open the public HTTPS
+URL, complete setup, play a song, seek in it and check live updates in another tab. The direct HTTP health check only tests
+the app itself. See [the security decisions](docs/architecture.md#on-the-internet) for the protections built into the app.
+
+- Give accounts only to people you trust. Every user can edit shared songs and consume storage. Monitor free space and
+  set a filesystem quota if needed. The free-space checks leave headroom for SQLite but cannot reserve space atomically.
 - A public party opens a page without a login (`/party/…`) for everybody who has its link, until the host closes it: guests can search the
   shared library and add songs, but not listen.
 - Use a password that you use nowhere else, above all for the admin.
-- Update regularly (below), also the operating system and Docker, and keep a copy of `data/` on another disk.
+- Restrict access to logs, `.env`, the certificate volume and `data/`, including cookies and database backups. Keep an
+  encrypted off-host copy and test restoring it. The daily database snapshot excludes audio.
+- Update regularly (below), including the operating system and Docker.
 
 ### With Tailscale
 
@@ -132,18 +172,30 @@ Update to a newer version:
 git pull && docker compose pull --ignore-buildable && docker compose build --pull && docker compose up -d
 ```
 
+The container uses the yt-dlp and solver versions in `backend/uv.lock`. Updates require a new image. If a provider changes,
+update to a revision with a refreshed lockfile. To prepare that revision, review the release, adjust `exclude-newer` in
+`backend/pyproject.toml` if needed, run `uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs` in `backend/`,
+review the lockfile changes and run `scripts/check.sh backend` from the repository root before rebuilding.
+
+After upgrading from the old HTTPS cookies, sign in again in browsers, the desktop app and Android. Party guests need to
+rejoin. Browser and native logins expire after at most 90 days. Keep the existing session secret to preserve API tokens.
+
 ### Configuration
 
 Environment variables of the server, in `.env`:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PUBLIC_URL` | `http://localhost:8000` | URL users open; used for the Origin check, `https://` turns on Secure cookies |
-| `TRUSTED_PROXIES` | private networks | Addresses of the reverse proxy, comma-separated, networks as `10.0.0.0/8`. Only their `X-Forwarded-For` is believed |
+| `PUBLIC_URL` | required in Compose | Public HTTPS origin without a path. Local Python development defaults to `http://localhost:8000` |
+| `TRUSTED_PROXIES` | loopback in Python, private networks in base Compose | IPs or CIDRs allowed to supply the client IP and scheme. Prefer a single IP. Bundled Traefik sets it automatically |
+| `TRAEFIK_NETWORK_PREFIX` | `172.30.250` | Bundled Traefik only, first three octets of the Docker subnet |
+| `PROXY_NETWORK` | unset | Name of the existing Docker network for `compose.proxy.yaml` |
 | `SESSION_SECRET` | dev value | Key for the hashes of logins and tokens. With an https `PUBLIC_URL` the app refuses to start with less than 32 characters. A new value logs everybody out and makes all tokens invalid |
 | `DATA_DIR` | `./data` (image: `/data`) | Database, audio, covers, backups |
 | `MAX_PARALLEL_DOWNLOADS` | `2` | Downloads at the same time |
 | `MAX_PARALLEL_UPLOADS` | `2` | Own music files converted at the same time, besides the downloads |
+| `MIN_FREE_SPACE_MB` | `512` | Free space in MiB to leave when accepting audio, models and downloads |
+| `YTDLP_UPDATES` | `false` | Only for a writable installation outside Docker with uv and a supervisor. Enables daily and admin-triggered in-place upgrades |
 | `DOWNLOAD_PAUSE_S` | `10` | Minimum seconds between two download starts, `0` = no pause. Guards against YouTube's limit |
 | `SEARCH_PAUSE_S` | `3` | Minimum seconds between two searches of a Spotify import, `0` = no pause |
 | `SOUND_SEARCH` | `true` | `false` switches off the search by a description of the sound. It needs up to 2 GB of memory while somebody uses it, too much for a Raspberry Pi with 2 GB. "Sounds similar" works without it |

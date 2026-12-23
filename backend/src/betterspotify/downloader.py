@@ -4,6 +4,7 @@ codes of `DOWNLOAD_ERROR_CODES`. Tests use `tests.fakes.FakeDownloader` and neve
 
 import logging
 import random
+import re
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -14,7 +15,8 @@ from typing import Any, Protocol
 import yt_dlp
 
 from betterspotify.config import Settings
-from betterspotify.youtube_url import VIDEO_ID_RE
+from betterspotify.soundcloud import parse_soundcloud_url
+from betterspotify.youtube_url import PLAYLIST_ID_RE, VIDEO_ID_RE, UrlError
 from betterspotify.ytmusic import WebYtMusicClient, YtmTrack, YtMusicClient, YtMusicError
 
 logger = logging.getLogger(__name__)
@@ -29,12 +31,16 @@ DOWNLOAD_ERROR_CODES: tuple[str, ...] = (
     "bot_detected",
     "network_error",
     "processing_failed",
+    "too_large",
+    "storage_full",
     "unknown_error",
 )
 TRANSIENT_CODES = frozenset({"network_error", "unknown_error"})
 
 _IMAGE_EXTENSIONS = ("jpg", "jpeg", "webp", "png")
 _AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio/best"
+MAX_DOWNLOAD_BYTES = 1024**3
+_SOUNDCLOUD_ID = re.compile(r"[0-9]{1,20}")
 _UNAVAILABLE_TITLES = frozenset({"[Private video]", "[Deleted video]"})
 _UNAVAILABLE_AVAILABILITY = frozenset({"private", "premium_only", "subscriber_only", "needs_auth"})
 _LIVE_STATUSES = frozenset({"is_live", "is_upcoming"})
@@ -183,13 +189,14 @@ def _entry_thumbnail(entry: Mapping[str, Any]) -> str | None:
 
 def _progress_hook(progress: ProgressCallback) -> Callable[[dict[str, Any]], None]:
     def hook(status: dict[str, Any]) -> None:
+        downloaded = status.get("downloaded_bytes") or 0
+        if downloaded > MAX_DOWNLOAD_BYTES:
+            raise DownloadError("too_large", "Audio download exceeds the file size limit")
         if status.get("status") != "downloading":
             return
         total = status.get("total_bytes") or status.get("total_bytes_estimate")
-        if not total:
-            return
-        downloaded = status.get("downloaded_bytes") or 0
-        progress(min(downloaded / total, 1.0))
+        # The worker also checks disk space and cancellation when the size is unknown.
+        progress(min(downloaded / total, 1.0) if total else 0.0)
 
     return hook
 
@@ -229,10 +236,14 @@ def _song_info(song: YtmTrack, youtube_id: str) -> VideoInfo:
     )
 
 
+def _download_file(path: Path, work_dir: Path) -> bool:
+    return path.is_file() and not path.is_symlink() and path.parent.resolve() == work_dir.resolve()
+
+
 def _find_thumbnail(video_id: str, work_dir: Path) -> Path | None:
     for ext in _IMAGE_EXTENSIONS:
         path = work_dir / f"{video_id}.{ext}"
-        if path.exists():
+        if _download_file(path, work_dir):
             return path
     return None
 
@@ -241,12 +252,22 @@ def _find_audio(video_id: str, work_dir: Path, info: Mapping[str, Any]) -> Path:
     requested = info.get("requested_downloads")
     if isinstance(requested, list) and requested and isinstance(requested[0], dict):
         filepath = requested[0].get("filepath")
-        if isinstance(filepath, str) and filepath and Path(filepath).exists():
+        if isinstance(filepath, str) and filepath and _download_file(Path(filepath), work_dir):
             return Path(filepath)
     for path in sorted(work_dir.glob(f"{video_id}.*")):
-        if path.suffix[1:].lower() not in _IMAGE_EXTENSIONS:
+        if path.suffix[1:].lower() not in (*_IMAGE_EXTENSIONS, "part", "ytdl") and _download_file(
+            path, work_dir
+        ):
             return path
-    raise DownloadError("unknown_error", f"yt-dlp left no audio file for {video_id} in {work_dir}")
+    raise DownloadError("unknown_error", "No audio file was downloaded")
+
+
+def _soundcloud_url(url: str) -> str:
+    # Check stored URLs on every retry as well as when a link is first submitted.
+    try:
+        return parse_soundcloud_url(url).url
+    except UrlError as exc:
+        raise DownloadError("video_unavailable", "Invalid SoundCloud track URL") from exc
 
 
 class DownloadPacer:
@@ -295,7 +316,22 @@ class YtDlpDownloader:
         """yt-dlp options for one call. `work_dir` selects the download options, `flat_playlist_limit`
          the playlist options; `cookiefile` is only set when the cookie file exists at call
         time. yt-dlp sends its warnings and errors to `logger` even with `no_warnings`."""
-        options: dict[str, Any] = {"quiet": True, "no_warnings": True, "logger": logger}
+        options: dict[str, Any] = {
+            "quiet": True,
+            "no_warnings": True,
+            "logger": logger,
+            "allowed_extractors": [
+                "youtube",
+                "youtube:tab",
+                "youtube:playlist",
+                "youtube:search",
+                "soundcloud",
+            ],
+            "enable_file_urls": False,
+            "remote_components": [],
+            "socket_timeout": 30,
+            "max_filesize": MAX_DOWNLOAD_BYTES,
+        }
         if flat_playlist_limit is not None:
             options["extract_flat"] = "in_playlist"
             options["playlistend"] = flat_playlist_limit
@@ -313,19 +349,27 @@ class YtDlpDownloader:
         return options
 
     def video_info(self, video_id: str) -> VideoInfo:
+        if not VIDEO_ID_RE.fullmatch(video_id):
+            raise DownloadError("video_unavailable", "Invalid YouTube video id")
         url = f"https://www.youtube.com/watch?v={video_id}"
         info = self._extract(url, self.build_options())
         if _is_live(info):
             raise DownloadError("live_stream", f"Video {video_id} is live or an upcoming premiere")
+        if info.get("id", video_id) != video_id:
+            raise DownloadError("video_unavailable", "Unexpected YouTube video id")
         return _video_info(video_id, info)
 
     def fetch_video_info(self, url: str) -> VideoInfo:
-        info = self._extract(url, self.build_options())
+        info = self._extract(_soundcloud_url(url), self.build_options())
+        if not _SOUNDCLOUD_ID.fullmatch(str(info.get("id", ""))):
+            raise DownloadError("video_unavailable", "Invalid SoundCloud track id")
         if _is_live(info):
             raise DownloadError("live_stream", f"{url} is live or an upcoming premiere")
         return _video_info(str(info.get("id") or ""), info)
 
     def playlist_info(self, playlist_id: str, limit: int = 500) -> PlaylistInfo:
+        if not PLAYLIST_ID_RE.fullmatch(playlist_id):
+            raise DownloadError("video_unavailable", "Invalid YouTube playlist id")
         url = f"https://www.youtube.com/playlist?list={playlist_id}"
         info = self._extract(url, self.build_options(flat_playlist_limit=limit))
         entries = [
@@ -337,7 +381,7 @@ class YtDlpDownloader:
                 raw=dict(entry),
             )
             for entry in info.get("entries") or []
-            if isinstance(entry, dict)
+            if isinstance(entry, dict) and VIDEO_ID_RE.fullmatch(str(entry.get("id") or ""))
         ]
         return PlaylistInfo(
             playlist_id=str(info.get("id") or playlist_id),
@@ -369,11 +413,13 @@ class YtDlpDownloader:
         ]
 
     def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
+        if not VIDEO_ID_RE.fullmatch(video_id):
+            raise DownloadError("video_unavailable", "Invalid YouTube video id")
         url = f"https://www.youtube.com/watch?v={video_id}"
         return self._download_url(url, video_id, work_dir, progress)
 
     def download_url(self, url: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
-        return self._download_url(url, "", work_dir, progress)
+        return self._download_url(_soundcloud_url(url), "", work_dir, progress)
 
     def _download_url(
         self, url: str, fallback_id: str, work_dir: Path, progress: ProgressCallback
@@ -383,8 +429,15 @@ class YtDlpDownloader:
         progress(0.0)  # the import may have been cancelled during the pause
         info = self._extract(url, self.build_options(work_dir=work_dir, progress=progress), download=True)
         video_id = str(info.get("id") or fallback_id)
+        if (fallback_id and video_id != fallback_id) or (
+            not fallback_id and not _SOUNDCLOUD_ID.fullmatch(video_id)
+        ):
+            raise DownloadError("video_unavailable", "Unexpected track id")
+        audio = _find_audio(video_id, work_dir, info)
+        if audio.stat().st_size > MAX_DOWNLOAD_BYTES:
+            raise DownloadError("too_large", "Audio download exceeds the file size limit")
         return DownloadResult(
-            audio_path=_find_audio(video_id, work_dir, info),
+            audio_path=audio,
             thumbnail_path=_find_thumbnail(video_id, work_dir),
             info=_video_info(video_id, info),
         )
@@ -394,7 +447,8 @@ class YtDlpDownloader:
             with yt_dlp.YoutubeDL(options) as ydl:
                 info = ydl.extract_info(url, download=download)
         except (yt_dlp.utils.DownloadError, yt_dlp.utils.ExtractorError) as exc:
-            raise DownloadError(classify_error(str(exc)), str(exc)) from exc
+            # Raw errors may include signed URLs. The UI translates the classified error code.
+            raise DownloadError(classify_error(str(exc)), "The provider could not deliver the track") from exc
         if not isinstance(info, dict):
-            raise DownloadError("unknown_error", f"yt-dlp returned no info for {url}")
+            raise DownloadError("unknown_error", "yt-dlp returned no track information")
         return info

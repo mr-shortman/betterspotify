@@ -9,12 +9,12 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from betterspotify.config import Settings
-from betterspotify.db import get_db
+from betterspotify.db import begin_write, get_db
 from betterspotify.errors import AppError
 from betterspotify.events import CLIENT_ID_HEADER, EventBus
 from betterspotify.models import Invite, User, UserSession, utcnow
 from betterspotify.player import PlayerHub
-from betterspotify.ratelimit import RateLimiter, login_rate_limit, too_many_attempts
+from betterspotify.ratelimit import RateLimiter, login_rate_limit
 from betterspotify.schemas import MeOut, UtcDateTime
 from betterspotify.security import (
     APP_TOKEN_PREFIX,
@@ -31,7 +31,7 @@ from betterspotify.security import (
 )
 from betterspotify.setup_code import SetupCode
 
-router = APIRouter(prefix="/api/auth", tags=["auth"])
+router = APIRouter(prefix="/api/auth", tags=["auth"], max_body_size=8 * 1024)
 
 _DUMMY_HASH = hash_password("dummy-password-not-used-for-login")
 
@@ -90,9 +90,14 @@ def setup(
         raise AppError(403, "wrong_setup_code", "The setup code is in the log of the server")
     username = validate_username(credentials.username)
     validate_password(credentials.password)
+    password_hash = hash_password(credentials.password)
+    # Serialize the final check and insert, without holding the SQLite write lock during Argon2.
+    begin_write(db)
+    if db.scalar(select(User.id).limit(1)) is not None:
+        raise AppError(409, "setup_done", "Setup has already been completed")
     user = User(
         username=username,
-        password_hash=hash_password(credentials.password),
+        password_hash=password_hash,
         role="admin",
         created_at=utcnow(),
     )
@@ -108,15 +113,19 @@ def _check_credentials(request: Request, db: Session, credentials: Credentials) 
     limiter: RateLimiter = request.app.state.account_limiter
     # Also for names that do not exist, so that the answer does not tell which ones do.
     account = username.lower()[:MAX_USERNAME_LENGTH]
-    if limiter.is_exhausted(account):
-        raise too_many_attempts()
     user = db.scalar(select(User).where(User.username == username))
     password_hash = user.password_hash if user is not None else _DUMMY_HASH
-    valid = verify_password(password_hash, credentials.password)
+    valid = limiter.check(
+        account, lambda: verify_password(password_hash, credentials.password) and user is not None
+    )
     if user is None or not valid:
-        limiter.hit(account)
         raise AppError(401, "invalid_credentials", "Invalid username or password")
-    return user
+    # A password change or deletion during verification also invalidates this login.
+    begin_write(db)
+    current = db.get(User, user.id, populate_existing=True)
+    if current is None or current.password_hash != password_hash:
+        raise AppError(401, "invalid_credentials", "Invalid username or password")
+    return current
 
 
 @router.post("/login", response_model=MeOut)
@@ -178,13 +187,15 @@ def register(
     _valid_invite(db, token)
     username = validate_username(credentials.username)
     validate_password(credentials.password)
+    password_hash = hash_password(credentials.password)
+    begin_write(db)
     if db.scalar(select(User.id).where(User.username == username)) is not None:
         raise AppError(409, "username_taken", "Username is already taken")
     settings = _settings(request)
     now = utcnow()
     user = User(
         username=username,
-        password_hash=hash_password(credentials.password),
+        password_hash=password_hash,
         role="user",
         created_at=now,
     )

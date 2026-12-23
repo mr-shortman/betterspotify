@@ -105,6 +105,18 @@ def test_worker_transcodes_flac_source_to_aac(admin_client: TestClient, settings
         assert track.codec == "aac"
 
 
+def test_worker_leaves_space_for_the_database(admin_client: TestClient, settings: Settings) -> None:
+    fake = FakeDownloader()
+    job = import_video(admin_client, fake)
+    settings.min_free_space_mb = 2**50
+    asyncio.run(app_for(admin_client).state.worker.run_until_idle())
+    assert ("download", VIDEO_ID) not in fake.calls
+    with db_session(admin_client) as db:
+        track = db.get(Track, job["items"][0]["track_id"])
+        assert track is not None
+        assert (track.status, track.error_code) == ("failed", "storage_full")
+
+
 def test_worker_download_error_fails_item_and_track(admin_client: TestClient) -> None:
     fake = FakeDownloader()
     fake.download_errors[VIDEO_ID] = [DownloadError("video_private", "Private video")]

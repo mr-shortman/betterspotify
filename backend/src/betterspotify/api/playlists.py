@@ -35,7 +35,7 @@ from betterspotify.playlists import (
     touch,
 )
 from betterspotify.schemas import ApiModel
-from betterspotify.security import LoginFirstRoute, current_user
+from betterspotify.security import MAX_LIST_BYTES, LoginFirstRoute, current_user
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"], route_class=LoginFirstRoute)
 MAX_ID = 2**63 - 1
@@ -318,7 +318,8 @@ def get_playlist_cover(
     file_path = paths.absolute(_settings(request), playlist.cover_path)
     if not file_path.is_file():
         raise AppError(404, "cover_not_found", "Playlist has no custom cover")
-    return FileResponse(file_path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+    cache = "private, no-store" if playlist.visibility == "private" else "private, no-cache"
+    return FileResponse(file_path, media_type="image/jpeg", headers={"Cache-Control": cache})
 
 
 @router.put("/{playlist_id}/cover", response_model=PlaylistOut, max_body_size=2 * MAX_COVER_BYTES)
@@ -384,7 +385,7 @@ class PlaylistTracksChangeOut(ApiModel):
     skipped: int
 
 
-@router.post("/{playlist_id}/tracks", response_model=PlaylistTracksChangeOut)
+@router.post("/{playlist_id}/tracks", response_model=PlaylistTracksChangeOut, max_body_size=MAX_LIST_BYTES)
 def add_playlist_tracks(
     body: PlaylistAddTracks,
     request: Request,
@@ -400,7 +401,7 @@ def add_playlist_tracks(
     return PlaylistTracksChangeOut(added=added, skipped=skipped)
 
 
-@router.delete("/{playlist_id}/tracks", status_code=204)
+@router.delete("/{playlist_id}/tracks", status_code=204, max_body_size=MAX_LIST_BYTES)
 def remove_playlist_tracks(
     body: PlaylistTracks,
     request: Request,
@@ -415,7 +416,7 @@ def remove_playlist_tracks(
     publish_playlist(request, playlist)
 
 
-@router.patch("/{playlist_id}/tracks/order", status_code=204)
+@router.patch("/{playlist_id}/tracks/order", status_code=204, max_body_size=MAX_LIST_BYTES)
 def reorder_playlist_tracks(
     body: PlaylistTracks,
     request: Request,

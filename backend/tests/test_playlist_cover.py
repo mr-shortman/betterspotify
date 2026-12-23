@@ -56,6 +56,8 @@ def test_upload_png_becomes_600px_jpeg(client_factory, tmp_path: Path) -> None:
     stored = cover_file(alice, playlist["id"])
     assert stored.is_file()
     assert image_size(stored) == (600, 600)
+    cover = alice.get(f"/api/playlists/{playlist['id']}/cover")
+    assert cover.headers["cache-control"] == "private, no-store"
 
 
 def test_upload_rejects_non_image_despite_png_name(client_factory, tmp_path: Path) -> None:

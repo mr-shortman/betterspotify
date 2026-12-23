@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from betterspotify import paths
 from betterspotify.config import Settings
-from betterspotify.media import MediaError
+from betterspotify.media import IMAGE_INPUT, MAX_ALLOCATION, MediaError
 from betterspotify.models import Track
 
 logger = logging.getLogger(__name__)
@@ -82,7 +82,17 @@ def dominant_color(pixels: bytes) -> CoverColor:
 
 def measure_cover(path: Path) -> CoverColor:
     """Decode the cover at `path` in a small size and find its color; raises MediaError."""
-    command = ["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-i", str(path)]
+    command = [
+        "ffmpeg",
+        "-hide_banner",
+        "-nostdin",
+        "-v",
+        "error",
+        *MAX_ALLOCATION,
+        *IMAGE_INPUT,
+        "-i",
+        str(path),
+    ]
     command += ["-vf", f"scale={_EDGE}:{_EDGE}", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     try:
         proc = subprocess.run(command, capture_output=True, timeout=60)

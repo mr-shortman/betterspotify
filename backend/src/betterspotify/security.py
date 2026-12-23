@@ -21,17 +21,22 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from betterspotify.config import Settings
-from betterspotify.db import get_db
+from betterspotify.db import begin_write, get_db
 from betterspotify.errors import AppError
 from betterspotify.middleware import has_bearer
 from betterspotify.models import Analyzer, ApiToken, Bridge, User, UserSession, utcnow
 from betterspotify.ratelimit import too_many_attempts
 
 SESSION_COOKIE = "bs_session"
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43}")  # token_urlsafe(32), before any protocol prefix
 # Native apps send the token of their login as a bearer token instead of a cookie.
 APP_TOKEN_PREFIX = "ba_"
 SESSION_DAYS = 30
 SESSION_MAX_AGE = SESSION_DAYS * 24 * 60 * 60
+# Regular use extends the idle timeout, but even a continuously active app must log in again.
+SESSION_LIFETIME = timedelta(days=90)
+# Enough for lists of more than 100,000 track ids.
+MAX_LIST_BYTES = 2 * 1024 * 1024
 
 MAX_USERNAME_LENGTH = 32
 _USERNAME_RE = re.compile(rf"^[A-Za-z0-9_.-]{{3,{MAX_USERNAME_LENGTH}}}$")
@@ -152,9 +157,13 @@ def create_analyzer(db: Session, settings: Settings, owner: User, name: str) -> 
     return analyzer, token
 
 
+def session_cookie(settings: Settings) -> str:
+    return "__Host-" + SESSION_COOKIE if settings.secure_cookies else SESSION_COOKIE
+
+
 def set_session_cookie(response: Response, settings: Settings, token: str) -> None:
     response.set_cookie(
-        key=SESSION_COOKIE,
+        key=session_cookie(settings),
         value=token,
         max_age=SESSION_MAX_AGE,
         httponly=True,
@@ -166,7 +175,7 @@ def set_session_cookie(response: Response, settings: Settings, token: str) -> No
 
 def clear_session_cookie(response: Response, settings: Settings) -> None:
     response.delete_cookie(
-        key=SESSION_COOKIE,
+        key=session_cookie(settings),
         path="/",
         httponly=True,
         samesite="lax",
@@ -180,23 +189,30 @@ def _settings(request: Request) -> Settings:
 
 
 def current_session(request: Request, db: Session = Depends(get_db)) -> UserSession:
+    settings = _settings(request)
     if has_bearer(request.headers):
         # The Origin check is skipped for these requests, so the cookie must not count.
-        token = _bearer_token(request)
-        if token is not None and not token.startswith(APP_TOKEN_PREFIX):
-            token = None
+        token = _bearer_token(request, APP_TOKEN_PREFIX)
     else:
-        token = request.cookies.get(SESSION_COOKIE)
+        token = request.cookies.get(session_cookie(settings))
+        if token is not None and not _TOKEN_RE.fullmatch(token):
+            token = None
     if not token:
         raise AppError(401, "not_authenticated", "Not authenticated")
-    session_id = session_id_for(token, _settings(request).session_secret)
+    session_id = session_id_for(token, settings.session_secret)
     user_session = db.get(UserSession, session_id)
     now = utcnow()
-    if user_session is None or user_session.expires_at <= now:
+    if (
+        user_session is None
+        or user_session.expires_at <= now
+        or user_session.created_at <= now - SESSION_LIFETIME
+    ):
         raise AppError(401, "not_authenticated", "Not authenticated")
     if user_session.last_seen_at < now - timedelta(hours=1):
         user_session.last_seen_at = now
-        user_session.expires_at = now + timedelta(days=SESSION_DAYS)
+        user_session.expires_at = min(
+            now + timedelta(days=SESSION_DAYS), user_session.created_at + SESSION_LIFETIME
+        )
         db.commit()
     return user_session
 
@@ -209,35 +225,38 @@ def current_user(session: UserSession = Depends(current_session), db: Session = 
 
 
 class LoginFirstRoute(APIRoute):
-    """FastAPI reads the whole body before it checks the login. For uploaded forms, which may be large, this
-    checks it first."""
+    """Check the login before FastAPI parses forms and JSON with a raised body limit."""
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         original = super().get_route_handler()
+        # Decide from the route declaration, independently of the client's Content-Type.
+        if self.body_field is None or self.max_body_size is None:
+            return original
 
         def check(request: Request) -> None:
             with request.app.state.sessionmaker() as db:
                 current_session(request, db)
 
         async def route_handler(request: Request) -> Response:
-            if request.headers.get("content-type", "").lower().startswith("multipart/"):
-                await run_in_threadpool(check, request)
+            await run_in_threadpool(check, request)
             return await original(request)
 
         return route_handler
 
 
-def _bearer_token(request: Request) -> str | None:
-    header = request.headers.get("authorization")
-    parts = header.split() if header else []
-    if len(parts) != 2 or parts[0].lower() != "bearer":
+def _bearer_token(request: Request, prefix: str) -> str | None:
+    headers = request.headers.getlist("authorization")
+    if len(headers) != 1:
         return None
-    return parts[1]
+    parts = headers[0].split()
+    if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].startswith(prefix):
+        return None
+    return parts[1] if _TOKEN_RE.fullmatch(parts[1][len(prefix) :]) else None
 
 
 def token_bridge(request: Request, db: Session = Depends(get_db)) -> Bridge:
     """The bridge of the bearer token; cookies are ignored (bridge protocol)."""
-    token = _bearer_token(request)
+    token = _bearer_token(request, "bb_")
     bridge: Bridge | None = None
     if token is not None:
         token_hash = session_id_for(token, _settings(request).session_secret)
@@ -254,7 +273,7 @@ def token_bridge(request: Request, db: Session = Depends(get_db)) -> Bridge:
 def token_analyzer(request: Request, db: Session = Depends(get_db)) -> Analyzer:
     """The analyzer of the bearer token; cookies are ignored. Its results count for everybody, so it stops
     working when its owner is no longer an admin."""
-    token = _bearer_token(request)
+    token = _bearer_token(request, "bn_")
     analyzer: Analyzer | None = None
     if token is not None:
         token_hash = session_id_for(token, _settings(request).session_secret)
@@ -273,7 +292,7 @@ def token_analyzer(request: Request, db: Session = Depends(get_db)) -> Analyzer:
 
 
 def token_user(request: Request, db: Session = Depends(get_db)) -> User:
-    token = _bearer_token(request)
+    token = _bearer_token(request, "bs_")
     if token is None:
         raise AppError(401, "not_authenticated", "Not authenticated")
     token_hash = session_id_for(token, _settings(request).session_secret)
@@ -296,9 +315,15 @@ def require_admin(user: User = Depends(current_user)) -> User:
     return user
 
 
+def begin_admin_write(db: Session, admin: User) -> None:
+    """Keep an account or invite change in the same transaction as the final role check."""
+    begin_write(db)
+    if db.scalar(select(User.role).where(User.id == admin.id)) != "admin":
+        raise AppError(403, "forbidden", "Admin access required")
+
+
 def delete_user_sessions(db: Session, user_id: int, except_id: str | None = None) -> None:
     statement = delete(UserSession).where(UserSession.user_id == user_id)
     if except_id is not None:
         statement = statement.where(UserSession.id != except_id)
     db.execute(statement)
-    db.commit()

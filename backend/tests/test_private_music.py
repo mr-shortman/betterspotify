@@ -113,8 +113,10 @@ def test_owner_has_the_track_everywhere(bob: TestClient, settings: Settings) -> 
     album = bob.get(f"/api/albums/{track['album']['id']}").json()
     assert (album["track_count"], album["cover_youtube_id"]) == (1, VIDEO_ID)
     assert [track["id"] for track in bob.get("/api/home").json()["recently_added"]] == [track_id]
-    assert bob.get(f"/api/tracks/{track_id}/stream").status_code == 200
-    assert bob.get(f"/api/covers/{VIDEO_ID}").status_code == 200
+    for path in (f"/api/tracks/{track_id}/stream", f"/api/covers/{VIDEO_ID}"):
+        response = bob.get(path)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "private, no-store"
     assert bob.put(f"/api/likes/{track_id}").status_code == 204
     assert [track["id"] for track in bob.get("/api/likes").json()] == [track_id]
 
@@ -125,6 +127,7 @@ def test_others_find_nothing(admin_client: TestClient, bob: TestClient, settings
     artist_id, album = track["artist"]["id"], track["album"]["id"]
 
     assert titles(admin_client) == []
+    assert all(user["track_count"] == 0 for user in admin_client.get("/api/users").json())
     assert admin_client.get(f"/api/tracks?ids={track_id}").json()["items"] == []
     for query in ("secret", "secrte", "hidden", "vault", "vualt"):
         assert admin_client.get(f"/api/tracks?query={query}").json()["items"] == []

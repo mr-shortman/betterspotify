@@ -331,7 +331,8 @@ def stream_response(
     if not file_path.is_file():
         logger.error("Track %s file is missing: %s", track_id, file_path)
         raise AppError(404, "track_not_found", "Track file not found")
-    return FileResponse(file_path, media_type="audio/mp4", headers={"Cache-Control": STREAM_CACHE_CONTROL})
+    cache = "private, no-store" if track.private_to is not None else STREAM_CACHE_CONTROL
+    return FileResponse(file_path, media_type="audio/mp4", headers={"Cache-Control": cache})
 
 
 @router.get("/{track_id}/stream")

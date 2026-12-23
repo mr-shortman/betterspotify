@@ -225,6 +225,8 @@ class Worker:
                 return
             track = db.get(Track, item.track_id) if item.track_id is not None else None
             try:
+                if not paths.has_space(self._settings):
+                    raise DownloadError("storage_full", "Not enough free space for another file")
                 work_dir.mkdir(parents=True, exist_ok=True)
                 result: DownloadResult | None = None
                 if job.url == UPLOAD_JOB_URL:
@@ -297,8 +299,10 @@ class Worker:
                 logger.info("Item %s was cancelled", item_id)
             except DownloadError as exc:
                 self._fail(db, item, track, job, exc.code, exc.detail)
-            except media.MediaError as exc:
-                self._fail(db, item, track, job, "processing_failed", str(exc))
+            except media.MediaError:
+                # ffmpeg diagnostics can contain local paths and embedded tags.
+                logger.warning("Media processing failed for item %s", item_id)
+                self._fail(db, item, track, job, "processing_failed", "Could not process the media file")
             except Exception:
                 logger.exception("Worker failed to process item %s", item_id)
                 self._fail(db, item, track, job, "unknown_error", "Unexpected worker error")
@@ -401,6 +405,8 @@ class Worker:
             if progress < 1.0 and now - last_publish < PROGRESS_PUBLISH_INTERVAL_S:
                 return
             last_publish = now
+            if not paths.has_space(self._settings):
+                raise DownloadError("storage_full", "Not enough free space for another file")
             with self._sessionmaker() as db:
                 updated = db.execute(
                     update(ImportJobItem)

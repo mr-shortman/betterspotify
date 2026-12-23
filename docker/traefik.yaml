@@ -6,8 +6,25 @@ http:
       rule: Host(`{{ (urlParse (env "PUBLIC_URL")).hostname }}`)
       entryPoints: [websecure]
       service: betterspotify
+      middlewares: [request-rate, concurrent-requests]
       tls:
         certResolver: letsencrypt
+  # Use the connection address, including when a client supplies its own forwarding headers.
+  # Allow a burst of covers on opening the library. Events and audio count while the stream is open.
+  middlewares:
+    request-rate:
+      rateLimit:
+        average: 100
+        burst: 300
+        sourceCriterion:
+          ipStrategy:
+            ipv6Subnet: 64
+    concurrent-requests:
+      inFlightReq:
+        amount: 96
+        sourceCriterion:
+          ipStrategy:
+            ipv6Subnet: 64
   services:
     betterspotify:
       loadBalancer:
@@ -17,5 +34,5 @@ http:
 tls:
   options:
     default:
-      # Who only tries out addresses learns nothing, not even that something runs here.
+      minVersion: VersionTLS12
       sniStrict: true

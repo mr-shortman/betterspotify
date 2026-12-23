@@ -6,6 +6,7 @@ import contextlib
 import importlib
 import pkgutil
 import shutil
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,7 +23,12 @@ from betterspotify.errors import install_error_handlers
 from betterspotify.events import EventBus
 from betterspotify.importer import PreviewCache
 from betterspotify.logging_setup import setup_logging
-from betterspotify.middleware import OriginCheckMiddleware, SecurityHeadersMiddleware, origin_of
+from betterspotify.middleware import (
+    BodyTimeoutMiddleware,
+    OriginCheckMiddleware,
+    SecurityHeadersMiddleware,
+    origin_of,
+)
 from betterspotify.migrate import upgrade_to_head
 from betterspotify.party import measured_ms
 from betterspotify.player import PlayerHub
@@ -37,8 +43,8 @@ from betterspotify.worker import Worker
 from betterspotify.ytdlp_admin import RestartController
 from betterspotify.ytmusic import WebYtMusicClient
 
-# Enough for a list of more than 100,000 track ids.
-MAX_BODY_BYTES = 2 * 1024 * 1024
+# Leave room for batches of plays and bridge reports. The player has its own 256 KiB limit.
+MAX_BODY_BYTES = 512 * 1024
 
 
 def _include_routers(app: FastAPI) -> None:
@@ -68,6 +74,8 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    if settings.require_https and not settings.secure_cookies:
+        raise RuntimeError("Set PUBLIC_URL to the external https:// address of the server")
     if settings.secure_cookies and settings.secret_is_weak:
         raise RuntimeError(
             f"SESSION_SECRET needs at least {MIN_SECRET_LENGTH} random characters when PUBLIC_URL is https, "
@@ -134,6 +142,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # unless an endpoint sets a limit of its own.
     app = FastAPI(title="betterspotify", lifespan=lifespan, openapi_url=None, max_body_size=MAX_BODY_BYTES)
     app.state.settings = settings
+    # Two web apps can each upload three files in parallel. Shared with model uploads.
+    app.state.upload_slots = threading.BoundedSemaphore(6)
     app.state.engine = make_engine(settings.db_path)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
     app.state.login_limiter = RateLimiter()
@@ -170,6 +180,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     install_error_handlers(app)
+    app.add_middleware(BodyTimeoutMiddleware)
     app.add_middleware(OriginCheckMiddleware, allowed_origin=origin_of(settings.public_url))
     app.add_middleware(SecurityHeadersMiddleware, https=settings.secure_cookies)
     _include_routers(app)

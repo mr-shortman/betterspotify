@@ -203,6 +203,23 @@ def test_promote_user_and_demote_last_admin(admin_client: TestClient, client_fac
     assert response.status_code == 422
 
 
+def test_a_promotion_requires_login_and_a_demotion_retires_invites(
+    admin_client: TestClient, client_factory
+) -> None:
+    alice = client_factory("alice")
+    path = f"/api/users/{_user_id(admin_client, 'alice')}"
+    assert admin_client.patch(path, json={"role": "admin"}).status_code == 200
+    assert alice.get("/api/auth/me").status_code == 401
+    assert (
+        alice.post("/api/auth/login", json={"username": "alice", "password": "password123"}).status_code
+        == 200
+    )
+    invite = _create_invite(alice)
+    assert admin_client.patch(path, json={"role": "user"}).status_code == 200
+    assert alice.post("/api/invites").status_code == 403
+    assert admin_client.get("/api/auth/invite/" + invite["token"]).status_code == 404
+
+
 def test_list_users_with_track_count(admin_client: TestClient, client_factory, settings: Settings) -> None:
     client_factory("alice")
     client_factory("Bob")

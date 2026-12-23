@@ -225,6 +225,7 @@ export async function freeSpace(): Promise<number | null> {
 }
 
 export async function clearFiles(): Promise<void> {
+  if (hasCaches()) await caches.delete(COVERS_CACHE);
   if (nativeApp !== null) {
     await nativeApp.request("offline_clear", {});
     return;

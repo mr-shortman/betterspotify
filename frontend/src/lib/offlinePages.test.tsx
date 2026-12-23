@@ -58,6 +58,16 @@ afterEach(() => {
 });
 
 describe("pwaCaching", () => {
+  it("only keeps successful cacheable covers automatically", async () => {
+    type Plugin = { cacheWillUpdate?: (options: { response: Response }) => Promise<Response | null> };
+    const update = (pwaCaching[1]?.options as { plugins: Plugin[] }).plugins[1]?.cacheWillUpdate;
+    const shared = new Response(null, { headers: { "Cache-Control": "private, max-age=86400" } });
+    const own = new Response(null, { headers: { "Cache-Control": "private, no-store" } });
+    expect(await update?.({ response: shared })).toBe(shared);
+    expect(await update?.({ response: own })).toBeNull();
+    expect(await update?.({ response: new Response(null, { status: 401 }) })).toBeNull();
+  });
+
   it("matches only the cached API paths with the third urlPattern", () => {
     const pattern = pwaCaching[2]?.urlPattern as (options: {
       url: URL;

@@ -12,6 +12,7 @@ import yt_dlp
 from betterspotify.config import Settings
 from betterspotify.downloader import (
     DOWNLOAD_ERROR_CODES,
+    MAX_DOWNLOAD_BYTES,
     TRANSIENT_CODES,
     Downloader,
     DownloadError,
@@ -44,6 +45,8 @@ def test_download_error_codes() -> None:
         "bot_detected",
         "network_error",
         "processing_failed",
+        "too_large",
+        "storage_full",
         "unknown_error",
     )
     assert set(TRANSIENT_CODES) == {"network_error", "unknown_error"}
@@ -251,6 +254,16 @@ def test_build_options_base_and_without_cookies(tmp_path: Path) -> None:
     assert options["quiet"] is True
     assert options["no_warnings"] is True
     assert options["noplaylist"] is True
+    assert options["enable_file_urls"] is False
+    assert options["remote_components"] == []
+    assert set(options["allowed_extractors"]) == {
+        "youtube",
+        "youtube:tab",
+        "youtube:playlist",
+        "youtube:search",
+        "soundcloud",
+    }
+    assert options["socket_timeout"] == 30
     assert "cookiefile" not in options
     assert "outtmpl" not in options
     assert "format" not in options
@@ -280,6 +293,23 @@ def test_build_options_download(tmp_path: Path) -> None:
     assert str(options["outtmpl"]).endswith("%(id)s.%(ext)s")
     assert options["writethumbnail"] is True
     assert len(options["progress_hooks"]) == 1
+    assert options["max_filesize"] == MAX_DOWNLOAD_BYTES
+    with pytest.raises(DownloadError) as error:
+        options["progress_hooks"][0]({"status": "downloading", "downloaded_bytes": MAX_DOWNLOAD_BYTES + 1})
+    assert error.value.code == "too_large"
+
+
+def test_download_result_stays_in_its_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    downloader = _downloader(tmp_path)
+    outside = tmp_path / "outside.m4a"
+    outside.touch()
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "abc12345678.m4a").symlink_to(outside)
+    info = {"id": "abc12345678", "requested_downloads": [{"filepath": str(outside)}]}
+    monkeypatch.setattr(downloader, "_extract", lambda *args, **kwargs: info)
+    with pytest.raises(DownloadError, match="No audio file"):
+        downloader.download("abc12345678", work, lambda progress: None)
 
 
 def test_ytdlp_warnings_and_errors_are_logged(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from betterspotify import paths
-from betterspotify.api.uploads import receive_body
+from betterspotify.api.uploads import receive_body, upload_slot
 from betterspotify.config import Settings
 from betterspotify.db import get_db
 from betterspotify.errors import AppError
@@ -166,6 +166,7 @@ async def put_model_file(
     request: Request,
     sha256: str = Query(pattern="^[0-9a-f]{64}$"),
     _analyzer: Analyzer = Depends(token_analyzer),
+    _slot: None = Depends(upload_slot),
     db: Session = Depends(get_db),
     hub: SoundHub = Depends(get_sound),
 ) -> None:
@@ -179,10 +180,12 @@ async def put_model_file(
     def store() -> None:
         if _sha256(temporary) != sha256:
             raise AppError(400, "bad_request", "The file did not arrive completely")
-        target = model_file(settings, model.key, name)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temporary.replace(target)
         with request.app.state.sessionmaker() as session:
+            # The admin may have revoked access during the transfer.
+            token_analyzer(request, session)
+            target = model_file(settings, model.key, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary.replace(target)
             hub.switch_models(session)
 
     try:

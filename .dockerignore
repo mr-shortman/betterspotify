@@ -5,8 +5,7 @@ frontend/dist
 data
 backend/data
 **/__pycache__
-.env*
-!.env.example
+**/.env*
 tasks
 .pi
 .mypy_cache

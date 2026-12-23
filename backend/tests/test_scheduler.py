@@ -98,7 +98,16 @@ def test_tick_skips_backup_when_recent(admin_client: TestClient, settings: Setti
     assert not (settings.backups_dir / f"betterspotify-{now.date().isoformat()}.db").exists()
 
 
-def test_tick_checks_ytdlp_once_and_sets_key(admin_client: TestClient) -> None:
+def test_daily_tick_skips_disabled_upgrades(admin_client: TestClient) -> None:
+    scheduler = make_scheduler(admin_client)
+    upgrader = FakeUpgrader()
+    scheduler.upgrader = upgrader
+    asyncio.run(scheduler.tick(utcnow()))
+    assert upgrader.calls == 0
+
+
+def test_tick_checks_ytdlp_once_and_sets_key(admin_client: TestClient, settings: Settings) -> None:
+    settings.ytdlp_updates = True
     scheduler = make_scheduler(admin_client)
     upgrader = FakeUpgrader()
     scheduler.upgrader = upgrader
@@ -110,8 +119,9 @@ def test_tick_checks_ytdlp_once_and_sets_key(admin_client: TestClient) -> None:
 
 
 def test_tick_logs_upgrader_failure_and_still_sets_key(
-    admin_client: TestClient, caplog: pytest.LogCaptureFixture
+    admin_client: TestClient, caplog: pytest.LogCaptureFixture, settings: Settings
 ) -> None:
+    settings.ytdlp_updates = True
     scheduler = make_scheduler(admin_client)
     scheduler.upgrader = FakeUpgrader(error=AppError(502, "update_failed", "uv is not available"))
     now = utcnow()
@@ -122,7 +132,8 @@ def test_tick_logs_upgrader_failure_and_still_sets_key(
     assert "yt-dlp check failed" in caplog.text
 
 
-def test_tick_requests_restart_on_version_change(admin_client: TestClient) -> None:
+def test_tick_requests_restart_on_version_change(admin_client: TestClient, settings: Settings) -> None:
+    settings.ytdlp_updates = True
     scheduler = make_scheduler(admin_client)
     scheduler.upgrader = FakeUpgrader(UpgradeResult("2024.01.01", "2024.02.01", True))
     asyncio.run(scheduler.tick(utcnow()))
