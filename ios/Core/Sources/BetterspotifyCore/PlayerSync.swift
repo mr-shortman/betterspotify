@@ -231,15 +231,15 @@ public final class PlayerSync {
         load()
     }
 
-    /// The app goes to sleep without playing: the server should not wait for it.
-    public func leave() async {
+    /// The app goes to sleep without playing: the server should not wait for it. It stays in the list of devices.
+    public func sleep() async {
         guard started, held || !(model.role == .local && model.isPlaying) else { return }
         if !held {
             phase = .offline
             activeIsMe = false
             saveLocal()
         }
-        try? await run("POST", "/api/player/leave", ["client_id": clientId])
+        try? await run("POST", "/api/player/leave", ["client_id": clientId, "sleeping": true])
     }
 
     /// The user switches the offline mode on. The server gives this device up at once instead of after 45 s without a
@@ -919,6 +919,7 @@ public final class PlayerSync {
             target?.volume = shown.volume
         }
 
+        showNotice(session)
         phase = .synced
         activeIsMe = me
         positionSet = false
@@ -937,7 +938,6 @@ public final class PlayerSync {
         model.state = state
         base = Self.base(state, session)
         model.changed()
-        showNotice(session)
         setDirty(false)
         if becameActive { Task { await report() } }
         return true
@@ -968,6 +968,8 @@ public final class PlayerSync {
         noticeKey = key
         // Older than this start of the app, or this device already said it itself.
         guard !first, let code = session.notice, !(code == "play_blocked" && isMe(session)) else { return }
+        // The lost device is this one, and it is back.
+        if code == "target_lost" && activeIsMe { return }
         model.notice = PlayerNotice(code: code, name: session.noticeName, key: key)
     }
 

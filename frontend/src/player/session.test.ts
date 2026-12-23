@@ -316,6 +316,21 @@ describe("another device plays", () => {
     await settle();
     expect(player().notice).toBe(notice);
   });
+
+  it("does not tell a device that comes back that it was lost itself", async () => {
+    await start();
+    player().playContext(tracks, 0, ctx);
+    player().pause();
+    await settle();
+    expect(sync.active).toBe(true);
+    const lost = server.change({ is_playing: false }, null);
+    lost.notice = "target_lost";
+    lost.notice_name = "iPhone";
+    sync.receive(lost);
+    await settle();
+    expect(sync.active).toBe(false);
+    expect(player().notice).toBeNull();
+  });
 });
 
 describe("conflicts", () => {

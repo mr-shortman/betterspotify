@@ -32,7 +32,8 @@ installed without a paid Apple developer account.
 ## 3. Behavior that differs from the web app
 
 - **Background:** iOS lets the app run only while it plays. 8 s after a pause in the background it closes the stream and calls
-  `leave`, so paused music has no active device any more. Play on the lock screen connects again.
+  `leave` with `sleeping`, so paused music has no active device any more, but the iPhone stays in the list of devices for 10 minutes.
+  Closing the app in the app switcher removes it at once, unless iOS had already stopped it. Play on the lock screen connects again.
 - **Without gaps:** the next track waits in the `AVQueuePlayer` from the middle of the current one.
 - **Volume:** belongs to the buttons of the phone (`volume` is `null`); loud tracks are turned down in the app.
 - **Downloads** go on while the app is closed (background `URLSession`). They are stored outside of the iCloud backup.
@@ -90,6 +91,8 @@ The simulator cannot show these:
 - [ ] Offline mode: switch it on while a song that is not downloaded plays; the next downloaded one follows, and the plays appear on the
       server after switching it off
 - [ ] Party: two devices are in time, also with a locked iPhone; Bluetooth with the delay slider
+- [ ] Device list on another device: the iPhone stays there after leaving the app, is gone at once when it is closed while it plays, and
+      coming back shows no message that it was not reachable
 - [ ] AirPlay and Bluetooth
 - [ ] Settings → Change server: logging in to another server deletes the downloads, logging in to the same one keeps them
 - [ ] Login and downloads are still there after "Refresh All"

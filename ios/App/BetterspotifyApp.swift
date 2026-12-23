@@ -22,6 +22,7 @@ struct BetterspotifyApp: App {
             .environment(app)
         }
         .onChange(of: phase, initial: true) { _, phase in
+            delegate.onTerminate = { [app] in app.account?.terminated() }
             switch phase {
             case .active: app.account?.appeared()
             case .background: app.account?.disappeared()
@@ -32,6 +33,10 @@ struct BetterspotifyApp: App {
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    var onTerminate: (() -> Void)?
+
+    func applicationWillTerminate(_ application: UIApplication) { onTerminate?() }
+
     func application(
         _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {

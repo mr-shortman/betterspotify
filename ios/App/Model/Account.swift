@@ -215,6 +215,7 @@ final class Account {
 
     func appeared() {
         inFront = true
+        let goodnight = sleeping
         sleeping?.cancel()
         sleeping = nil
         if stream.running {
@@ -222,6 +223,8 @@ final class Account {
         } else {
             Task {
                 await farewell?.value
+                // Arriving after the new stream, it would put this app to sleep again.
+                await goodnight?.value
                 if (inFront || playsHere) && !connectivity.offlineMode { stream.start() }
             }
         }
@@ -235,6 +238,19 @@ final class Account {
         sleepSoon()
     }
 
+    /// The user closes the app: the other devices should see it at once. iOS ends the process when this returns, and it
+    /// does not call this for an app that already sleeps.
+    func terminated() {
+        sync.saveLocal()
+        guard !connectivity.offlineMode else { return }
+        var request = api.request("POST", "/api/player/leave")
+        request.httpBody = try? JSONEncoder().encode(["client_id": api.clientId])
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let answered = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request) { @Sendable _, _, _ in answered.signal() }.resume()
+        _ = answered.wait(timeout: .now() + 2)
+    }
+
     /// In the background iOS lets the app run only while it plays. Before it stops, the other devices should know.
     private func sleepSoon() {
         guard !inFront, !playsHere, sleeping == nil, stream.running else { return }
@@ -246,7 +262,7 @@ final class Account {
             try? await Task.sleep(for: .seconds(8))
             if !Task.isCancelled && !inFront && !playsHere {
                 stream.stop()
-                await sync.leave()
+                await sync.sleep()
             }
             sleeping = nil
             application.endBackgroundTask(background)
