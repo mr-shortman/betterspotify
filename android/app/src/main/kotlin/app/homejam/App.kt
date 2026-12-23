@@ -14,6 +14,7 @@ import app.homejam.offline.OfflineFiles
 import app.homejam.player.PlayerCore
 import app.homejam.player.ServiceLink
 import app.homejam.player.SessionPlayer
+import app.homejam.update.AppUpdate
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -41,6 +42,7 @@ class App : Application(), SingletonImageLoader.Factory {
     val files: OfflineFiles by lazy { OfflineFiles(File(filesDir, "offline")) }
     val downloads: Downloads by lazy { Downloads(this, files, api, scope, ::offlineMode) }
     val answers: AnswerCache by lazy { AnswerCache(File(cacheDir, "answers")) }
+    val update: AppUpdate by lazy { AppUpdate(this, api, scope) }
     val service: ServiceLink by lazy { ServiceLink(this) }
     val core: PlayerCore by lazy {
         PlayerCore(this, api, files, scope, ::offlineMode) { account?.connectivity?.check() ?: api.isReachable() }.apply {
@@ -152,6 +154,7 @@ class App : Application(), SingletonImageLoader.Factory {
         val closing = account ?: return
         account = null
         closing.close()
+        update.forget()
         service.release()
         core.clear()
         downloads.close()

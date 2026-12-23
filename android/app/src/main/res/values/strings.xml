@@ -348,6 +348,25 @@
         <item quantity="other">%1$d songs are in the party queue</item>
     </plurals>
 
+    <!-- Updates of the app -->
+    <string name="app">App</string>
+    <string name="version">Version</string>
+    <string name="update_title">Version %1$s is here</string>
+    <string name="update_note">The music stops and Homejam closes for the update. Open it again afterwards if it does not come back by itself.</string>
+    <string name="update_permission_note">Android asks once whether Homejam may install apps. Allow it and come back here.</string>
+    <string name="update_do">Update</string>
+    <string name="update_check">Look for an update</string>
+    <string name="update_none">This is the newest version.</string>
+    <string name="update_loading">Loading … %1$d %%</string>
+    <string name="update_installing">Installing …</string>
+    <string name="update_failed">The update did not work. Try again.</string>
+    <string name="update_no_space">There is not enough space on this device for the update.</string>
+    <string name="update_other_key">This version is signed with another key, so Android refuses it. Tell whoever runs the server.</string>
+    <string name="update_hide">Hide</string>
+    <string name="update_channel">Updates</string>
+    <string name="update_done">Homejam is updated</string>
+    <string name="update_done_text">Version %1$s. Tap to open it.</string>
+
     <!-- Errors: the codes of frontend/src/i18n/errors.ts -->
     <string name="error_unknown">Something went wrong.</string>
     <string name="error_bad_request">The request was invalid.</string>

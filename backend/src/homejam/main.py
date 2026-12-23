@@ -103,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.uploads_dir,
             settings.backups_dir,
             settings.models_dir,
+            settings.apps_dir,
         ):
             directory.mkdir(parents=True, exist_ok=True)
         worker_task: asyncio.Task[None] | None = None

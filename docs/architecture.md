@@ -338,6 +338,11 @@ the browser for them.
 - The login is a token of its own (`ba_…`) in the private storage of the app, which is in no backup. It goes only to the own server, and no
   redirects are followed.
 
+- **Updates come from the own server** (`update/AppUpdate.kt`, `api/apps.py`): the app talks to nobody else, and server and app fit together. The
+  system installs only what has the package and the key of the installed app, so a wrong file on the server does no harm. The app asks for
+  the newest version again right before it loads: the file may have changed since the hint appeared. From Android 12 on the system
+  usually installs without a question, but not always, so its question has to work as well.
+
 ### Changing the server
 
 Settings → Account in every app. Android and iOS delete their downloads and the last session once another server is connected, because ids

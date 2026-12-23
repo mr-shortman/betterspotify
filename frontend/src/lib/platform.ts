@@ -5,6 +5,10 @@ export function isIos(nav: NavigatorInfo = navigator): boolean {
   return nav.platform === "MacIntel" && nav.maxTouchPoints > 1;
 }
 
+export function isAndroid(nav: Pick<Navigator, "userAgent"> = navigator): boolean {
+  return /Android/.test(nav.userAgent);
+}
+
 export function isTouchDevice(): boolean {
   return (
     typeof window.matchMedia === "function" && window.matchMedia("(hover: none)").matches

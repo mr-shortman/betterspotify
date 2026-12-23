@@ -44,8 +44,20 @@ EOF
 ./gradlew assembleRelease                # app/build/outputs/apk/release/app-release.apk
 ```
 
-Both files are in `.gitignore`. Without them the result is `app-release-unsigned.apk`, which cannot be installed. Increase
-`versionCode` in `app/build.gradle.kts` for every version you hand out.
+Both files are in `.gitignore`. Without them the result is `app-release-unsigned.apk`, which cannot be installed.
+
+## Handing out a version
+
+The server hands out the app: installed apps show the new version and update themselves, and the web app offers it for download on
+Android phones (Settings). To publish one, increase `versionCode` and `versionName` in `app/build.gradle.kts` and run
+
+```sh
+scripts/release-android.sh pi:/srv/homejam/data    # the data folder of the server, over ssh or on this computer
+```
+
+It builds and signs the app here and copies it to `apps/` in the data folder; the server needs no restart. When the new app needs a newer
+server, update the server first. The first update asks for the permission to install apps, and Android may ask before it installs.
+The debug app never finds an update.
 
 ## Trying it with a local server
 

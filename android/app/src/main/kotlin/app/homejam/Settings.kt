@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings.Global
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
@@ -103,6 +104,25 @@ class Settings(context: Context) {
     var partyOffsetMs: Long
         get() = store.getLong("party_offset_ms", 0)
         set(value) = store.edit { putLong("party_offset_ms", value) }
+
+    /** The version the user is updating to; the new one says afterwards that it is there. */
+    var updatingTo: Int
+        get() = store.getInt("updating_to", 0)
+        set(value) = store.edit { putInt("updating_to", value) }
+
+    /** When the user was sent to the permission for updates. Some versions of Android end the app when it is given. */
+    var updateAskedAt: Long
+        get() = store.getLong("update_asked_at", 0)
+        set(value) = store.edit { putLong("update_asked_at", value) }
+
+    /** The version whose hint on the home page the user closed. */
+    var updateHidden: Int by mutableIntStateOf(store.getInt("update_hidden", 0))
+        private set
+
+    fun hideUpdate(version: Int) {
+        updateHidden = version
+        store.edit { putInt("update_hidden", version) }
+    }
 
     var recentSearches: List<String>
         get() = store.getString("searches", null)?.split('\n').orEmpty()
