@@ -55,8 +55,8 @@ logger = logging.getLogger(__name__)
 TICK_INTERVAL_S = 2
 # Loaded songs that nobody keeps are deleted after this time.
 KEEP_FOR = timedelta(hours=48)
-# So many of them per user, about 400 MB; then the oldest go first.
-MAX_TEMPORARY = 100
+# So many of them per user, about 2 GB; then the oldest go first.
+MAX_TEMPORARY = 500
 # What was heard or skipped in a radio does not come again for this long.
 RECENT = timedelta(days=14)
 # With fewer songs left the next round is asked for.

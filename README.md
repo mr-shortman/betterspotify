@@ -223,7 +223,7 @@ answers to the search (UDP, mDNS port 5353 and SSDP) are blocked. A speaker is f
 
 "Go to radio" in the menu of a song plays the song and then music that fits, also songs that are not in the library yet. YouTube Music
 suggests them, and the server loads a few in advance. Only the listener sees them, and they are deleted after two days unless they are kept
-("Keep", a like or a playlist). At most 100 per user are there at a time, about 400 MB.
+("Keep", a like or a playlist). At most 500 per user are there at a time, about 2 GB.
 
 ### Search by sound (analyzer)
 
