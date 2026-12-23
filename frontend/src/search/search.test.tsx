@@ -274,6 +274,9 @@ describe("SearchPage", () => {
     const results = await screen.findByRole("region", { name: "On YouTube" });
     await within(results).findByText("Falco - Jeanny (Video)");
     expect(within(results).getByText("6:00 · FALCO")).toBeTruthy();
+    const link = within(results).getByRole("link", { name: "Open on YouTube: Falco - Jeanny (Video)" });
+    expect(link.getAttribute("href")).toBe("https://www.youtube.com/watch?v=vidvidvid01");
+    expect(link.getAttribute("target")).toBe("_blank");
     expect(screen.queryByText("From YouTube")).toBeNull();
     expect(within(results).getByRole("img", { name: "In the library" })).toBeTruthy();
     fireEvent.click(within(results).getByRole("button", { name: "Download Falco - Jeanny (Video)" }));

@@ -1,6 +1,6 @@
 /** Regular YouTube videos on the search page, for what YouTube Music does not have. */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Check, Plus, Scissors } from "lucide-react";
+import { Check, ExternalLink, Plus, Scissors } from "lucide-react";
 import { useNavigate } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -20,6 +20,7 @@ const messages = defineMessages({
     noResults: 'Nothing found on YouTube for "{q}"',
     download: "Download {title}",
     edit: "Choose title and times: {title}",
+    openOnYoutube: "Open on YouTube: {title}",
     inLibrary: "In the library",
     started: "Download started: {title}",
   },
@@ -27,6 +28,7 @@ const messages = defineMessages({
     noResults: 'Auf YouTube nichts gefunden für "{q}"',
     download: "{title} herunterladen",
     edit: "Titel und Zeiten wählen: {title}",
+    openOnYoutube: "Auf YouTube öffnen: {title}",
     inLibrary: "In der Bibliothek",
     started: "Download gestartet: {title}",
   },
@@ -45,7 +47,19 @@ function VideoRow({ video }: { video: YoutubeVideo }) {
   return (
     <li className="rounded-2xl py-1 pr-1 hover:bg-surface-raised md:pl-2">
       <div className="flex items-center gap-3">
-        <Thumbnail url={video.thumbnail_url} className="h-11.5 w-20 rounded-xl max-sm:w-16" />
+        <a
+          href={youtubeWatchUrl(video.youtube_id)}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={t("openOnYoutube", { title })}
+          title={t("openOnYoutube", { title })}
+          className="group relative shrink-0 rounded-xl"
+        >
+          <Thumbnail url={video.thumbnail_url} className="h-11.5 w-20 rounded-xl max-sm:w-16" />
+          <span className="absolute right-1 bottom-1 flex size-5 items-center justify-center rounded-full bg-surface text-text group-hover:bg-accent group-hover:text-on-accent">
+            <ExternalLink size={12} aria-hidden="true" />
+          </span>
+        </a>
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold" title={title}>
             {title}
