@@ -6,6 +6,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { desktopShell } from "../desktop/shell";
 import { defineMessages, useT } from "../i18n";
+import { useConnection } from "../lib/connection";
 import { isInstalled, openServer, originOf } from "../lib/serverAddress";
 import { appMismatch, nativeApp } from "../native/app";
 import { Button } from "../ui/Button";
@@ -47,6 +48,7 @@ export function ServerSection() {
   const t = useT(messages);
   const [open, setOpen] = useState(false);
   const shell = desktopShell();
+  const offlineMode = useConnection((state) => state.offlineMode);
   const close = () => setOpen(false);
 
   return (
@@ -57,7 +59,9 @@ export function ServerSection() {
       </div>
       {/* An app that does not fit this server cannot be told to ask for another one. */}
       {!appMismatch && (
-        <Button onClick={() => (shell ? shell.changeServer() : setOpen(true))}>{t("change")}</Button>
+        <Button disabled={offlineMode} onClick={() => (shell ? shell.changeServer() : setOpen(true))}>
+          {t("change")}
+        </Button>
       )}
       {nativeApp ? (
         <ConfirmDialog

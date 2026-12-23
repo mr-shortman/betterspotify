@@ -6,6 +6,9 @@ import { api } from "../lib/api";
 import { filterByText } from "../lib/text";
 import type { Album } from "../lib/types";
 import { AlbumCard } from "../albums/AlbumCard";
+import { DownloadedChip } from "../offline/DownloadedChip";
+import { useOffline } from "../offline/store";
+import { useDownloadedFilter } from "../offline/useDownloadedFilter";
 import { Spinner } from "../ui/Spinner";
 import { ListTools } from "./ListTools";
 
@@ -16,6 +19,7 @@ const messages = defineMessages({
     artist: "Artist",
     empty: "No albums yet.",
     noMatches: "No matches.",
+    noDownloads: "No downloaded albums. Open an album and use “Download”.",
     favorites: "Favorites",
     others: "All other albums",
   },
@@ -25,6 +29,7 @@ const messages = defineMessages({
     artist: "Künstler",
     empty: "Noch keine Alben.",
     noMatches: "Keine Treffer.",
+    noDownloads: "Keine heruntergeladenen Alben. Öffne ein Album und nutze „Herunterladen“.",
     favorites: "Favoriten",
     others: "Alle anderen Alben",
   },
@@ -49,13 +54,20 @@ export function AlbumsTab() {
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<AlbumSort>("title");
 
+  const downloadedFilter = useDownloadedFilter();
+  const sources = useOffline((state) => state.sources);
+  // Without a connection the list already has only what is here, also albums of which only some songs are.
+  const onlyComplete = downloadedFilter.only && !downloadedFilter.offline;
+
   const query = useQuery({
     queryKey: ["albums"],
     queryFn: () => api.get<Album[]>("/api/albums"),
   });
 
   const albums = useMemo(() => {
-    const filtered = filterByText(query.data ?? [], filter, (album) => [album.title, album.artist.name]);
+    const downloaded = new Set(sources.map((source) => source.key));
+    const shown = (query.data ?? []).filter((album) => !onlyComplete || downloaded.has(`album:${album.id}`));
+    const filtered = filterByText(shown, filter, (album) => [album.title, album.artist.name]);
     const sorted = [...filtered];
     if (sort === "title") {
       sorted.sort((a, b) => a.title.localeCompare(b.title));
@@ -67,7 +79,7 @@ export function AlbumsTab() {
       sorted.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.title.localeCompare(b.title));
     }
     return sorted;
-  }, [query.data, filter, sort]);
+  }, [query.data, filter, sort, sources, onlyComplete]);
   const favorites = albums.filter((album) => album.favorite);
   const others = albums.filter((album) => !album.favorite);
 
@@ -83,12 +95,14 @@ export function AlbumsTab() {
           { value: "artist", label: t("artist") },
         ]}
         onSort={setSort}
-      />
+      >
+        <DownloadedChip filter={downloadedFilter} />
+      </ListTools>
 
       {query.isPending && <Spinner />}
       {query.isError && <p className="text-sm text-danger">{errorMessage(query.error, locale)}</p>}
       {query.data && albums.length === 0 && (
-        <p className="text-text-muted">{filter === "" ? t("empty") : t("noMatches")}</p>
+        <p className="text-text-muted">{t(filter !== "" ? "noMatches" : downloadedFilter.only ? "noDownloads" : "empty")}</p>
       )}
       {albums.length > 0 && (
         <div className="space-y-6">

@@ -176,6 +176,10 @@ class WebBridge(private val app: App, private val origin: String, private val wi
             is PageMessage.PageHandover -> handOver(content.session)
             PageMessage.Leave -> window.leave()
             is PageMessage.Theme -> window.useLightTheme(content.light)
+            is PageMessage.OfflineMode -> {
+                app.userId = content.userId
+                app.setOfflineMode(content.on)
+            }
             PageMessage.ChangeServer -> window.changeServer()
             is PageMessage.Request -> app.scope.launch { answer(content) }
         }

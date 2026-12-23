@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { checkConnection, useConnection } from "../lib/connection";
 import { isIos } from "../lib/platform";
+import type { Track } from "../lib/types";
 import { isPlayable, nextPlayable, sourceUrl } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import { crossfadeMs, fadeGains, useCrossfade } from "./crossfade";
@@ -18,6 +19,23 @@ const PRELOAD_AHEAD_MS = 15_000;
 /** With less than this left, for example after a seek, the track simply ends. */
 const MIN_FADE_MS = 300;
 const FADE_STEP_MS = 50;
+
+/** Gets its sound from the server and not from this device. */
+function isStream(element: HTMLAudioElement): boolean {
+  return element.src.includes("/api/tracks/");
+}
+
+/** Also stops what the browser loads ahead. */
+function unload(element: HTMLAudioElement): void {
+  element.pause();
+  element.removeAttribute("src");
+  element.load();
+}
+
+/** In the offline mode a track without a file must not even be asked for. */
+function isForbidden(track: Track): boolean {
+  return useConnection.getState().offlineMode && !isPlayable(track);
+}
 
 /** A crossfade; the spare element plays the outgoing track until it is over. */
 interface Fade {
@@ -82,7 +100,9 @@ export class AudioEngine {
       this.applyVolume(settings.enabled),
     );
     this.unsubscribeConnection = useConnection.subscribe((state, previous) => {
-      if (this.started && !previous.online && state.online) this.handleOnline();
+      if (!this.started) return;
+      if (!previous.online && state.online) this.handleOnline();
+      if (!previous.offlineMode && state.offlineMode) this.stopStreaming();
     });
     this.sync(usePlayer.getState());
   }
@@ -113,6 +133,7 @@ export class AudioEngine {
   private sync(state: PlayerStoreState): void {
     if (!this.started || this.syncing) return;
     this.syncing = true;
+    let forbidden = false;
     try {
       if (state.role !== "local") {
         this.beSilent(state);
@@ -120,7 +141,8 @@ export class AudioEngine {
       }
       this.silenced = false;
       const track = currentTrack(state);
-      const url = track ? sourceUrl(track) : null;
+      forbidden = track !== null && isForbidden(track);
+      const url = track && !forbidden ? sourceUrl(track) : null;
       const trackId = track ? track.id : null;
       const trackChanged = trackId !== this.lastTrackId;
       if (trackChanged || !state.isPlaying) this.endFade();
@@ -135,6 +157,7 @@ export class AudioEngine {
         if (state.waitingForNetwork) usePlayer.setState({ waitingForNetwork: false });
         if (url === null) {
           this.current.pause();
+          this.needsReload = forbidden;
         } else if (this.preload?.src.endsWith(url)) {
           const oldCurrent = this.current;
           this.current = this.preload;
@@ -172,6 +195,36 @@ export class AudioEngine {
     } finally {
       this.syncing = false;
     }
+    if (forbidden && state.isPlaying) this.skipForbidden();
+  }
+
+  /** The offline mode is on: what comes from the server ends now, also what is already loaded of it. */
+  private stopStreaming(): void {
+    if (this.preload && isStream(this.preload)) {
+      this.endFade();
+      unload(this.preload);
+      this.preloadRequestedFor = null;
+    }
+    if (!isStream(this.current)) return;
+    this.endFade();
+    unload(this.current);
+    this.needsReload = true;
+    const state = usePlayer.getState();
+    // Downloaded since it began: goes on from the file.
+    if (state.role === "local" && state.isPlaying) this.reload();
+  }
+
+  /** The current track is not on this device: go on with one that is. */
+  private skipForbidden(): void {
+    const state = usePlayer.getState();
+    const next = nextPlayable(state);
+    const track = next === null ? undefined : state.queue[next];
+    if (track && isPlayable(track)) {
+      automatically(() => usePlayer.getState().next());
+      return;
+    }
+    state.pause();
+    usePlayer.setState({ notice: { code: "not_downloaded", name: null, key: `offline:${performance.now()}` } });
   }
 
   /** Another device makes the sound: keep the element, but paused. */
@@ -272,6 +325,11 @@ export class AudioEngine {
     const state = usePlayer.getState();
     const track = currentTrack(state);
     if (!track) return;
+    if (isForbidden(track)) {
+      this.needsReload = true;
+      if (state.isPlaying) this.skipForbidden();
+      return;
+    }
     this.resumeAtMs = state.positionMs;
     this.needsReload = false;
     if (state.waitingForNetwork) usePlayer.setState({ waitingForNetwork: false });

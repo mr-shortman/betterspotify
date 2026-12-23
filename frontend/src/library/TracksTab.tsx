@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { Link } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import type { Page, Track } from "../lib/types";
+import { offlineAnswer } from "../offline/answers";
+import { DownloadedChip } from "../offline/DownloadedChip";
+import { useOffline } from "../offline/store";
+import { useDownloadedFilter } from "../offline/useDownloadedFilter";
 import { currentTrack, usePlayer } from "../player/store";
 import { Spinner } from "../ui/Spinner";
 import { TrackTable } from "../tracks/TrackTable";
@@ -24,6 +28,7 @@ const messages = defineMessages({
     addedByMe: "Added by me",
     readyOnly: "Ready only",
     empty: "No tracks yet.",
+    noDownloads: "No downloaded tracks.",
     importLink: "Find music",
   },
   de: {
@@ -38,6 +43,7 @@ const messages = defineMessages({
     addedByMe: "Von mir hinzugefügt",
     readyOnly: "Nur bereit",
     empty: "Noch keine Titel.",
+    noDownloads: "Keine heruntergeladenen Titel.",
     importLink: "Musik finden",
   },
 });
@@ -56,15 +62,21 @@ export function TracksTab() {
   const playContext = usePlayer((state) => state.playContext);
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
 
+  const downloadedFilter = useDownloadedFilter();
+  const downloaded = useOffline((state) => (downloadedFilter.only ? state.available : null));
+
   const query = useInfiniteQuery({
-    queryKey: ["tracks", { sort, order, added_by: addedByMe ? "me" : null, status }],
-    queryFn: ({ pageParam }) => {
+    queryKey: ["tracks", { sort, order, added_by: addedByMe ? "me" : null, status, downloaded: downloaded?.size ?? null }],
+    queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams({ sort, order, limit: "50" });
       if (addedByMe) params.set("added_by", "me");
       if (status === "ready") params.set("status", "ready");
       if (pageParam) params.set("cursor", pageParam);
-      return api.get<Page<Track>>(`/api/tracks?${params.toString()}`);
+      const path = `/api/tracks?${params.toString()}`;
+      return downloadedFilter.only ? ((await offlineAnswer(path)) as Page<Track>) : api.get<Page<Track>>(path);
     },
+    // The list grows with every downloaded song.
+    placeholderData: downloadedFilter.only ? keepPreviousData : undefined,
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.next_cursor,
   });
@@ -133,16 +145,19 @@ export function TracksTab() {
         >
           {t("readyOnly")}
         </button>
+        <DownloadedChip filter={downloadedFilter} />
       </ListTools>
 
       {query.isPending && <Spinner />}
       {query.isError && <p className="text-sm text-danger">{errorMessage(query.error, locale)}</p>}
       {!query.isPending && !query.isError && tracks.length === 0 && (
         <div className="space-y-2 text-text-muted">
-          <p>{t("empty")}</p>
-          <Link to="/search" className="text-accent hover:underline">
-            {t("importLink")}
-          </Link>
+          <p>{t(downloadedFilter.only ? "noDownloads" : "empty")}</p>
+          {!downloadedFilter.only && (
+            <Link to="/search" className="text-accent hover:underline">
+              {t("importLink")}
+            </Link>
+          )}
         </div>
       )}
       {tracks.length > 0 && (

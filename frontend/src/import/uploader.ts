@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { ApiError } from "../lib/api";
 import { clientId } from "../lib/clientId";
-import { checkConnection } from "../lib/connection";
+import { checkConnection, useConnection } from "../lib/connection";
 
 const PARALLEL = 3;
 /** As on the server. */
@@ -26,6 +26,8 @@ interface UploaderState {
   add: (files: File[]) => void;
   retry: () => void;
   cancel: () => void;
+  /** The offline mode is on: everything that is not there yet can be repeated later. */
+  interrupt: () => void;
   /** Forget the result of the last upload. */
   dismiss: () => void;
 }
@@ -43,6 +45,8 @@ const EMPTY = {
 /** `fetch` cannot report how much of a body is sent. */
 function send(file: File, onProgress: (bytes: number) => void, requests: Set<XMLHttpRequest>): Promise<void> {
   return new Promise((resolve, reject) => {
+    const offlineMode = () => useConnection.getState().offlineMode;
+    if (offlineMode()) throw new ApiError(0, "offline", "The offline mode is on");
     const request = new XMLHttpRequest();
     requests.add(request);
     request.open("POST", `/api/uploads?file_name=${encodeURIComponent(file.name.slice(-255))}`);
@@ -67,7 +71,7 @@ function send(file: File, onProgress: (bytes: number) => void, requests: Set<XML
       void checkConnection();
       reject(new ApiError(0, "offline", "Server not reachable"));
     };
-    request.onabort = () => reject(new ApiError(0, "cancelled", "Upload cancelled"));
+    request.onabort = () => reject(new ApiError(0, offlineMode() ? "offline" : "cancelled", "Upload cancelled"));
     request.onloadend = () => requests.delete(request);
     request.send(file);
   });
@@ -151,6 +155,9 @@ export const useUploader = create<UploaderState>((set, get) => {
       for (const request of [...requests]) request.abort();
       setActive(false);
       set(EMPTY);
+    },
+    interrupt: () => {
+      for (const request of [...requests]) request.abort();
     },
     dismiss: () => {
       if (!get().active) set(EMPTY);

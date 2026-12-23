@@ -2,6 +2,8 @@
 import { useRef, useState } from "react";
 import {
   AudioLines,
+  CircleArrowDown,
+  CircleX,
   Disc3,
   ExternalLink,
   Heart,
@@ -23,7 +25,13 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { queueTrack } from "../player/queueToast";
 import { youtubeWatchUrl } from "../lib/spotify";
+import { useConnection } from "../lib/connection";
 import type { Track } from "../lib/types";
+import { nativeApp } from "../native/app";
+import { offlineSupported, trackSource } from "../offline/files";
+import { usePlayable } from "../offline/playable";
+import { useOffline } from "../offline/store";
+import { disableSource, enableSource } from "../offline/sync";
 import { IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import { ContextMenu, Menu, type MenuItem } from "../ui/Menu";
@@ -43,6 +51,12 @@ const messages = defineMessages({
     addToPlaylist: "Add to playlist",
     like: "Like",
     unlike: "Remove from liked songs",
+    download: "Download",
+    removeDownload: "Remove download",
+    downloading: "“{title}” is being downloaded. Keep the app open until it is done.",
+    downloadingApp: "“{title}” is being downloaded.",
+    downloadRemoved: "“{title}” is no longer kept on this device.",
+    stillDownloaded: "“{title}” stays on this device, because a downloaded playlist or album has it.",
     editDetails: "Edit details",
     replaceSource: "Replace source",
     cut: "Cut",
@@ -70,6 +84,12 @@ const messages = defineMessages({
     addToPlaylist: "Zu Playlist hinzufügen",
     like: "Gefällt mir",
     unlike: "Aus den Lieblingssongs entfernen",
+    download: "Herunterladen",
+    removeDownload: "Download entfernen",
+    downloading: "„{title}“ wird heruntergeladen. Lass die App offen, bis es fertig ist.",
+    downloadingApp: "„{title}“ wird heruntergeladen.",
+    downloadRemoved: "„{title}“ bleibt nicht mehr auf diesem Gerät.",
+    stillDownloaded: "„{title}“ bleibt auf diesem Gerät, weil eine heruntergeladene Playlist oder ein Album den Titel hat.",
     editDetails: "Angaben bearbeiten",
     replaceSource: "Quelle ersetzen",
     cut: "Schneiden",
@@ -119,6 +139,10 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   const deleting = useRef(false);
 
   const ready = track.status === "ready";
+  const playable = usePlayable(track);
+  const online = useConnection((state) => state.online);
+  const downloadKey = trackSource(track).key;
+  const downloaded = useOffline((state) => state.sources.some((source) => source.key === downloadKey));
   const album = track.album;
 
   function changeVisibility(value: boolean) {
@@ -131,29 +155,54 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
     );
   }
 
+  function toggleDownload() {
+    if (!downloaded) {
+      toast(t(nativeApp === null ? "downloading" : "downloadingApp", { title: track.title }));
+      void enableSource(trackSource(track));
+      return;
+    }
+    const elsewhere = useOffline
+      .getState()
+      .sources.some((source) => source.key !== downloadKey && source.tracks.some(({ id }) => id === track.id));
+    toast(t(elsewhere ? "stillDownloaded" : "downloadRemoved", { title: track.title }));
+    void disableSource(downloadKey);
+  }
+
   const items: MenuItem[] = [
     {
       label: t("playNext"),
       icon: <SkipForward size={16} aria-hidden="true" />,
       onSelect: () => queueTrack(track, "playNext"),
-      disabled: !ready,
+      disabled: !playable,
     },
     {
       label: t("addToQueue"),
       icon: <ListEnd size={16} aria-hidden="true" />,
       onSelect: () => queueTrack(track, "addToQueue"),
-      disabled: !ready,
+      disabled: !playable,
     },
     {
       label: t("addToPlaylist"),
       icon: <ListPlus size={16} aria-hidden="true" />,
       onSelect: () => setAddOpen(true),
+      disabled: !online,
     },
     {
       label: track.liked ? t("unlike") : t("like"),
       icon: <Heart size={16} fill={track.liked ? "currentColor" : "none"} aria-hidden="true" />,
       onSelect: () => like.mutate(track),
+      disabled: !online,
     },
+    ...(offlineSupported()
+      ? [
+          {
+            label: t(downloaded ? "removeDownload" : "download"),
+            icon: downloaded ? <CircleX size={16} aria-hidden="true" /> : <CircleArrowDown size={16} aria-hidden="true" />,
+            onSelect: toggleDownload,
+            disabled: !downloaded && (!online || !ready),
+          },
+        ]
+      : []),
     { separator: true },
     {
       label: t("goToArtist"),
@@ -173,25 +222,26 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       label: t("similar"),
       icon: <AudioLines size={16} aria-hidden="true" />,
       onSelect: () => navigate(`/tracks/${track.id}/similar`),
-      disabled: !ready,
+      disabled: !online || !ready,
     },
     { separator: true },
     {
       label: t("editDetails"),
       icon: <Pencil size={16} aria-hidden="true" />,
       onSelect: () => setEditOpen(true),
+      disabled: !online,
     },
     {
       label: t("replaceSource"),
       icon: <Replace size={16} aria-hidden="true" />,
       onSelect: () => setReplaceOpen(true),
-      disabled: track.status === "downloading" || track.status === "processing",
+      disabled: !online || track.status === "downloading" || track.status === "processing",
     },
     {
       label: t("cut"),
       icon: <Scissors size={16} aria-hidden="true" />,
       onSelect: () => setCutOpen(true),
-      disabled: !ready,
+      disabled: !online || !ready,
     },
     ...(track.private || track.can_make_private
       ? [
@@ -199,7 +249,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
             label: track.private ? t("share") : t("makePrivate"),
             icon: track.private ? <Users size={16} aria-hidden="true" /> : <Lock size={16} aria-hidden="true" />,
             onSelect: () => (track.private ? setShareOpen(true) : changeVisibility(true)),
-            disabled: (!ready && track.status !== "failed") || setPrivate.isPending,
+            disabled: !online || (!ready && track.status !== "failed") || setPrivate.isPending,
           },
         ]
       : []),
@@ -215,6 +265,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
                 "_blank",
                 "noopener,noreferrer",
               ),
+            disabled: !online,
           },
         ]),
     ...(extraItems ?? []),
@@ -225,6 +276,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
             label: t("delete"),
             icon: <Trash2 size={16} aria-hidden="true" />,
             danger: true,
+            disabled: !online,
             onSelect: () => {
               setDeleteError(null);
               setConfirmOpen(true);

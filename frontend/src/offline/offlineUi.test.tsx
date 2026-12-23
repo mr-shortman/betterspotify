@@ -226,7 +226,7 @@ describe("DownloadButton", () => {
 
     expect(await screen.findByText("Remove download")).toBeDefined();
     expect(
-      screen.getByText("The tracks are deleted from this device. The playlist stays."),
+      screen.getByText("The tracks are deleted from this device. They stay in the library."),
     ).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -361,7 +361,7 @@ describe("DownloadsSection", () => {
     await waitFor(() => expect(useOffline.getState().sources).toHaveLength(0));
     expect(useOffline.getState().bytes).toEqual({});
     expect(
-      screen.getByText("Nothing downloaded. Use “Download” on a playlist or your liked songs."),
+      screen.getByText("Nothing downloaded. Use “Download” on a playlist, an album or your liked songs, or in the menu of a track."),
     ).toBeDefined();
   });
 
@@ -417,7 +417,7 @@ describe("German texts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Heruntergeladen" }));
     expect(await screen.findByText("Download entfernen")).toBeDefined();
     expect(
-      screen.getByText("Die Titel werden von diesem Gerät gelöscht. Die Playlist bleibt."),
+      screen.getByText("Die Titel werden von diesem Gerät gelöscht. In der Bibliothek bleiben sie."),
     ).toBeDefined();
     expect(screen.getByRole("button", { name: "Entfernen" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Abbrechen" })).toBeDefined();

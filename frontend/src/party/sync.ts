@@ -405,6 +405,13 @@ export class PartySync {
     }
   }
 
+  /** Nothing of the party reaches this device any more, whether the server knows it or not. */
+  drop(): void {
+    if (partyOf(useParty.getState()) === null) return;
+    useParty.setState({ view: null });
+    this.exit();
+  }
+
   async accept(partyId: string): Promise<void> {
     if (partyOf(useParty.getState()) !== null) await this.leave();
     await this.change("post", `/invitations/${partyId}/accept`);

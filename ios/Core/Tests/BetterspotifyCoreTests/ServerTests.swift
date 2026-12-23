@@ -265,6 +265,34 @@ struct ServerTests {
         #expect(phone.model.isPlaying)
     }
 
+    @Test func offlineModeBringsBackWhatWasHeard() async throws {
+        let token = try await login("mode")
+        let phone = Phone("Phone", token: token)
+        let tracks = Array(try await tracks(phone).prefix(3))
+        try await phone.startActive()
+        phone.sync.playContext(tracks, context: PlayerContext(type: "tracks"))
+        await phone.waitUntil("the server knows it") { phone.sync.active }
+        await phone.sync.part()
+        phone.line.cut = true
+        phone.stream.stop()
+        phone.connectivity.setOfflineMode(true)
+        #expect(phone.model.isPlaying)
+        let given: PlayerSession = try await phone.api.get("/api/player")
+        #expect(given.active == nil && !given.isPlaying)
+
+        phone.sync.next()
+        phone.sync.pause()
+        phone.line.cut = false
+        phone.connectivity.setOfflineMode(false)
+        phone.stream.start()
+        await phone.waitUntil("back") { phone.connectivity.online }
+        try await Task.sleep(for: .milliseconds(500))
+        let after: PlayerSession = try await phone.api.get("/api/player")
+        #expect(after.index == 1 && !after.isPlaying)
+        #expect(phone.model.state.index == 1)
+        phone.stop()
+    }
+
     @Test func partyOfTwo() async throws {
         let one = Phone("One", token: try await login("host")), two = Phone("Two", token: try await login("friend"))
         let time: ServerClock.Answer? = try? await one.api.get("/api/time")

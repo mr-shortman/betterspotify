@@ -1,7 +1,8 @@
 /** Thin fetch wrapper for /api. Errors look like `{ "error": { "code", "message" } }`. */
 import { noteAnswer } from "./cachedAnswers";
 import { clientId } from "./clientId";
-import { checkConnection } from "./connection";
+import { offlineAnswer } from "../offline/answers";
+import { checkConnection, useConnection } from "./connection";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -30,7 +31,13 @@ function timeoutOf(method: string, path: string): number | null {
   return method === "GET" ? READ_TIMEOUT_MS : null;
 }
 
+function notReachable(message: string): ApiError {
+  return new ApiError(0, "offline", message);
+}
+
+/** Every request goes through here, so nothing leaves the device in the offline mode. */
 async function request<T>(method: string, path: string, body?: Json | FormData): Promise<T> {
+  if (useConnection.getState().offlineMode) throw notReachable("The offline mode is on");
   const timeoutMs = timeoutOf(method, path);
   if (timeoutMs === null) return send<T>(method, path, body);
   const controller = new AbortController();
@@ -41,7 +48,7 @@ async function request<T>(method: string, path: string, body?: Json | FormData):
     // Also when only the body of the answer did not arrive.
     if (controller.signal.aborted && !(error instanceof ApiError)) {
       void checkConnection();
-      throw new ApiError(0, "offline", "Server did not answer in time");
+      throw notReachable("Server did not answer in time");
     }
     throw error;
   } finally {
@@ -68,7 +75,7 @@ async function send<T>(
     response = await fetch(path, init);
   } catch {
     void checkConnection();
-    throw new ApiError(0, "offline", "Server not reachable");
+    throw notReachable("Server not reachable");
   }
   if (!response.ok) {
     let code = "http_error";
@@ -93,8 +100,31 @@ async function send<T>(
   return (await response.json()) as T;
 }
 
+/** No answer, or only the error page of a proxy: the server itself gives every error a code. */
+function isUnreachable(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  return error.status === 0 || (error.code === "http_error" && error.status >= 502 && error.status <= 504);
+}
+
+/** Without a connection the downloads of this device answer, as far as they can. */
+async function get<T>(path: string): Promise<T> {
+  try {
+    const answer = await request<T>("GET", path);
+    // The offline mode came on meanwhile: the page has to show the downloads.
+    if (!useConnection.getState().offlineMode) return answer;
+  } catch (error) {
+    // A single request that failed must not make a page look as if there were only the downloads.
+    if (!isUnreachable(error) || (await checkConnection())) throw error;
+  }
+  const stored = await offlineAnswer(path);
+  if (stored === undefined) throw notReachable("Server not reachable");
+  return stored as T;
+}
+
 export const api = {
-  get: <T>(path: string) => request<T>("GET", path),
+  get,
+  /** Only from the server. */
+  getFresh: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: Json | FormData) => request<T>("POST", path, body),
   put: <T>(path: string, body?: Json | FormData) => request<T>("PUT", path, body),
   patch: <T>(path: string, body?: Json) => request<T>("PATCH", path, body),

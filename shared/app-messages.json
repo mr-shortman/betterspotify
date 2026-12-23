@@ -10,6 +10,7 @@
     {"type": "handover", "session": {"revision": -1, "positionRevision": -1, "queueRevision": null, "originalQueue": null, "context": {"type": null, "id": null}, "shuffle": false, "clean": false, "actionAgeMs": 0, "party": true, "offsetMs": 180}},
     {"type": "leave"},
     {"type": "theme", "light": true},
+    {"type": "offline_mode", "on": true, "userId": 1},
     {"type": "change_server"},
     {"type": "offline_read", "id": 1},
     {"type": "offline_write", "id": 2, "state": "{}"},

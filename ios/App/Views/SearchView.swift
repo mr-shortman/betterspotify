@@ -8,7 +8,7 @@ struct SearchView: View {
     @State private var query = ""
     @State private var library: SearchResult?
 
-    private struct Key: Hashable { var query: String, changes: Int }
+    private struct Key: Hashable { var query: String, changes: Int, online: Bool }
 
     private var isLink: Bool { query.hasPrefix("http://") || query.hasPrefix("https://") }
 
@@ -24,7 +24,11 @@ struct SearchView: View {
                         LinkImport(url: query)
                     } else {
                         if let library, !library.isEmpty { LibraryResults(result: library) }
-                        MusicResults(query: query)
+                        if account.connectivity.online {
+                            MusicResults(query: query)
+                        } else {
+                            Text("YouTube Music can only be searched with a connection.").style(.second).plainRow()
+                        }
                     }
                 }
                 .listStyle(.plain)
@@ -43,7 +47,7 @@ struct SearchView: View {
             try? await Task.sleep(for: .milliseconds(text.isEmpty ? 0 : 350))
             if !Task.isCancelled { query = text.trimmingCharacters(in: .whitespacesAndNewlines) }
         }
-        .task(id: Key(query: query, changes: account.live.count(["library"]))) {
+        .task(id: Key(query: query, changes: account.live.count(["library"]), online: account.connectivity.online)) {
             guard !query.isEmpty, !isLink else { return library = nil }
             if let found: SearchResult = await account.fetch("/api/search?q=\(escaped(query))&limit=8") {
                 library = found

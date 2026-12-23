@@ -7,6 +7,7 @@ import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import type { AlbumDetail, Track } from "../lib/types";
+import { DownloadButton } from "../offline/DownloadButton";
 import { PlayActions } from "../player/PlayActions";
 import { currentTrack, usePlayer } from "../player/store";
 import { searchPath } from "../search/SearchField";
@@ -87,6 +88,7 @@ export function AlbumPage() {
         actions={
           <>
             <PlayActions tracks={tracks} context={{ type: "album", id: albumId }} />
+            <DownloadButton source={{ key: `album:${albumId}`, type: "album", id: albumId, name: detail.title, tracks }} />
             <FavoriteButton album={detail} />
             <Link to={searchPath(`${detail.artist.name} ${detail.title}`)} className="chip">
               <Search size={18} aria-hidden="true" />

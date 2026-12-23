@@ -271,6 +271,8 @@ class MainActivity : ComponentActivity(), WebBridge.Window, PageClient.Window {
         }
         error.isVisible = false
         button.isEnabled = false
+        // Whoever connects wants the network. The page switches the offline mode on again if it is meant to be on.
+        app.setOfflineMode(false)
         app.scope.launch {
             val reachable = app.api.isReachable(server)
             button.isEnabled = true

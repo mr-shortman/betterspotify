@@ -851,6 +851,16 @@
         }
       }
     },
+    "In offline mode this device cannot be part of a party.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Offlinemodus kann dieses Gerät nicht in einer Party sein."
+          }
+        }
+      }
+    },
     "In the library": {
       "localizations": {
         "de": {
@@ -941,12 +951,32 @@
         }
       }
     },
+    "Leave and go offline": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verlassen und offline gehen"
+          }
+        }
+      }
+    },
     "Leave the party": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Party verlassen"
+          }
+        }
+      }
+    },
+    "Leave the party?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Party verlassen?"
           }
         }
       }
@@ -1241,6 +1271,16 @@
         }
       }
     },
+    "Not possible in offline mode.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Offlinemodus nicht möglich."
+          }
+        }
+      }
+    },
     "Not reachable": {
       "localizations": {
         "de": {
@@ -1261,12 +1301,12 @@
         }
       }
     },
-    "Nothing downloaded. Use the arrow on a playlist or your liked songs.": {
+    "Nothing downloaded. Use the arrow on a playlist, an album or your liked songs, or the menu of a track.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nichts heruntergeladen. Nutze den Pfeil bei einer Playlist oder deinen Lieblingssongs."
+            "value": "Nichts heruntergeladen. Nutze den Pfeil bei einer Playlist, einem Album oder deinen Lieblingssongs oder das Menü eines Titels."
           }
         }
       }
@@ -1327,6 +1367,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ozean"
+          }
+        }
+      }
+    },
+    "Offline mode": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offlinemodus"
+          }
+        }
+      }
+    },
+    "Offline mode is on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Offlinemodus ist an"
           }
         }
       }
@@ -1631,6 +1691,16 @@
         }
       }
     },
+    "Remove the download": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download entfernen"
+          }
+        }
+      }
+    },
     "Remove the download?": {
       "localizations": {
         "de": {
@@ -1791,6 +1861,16 @@
         }
       }
     },
+    "Single tracks": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einzelne Titel"
+          }
+        }
+      }
+    },
     "Skipped": {
       "localizations": {
         "de": {
@@ -1897,6 +1977,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Schritt %lld von 2"
+          }
+        }
+      }
+    },
+    "Stopped: the rest is not on this device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angehalten: Der Rest ist nicht auf diesem Gerät."
           }
         }
       }
@@ -2201,6 +2291,16 @@
         }
       }
     },
+    "This device uses no internet and only plays what is downloaded on it. Other devices cannot control it meanwhile.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät nutzt kein Internet und spielt nur, was darauf heruntergeladen ist. Andere Geräte können es so lange nicht steuern."
+          }
+        }
+      }
+    },
     "This link is not supported.": {
       "localizations": {
         "de": {
@@ -2447,6 +2547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Du wurdest abgemeldet. Bitte melde dich neu an."
+          }
+        }
+      }
+    },
+    "YouTube Music can only be searched with a connection.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube Music lässt sich nur mit Verbindung durchsuchen."
           }
         }
       }

@@ -24,7 +24,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.betterspotify.net.Api
 import app.betterspotify.offline.OfflineFiles
-import java.io.IOException
+import java.io.FileNotFoundException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.min
 import kotlin.math.pow
@@ -32,8 +32,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /** Everything the page wants at once, so that the player changes only once. */
 data class Wanted(
@@ -65,7 +63,9 @@ class PlayerCore(
     private val context: Context,
     private val api: Api,
     private val files: OfflineFiles,
+    private val plays: PlayOutbox,
     private val scope: CoroutineScope,
+    private val offlineMode: () -> Boolean,
 ) : MusicPlayer {
     /** One thread for both: they hand the audio focus over there, and that only works in a fixed order. */
     private val playback = HandlerThread("playback", Process.THREAD_PRIORITY_AUDIO).apply { start() }
@@ -454,6 +454,8 @@ class PlayerCore(
         if (spec.uri.scheme != SCHEME) return spec
         val youtubeId = spec.uri.getQueryParameter("v").orEmpty()
         files.audio(youtubeId)?.let { return spec.withUri(Uri.fromFile(it)) }
+        // ExoPlayer does not try again after this one.
+        if (offlineMode()) throw FileNotFoundException("Not downloaded: $youtubeId")
         val id = spec.uri.lastPathSegment
         return spec.withUri(api.url("/api/tracks/$id/stream?v=${Uri.encode(youtubeId)}").toUri())
     }
@@ -522,17 +524,7 @@ class PlayerCore(
     private fun count() {
         val play = counter.check() ?: return
         if (party) return
-        scope.launch {
-            val body = buildJsonObject {
-                put("track_id", play.trackId)
-                put("played_ms", play.playedMs)
-            }
-            try {
-                api.send("POST", "/api/history", body)
-            } catch (_: IOException) {
-                // Plays without a connection are not counted.
-            }
-        }
+        scope.launch { plays.send(play) }
     }
 
     /** The current track could not be loaded. The player is idle at its position. */
@@ -564,7 +556,12 @@ class PlayerCore(
             command(Cause.AUTO) { enter(next, 0) }
             return
         }
-        waitForNetwork()
+        if (offlineMode()) command(Cause.AUTO) { stop() } else waitForNetwork()
+    }
+
+    /** The offline mode begins: there is no network to wait for. What is loaded already plays to its end. */
+    fun connectionForbidden() {
+        if (waiting) command(Cause.AUTO) { stop() }
     }
 
     @SuppressLint("WakelockTimeout")

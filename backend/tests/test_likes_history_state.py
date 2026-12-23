@@ -168,3 +168,72 @@ def test_history_is_per_user(client_factory, client) -> None:
     response = bob.get("/api/history")
     assert response.status_code == 200
     assert response.json() == []
+
+
+def played(client: TestClient, username: str) -> list[tuple[int, str]]:
+    with db_session(client) as db:
+        plays = db.scalars(
+            select(PlayHistory)
+            .where(PlayHistory.user_id == user_id(client, username))
+            .order_by(PlayHistory.played_at, PlayHistory.id)
+        ).all()
+        return [(play.track_id, play.played_at.isoformat()) for play in plays]
+
+
+def test_history_keeps_the_time_of_the_device_and_counts_a_play_once(client_factory, client) -> None:
+    alice = client_factory("alice")
+    track = make_track(client, client.app.state.settings, 1)
+    play = {"track_id": track.id, "played_ms": 30000, "played_at": "2026-05-01T10:00:00.123+02:00"}
+
+    assert alice.post("/api/history", json=play).status_code == 204
+    assert alice.post("/api/history", json=play).status_code == 204
+
+    assert played(client, "alice") == [(track.id, "2026-05-01T08:00:00.123000")]
+
+
+def test_history_is_never_in_the_future(client_factory, client) -> None:
+    alice = client_factory("alice")
+    track = make_track(client, client.app.state.settings, 1)
+    for played_at in ("2999-01-01T00:00:00Z", "9999-12-31T23:59:59-10:00"):
+        play = {"track_id": track.id, "played_ms": 30000, "played_at": played_at}
+        assert alice.post("/api/history", json=play).status_code == 204
+
+    assert all(at < "2999" for _, at in played(client, "alice"))
+
+
+def test_history_batch_leaves_out_what_does_not_count(client_factory, client) -> None:
+    alice = client_factory("alice")
+    bob = client_factory("bob")
+    track = make_track(client, client.app.state.settings, 1)
+    hidden = make_track(client, client.app.state.settings, 2)
+    with db_session(client) as db:
+        db.get_one(Track, hidden.id).private_to = user_id(client, "bob")
+        db.commit()
+
+    def play(track_id: int, minute: int, played_ms: int = 30000) -> dict[str, object]:
+        return {"track_id": track_id, "played_ms": played_ms, "played_at": f"2026-05-01T10:{minute:02}:00Z"}
+
+    plays = [
+        play(track.id, 1),
+        play(424242, 2),
+        play(hidden.id, 3),
+        play(track.id, 4, played_ms=1000),
+        play(track.id, 5),
+        play(track.id, 1),
+    ]
+    assert alice.post("/api/history/batch", json={"plays": plays}).status_code == 204
+    assert alice.post("/api/history/batch", json={"plays": plays[:1]}).status_code == 204
+
+    assert played(client, "alice") == [(track.id, "2026-05-01T10:01:00"), (track.id, "2026-05-01T10:05:00")]
+    assert played(client, "bob") == []
+    assert bob.post("/api/history/batch", json={"plays": [play(hidden.id, 3)]}).status_code == 204
+    assert played(client, "bob") == [(hidden.id, "2026-05-01T10:03:00")]
+
+
+def test_history_batch_is_limited(client_factory, client) -> None:
+    alice = client_factory("alice")
+    track = make_track(client, client.app.state.settings, 1)
+    play = {"track_id": track.id, "played_ms": 30000, "played_at": "2026-05-01T10:00:00Z"}
+
+    assert alice.post("/api/history/batch", json={"plays": [play] * 501}).status_code == 422
+    assert alice.post("/api/history/batch", json={"plays": []}).status_code == 204

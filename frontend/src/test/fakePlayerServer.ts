@@ -124,7 +124,10 @@ export class FakePlayerServer {
           return { ...this.session };
         }),
         route("PUT", "/api/player/volume", () => new Response(null, { status: 204 })),
-        route("POST", "/api/player/leave", () => new Response(null, { status: 204 })),
+        route("POST", "/api/player/leave", (body) => {
+          if (this.session.active?.id === body.client_id) this.change({ is_playing: false }, null);
+          return new Response(null, { status: 204 });
+        }),
       ]),
     );
   }

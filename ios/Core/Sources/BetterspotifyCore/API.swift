@@ -18,6 +18,7 @@ public struct APIError: Error, Equatable, Sendable {
     }
 
     public static let offline = APIError(status: 0, code: "offline")
+    public static let offlineMode = APIError(status: 0, code: "offline_mode")
 
     /// The server was not reached or could not answer: the request may be repeated later.
     public var isTemporary: Bool { status == 0 || status >= 500 }
@@ -42,14 +43,31 @@ public protocol PlayerTransport: Sendable {
     func send(_ method: String, _ path: String, body: Data?) async throws -> Data
 }
 
+/// Closed in the offline mode: then nothing of this app asks the server.
+public final class NetworkGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var closed: Bool
+
+    public init(closed: Bool = false) {
+        self.closed = closed
+    }
+
+    public var isClosed: Bool {
+        get { lock.withLock { closed } }
+        set { lock.withLock { closed = newValue } }
+    }
+}
+
 public final class API: PlayerTransport, Sendable {
+    public let gate: NetworkGate
     public let server: URL
     public let token: String?
     /// One per process.
     public let clientId: String
     private let session: URLSession
 
-    public init(server: URL, token: String?, clientId: String) {
+    public init(server: URL, token: String?, clientId: String, gate: NetworkGate = NetworkGate()) {
+        self.gate = gate
         self.server = server
         self.token = token
         self.clientId = clientId
@@ -110,6 +128,7 @@ public final class API: PlayerTransport, Sendable {
     }
 
     public func send(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
+        if gate.isClosed { throw APIError.offlineMode }
         var request = request(method, path)
         if let body {
             request.httpBody = body

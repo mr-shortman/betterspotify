@@ -40,7 +40,12 @@ enum class DownloadStatus { IDLE, SYNCING, PAUSED, FULL }
  * Downloads that go on when the app is closed. The page says which tracks should be here; WorkManager loads
  * them one by one, waits for the network and starts again after a restart of the phone.
  */
-class Downloads(private val context: Context, private val files: OfflineFiles, private val scope: CoroutineScope) {
+class Downloads(
+    private val context: Context,
+    private val files: OfflineFiles,
+    private val scope: CoroutineScope,
+    private val offlineMode: () -> Boolean,
+) {
     private val work get() = WorkManager.getInstance(context)
 
     /** For the open page; the files themselves are the truth. */
@@ -52,10 +57,29 @@ class Downloads(private val context: Context, private val files: OfflineFiles, p
 
     fun want(tracks: List<Download>): DownloadStatus {
         files.writeWanted(tracks)
+        return go()
+    }
+
+    private fun go(): DownloadStatus {
         val missing = files.missing().isNotEmpty()
-        status = if (missing) DownloadStatus.SYNCING else DownloadStatus.IDLE
-        if (missing) scope.launch { start() }
+        status = when {
+            !missing -> DownloadStatus.IDLE
+            offlineMode() -> DownloadStatus.PAUSED
+            else -> DownloadStatus.SYNCING
+        }
+        if (status == DownloadStatus.SYNCING) scope.launch { start() }
         return status
+    }
+
+    /** The offline mode begins. */
+    fun pause() {
+        work.cancelUniqueWork(WORK)
+        report(if (files.missing().isEmpty()) DownloadStatus.IDLE else DownloadStatus.PAUSED)
+    }
+
+    /** The offline mode is over. */
+    fun resume() {
+        report(go())
     }
 
     private suspend fun start() {
@@ -94,6 +118,8 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
     private val files = app.files
 
     override suspend fun doWork(): Result {
+        // `Downloads.resume` starts it again.
+        if (app.offlineMode) return Result.success()
         val skipped = mutableSetOf<String>()
         while (true) {
             val missing = files.missing()
@@ -110,6 +136,7 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
                     app.downloads.report(DownloadStatus.FULL)
                     return Result.failure()
                 }
+                if (app.offlineMode) return Result.success()
                 if (!app.api.isReachable()) {
                     app.downloads.report(DownloadStatus.PAUSED)
                     return Result.retry()

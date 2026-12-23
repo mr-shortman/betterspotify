@@ -9,6 +9,8 @@ import type { RepeatMode, Track } from "../lib/types";
 import { useCrossfade } from "./crossfade";
 import { partySync, useParty } from "../party/sync";
 import { clientId } from "../lib/clientId";
+import { useConnection } from "../lib/connection";
+import { isPlayable } from "../offline/playable";
 import { useNormalization } from "./normalization";
 import { playerSync } from "./session";
 import { automatically, currentTrack, usePlayer, type FollowChange, type PlayerStoreState } from "./store";
@@ -365,12 +367,19 @@ export class NativeEngine {
       if (state.waitingForNetwork !== event.waiting) usePlayer.setState({ waitingForNetwork: event.waiting });
       if (event.failed) {
         usePlayer.setState({ notice: { code: "tracks_failed", name: null, key: `failed:${performance.now()}` } });
+      } else if (event.cause === "auto" && state.isPlaying && !event.playing && this.isMissing(state.queue[event.index])) {
+        usePlayer.setState({ notice: { code: "not_downloaded", name: null, key: `offline:${performance.now()}` } });
       }
     } finally {
       this.busy = false;
     }
     // The queue went round and lost what the user had queued.
     if (usePlayer.getState().queue !== state.queue) this.sync(usePlayer.getState());
+  }
+
+  /** In the offline mode the app stops at a track without a file when no other one is there either. */
+  private isMissing(track: Track | undefined): boolean {
+    return track !== undefined && useConnection.getState().offlineMode && !isPlayable(track);
   }
 
   private onTick(event: AppEvents["tick"]): void {

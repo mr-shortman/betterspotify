@@ -53,6 +53,8 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var coverColor: CoverColor?
     public var gainDb: Double?
     public var liked: Bool
+    /// Missing in what older versions of the app stored.
+    public var addedAt: String?
 
     public var isReady: Bool { status == "ready" }
     public var durationMs: Int { (durationS ?? 0) * 1000 }

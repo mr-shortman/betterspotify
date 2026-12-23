@@ -13,6 +13,7 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { formatDuration, formatRelative } from "../lib/format";
 import { isTouchDevice } from "../lib/platform";
+import { useConnection } from "../lib/connection";
 import { usePlayable } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import type { Track } from "../lib/types";
@@ -65,12 +66,13 @@ export interface ContextMenuPoint {
 function LikeButton({ track }: { track: Track }) {
   const t = useT(messages);
   const like = useLikeTrack();
+  const online = useConnection((state) => state.online);
   return (
     <button
       type="button"
       aria-label={track.liked ? t("unlike") : t("like")}
       aria-pressed={track.liked}
-      disabled={like.isPending}
+      disabled={like.isPending || !online}
       className={`flex size-9 items-center justify-center rounded-full transition-opacity ${
         track.liked
           ? "text-accent"
@@ -185,7 +187,7 @@ function TrackRow({
   const isPlaying = usePlayer((state) => isCurrent && state.isPlaying);
   const toggle = usePlayer((state) => state.toggle);
   const PlayIcon = isPlaying ? Pause : Play;
-  const swipe = useSwipeToQueue(ready, () => queueTrack(track, "addToQueue"));
+  const swipe = useSwipeToQueue(playable, () => queueTrack(track, "addToQueue"));
 
   function playFromButton(event: MouseEvent<HTMLButtonElement>) {
     event.stopPropagation();

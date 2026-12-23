@@ -4,7 +4,10 @@ import Observation
 
 @MainActor @Observable
 public final class Connectivity {
+    /// False in the offline mode as well.
     public private(set) var online = true
+    /// The user wants this device to use no network.
+    public private(set) var offlineMode = false
     @ObservationIgnored private let probe: @Sendable () async -> Bool
     @ObservationIgnored private let retry: Duration
     @ObservationIgnored private var listeners: [@MainActor (Bool) -> Void] = []
@@ -16,12 +19,27 @@ public final class Connectivity {
         self.probe = probe
     }
 
-    public convenience init(api: API) {
+    public convenience init(api: API, offlineMode: Bool = false) {
         self.init {
             var request = api.request("GET", "/api/health")
             request.timeoutInterval = 5
             return await api.answers(request)
         }
+        self.offlineMode = offlineMode
+        online = !offlineMode
+    }
+
+    /// Off, the next probe says whether the server is there.
+    public func setOfflineMode(_ on: Bool) {
+        guard on != offlineMode else { return }
+        offlineMode = on
+        guard on else {
+            Task { await check() }
+            return
+        }
+        retrying?.cancel()
+        retrying = nil
+        tell(false)
     }
 
     public func onChange(_ listener: @escaping @MainActor (Bool) -> Void) {
@@ -30,11 +48,14 @@ public final class Connectivity {
 
     @discardableResult
     public func check() async -> Bool {
+        if offlineMode { return false }
         if let running { return await running.value }
         let task = Task { await probe() }
         running = task
         let result = await task.value
         running = nil
+        // The mode may have come on meanwhile.
+        if offlineMode { return false }
         set(result)
         return result
     }
@@ -53,6 +74,10 @@ public final class Connectivity {
             retrying?.cancel()
             retrying = nil
         }
+        tell(value)
+    }
+
+    private func tell(_ value: Bool) {
         guard value != online else { return }
         online = value
         for listener in listeners { listener(value) }

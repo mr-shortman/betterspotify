@@ -20,8 +20,8 @@ import kotlinx.serialization.json.put
  */
 val PROTOCOLS = listOf(1)
 
-/** What the page may ask for beyond the protocol: this app can be a speaker of a party. */
-val FEATURES = listOf("party")
+/** What the page may ask for beyond the protocol: this app can be a speaker of a party, and use no network at all. */
+val FEATURES = listOf("party", "offline_mode")
 
 /** What the page sends. */
 @Serializable
@@ -72,6 +72,11 @@ sealed interface PageMessage {
     @Serializable
     @SerialName("theme")
     data class Theme(val light: Boolean) : PageMessage
+
+    /** The switch of the page, sent at every start as well. [userId] is who is logged in. */
+    @Serializable
+    @SerialName("offline_mode")
+    data class OfflineMode(val on: Boolean, val userId: Long) : PageMessage
 
     @Serializable
     @SerialName("change_server")

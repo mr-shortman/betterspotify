@@ -42,8 +42,8 @@ why. Names, fields and limits are in the code; when this document and the code d
   tracks, CSV files have no limit.
 - **Archiving, stopping and deleting an import never deletes a loaded song.** Only songs that never loaded go with it.
 - **Planned next:** recommendations. **Not wanted:** video, splitting mixes by chapters, subscriptions, Subsonic API.
-- **Ideas for later:** gapless playback, crossfade on iOS and speakers, counting plays made offline, downloading single tracks or albums
-  to a device, desktop app for macOS, lyrics (LRCLIB), MusicBrainz, statistics per user.
+- **Ideas for later:** gapless playback, crossfade on iOS and speakers, likes and playlist changes without a connection,
+  desktop app for macOS, lyrics (LRCLIB), MusicBrainz, statistics per user.
 
 ## 2. Server
 
@@ -169,9 +169,20 @@ One session per user, one device that makes the sound, all others control it, li
 
 ### Offline
 
-- A download is a live copy of a playlist or the liked songs and belongs to the device, not to the account. Logging out keeps it, another
-  user logging in deletes it. The sync runs only while the app is open; only the Android app goes on when it is closed.
-- Plays without a connection are not counted.
+- A download is a live copy of a playlist, an album, a single song or the liked songs and belongs to the device, not to the account.
+  Logging out keeps it, another user logging in deletes it. The sync runs only while the app is open; only the Android and the iOS app go on
+  when they are closed. A song stays as long as one download wants it.
+- **The offline mode is a switch per device, not per account** (`offline/mode.ts`). `online` is false in it, so it is the same as having no
+  connection, except that nothing asks whether the server is back. Everything that makes requests by itself is stopped at its source:
+  `lib/api.ts`, the probe, the event stream, the service worker, the Android app (`Api.kt`) and the iOS app (`NetworkGate`). Whoever adds a
+  `fetch` elsewhere has to ask `offlineMode`. The only thing left is the browser itself, which looks for a new `sw.js` when the page loads.
+- **Switching it on says goodbye first** (`PlayerSync.part`): other devices see at once that this one is gone, and what is heard until it is
+  switched off counts as the successor of that state. It also leaves a party.
+- **Without a connection the downloads answer the requests of the pages** (`offline/answers.ts`, `OfflineLibrary.swift`), so pages need no
+  second way to load. Lists contain only what is here; playlists and albums stay complete, with the missing songs grayed out. One failed request
+  is not enough for that: the server must really be gone.
+- **Plays without a connection wait on the device** (`playOutbox.ts`, `PlayOutbox.kt`, `PlayOutbox.swift`) and arrive with the time they
+  were heard at. The server knows a play by user, song and time, so sending it again after a lost answer does not count twice.
 
 ## 5. Parties
 
@@ -282,6 +293,7 @@ one: it cannot check it first (the page may talk only to its own server), and an
 
 - iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.
 - Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app.
+- Offline mode: Android and iOS, especially switching it on while a song that is not downloaded plays.
 - Android phone: everything beyond the emulator, especially crossfade and switching between Wi-Fi and mobile data.
 - Parties: two real devices in one room, Bluetooth, an iPhone as a speaker, a phone with the screen locked, speakers of a bridge.
 - Search by sound: time and memory on the real server, a library of thousands of songs, the analyzer in Docker with a graphics card.

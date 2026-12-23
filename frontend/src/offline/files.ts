@@ -1,6 +1,6 @@
 /** Offline downloads: in Cache Storage, in the Android app in its own files. */
 import { ApiError } from "../lib/api";
-import type { Track } from "../lib/types";
+import type { Album, Playlist, Track } from "../lib/types";
 import { nativeApp } from "../native/app";
 import { trackUrl } from "../player/queue";
 import { readApp } from "./nativeFiles";
@@ -10,12 +10,21 @@ export const COVERS_CACHE = "bs-covers";
 export const META_CACHE = "bs-offline-meta";
 export const STATE_PATH = "/offline/state.json";
 
+/** Something the user downloads as a whole; its tracks are what the server said last. */
 export interface OfflineSource {
+  /** `liked` or `{type}:{id}`. */
   key: string;
-  type: "playlist" | "liked";
+  type: "playlist" | "liked" | "album" | "track";
   id: number | null;
   name: string;
   tracks: Track[];
+  /** What the pages show of it without a connection; missing until the first sync. */
+  playlist?: Playlist;
+  album?: Album;
+}
+
+export function trackSource(track: Track): OfflineSource {
+  return { key: `track:${track.id}`, type: "track", id: track.id, name: track.title, tracks: [track] };
 }
 
 export interface OfflineState {
@@ -72,10 +81,25 @@ export async function storedIds(): Promise<Set<string>> {
   return ids;
 }
 
-async function saveCover(youtubeId: string, size: 120 | 600): Promise<void> {
+function coverUrl(youtubeId: string, size: 120 | 600): string {
+  return `/api/covers/${youtubeId}?size=${size}`;
+}
+
+/** A cover that is on this device, without asking the server. */
+export async function storedCover(youtubeId: string): Promise<Blob | null> {
   try {
-    const url = `/api/covers/${youtubeId}?size=${size}`;
-    const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+    if (!hasCaches()) return null;
+    const cache = await caches.open(COVERS_CACHE);
+    const response = await cache.match(coverUrl(youtubeId, 600));
+    return response ? await response.blob() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveCover(url: string, signal?: AbortSignal): Promise<void> {
+  try {
+    const response = await fetch(url, { credentials: "same-origin", cache: "no-store", signal });
     if (!response.ok) return;
     const cache = await caches.open(COVERS_CACHE);
     await cache.put(url, response);
@@ -84,11 +108,20 @@ async function saveCover(youtubeId: string, size: 120 | 600): Promise<void> {
   }
 }
 
-export async function saveTrack(track: Track): Promise<number> {
+/** The picture a user gave a playlist (`playlists/PlaylistCover.tsx`). */
+export async function savePlaylistCover({ id, has_custom_cover: custom, updated_at: version }: Playlist): Promise<void> {
+  if (!custom || !hasCaches()) return;
+  const url = `/api/playlists/${id}/cover?v=${version}`;
+  const cache = await caches.open(COVERS_CACHE);
+  if ((await cache.match(url)) === undefined) await saveCover(url);
+}
+
+export async function saveTrack(track: Track, signal?: AbortSignal): Promise<number> {
   if (!hasCaches()) return 0;
   const response = await fetch(trackUrl(track), {
     credentials: "same-origin",
     cache: "no-store",
+    signal,
   });
   if (!response.ok) {
     throw new ApiError(
@@ -113,8 +146,8 @@ export async function saveTrack(track: Track): Promise<number> {
   );
 
   if (track.has_cover) {
-    await saveCover(track.youtube_id, 120);
-    await saveCover(track.youtube_id, 600);
+    await saveCover(coverUrl(track.youtube_id, 120), signal);
+    await saveCover(coverUrl(track.youtube_id, 600), signal);
   }
   return size;
 }
