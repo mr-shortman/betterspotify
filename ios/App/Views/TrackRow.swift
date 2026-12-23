@@ -75,6 +75,7 @@ struct TrackRow: View {
         .swipeActions(edge: .leading) {
             Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward") { addToQueue() }
                 .tint(palette(.hover))
+                .disabled(!track.isReady)
         }
         .sheet(isPresented: $addsToPlaylist) { AddToPlaylist(tracks: [track]) }
     }

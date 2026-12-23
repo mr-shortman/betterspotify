@@ -209,6 +209,39 @@ final class AppTests: XCTestCase {
         picture("09-album")
     }
 
+    func test7PlaylistTools() async throws {
+        launch()
+        logIn()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 40))
+        app.tabBars.buttons["Library"].tap()
+        XCTAssertTrue(app.staticTexts["Morning Coffee"].waitForExistence(timeout: 40))
+        app.staticTexts["Morning Coffee"].tap()
+        tap("sort")
+        app.buttons["Title"].firstMatch.tap()
+        func top(_ title: String) -> CGFloat { app.buttons["track-\(title)"].frame.minY }
+        wait("sorted by title") { top("First Frost") < top("Glass Harbor") && top("Glass Harbor") < top("Letters Home") }
+        sleep(1)
+        picture("17-playlist-sorted")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.staticTexts["Morning Coffee"].firstMatch.tap()
+        wait("remembered") { top("First Frost") > 0 && top("First Frost") < top("Parallel Streets") }
+
+        let paths = try await ask("GET", "/openapi.json")["paths"] as? [String: Any]
+        if paths?["/api/playlists/merge"] == nil { return }
+        tap("playlist-menu")
+        app.buttons["Fork playlist"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["fork-name"].waitForExistence(timeout: 20))
+        picture("18-fork")
+        tap("send")
+        XCTAssertTrue(app.staticTexts["Morning Coffee (copy)"].waitForExistence(timeout: 20), "opens the copy")
+        tap("playlist-menu")
+        app.buttons["Merge playlists"].firstMatch.tap()
+        tap("merge-Night Drive")
+        picture("19-merge")
+        tap("send")
+        XCTAssertTrue(app.staticTexts["Morning Coffee (copy) + Night Drive"].waitForExistence(timeout: 20))
+    }
+
     func test4Search() {
         launch()
         logIn()

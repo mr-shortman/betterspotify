@@ -133,15 +133,22 @@ public struct Playlist: Codable, Hashable, Identifiable, Sendable {
     public var isOwner: Bool
     public var canAdd: Bool
     public var canReorder: Bool
+    public var createdAt: String
     public var updatedAt: String
 }
 
 public struct PlaylistEntry: Codable, Hashable, Identifiable, Sendable {
     public var track: Track
-    public var position: Int
-    public var canRemove: Bool
+    public var position = 0
+    public var addedAt = ""
+    public var canRemove = false
 
     public var id: Int { track.id }
+
+    init(track: Track, addedAt: String = "") {
+        self.track = track
+        self.addedAt = addedAt
+    }
 }
 
 public struct PlaylistDetail: Codable, Hashable, Identifiable, Sendable {

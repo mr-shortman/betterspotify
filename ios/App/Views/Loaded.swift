@@ -87,6 +87,7 @@ func errorText(_ error: Error) -> String {
     case "rate_limited": String(localized: "Too many attempts. Please wait a minute.")
     case "forbidden": String(localized: "You are not allowed to do that.")
     case "not_found": String(localized: "This server does not know the app. Is it up to date?")
+    case "method_not_allowed": String(localized: "This server is too old for that.")
     case "playlist_not_found": String(localized: "Playlist not found.")
     case "album_not_found": String(localized: "Album not found.")
     case "artist_not_found": String(localized: "Artist not found.")

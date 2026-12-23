@@ -4,6 +4,7 @@ import SwiftUI
 struct LibraryView: View {
     @Environment(\.palette) private var palette
     @Environment(Account.self) private var account
+    @RememberedSort("playlists", [.updated, .created, .name]) private var sort: SortChoice
     @State private var creates = false
     /// Playlists of others that can be followed.
     @State private var others: [Playlist] = []
@@ -26,10 +27,17 @@ struct LibraryView: View {
                         Text("Liked songs").style(.title)
                     }
                 }
-                ForEach(lists) { list in row(.playlist(list.id)) { PlaylistRow(list: list) } }
+                HStack {
+                    Text("Playlists").style(.section).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    SortMenu(sort: $sort, keys: _sort.keys).foregroundStyle(palette(.muted))
+                }
+                .padding(.top, 8)
+                .plainRow()
+                ForEach(sort.sorted(lists)) { list in row(.playlist(list.id)) { PlaylistRow(list: list) } }
                 if !others.isEmpty {
                     Text("From others").style(.section).padding(.top, 14).plainRow().accessibilityAddTraits(.isHeader)
-                    ForEach(others) { list in row(.playlist(list.id)) { PlaylistRow(list: list) } }
+                    ForEach(sort.sorted(others)) { list in row(.playlist(list.id)) { PlaylistRow(list: list) } }
                 }
             }
             .listStyle(.plain)
@@ -102,17 +110,23 @@ struct PlaylistRow: View {
 
 struct LikedView: View {
     @Environment(Account.self) private var account
+    @RememberedSort("liked", [.added, .title, .artist]) private var sort: SortChoice
 
     var body: some View {
         Loaded(path: "/api/likes", topics: ["likes", "library"]) { (loaded: [Track]) in
-            let tracks = loaded.filter(account.isLiked)
+            let tracks = sort.sorted(liked: loaded.filter(account.isLiked))
             TrackList(tracks: tracks, context: PlayerContext(type: "liked")) {
-                ListHead(title: String(localized: "Liked songs"), tracks: tracks) {
-                    Image(systemName: "heart.fill").font(.system(size: 56)).frame(maxWidth: .infinity, maxHeight: .infinity)
-                } actions: {
-                    PlayButtons(tracks: tracks, context: PlayerContext(type: "liked"))
-                    DownloadButton(
-                        source: OfflineSource(id: OfflineSource.liked, name: String(localized: "Liked songs"), tracks: tracks))
+                VStack(alignment: .leading, spacing: 8) {
+                    ListHead(title: String(localized: "Liked songs"), tracks: tracks) {
+                        Image(systemName: "heart.fill").font(.system(size: 56))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } actions: {
+                        PlayButtons(tracks: tracks, context: PlayerContext(type: "liked"))
+                        DownloadButton(
+                            source: OfflineSource(
+                                id: OfflineSource.liked, name: String(localized: "Liked songs"), tracks: tracks))
+                    }
+                    if tracks.count > 1 { SortMenu(sort: $sort, keys: _sort.keys, addedTitle: "Date liked") }
                 }
             }
         }
