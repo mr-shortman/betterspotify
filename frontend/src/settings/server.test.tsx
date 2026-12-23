@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopShell } from "../desktop/shell";
 import { useLocale } from "../i18n";
+import { useConnection } from "../lib/connection";
 import { openServer, originOf } from "../lib/serverAddress";
 import * as native from "../native/app";
 import { renderWithProviders } from "../test/render";
@@ -52,6 +53,13 @@ describe("originOf", () => {
 });
 
 describe("ServerSection", () => {
+  it("cannot change the server in the offline mode", () => {
+    useConnection.setState({ offlineMode: true });
+    renderWithProviders(<ServerSection />);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Change server" }).disabled).toBe(true);
+    useConnection.setState({ offlineMode: false });
+  });
+
   it("opens the other server in a browser", () => {
     openDialog();
     submit("https://other.example.com/library");
