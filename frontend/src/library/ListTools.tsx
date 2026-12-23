@@ -1,7 +1,8 @@
 /** Filter text and sort order above a library list; every tab has the same row. */
 import type { ReactNode } from "react";
-import { ListFilter } from "lucide-react";
+import { ChevronDown, ListFilter } from "lucide-react";
 import { defineMessages, useT } from "../i18n";
+import { Menu } from "../ui/Menu";
 
 const messages = defineMessages({
   en: { filter: "Filter", sortBy: "Sort by" },
@@ -19,6 +20,7 @@ interface ListToolsProps<T extends string> {
 
 export function ListTools<T extends string>({ filter, onFilter, sort, sorts, onSort, children }: ListToolsProps<T>) {
   const t = useT(messages);
+  const current = sorts?.find((option) => option.value === sort)?.label ?? "";
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       {onFilter && (
@@ -35,18 +37,21 @@ export function ListTools<T extends string>({ filter, onFilter, sort, sorts, onS
         </label>
       )}
       {sorts && onSort && (
-        <select
-          aria-label={t("sortBy")}
-          className="chip"
-          value={sort}
-          onChange={(event) => onSort(event.target.value as T)}
-        >
-          {sorts.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+        <Menu
+          align="start"
+          header={<span className="font-semibold">{t("sortBy")}</span>}
+          trigger={(props) => (
+            <button type="button" className="chip" aria-label={`${t("sortBy")}: ${current}`} {...props}>
+              {current}
+              <ChevronDown size={18} aria-hidden="true" />
+            </button>
+          )}
+          items={sorts.map(({ value, label }) => ({
+            label,
+            checked: value === sort,
+            onSelect: () => onSort(value),
+          }))}
+        />
       )}
       {children}
     </div>

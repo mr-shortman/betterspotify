@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { Check } from "lucide-react";
 
 export type MenuItem =
   | {
@@ -16,6 +17,8 @@ export type MenuItem =
       onSelect: () => void;
       danger?: boolean;
       disabled?: boolean;
+      /** Set on every item of a menu that picks one of several values; true for the current one. */
+      checked?: boolean;
     }
   | { separator: true };
 
@@ -30,6 +33,8 @@ export interface MenuProps {
   items: MenuItem[];
   /** What the menu is about; shown on phones, where the sheet covers the trigger. */
   header?: ReactNode;
+  /** The edge of the trigger the menu lines up with. */
+  align?: "start" | "end";
 }
 
 export interface MenuPoint {
@@ -46,10 +51,11 @@ interface MenuPopupProps {
   containerRef: RefObject<HTMLElement | null>;
   /** Position of the pointer in the window; without it the menu hangs below the container. */
   point?: MenuPoint;
+  align?: "start" | "end";
   onClose: () => void;
 }
 
-function MenuPopup({ items, header, containerRef, point, onClose }: MenuPopupProps) {
+function MenuPopup({ items, header, containerRef, point, align = "end", onClose }: MenuPopupProps) {
   const [position, setPosition] = useState({ left: EDGE, top: EDGE });
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -74,26 +80,19 @@ function MenuPopup({ items, header, containerRef, point, onClose }: MenuPopupPro
       top = pointY;
     } else if (containerRef.current) {
       const anchor = containerRef.current.getBoundingClientRect();
-      left = anchor.right - width;
+      left = align === "start" ? anchor.left : anchor.right - width;
       top = anchor.bottom + 4;
     }
     setPosition({
       left: Math.max(EDGE, Math.min(left, maxLeft)),
       top: Math.max(EDGE, Math.min(top, window.innerHeight - height - EDGE)),
     });
-  }, [containerRef, pointX, pointY]);
+  }, [containerRef, pointX, pointY, align]);
 
   useEffect(() => {
-    let position = 0;
-    for (const item of itemsRef.current) {
-      if ("separator" in item) continue;
-      const currentPosition = position;
-      position += 1;
-      if (!item.disabled) {
-        itemRefs.current[currentPosition]?.focus();
-        break;
-      }
-    }
+    const entries = itemsRef.current.flatMap((item) => ("separator" in item ? [] : [item]));
+    const checked = entries.findIndex((item) => item.checked && !item.disabled);
+    itemRefs.current[checked >= 0 ? checked : entries.findIndex((item) => !item.disabled)]?.focus();
     function handleScroll(event: Event) {
       if (!menuRef.current?.contains(event.target as Node)) onCloseRef.current();
     }
@@ -180,7 +179,8 @@ function MenuPopup({ items, header, containerRef, point, onClose }: MenuPopupPro
               ref={(node) => {
                 itemRefs.current[position] = node;
               }}
-              role="menuitem"
+              role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+              aria-checked={item.checked}
               type="button"
               disabled={item.disabled}
               className={`flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 text-left text-sm font-medium hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 max-md:min-h-12 max-md:text-base ${
@@ -193,6 +193,7 @@ function MenuPopup({ items, header, containerRef, point, onClose }: MenuPopupPro
             >
               {item.icon}
               <span>{item.label}</span>
+              {item.checked && <Check size={18} aria-hidden="true" className="ml-auto shrink-0 text-accent" />}
             </button>
           );
         })}
@@ -202,14 +203,20 @@ function MenuPopup({ items, header, containerRef, point, onClose }: MenuPopupPro
 }
 
 /** Popover next to its trigger, on phones a sheet at the bottom edge. */
-export function Menu({ trigger, items, header }: MenuProps) {
+export function Menu({ trigger, items, header, align }: MenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   return (
     <div ref={containerRef} className="relative inline-block">
       {trigger({ onClick: () => setOpen(true), "aria-haspopup": "menu", "aria-expanded": open })}
       {open && (
-        <MenuPopup items={items} header={header} containerRef={containerRef} onClose={() => setOpen(false)} />
+        <MenuPopup
+          items={items}
+          header={header}
+          containerRef={containerRef}
+          align={align}
+          onClose={() => setOpen(false)}
+        />
       )}
     </div>
   );

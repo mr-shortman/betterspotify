@@ -103,7 +103,8 @@ With "reduce motion" in the system nothing moves; colors change at once.
    a dot when something needs the user.
 4. **The player never moves.** It keeps its place when panels open.
 5. **Menus and panels** stand next to their button in wide windows and come from the bottom edge on phones, with the cover and
-   title of what they are about. A right-click opens the menu with its corner at the pointer.
+   title of what they are about. A right-click opens the menu with its corner at the pointer. Tracks and playlists
+   have one. A sort order is picked in the same menu, with a tick at the current one.
 6. **Deleting asks first** and says what else is affected.
 7. **Artist names are links** (`ArtistLink`, `ArtistNames` for YouTube Music), also in rows and cards that do something else on
    click: there the main button is `.stretched` over the row, never around the link.

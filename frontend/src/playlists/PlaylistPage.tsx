@@ -7,7 +7,6 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { formatDuration } from "../lib/format";
-import { useSortChoice } from "../lib/sortChoice";
 import type { PlaylistDetail, Track } from "../lib/types";
 import { ListTools } from "../library/ListTools";
 import { SortOrderButton } from "../library/SortOrderButton";
@@ -22,9 +21,11 @@ import { Spinner } from "../ui/Spinner";
 import { EditPlaylistDialog } from "./EditPlaylistDialog";
 import { ForkPlaylistDialog } from "./ForkPlaylistDialog";
 import { MergePlaylistsDialog } from "./MergePlaylistsDialog";
+import { useDeletePlaylist, useFollowPlaylist } from "./mutations";
 import { PlaylistCover } from "./PlaylistCover";
+import { sortEntries, usePlaylistSort } from "./playlistOrder";
 import { SortableTrackTable, usePlaylistReorder } from "./SortableTrackTable";
-import { sortKind, sortTracks, type TrackSort } from "../tracks/sortTracks";
+import { sortKind } from "../tracks/sortTracks";
 import { TrackTable } from "../tracks/TrackTable";
 
 const messages = defineMessages({
@@ -80,15 +81,6 @@ const messages = defineMessages({
   },
 });
 
-const SORT_ORDERS = [
-  { by: "custom", order: "asc" },
-  { by: "added", order: "desc" },
-  { by: "title", order: "asc" },
-  { by: "artist", order: "asc" },
-  { by: "album", order: "asc" },
-  { by: "duration", order: "asc" },
-] as const;
-
 export function PlaylistPage() {
   const { id } = useParams<{ id: string }>();
   const playlistId = Number(id);
@@ -100,7 +92,7 @@ export function PlaylistPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [forkOpen, setForkOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
-  const { sort, setBy, flip } = useSortChoice<TrackSort>(`playlist:${playlistId}`, SORT_ORDERS);
+  const { sort, setBy, flip } = usePlaylistSort(playlistId);
   const playContext = usePlayer((state) => state.playContext);
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
 
@@ -111,11 +103,7 @@ export function PlaylistPage() {
   const detail = detailQuery.data;
   const allEntries = detail?.entries;
   const entries = useMemo(
-    () =>
-      sortTracks(
-        (allEntries ?? []).map((entry) => ({ ...entry, added: Date.parse(entry.added_at) })),
-        { by: sort.by, order: sort.order },
-      ),
+    () => sortEntries(allEntries ?? [], { by: sort.by, order: sort.order }),
     [allEntries, sort.by, sort.order],
   );
   const addedAt = useMemo(
@@ -125,16 +113,8 @@ export function PlaylistPage() {
 
   const reorder = usePlaylistReorder(playlistId);
 
-  const follow = useMutation({
-    mutationFn: async () => {
-      if (detail?.followed) await api.delete<void>(`/api/playlists/${playlistId}/follow`);
-      else await api.put<void>(`/api/playlists/${playlistId}/follow`);
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["playlist", playlistId] });
-      void queryClient.invalidateQueries({ queryKey: ["playlists"] });
-    },
-  });
+  const follow = useFollowPlaylist();
+  const deletePlaylist = useDeletePlaylist();
 
   const removeEntry = useMutation({
     mutationFn: (trackId: number) =>
@@ -142,15 +122,6 @@ export function PlaylistPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["playlist", playlistId] });
       void queryClient.invalidateQueries({ queryKey: ["playlists"] });
-    },
-  });
-
-  const deletePlaylist = useMutation({
-    mutationFn: () => api.delete<void>(`/api/playlists/${playlistId}`),
-    onSuccess: () => {
-      queryClient.removeQueries({ queryKey: ["playlist", playlistId] });
-      void queryClient.invalidateQueries({ queryKey: ["playlists"] });
-      navigate("/library");
     },
   });
 
@@ -229,7 +200,7 @@ export function PlaylistPage() {
                 variant={detail.followed ? "tonal" : "primary"}
                 aria-pressed={detail.followed}
                 disabled={follow.isPending}
-                onClick={() => follow.mutate()}
+                onClick={() => follow.mutate(detail)}
               >
                 {detail.followed ? t("following") : t("follow")}
               </Button>
@@ -324,7 +295,7 @@ export function PlaylistPage() {
         message={t("deleteMessage", { name: detail.name })}
         confirmLabel={t("delete")}
         danger
-        onConfirm={() => deletePlaylist.mutate()}
+        onConfirm={() => deletePlaylist.mutate(playlistId, { onSuccess: () => navigate("/library") })}
         onClose={() => setDeleteOpen(false)}
       />
     </div>

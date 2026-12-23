@@ -8,7 +8,7 @@ import type { JobDetail, Playlist, PlaylistDetail, PlaylistEntry, Track, VideoPr
 import { ImportPage } from "../import/ImportPage";
 import { useSortChoices } from "../lib/sortChoice";
 import { resetPlayer, usePlayer } from "../player/store";
-import { mockFetch, renderWithProviders } from "../test/render";
+import { mockFetch, renderWithProviders, sortBy } from "../test/render";
 import { PlaylistPage } from "./PlaylistPage";
 import { SortableTrackTable, usePlaylistReorder } from "./SortableTrackTable";
 
@@ -483,7 +483,6 @@ describe("sorting", () => {
     entry(track(3, { title: "Gamma", duration_s: 300 }), 2, { added_at: "2026-01-01T00:00:00Z" }),
   ];
   const titles = () => screen.getAllByText(/^(Alpha|Beta|Gamma)$/).map((element) => element.textContent);
-  const sortBy = (value: string) => fireEvent.change(screen.getByLabelText("Sort by"), { target: { value } });
 
   it("shows the newest first, turns around and plays in that order", async () => {
     mockFetch({ "GET /api/playlists/1": () => detail(1, entries) });
@@ -492,7 +491,7 @@ describe("sorting", () => {
     expect(titles()).toEqual(["Beta", "Alpha", "Gamma"]);
     expect(screen.queryByTitle("Reverse the order")).toBeNull();
 
-    sortBy("added");
+    sortBy("Date added");
     expect(titles()).toEqual(["Alpha", "Beta", "Gamma"]);
     fireEvent.click(screen.getByRole("button", { name: "Newest first" }));
     expect(titles()).toEqual(["Gamma", "Beta", "Alpha"]);
@@ -507,10 +506,10 @@ describe("sorting", () => {
     renderPage();
     await screen.findByText("Beta");
     expect(screen.getAllByRole("button", { name: "Reorder" })).toHaveLength(3);
-    sortBy("title");
+    sortBy("Title");
     expect(titles()).toEqual(["Alpha", "Beta", "Gamma"]);
     expect(screen.queryByRole("button", { name: "Reorder" })).toBeNull();
-    sortBy("custom");
+    sortBy("Custom order");
     expect(titles()).toEqual(["Beta", "Alpha", "Gamma"]);
   });
 
@@ -518,7 +517,7 @@ describe("sorting", () => {
     mockFetch({ "GET /api/playlists/1": () => detail(1, entries) });
     const first = renderPage();
     await screen.findByText("Beta");
-    sortBy("duration");
+    sortBy("Duration");
     expect(titles()).toEqual(["Beta", "Gamma", "Alpha"]);
     fireEvent.click(screen.getByRole("button", { name: "Shortest first" }));
     expect(JSON.parse(localStorage.getItem("bs.sort") ?? "")).toEqual({ "playlist:1": "duration desc" });

@@ -1,5 +1,5 @@
 /** Cover with two lines below: the one card for tracks, albums, playlists and artists. */
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 import { Play } from "lucide-react";
 import { Link } from "react-router";
 
@@ -40,9 +40,17 @@ const cardClass = "relative w-full min-w-0";
 const actionClass = "group stretched block w-full";
 const subtitleClass = "truncate text-sm text-text-muted";
 
-export function CoverLink({ to, subtitle, className = "", ...content }: CoverCardProps & { to: string }) {
+interface CoverLinkProps extends CoverCardProps {
+  to: string;
+  onContextMenu?: MouseEventHandler;
+}
+
+export function CoverLink({ to, subtitle, className = "", onContextMenu, ...content }: CoverLinkProps) {
   return (
-    <div className={`${cardClass} ${content.round ? "text-center" : "text-left"} ${className}`}>
+    <div
+      className={`${cardClass} ${content.round ? "text-center" : "text-left"} ${className}`}
+      onContextMenu={onContextMenu}
+    >
       <Link to={to} className={actionClass}>
         <CardContent {...content} playable={false} />
       </Link>
