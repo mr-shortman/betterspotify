@@ -105,23 +105,19 @@ export function TransportControls({ large = false }: { large?: boolean }) {
   const repeat = usePlayer((state) => state.repeat);
   const next = usePlayer((state) => state.next);
   const previous = usePlayer((state) => state.previous);
-  // A shared queue is neither shuffled nor repeated.
-  const party = usePlayer((state) => state.role === "party");
   const toggleShuffle = usePlayer((state) => state.toggleShuffle);
   const cycleRepeat = usePlayer((state) => state.cycleRepeat);
   const size = large ? 24 : 20;
   return (
     <>
-      {!party && (
-        <ModeButton
-          label={t("shuffle")}
-          icon={Shuffle}
-          active={shuffle}
-          large={large}
-          onClick={toggleShuffle}
-          disabled={disabled}
-        />
-      )}
+      <ModeButton
+        label={t("shuffle")}
+        icon={Shuffle}
+        active={shuffle}
+        large={large}
+        onClick={toggleShuffle}
+        disabled={disabled}
+      />
       <IconButton label={t("previous")} onClick={previous} disabled={disabled}>
         <SkipBack size={size} fill="currentColor" aria-hidden="true" />
       </IconButton>
@@ -129,17 +125,15 @@ export function TransportControls({ large = false }: { large?: boolean }) {
       <IconButton label={t("next")} onClick={next} disabled={disabled}>
         <SkipForward size={size} fill="currentColor" aria-hidden="true" />
       </IconButton>
-      {!party && (
-        <ModeButton
-          label={repeat === "one" ? t("repeatOne") : repeat === "all" ? t("repeatAll") : t("repeat")}
-          icon={Repeat}
-          active={repeat !== "off"}
-          badge={repeat === "one" ? "1" : undefined}
-          large={large}
-          onClick={cycleRepeat}
-          disabled={disabled}
-        />
-      )}
+      <ModeButton
+        label={repeat === "one" ? t("repeatOne") : repeat === "all" ? t("repeatAll") : t("repeat")}
+        icon={Repeat}
+        active={repeat !== "off"}
+        badge={repeat === "one" ? "1" : undefined}
+        large={large}
+        onClick={cycleRepeat}
+        disabled={disabled}
+      />
     </>
   );
 }

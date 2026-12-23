@@ -5,6 +5,7 @@ import { connectApp, type AppPort, type NativeApp } from "../native/app";
 import { handleBack } from "../native/back";
 import { clientId } from "../lib/clientId";
 import { clientTarget, FakePlayerServer, fakeTrack } from "../test/fakePlayerServer";
+import type { Party } from "../lib/types";
 import { NativeEngine } from "./nativeEngine";
 import { useCrossfade } from "./crossfade";
 import { useNormalization } from "./normalization";
@@ -333,7 +334,7 @@ describe("NativeEngine in a party", () => {
 
   afterEach(() => {
     setPartyActions(null);
-    useParty.setState({ offsetMs: 0 });
+    useParty.setState({ offsetMs: 0, view: null });
     vi.clearAllMocks();
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -386,6 +387,33 @@ describe("NativeEngine in a party", () => {
     usePlayer.setState({ index: 1 });
     expect(port.take()).toEqual([]);
     expect(actions.next).not.toHaveBeenCalled();
+  });
+
+  function partyWith(changes: Partial<Party>) {
+    const queue = tracks.map((entry, position) => ({ ...entry, entry: { id: 10 + position, addedBy: null } }));
+    usePlayer.setState({ queue });
+    const party = { entry_id: 10, next_entry_id: 11, duration_ms: 180_000, overlap_ms: 0, crossfade_s: 0, ...changes };
+    useParty.setState({ view: { epoch: "e", seq: 1, invitations: [], party: party as Party } });
+  }
+
+  it("lets the app repeat and fade", () => {
+    partyWith({ crossfade_s: 6 });
+    port.take();
+    usePlayer.setState({ repeat: "all" });
+    expect(port.take()).toMatchObject([{ repeat: "all", crossfadeMs: 6000 }]);
+  });
+
+  it("does not send the app back when it is at the next track a little before the server", () => {
+    partyWith({ overlap_ms: 6000 });
+    port.take();
+    wanted = 173_500;
+    port.emit("player", { ...state(1, true, 0), cause: "auto", jumped: false, failed: false });
+    usePlayer.getState().setPosition(173_600);
+    expect(port.take()).toEqual([]);
+    // But the server does not go there after all.
+    vi.advanceTimersByTime(4000);
+    usePlayer.getState().setPosition(177_500);
+    expect(port.take()).toMatchObject([{ index: 0 }]);
   });
 
   it("turns the buttons of the notification into actions of the party", () => {

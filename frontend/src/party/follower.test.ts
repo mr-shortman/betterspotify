@@ -83,7 +83,9 @@ function line(overrides: Partial<Timeline> = {}): Timeline {
     durationMs: 200_000,
     playing: true,
     startAtMs: clock.now() + 600,
-    next: { entryId: 2, url: "/b" },
+    overlapMs: 0,
+    gainDb: null,
+    next: { entryId: 2, url: "/b", gainDb: null },
     ...overrides,
   };
 }
@@ -189,6 +191,73 @@ describe("follower", () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(second?.plays).toBe(1);
     expect(Math.abs(error(second!, announced))).toBeLessThan(30);
+  });
+
+  /** Two seconds before `line` ends or fades, with the element that plays it and the one of the next track. */
+  async function nearEnd(speaker: Follower, overrides: Partial<Timeline> = {}) {
+    const timeline = line({ durationMs: 60_000, startAtMs: clock.now() - 40_000, ...overrides });
+    speaker.set(timeline);
+    await vi.advanceTimersByTimeAsync(18_000 - timeline.overlapMs);
+    const [old] = sounding();
+    return { timeline, old: old!, next: audios.find((audio) => audio !== old)! };
+  }
+
+  it("starts the next track in time, without a gap and without waiting for the end", async () => {
+    const speaker = follower();
+    audios.forEach((audio) => (audio.lateMs = 40));
+    const { timeline, old, next } = await nearEnd(speaker);
+    await vi.advanceTimersByTimeAsync(1700);
+    expect(next.paused).toBe(true);
+    // Something else changed, and the server still names the old track: this must not stop the preparation.
+    speaker.set({ ...timeline });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(next.paused).toBe(false);
+    expect(next.volume).toBe(1);
+    const announced = line({ entryId: 2, url: "/b", startAtMs: timeline.startAtMs + 60_000, next: { entryId: 3, url: "/c", gainDb: null } });
+    expect(Math.abs(error(next, announced))).toBeLessThan(30);
+    speaker.set(announced);
+    expect([next.plays, old.src]).toEqual([1, "/a"]);
+    old.dispatchEvent(new Event("ended"));
+    expect([old.paused, old.src]).toEqual([true, "/c"]);
+  });
+
+  it("fades from one track into the next", async () => {
+    const speaker = follower();
+    speaker.setVolume((gainDb) => (gainDb === null ? 1 : 0.5));
+    const { old, next } = await nearEnd(speaker, {
+      overlapMs: 6000,
+      next: { entryId: 2, url: "/b", gainDb: -6 },
+    });
+    await vi.advanceTimersByTimeAsync(2000 + 3000);
+    expect(sounding()).toHaveLength(2);
+    expect(old.volume).toBeCloseTo(Math.SQRT1_2, 1);
+    expect(next.volume).toBeCloseTo(0.5 * Math.SQRT1_2, 1);
+    await vi.advanceTimersByTimeAsync(3600);
+    expect(sounding()).toEqual([next]);
+    expect(next.volume).toBe(0.5);
+  });
+
+  it("a pause or a skip during the fade silences the old track", async () => {
+    const speaker = follower();
+    const { timeline, next } = await nearEnd(speaker, { overlapMs: 6000 });
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(sounding()).toHaveLength(2);
+    const second = line({ entryId: 2, url: "/b", startAtMs: timeline.startAtMs + 54_000, next: null });
+    speaker.set(second);
+    expect(sounding()).toHaveLength(2);
+    speaker.set({ ...second, playing: false });
+    expect(sounding()).toEqual([]);
+    expect(next.volume).toBe(1);
+  });
+
+  it("begins the same track again with repeat one", async () => {
+    const speaker = follower();
+    const { timeline } = await nearEnd(speaker, { next: { entryId: 1, url: "/a", gainDb: null } });
+    await vi.advanceTimersByTimeAsync(2700);
+    const again = { ...timeline, startAtMs: timeline.startAtMs + 60_000 };
+    speaker.set(again);
+    expect(sounding()).toHaveLength(1);
+    expect(Math.abs(error(sounding()[0]!, again))).toBeLessThan(45);
   });
 
   it("asks for a tap once and plays after it", async () => {

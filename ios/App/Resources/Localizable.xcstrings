@@ -401,6 +401,16 @@
         }
       }
     },
+    "Crossfade songs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titel überblenden"
+          }
+        }
+      }
+    },
     "Dark": {
       "localizations": {
         "de": {
@@ -627,6 +637,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Folgen"
+          }
+        }
+      }
+    },
+    "For everybody in the party. Speakers such as Chromecast or Sonos cannot fade.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für alle in der Party. Lautsprecher wie Chromecast oder Sonos können nicht überblenden."
           }
         }
       }
@@ -911,6 +931,16 @@
         }
       }
     },
+    "Length of the crossfade": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dauer der Überblendung"
+          }
+        }
+      }
+    },
     "Library": {
       "localizations": {
         "de": {
@@ -1077,6 +1107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wechselt zu %@ …"
+          }
+        }
+      }
+    },
+    "Music": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Musik"
           }
         }
       }

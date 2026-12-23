@@ -3,6 +3,7 @@
  * writes to the player store; the server decides what plays. `AudioEngine` is for the own session and rests meanwhile.
  */
 import { isIos } from "../lib/platform";
+import { fadeGains } from "../player/crossfade";
 import type { ServerClock } from "./clock";
 
 /** While playing, position 0 of the track is heard at the server time `startAtMs`. */
@@ -12,7 +13,29 @@ export interface Timeline {
   durationMs: number;
   playing: boolean;
   startAtMs: number;
-  next: { entryId: number; url: string } | null;
+  /** The next track begins this long before the end; above 0 the two fade. */
+  overlapMs: number;
+  gainDb: number | null;
+  next: { entryId: number; url: string; gainDb: number | null } | null;
+}
+
+/** What plays after this line, before the server has announced it. */
+function following(line: Timeline): Timeline | null {
+  if (!line.playing || line.next === null) return null;
+  return {
+    ...line.next,
+    playing: true,
+    startAtMs: line.startAtMs + line.durationMs - line.overlapMs,
+    durationMs: Infinity,
+    overlapMs: 0,
+    next: null,
+  };
+}
+
+function sameSound(a: Timeline, b: Timeline): boolean {
+  return (
+    a.entryId === b.entryId && a.url === b.url && a.playing === b.playing && Math.abs(a.startAtMs - b.startAtMs) < 1
+  );
 }
 
 /** No divisor of the steps in which browsers update `currentTime`. */
@@ -35,6 +58,10 @@ const OFFSET_PAUSE_MS = 120;
 /** Joining while it plays: time to load and seek before the sound begins. */
 const JOIN_LEAD_MS = 200;
 const MAX_LEAD_MS = 500;
+/** The next track gets ready this long before it is heard, so that there is no gap. */
+const AHEAD_MS = 400;
+/** The old track is stopped at the latest this long after its end. */
+const TAIL_MS = 500;
 
 /**
  * Firefox updates `currentTime` in steps of about 30 ms. Between two steps the value is too old, never too new: the
@@ -55,6 +82,9 @@ export class Follower {
   /** iOS plays without a tap only on an element that was started by one, so there is no second one. */
   private spare: HTMLAudioElement | null;
   private line: Timeline | null = null;
+  /** The line before, while its track still plays to its end in the spare element. */
+  private outgoing: Timeline | null = null;
+  private volumeOf: (gainDb: number | null) => number = () => 1;
   private samples: number[] = [];
   private correcting = false;
   private previousError: number | null = null;
@@ -110,8 +140,23 @@ export class Follower {
     }
   }
 
-  setVolume(volume: number): void {
-    for (const element of this.elements()) element.volume = volume;
+  /** The volume of a track with this `gain_db`. */
+  setVolume(volumeOf: (gainDb: number | null) => number): void {
+    this.volumeOf = volumeOf;
+    this.applyVolume();
+  }
+
+  private applyVolume(): void {
+    const { line, outgoing, spare } = this;
+    let incoming = 1;
+    if (outgoing !== null && spare !== null && line !== null) {
+      const passed = Math.max(0, this.wanted(line) ?? 0);
+      const gains =
+        outgoing.overlapMs > 0 ? fadeGains(passed / outgoing.overlapMs) : { incoming: 1, outgoing: 1 };
+      incoming = gains.incoming;
+      spare.volume = this.volumeOf(outgoing.gainDb) * gains.outgoing;
+    }
+    this.current.volume = this.volumeOf(line?.gainDb ?? null) * incoming;
   }
 
   /** Above 0: this device is heard too late (Bluetooth), so it plays earlier. Heard at once, not step by step. */
@@ -129,15 +174,17 @@ export class Follower {
   /** The server announced something; `null` is silence. */
   set(line: Timeline | null): void {
     const before = this.line;
+    const { outgoing } = this;
+    if (before !== null && line !== null && outgoing !== null && sameSound(line, outgoing)) {
+      // The server has not come to the next track yet. This page is ahead, and right when both mean the same one.
+      const next = following(line);
+      if (next !== null && sameSound(next, before)) return;
+    }
+    const same = before !== null && line !== null && sameSound(before, line);
+    if (!same) this.endOutgoing();
     this.line = line;
-    const same =
-      before !== null &&
-      line !== null &&
-      before.entryId === line.entryId &&
-      before.url === line.url &&
-      before.playing === line.playing &&
-      Math.abs(before.startAtMs - line.startAtMs) < 1;
     if (line !== null) this.enter(line);
+    this.applyVolume();
     // Also when the browser refused it: only a tap helps then.
     if (same && line.playing) return;
     this.cancelStart();
@@ -176,9 +223,36 @@ export class Follower {
       }
       this.current.playbackRate = 1;
     }
-    if (this.spare !== null && line.next !== null && !this.spare.src.endsWith(line.next.url)) {
-      if (line.next.url !== line.url) this.spare.src = line.next.url;
-    }
+    // While the old track fades out there is no element for the one after this.
+    if (this.spare === null || line.next === null || this.outgoing !== null) return;
+    if (!this.spare.src.endsWith(line.next.url)) this.spare.src = line.next.url;
+    else if (this.spare.currentTime > 0) this.spare.currentTime = 0;
+  }
+
+  /** The next track gets ready in the spare element, and the current one plays to its end. */
+  private advance(line: Timeline): void {
+    const next = following(line);
+    const { spare, current } = this;
+    if (next === null || spare === null || this.outgoing !== null) return;
+    // Not loaded yet: tried again until the end.
+    if (!spare.src.endsWith(line.next?.url ?? "") || spare.readyState < 3) return;
+    this.cancelStart();
+    this.current = spare;
+    this.spare = current;
+    this.outgoing = line;
+    this.line = next;
+    spare.playbackRate = 1;
+    this.applyVolume();
+    void this.begin(next);
+  }
+
+  /** The old track falls silent, and its element loads what comes next. */
+  private endOutgoing(): void {
+    if (this.outgoing === null) return;
+    this.outgoing = null;
+    this.spare?.pause();
+    if (this.line !== null) this.enter(this.line);
+    this.applyVolume();
   }
 
   /** Where the sound of this device should be now; negative before the start. */
@@ -233,7 +307,15 @@ export class Follower {
 
   private sample(): void {
     const { current: audio, line } = this;
-    if (line?.playing !== true || audio.paused || audio.ended || audio.seeking || audio.readyState < 3) return;
+    if (line?.playing !== true) return;
+    if (this.outgoing !== null) {
+      if ((this.wanted(line) ?? 0) > this.outgoing.overlapMs + TAIL_MS) this.endOutgoing();
+      else this.applyVolume();
+    } else if ((this.wanted(line) ?? 0) >= line.durationMs - line.overlapMs - AHEAD_MS && !audio.paused) {
+      this.advance(line);
+      if (this.line !== line) return;
+    }
+    if (audio.paused || audio.ended || audio.seeking || audio.readyState < 3) return;
     if (performance.now() < this.settleUntil) return;
     const wanted = this.wanted(line);
     if (wanted === null || wanted < 0) return;
@@ -276,15 +358,11 @@ export class Follower {
 
   /** The next track begins without waiting for the server, which announces the same a moment later. */
   private handleEnded = (event: Event): void => {
-    const { line } = this;
-    if (event.currentTarget !== this.current || line?.playing !== true || line.next === null) return;
-    this.set({
-      ...line,
-      entryId: line.next.entryId,
-      url: line.next.url,
-      startAtMs: line.startAtMs + line.durationMs,
-      durationMs: Infinity,
-      next: null,
-    });
+    if (event.currentTarget !== this.current) {
+      this.endOutgoing();
+      return;
+    }
+    const next = this.line === null ? null : following(this.line);
+    if (next !== null) this.set(next);
   };
 }

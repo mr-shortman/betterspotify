@@ -10,6 +10,7 @@ import {
   limitQueue,
   MAX_QUEUE,
   moveItem,
+  nextRepeat,
   queuedEnd,
   readyOnly,
   shuffleRest,
@@ -242,11 +243,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     });
   }),
 
-  cycleRepeat: shared("cycleRepeat", () => {
-    const order: RepeatMode[] = ["off", "all", "one"];
-    const state = get();
-    set({ repeat: order[(order.indexOf(state.repeat) + 1) % order.length] });
-  }),
+  cycleRepeat: shared("cycleRepeat", () => set({ repeat: nextRepeat(get().repeat) })),
 
   moveInQueue: shared("moveInQueue", (from: number, to: number) => {
     const state = get();

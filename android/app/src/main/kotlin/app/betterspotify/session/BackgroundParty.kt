@@ -6,6 +6,7 @@ import app.betterspotify.player.Cause
 import app.betterspotify.player.Change
 import app.betterspotify.player.Interruption
 import app.betterspotify.player.MusicPlayer
+import app.betterspotify.player.Repeat
 import java.io.IOException
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -29,9 +30,14 @@ data class Party(
     val id: String,
     @SerialName("queue_revision") val queueRevision: Long,
     @SerialName("entry_id") val entryId: Long? = null,
+    @SerialName("next_entry_id") val nextEntryId: Long? = null,
     @SerialName("is_playing") val isPlaying: Boolean,
     @SerialName("position_ms") val positionMs: Long,
     @SerialName("duration_ms") val durationMs: Long? = null,
+    /** The next entry begins this long before the end of the current one. */
+    @SerialName("overlap_ms") val overlapMs: Double = 0.0,
+    val repeat: Repeat = Repeat.OFF,
+    @SerialName("crossfade_s") val crossfadeS: Int = 0,
     /** When position 0 is heard, on the clock of [nowMs]; null while paused. */
     @SerialName("start_at_ms") val startAtMs: Double? = null,
     @SerialName("now_ms") val nowMs: Double,
@@ -155,6 +161,10 @@ class BackgroundParty(
         val me = party?.speakers?.find { it.kind == "client" && it.id == api.clientId }
         if (party == null || me == null) return onReleased()
         if (me.volume != null && me.volume != music.volume) music.setVolume(me.volume)
+        // With both the player changes the tracks like the server does.
+        if (party.repeat != music.repeat) music.setRepeat(party.repeat)
+        val crossfadeMs = party.crossfadeS * 1000L
+        if (crossfadeMs != music.crossfadeMs) music.setCrossfade(crossfadeMs)
         known = party
         receivedAt = clock()
         due = true
@@ -195,7 +205,14 @@ class BackgroundParty(
 
     private suspend fun follow(party: Party) {
         due = false
-        if (party.isPlaying && position(party) - offsetMs >= (party.durationMs ?: Long.MAX_VALUE)) {
+        val leftMs = (party.durationMs ?: Long.MAX_VALUE) - party.overlapMs.toLong() - (position(party) - offsetMs)
+        val now = music.state
+        // With "repeat one" the next entry is the same one, at its beginning again.
+        val isNext = entryIds.getOrNull(now.index) == party.nextEntryId &&
+            (party.nextEntryId != party.entryId || now.positionMs < AHEAD_MS)
+        val isAhead = leftMs < AHEAD_MS && now.playing && isNext
+        if (party.isPlaying && leftMs > 0 && isAhead) return
+        if (party.isPlaying && leftMs <= 0) {
             // The next track began, here as well, and the server has not told it yet.
             val view = api.party()
             if (view.party?.entryId != party.entryId) receive(view)
@@ -296,5 +313,8 @@ class BackgroundParty(
 
         /** Smaller differences are not worth an audible jump. */
         private const val TOLERANCE_MS = 700L
+
+        /** So much earlier than the server the player may change the track. */
+        private const val AHEAD_MS = 2000L
     }
 }

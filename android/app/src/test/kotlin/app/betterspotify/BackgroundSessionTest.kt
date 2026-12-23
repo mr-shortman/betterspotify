@@ -48,6 +48,8 @@ class FakePlayer : MusicPlayer {
         private set
     override var volume = 1f
         private set
+    override var crossfadeMs = 0L
+        private set
     val calls = mutableListOf<String>()
     private val listeners = mutableListOf<(Change) -> Unit>()
 
@@ -82,6 +84,10 @@ class FakePlayer : MusicPlayer {
 
     override fun setVolume(volume: Float) {
         this.volume = volume
+    }
+
+    override fun setCrossfade(crossfadeMs: Long) {
+        this.crossfadeMs = crossfadeMs
     }
 
     override fun jump(index: Int, positionMs: Long, cause: Cause) {

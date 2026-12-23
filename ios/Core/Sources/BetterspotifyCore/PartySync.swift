@@ -46,6 +46,12 @@ public struct Party: Codable, Hashable, Sendable {
     /// The same clock when this was sent.
     public var nowMs: Double
     public var durationMs: Int?
+    /// The next entry begins this long before the end of the current one; above 0 the two fade.
+    public var overlapMs: Double?
+    /// Servers before shuffle, repeat and crossfade in a party do not send them.
+    public var shuffle: Bool?
+    public var `repeat`: RepeatMode?
+    public var crossfadeS: Int?
     public var speakers: [PartySpeaker]
 }
 
@@ -88,12 +94,28 @@ public struct PartyTimeline: Equatable, Sendable {
     public var durationMs: Double?
     public var playing: Bool
     public var startAtMs: Double
+    /// The next track begins this long before the end.
+    public var overlapMs = 0.0
     public var next: Item?
 
     /// The next track begins without waiting for the server, which announces the same a moment later.
     public var following: PartyTimeline? {
         guard playing, let next, let durationMs else { return nil }
-        return PartyTimeline(item: next, durationMs: nil, playing: true, startAtMs: startAtMs + durationMs, next: nil)
+        return PartyTimeline(
+            item: next, durationMs: nil, playing: true, startAtMs: startAtMs + durationMs - overlapMs, next: nil)
+    }
+
+    /// Whether a speaker that already plays `other` is only ahead of the server.
+    public func leads(to other: PartyTimeline?) -> Bool {
+        following?.sounds(like: other) ?? false
+    }
+
+    /// Volume factors when the next track has played for `ms`. Equal power, like `fadeGains` in `player/crossfade.ts`;
+    /// without a crossfade the end of one track meets the beginning of the other.
+    public func gains(afterMs ms: Double) -> (outgoing: Double, incoming: Double) {
+        guard overlapMs > 0 else { return (1, 1) }
+        let angle = min(1, max(0, ms / overlapMs)) * Double.pi / 2
+        return (cos(angle), sin(angle))
     }
 
     /// Whether a speaker that plays `other` is already right.
@@ -320,6 +342,8 @@ public final class PartySync {
         state.queued = entries.indices.filter { entries[$0].addedBy != nil }
         state.index = entries.firstIndex { $0.id == party.entryId } ?? -1
         state.isPlaying = party.isPlaying
+        state.shuffle = party.shuffle ?? false
+        state.repeat = party.repeat ?? .off
         state.positionMs = position
         model.state = state
         model.durationMs = party.durationMs ?? 0
@@ -342,7 +366,7 @@ public final class PartySync {
         return PartyTimeline(
             item: current, durationMs: party.durationMs.map(Double.init),
             playing: party.isPlaying && party.startAtMs != nil, startAtMs: party.startAtMs ?? 0,
-            next: item(party.nextEntryId))
+            overlapMs: party.overlapMs ?? 0, next: item(party.nextEntryId))
     }
 
     private var position: Int {
@@ -487,6 +511,13 @@ public final class PartySync {
         show(party)
         command("move", ["entry_id": id, "to_entry_id": target])
     }
+
+    // The commands name the new state, so that two people who press at once do not cancel each other.
+    func setShuffle(_ on: Bool) { command("shuffle", ["on": on]) }
+    func setRepeat(_ mode: RepeatMode) { command("repeat", ["mode": mode.rawValue]) }
+
+    /// For everybody in the party; 0 is off.
+    public func setCrossfade(seconds: Int) { command("crossfade", ["seconds": seconds]) }
 
     func clear(_ part: QueueRules.Part) { command("clear", ["part": part.rawValue]) }
 }

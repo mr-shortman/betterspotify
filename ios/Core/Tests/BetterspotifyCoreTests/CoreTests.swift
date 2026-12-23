@@ -114,3 +114,22 @@ import Testing
     rules.ended(&state)
     #expect(state.index == 3)
 }
+
+@Test func partyTracksOverlap() throws {
+    let next = PartyTimeline.Item(entryId: 2, track: .placeholder(2))
+    var line = PartyTimeline(
+        item: .init(entryId: 1, track: .placeholder(1)), durationMs: 60_000, playing: true, startAtMs: 1000, next: next)
+    #expect(line.following?.startAtMs == 61_000)
+    #expect(line.gains(afterMs: 0) == (1, 1))
+    line.overlapMs = 6000
+    let following = try #require(line.following)
+    #expect(following.startAtMs == 55_000 && following.item == next)
+    // The server repeats the old track: right as long as it still means the same next one.
+    #expect(line.leads(to: following))
+    var other = line
+    other.overlapMs = 0
+    #expect(!other.leads(to: following))
+    let middle = line.gains(afterMs: 3000)
+    #expect(abs(middle.outgoing - middle.incoming) < 0.001 && abs(middle.incoming - 0.7071) < 0.001)
+    #expect(line.gains(afterMs: -500) == (1, 0) && line.gains(afterMs: 9000).incoming == 1)
+}
