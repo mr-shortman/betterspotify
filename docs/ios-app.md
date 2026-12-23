@@ -87,4 +87,5 @@ The simulator cannot show these:
 - [ ] Flight mode: a downloaded playlist plays, afterwards the server knows the position
 - [ ] Party: two devices are in time, also with a locked iPhone; Bluetooth with the delay slider
 - [ ] AirPlay and Bluetooth
+- [ ] Settings → Change server: logging in to another server deletes the downloads, logging in to the same one keeps them
 - [ ] Login and downloads are still there after "Refresh All"

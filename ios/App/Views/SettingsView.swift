@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(Downloads.self) private var downloads
     @Environment(\.palette) private var palette
     @State private var asksLogout = false
+    @State private var asksServer = false
     @State private var asksClear = false
 
     var body: some View {
@@ -51,6 +52,7 @@ struct SettingsView: View {
             Section("Account") {
                 LabeledContent("Username", value: account.me.username)
                 LabeledContent("Server", value: account.server.host() ?? "")
+                Button("Change server") { asksServer = true }.accessibilityIdentifier("change-server")
                 Link("Open the web app", destination: account.server)
                 Button("Log out", role: .destructive) { asksLogout = true }.accessibilityIdentifier("logout")
             }
@@ -67,6 +69,11 @@ struct SettingsView: View {
             Button("Log out", role: .destructive) { Task { await app.logout() } }
         } message: {
             Text("Downloads stay on this device.")
+        }
+        .confirmationDialog("Change server?", isPresented: $asksServer, titleVisibility: .visible) {
+            Button("Change server") { app.changeServer() }
+        } message: {
+            Text("You are logged out and can enter another address. The downloads on this device are deleted once you log in to another server.")
         }
         .confirmationDialog("Delete all downloads?", isPresented: $asksClear, titleVisibility: .visible) {
             Button("Delete all downloads", role: .destructive) { downloads.clear() }

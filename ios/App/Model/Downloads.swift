@@ -31,9 +31,9 @@ final class Downloads: NSObject {
         configuration.httpMaximumConnectionsPerHost = 2
         configuration.httpShouldSetCookies = false
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-        // Downloads belong to a user; another one starts empty.
-        if saved != nil && saved?.userId != userId { clear() }
         readFolder()
+        // Downloads belong to a user of one server; another one starts empty. Needs the folder, to delete what is in it.
+        if saved?.userId != userId { clear() }
     }
 
     var usedBytes: Int { stored.values.reduce(0, +) }
