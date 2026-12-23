@@ -2,9 +2,9 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from betterspotify_bridge.audio import AudioServer
-from betterspotify_bridge.channel import LOAD_TIMEOUT_S, REPORT_INTERVAL_S, Channel
-from betterspotify_bridge.outputs.base import Media, OutputError, Snapshot, Status
+from homejam_bridge.audio import AudioServer
+from homejam_bridge.channel import LOAD_TIMEOUT_S, REPORT_INTERVAL_S, Channel
+from homejam_bridge.outputs.base import Media, OutputError, Snapshot, Status
 from tests.helpers import FakeClock, FakeOutput, load_command, run, until
 
 

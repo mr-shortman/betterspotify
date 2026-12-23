@@ -1,5 +1,5 @@
 /// Covers. They need the login, so `AsyncImage` cannot load them.
-import BetterspotifyCore
+import HomejamCore
 import CryptoKit
 import UIKit
 

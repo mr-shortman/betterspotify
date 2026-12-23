@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify import paths
-from betterspotify.events import Event
-from betterspotify.models import (
+from homejam import paths
+from homejam.events import Event
+from homejam.models import (
     ImportJob,
     ImportJobItem,
     Like,

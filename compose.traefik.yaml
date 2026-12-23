@@ -1,7 +1,7 @@
 # Puts the server on the internet with HTTPS (README, "On the internet"). Instead of compose.caddy.yaml, not together with it:
 #   docker compose -f compose.yaml -f compose.traefik.yaml up -d --build
 services:
-  betterspotify:
+  homejam:
     # Only the proxy reaches the app. No host port, even on loopback.
     ports: !reset []
     environment:
@@ -15,7 +15,7 @@ services:
     image: traefik:v3.8
     restart: unless-stopped
     depends_on:
-      - betterspotify
+      - homejam
     environment:
       PUBLIC_URL: ${PUBLIC_URL:?}
     command:

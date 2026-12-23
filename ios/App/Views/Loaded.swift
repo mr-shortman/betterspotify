@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 /// Shows the answer of a GET request: at once what was there last time, then the current one. Loads again when one of
@@ -89,7 +89,7 @@ func errorText(_ error: Error) -> String {
     case "offline": String(localized: "No connection to the server.")
     case "offline_mode": String(localized: "Not possible in offline mode.")
     case "invalid_server": String(localized: "That is not the address of a server.")
-    case "no_server": String(localized: "No betterspotify server answers at this address.")
+    case "no_server": String(localized: "No Homejam server answers at this address.")
     case "not_authenticated": String(localized: "Please log in.")
     case "invalid_credentials": String(localized: "Wrong username or password.")
     case "rate_limited": String(localized: "Too many attempts. Please wait a minute.")
@@ -117,7 +117,7 @@ func errorText(_ error: Error) -> String {
     case "spotify_unavailable": String(localized: "Spotify could not be read. Try again later.")
     case "spotify_playlist_not_found": String(localized: "Spotify does not know this playlist or it is private.")
     case "device_offline", "device_not_found": String(localized: "The device is not reachable.")
-    case "device_asleep": String(localized: "Open betterspotify on this device first.")
+    case "device_asleep": String(localized: "Open Homejam on this device first.")
     case "order_mismatch": String(localized: "The playlist changed meanwhile. Please try again.")
     case "cannot_follow": String(localized: "This playlist cannot be followed.")
     case "party_not_found": String(localized: "This party does not exist any more.")

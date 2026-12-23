@@ -8,8 +8,8 @@ from urllib.error import URLError
 
 import pytest
 
-from betterspotify.config import Settings
-from betterspotify.spotify import SpotifyError, WebPlayerSpotifyClient, urllib_fetch
+from homejam.config import Settings
+from homejam.spotify import SpotifyError, WebPlayerSpotifyClient, urllib_fetch
 from tests.spotify_fakes import FakeSpotifyClient, fake_spotify_playlist, fake_spotify_track
 
 PLAYLIST_ID = "37i9dQZF1DX4UtSsGT1Sbe"
@@ -23,7 +23,7 @@ QUERY_URL = "https://api-partner.spotify.com/pathfinder/v2/query"
 
 
 def test_provider_responses_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("betterspotify.spotify._MAX_RESPONSE_BYTES", 4)
+    monkeypatch.setattr("homejam.spotify._MAX_RESPONSE_BYTES", 4)
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", lambda *a, **kw: io.BytesIO(b"12345"))
     with pytest.raises(OSError, match="too large"):
         urllib_fetch("GET", EMBED_URL, {}, None)

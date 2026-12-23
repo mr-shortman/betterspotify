@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 /// Remembers the sort order of one list on this device.

@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Any
 
-from betterspotify.spotify import (
+from homejam.spotify import (
     SpotifyError,
     SpotifyPlaylist,
     SpotifyTrack,

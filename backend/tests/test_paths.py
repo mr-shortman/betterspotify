@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from betterspotify.config import Settings
-from betterspotify.paths import (
+from homejam.config import Settings
+from homejam.paths import (
     absolute,
     audio_rel_path,
     cover_rel_path,
@@ -34,6 +34,6 @@ def test_only_regular_media_paths(settings: Settings, tmp_path: Path) -> None:
     settings.audio_dir.mkdir(parents=True, exist_ok=True)
     (settings.audio_dir / "link").symlink_to(tmp_path, target_is_directory=True)
     assert absolute(settings, "audio/ab/abc.m4a") == settings.audio_dir / "ab/abc.m4a"
-    for path in ("betterspotify.db", "backups/a.db", "audio/../cookies.txt", "/audio/file", "audio/link/a"):
+    for path in ("homejam.db", "backups/a.db", "audio/../cookies.txt", "/audio/file", "audio/link/a"):
         with pytest.raises(ValueError):
             absolute(settings, path)

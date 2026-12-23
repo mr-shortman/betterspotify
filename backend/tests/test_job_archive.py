@@ -11,15 +11,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.config import Settings
-from betterspotify.downloader import (
+from homejam.config import Settings
+from homejam.downloader import (
     DownloadError,
     DownloadResult,
     PlaylistEntry,
     PlaylistInfo,
     ProgressCallback,
 )
-from betterspotify.models import (
+from homejam.models import (
     ImportJob,
     ImportJobItem,
     PlayHistory,
@@ -30,7 +30,7 @@ from betterspotify.models import (
     User,
     utcnow,
 )
-from betterspotify.scheduler import Scheduler
+from homejam.scheduler import Scheduler
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_track, db_session
 

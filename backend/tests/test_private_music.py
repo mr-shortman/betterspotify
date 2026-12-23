@@ -11,9 +11,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from betterspotify.config import Settings
-from betterspotify.events import Event
-from betterspotify.models import (
+from homejam.config import Settings
+from homejam.events import Event
+from homejam.models import (
     Artist,
     ImportJob,
     ImportJobItem,

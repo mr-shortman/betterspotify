@@ -301,7 +301,7 @@ The server cannot reach the speakers, and the speakers know neither the login no
 
 ## 8. Desktop app (`desktop/`)
 
-An Electron window around the web app of the server, which knows nothing about it except `window.betterspotifyDesktop`. That interface exists
+An Electron window around the web app of the server, which knows nothing about it except `window.homejamDesktop`. That interface exists
 only on pages of the server, and the main process checks the sender of every message. Closing the window only hides it, so the computer stays
 a device; quitting gives the device up at once. When Windows shuts down there may be no time for that, and the server notices the closed
 stream instead.
@@ -331,7 +331,7 @@ the browser for them.
   composed again for every frame. So text, icons and grounds come from `ui/Components.kt`, not from Material.
 - **Gestures** (`ui/Gestures.kt`): a swipe begins only when the finger clearly moves that way, so lists scroll without swiping their rows. A node with a
   gesture must not disappear while it is touched: Compose then also ends the touches of everything in it.
-- The downloads have the format of the web app (`state.json`), so the ones from before the app was native are still there.
+- The downloads have the format that the web app wrote for the old shell (`state.json`).
 - The login is a token of its own (`ba_…`) in the private storage of the app, which is in no backup. It goes only to the own server, and no
   redirects are followed.
 

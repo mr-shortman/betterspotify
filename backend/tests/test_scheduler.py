@@ -12,12 +12,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.backup import prune_backups, run_backup
-from betterspotify.config import Settings
-from betterspotify.errors import AppError
-from betterspotify.models import Invite, UserSession, get_server_state, set_server_state, utcnow
-from betterspotify.scheduler import Scheduler
-from betterspotify.ytdlp_admin import UpgradeResult
+from homejam.backup import prune_backups, run_backup
+from homejam.config import Settings
+from homejam.errors import AppError
+from homejam.models import Invite, UserSession, get_server_state, set_server_state, utcnow
+from homejam.scheduler import Scheduler
+from homejam.ytdlp_admin import UpgradeResult
 from tests.helpers import create_user, db_session
 
 TODAY = date(2026, 12, 20)
@@ -53,7 +53,7 @@ def test_run_backup_creates_snapshot_with_user_rows(admin_client: TestClient, se
     with db_session(admin_client) as db:
         create_user(db, "alice")
     path = run_backup(app_for(admin_client).state.engine, settings, TODAY)
-    assert path == settings.backups_dir / "betterspotify-2026-12-20.db"
+    assert path == settings.backups_dir / "homejam-2026-12-20.db"
     assert path.is_file()
     connection = sqlite3.connect(path)
     try:
@@ -68,11 +68,11 @@ def test_prune_backups_deletes_the_oldest_by_name(tmp_path: Path) -> None:
     backups = tmp_path / "backups"
     backups.mkdir()
     for day in range(1, 10):
-        (backups / f"betterspotify-2026-12-{day:02d}.db").write_bytes(b"snapshot")
+        (backups / f"homejam-2026-12-{day:02d}.db").write_bytes(b"snapshot")
     deleted = prune_backups(backups)
-    assert {path.name for path in deleted} == {"betterspotify-2026-12-01.db", "betterspotify-2026-12-02.db"}
-    remaining = sorted(path.name for path in backups.glob("betterspotify-*.db"))
-    assert remaining == [f"betterspotify-2026-12-{day:02d}.db" for day in range(3, 10)]
+    assert {path.name for path in deleted} == {"homejam-2026-12-01.db", "homejam-2026-12-02.db"}
+    remaining = sorted(path.name for path in backups.glob("homejam-*.db"))
+    assert remaining == [f"homejam-2026-12-{day:02d}.db" for day in range(3, 10)]
 
 
 def test_tick_runs_backup_when_last_backup_is_old(admin_client: TestClient, settings: Settings) -> None:
@@ -82,7 +82,7 @@ def test_tick_runs_backup_when_last_backup_is_old(admin_client: TestClient, sett
         set_server_state(db, "last_backup_at", (now - timedelta(hours=25)).isoformat())
         db.commit()
     asyncio.run(scheduler.tick(now))
-    backup = settings.backups_dir / f"betterspotify-{now.date().isoformat()}.db"
+    backup = settings.backups_dir / f"homejam-{now.date().isoformat()}.db"
     assert backup.is_file()
     with db_session(admin_client) as db:
         assert get_server_state(db, "last_backup_at") == now.isoformat()
@@ -95,7 +95,7 @@ def test_tick_skips_backup_when_recent(admin_client: TestClient, settings: Setti
         set_server_state(db, "last_backup_at", (now - timedelta(hours=2)).isoformat())
         db.commit()
     asyncio.run(scheduler.tick(now))
-    assert not (settings.backups_dir / f"betterspotify-{now.date().isoformat()}.db").exists()
+    assert not (settings.backups_dir / f"homejam-{now.date().isoformat()}.db").exists()
 
 
 def test_daily_tick_skips_disabled_upgrades(admin_client: TestClient) -> None:
@@ -125,7 +125,7 @@ def test_tick_logs_upgrader_failure_and_still_sets_key(
     scheduler = make_scheduler(admin_client)
     scheduler.upgrader = FakeUpgrader(error=AppError(502, "update_failed", "uv is not available"))
     now = utcnow()
-    with caplog.at_level(logging.WARNING, logger="betterspotify.scheduler"):
+    with caplog.at_level(logging.WARNING, logger="homejam.scheduler"):
         asyncio.run(scheduler.tick(now))
     with db_session(admin_client) as db:
         assert get_server_state(db, "ytdlp_last_check_at") == now.isoformat()

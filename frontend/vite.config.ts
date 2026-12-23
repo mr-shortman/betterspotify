@@ -14,8 +14,8 @@ export default defineConfig({
       injectRegister: "auto",
       includeAssets: ["icon.svg", "icons/apple-touch-icon.png"],
       manifest: {
-        name: "betterspotify",
-        short_name: "betterspotify",
+        name: "Homejam",
+        short_name: "Homejam",
         description: "Self-hosted Spotify-style music app",
         start_url: "/",
         scope: "/",

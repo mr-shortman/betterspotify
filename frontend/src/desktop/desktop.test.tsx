@@ -33,12 +33,12 @@ beforeEach(() => {
   useLocale.setState({ locale: "en" });
   resetPlayer();
   shell = fakeShell();
-  window.betterspotifyDesktop = shell;
+  window.homejamDesktop = shell;
 });
 
 afterEach(() => {
   cleanup();
-  delete window.betterspotifyDesktop;
+  delete window.homejamDesktop;
 });
 
 describe("useDesktopShell", () => {
@@ -76,7 +76,7 @@ describe("useDesktopShell", () => {
   });
 
   it("does nothing in a browser", () => {
-    delete window.betterspotifyDesktop;
+    delete window.homejamDesktop;
     expect(() => renderHook(() => useDesktopShell())).not.toThrow();
   });
 });
@@ -92,7 +92,7 @@ describe("DesktopSection", () => {
   });
 
   it("is not there in a browser", () => {
-    delete window.betterspotifyDesktop;
+    delete window.homejamDesktop;
     const { container } = renderWithProviders(<DesktopSection />);
     expect(container.childElementCount).toBe(0);
   });

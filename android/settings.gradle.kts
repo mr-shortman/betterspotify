@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "betterspotify"
+rootProject.name = "homejam"
 include(":app")

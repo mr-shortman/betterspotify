@@ -4,7 +4,7 @@
 log=${1:?log file}
 busy=0 samples=0
 while sleep 10; do
-  read -r pid cpu < <(ps -Ao pid=,pcpu=,command= | awk '/betterspotify\.app\/betterspotify/ && !/awk/ {print $1, $2; exit}')
+  read -r pid cpu < <(ps -Ao pid=,pcpu=,command= | awk '/Homejam\.app\/Homejam/ && !/awk/ {print $1, $2; exit}')
   echo "$(date +%T) app ${cpu:-off} load $(sysctl -n vm.loadavg)" >> "$log"
   if [ -n "$pid" ] && [ "${cpu%.*}" -ge 80 ]; then busy=$((busy + 1)); else busy=0; fi
   if [ $busy -ge 4 ] && [ $samples -lt 2 ]; then

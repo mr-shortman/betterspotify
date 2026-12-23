@@ -40,4 +40,4 @@ RUN uv sync --frozen --no-dev
 RUN useradd --uid 1000 --groups audio --create-home --shell /usr/sbin/nologin app
 USER app
 
-CMD ["python", "-m", "betterspotify_bridge"]
+CMD ["python", "-m", "homejam_bridge"]

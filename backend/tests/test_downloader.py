@@ -1,4 +1,4 @@
-"""Tests for `betterspotify.downloader` and its fake."""
+"""Tests for `homejam.downloader` and its fake."""
 
 import importlib.util
 import logging
@@ -9,8 +9,8 @@ from typing import Any, cast
 import pytest
 import yt_dlp
 
-from betterspotify.config import Settings
-from betterspotify.downloader import (
+from homejam.config import Settings
+from homejam.downloader import (
     DOWNLOAD_ERROR_CODES,
     MAX_DOWNLOAD_BYTES,
     TRANSIENT_CODES,
@@ -23,9 +23,9 @@ from betterspotify.downloader import (
     classify_error,
     ytdlp_version,
 )
-from betterspotify.media import probe_audio
-from betterspotify.metadata import extract_metadata
-from betterspotify.ytmusic import YtmTrack, YtMusicClient, YtMusicError
+from homejam.media import probe_audio
+from homejam.metadata import extract_metadata
+from homejam.ytmusic import YtmTrack, YtMusicClient, YtMusicError
 from tests.fakes import FakeDownloader, fake_video
 from tests.media_helpers import image_size
 
@@ -313,7 +313,7 @@ def test_download_result_stays_in_its_directory(tmp_path: Path, monkeypatch: pyt
 
 
 def test_ytdlp_warnings_and_errors_are_logged(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="betterspotify.downloader")
+    caplog.set_level(logging.WARNING, logger="homejam.downloader")
     with yt_dlp.YoutubeDL(_downloader(tmp_path / "data").build_options()) as ydl:
         ydl.report_warning("challenge solving failed")
         with pytest.raises(yt_dlp.utils.DownloadError):

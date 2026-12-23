@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify import paths
-from betterspotify.models import Album, Artist, Like, User, utcnow
+from homejam import paths
+from homejam.models import Album, Artist, Like, User, utcnow
 from tests.helpers import create_track
 from tests.media_helpers import image_size
 
@@ -402,7 +402,7 @@ def test_stream_missing_file(admin_client: TestClient, db: Session, caplog: pyte
     assert track.file_path is not None
     paths.absolute(settings, track.file_path).unlink()
 
-    with caplog.at_level(logging.ERROR, logger="betterspotify.api.tracks"):
+    with caplog.at_level(logging.ERROR, logger="homejam.api.tracks"):
         response = admin_client.get(f"/api/tracks/{track.id}/stream")
 
     assert response.status_code == 404

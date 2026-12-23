@@ -23,7 +23,7 @@ export function AuthLayout({ title, subtitle, afterServer = false, children }: P
       <div className="w-full max-w-sm">
         <div className="mb-10 flex items-center gap-2.5">
           <Logo className="h-11 w-11 text-accent" />
-          <span className="text-2xl font-semibold tracking-tight">betterspotify</span>
+          <span className="text-2xl font-semibold tracking-tight">Homejam</span>
         </div>
         {afterServer && <StepMark />}
         <h1 className="text-2xl!">{title}</h1>

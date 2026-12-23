@@ -9,7 +9,7 @@ import { SettingsFile } from "../src/settings.js";
 let folder: string;
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "betterspotify-"));
+  folder = mkdtempSync(join(tmpdir(), "homejam-"));
 });
 
 afterEach(() => {
@@ -18,19 +18,19 @@ afterEach(() => {
 
 describe("LinuxAutostart", () => {
   it("writes and removes the entry", () => {
-    const path = join(folder, "autostart", "betterspotify.desktop");
-    const autostart = new LinuxAutostart(path, ["/opt/betterspotify/betterspotify"]);
+    const path = join(folder, "autostart", "homejam.desktop");
+    const autostart = new LinuxAutostart(path, ["/opt/homejam/homejam"]);
     expect(autostart.isEnabled()).toBe(false);
     autostart.set(true);
     expect(autostart.isEnabled()).toBe(true);
-    expect(readFileSync(path, "utf8")).toContain('\nExec="/opt/betterspotify/betterspotify" "--hidden"\n');
+    expect(readFileSync(path, "utf8")).toContain('\nExec="/opt/homejam/homejam" "--hidden"\n');
     autostart.set(false);
     expect(autostart.isEnabled()).toBe(false);
     autostart.set(false);
   });
 
   it("respects an entry that the desktop switched off", () => {
-    const path = join(folder, "betterspotify.desktop");
+    const path = join(folder, "homejam.desktop");
     const autostart = new LinuxAutostart(path, ["/new"]);
     for (const line of ["Hidden=true", "X-GNOME-Autostart-enabled=false"]) {
       writeFileSync(path, `[Desktop Entry]\nExec=/old\n${line}\n`);
@@ -41,7 +41,7 @@ describe("LinuxAutostart", () => {
   });
 
   it("follows a moved AppImage", () => {
-    const path = join(folder, "betterspotify.desktop");
+    const path = join(folder, "homejam.desktop");
     new LinuxAutostart(path, ["/old.AppImage"]).set(true);
     new LinuxAutostart(path, ["/new.AppImage"]).refresh();
     expect(readFileSync(path, "utf8")).toContain("/new.AppImage");

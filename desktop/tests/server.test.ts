@@ -42,7 +42,7 @@ describe("findServer", () => {
     expect(await findServer("http://music.example.net", fetch)).toBe("https://music.example.net");
   });
 
-  it("does not take another web server for betterspotify", async () => {
+  it("does not take another web server for Homejam", async () => {
     expect(await findServer("https://example.net", async (url) => new Response(`<html>${url}`))).toBe("unreachable");
     expect(await findServer("https://example.net", async (url) => answer(url, null))).toBe("unreachable");
     expect(await findServer("https://example.net", async (url) => answer(url, { status: "ok" }, 502))).toBe(

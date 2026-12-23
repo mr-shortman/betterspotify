@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from betterspotify.catalog import get_or_create_artist, search_track_ids
-from betterspotify.events import Event
-from betterspotify.importer import refresh_job
-from betterspotify.models import ImportJob, ImportJobItem, Track, utcnow
+from homejam.catalog import get_or_create_artist, search_track_ids
+from homejam.events import Event
+from homejam.importer import refresh_job
+from homejam.models import ImportJob, ImportJobItem, Track, utcnow
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_user, db_session
 

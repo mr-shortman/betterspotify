@@ -15,12 +15,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from betterspotify import sound
-from betterspotify.config import Settings
-from betterspotify.logging_setup import WithoutQuery
-from betterspotify.models import Analyzer, Fingerprint, FingerprintFailure, Track, User
-from betterspotify.sound import LEASE_S, MODELS, SoundModel
-from betterspotify.text_encoder import MAX_WAITING
+from homejam import sound
+from homejam.config import Settings
+from homejam.logging_setup import WithoutQuery
+from homejam.models import Analyzer, Fingerprint, FingerprintFailure, Track, User
+from homejam.sound import LEASE_S, MODELS, SoundModel
+from homejam.text_encoder import MAX_WAITING
 from tests.helpers import create_track, db_session
 
 LISTEN, WORDS = MODELS
@@ -560,7 +560,7 @@ def test_analyzer_revoked_during_model_upload(
             db.commit()
         return hashlib.sha256(path.read_bytes()).hexdigest()
 
-    monkeypatch.setattr("betterspotify.api.analyzer._sha256", revoke_during_checksum)
+    monkeypatch.setattr("homejam.api.analyzer._sha256", revoke_during_checksum)
     digest = hashlib.sha256(b"model").hexdigest()
     url = f"/api/analyzer/models/{LISTEN.key}/text.onnx"
     response = analyzer.http.put(url, params={"sha256": digest}, content=b"model")
@@ -578,7 +578,7 @@ def test_old_model_stays_until_the_new_one_is_done(
         analyzer.store(audio_id, *np.eye(3)[index].tolist())
     new = SoundModel("new-1", "sound", 4)
     monkeypatch.setattr(sound, "MODELS", (new, WORDS))
-    monkeypatch.setattr("betterspotify.api.analyzer.MODELS", (new, WORDS))
+    monkeypatch.setattr("homejam.api.analyzer.MODELS", (new, WORDS))
     hub = app_of(admin_client).state.sound
     hub.changed()
 

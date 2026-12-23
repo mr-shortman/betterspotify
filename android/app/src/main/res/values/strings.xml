@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">betterspotify</string>
+    <string name="app_name" translatable="false">Homejam</string>
 
     <!-- The window -->
     <string name="tab_home">Home</string>
@@ -32,10 +32,10 @@
     <!-- Login -->
     <string name="setup_step">Step %1$d of 2</string>
     <string name="setup_title">Connect to your server</string>
-    <string name="setup_text">The address you open betterspotify with in the browser.</string>
+    <string name="setup_text">The address you open Homejam with in the browser.</string>
     <string name="setup_next">Next</string>
     <string name="setup_invalid">This is not a valid address.</string>
-    <string name="setup_unreachable">No betterspotify server answers at this address.</string>
+    <string name="setup_unreachable">No Homejam server answers at this address.</string>
     <string name="login_title">Log in</string>
     <string name="login_text">Log in with your account.</string>
     <string name="log_in">Log in</string>
@@ -169,7 +169,7 @@
     <string name="devices">Devices</string>
     <string name="this_device">This device</string>
     <string name="not_reachable">Not reachable</string>
-    <string name="devices_note">Other devices with your account show up here while betterspotify is open on them.</string>
+    <string name="devices_note">Other devices with your account show up here while Homejam is open on them.</string>
     <string name="volume">Volume</string>
     <string name="volume_of">%1$s: %2$d %%</string>
     <string name="notice_device">The device</string>
@@ -187,7 +187,7 @@
     <string name="search_by_sound">By sound</string>
     <string name="recent_searches">Recent searches</string>
     <string name="links_title">Links work as well</string>
-    <string name="links_text">Paste a link from YouTube, YouTube Music, SoundCloud or Spotify, or share it from another app to betterspotify.</string>
+    <string name="links_text">Paste a link from YouTube, YouTube Music, SoundCloud or Spotify, or share it from another app to Homejam.</string>
     <string name="in_library">In the library</string>
     <string name="in_library_already">This song is already in the library.</string>
     <string name="on_device">On this device</string>
@@ -393,7 +393,7 @@
     <string name="error_device_not_found">Device not found.</string>
     <string name="error_output_not_found">Speaker not found.</string>
     <string name="error_device_offline">The device is not reachable.</string>
-    <string name="error_device_asleep">Open betterspotify on this device first.</string>
+    <string name="error_device_asleep">Open Homejam on this device first.</string>
     <string name="error_transfer_not_found">The other device answered too late.</string>
     <string name="error_sound_search_failed">The search by sound does not work right now. Try again later.</string>
     <string name="error_ytmusic_unavailable">YouTube Music could not be reached. Try again later.</string>

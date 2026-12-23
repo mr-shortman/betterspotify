@@ -66,7 +66,7 @@ or when nothing is ready.
 | `rework.sh NNN` | Qwen works off the findings headless |
 | `run.sh [count]` | Loop over implement → review → rework → merge |
 | `merge.sh NNN` | Merge into develop, only with status `done`, no conflict, and `scripts/check.sh` green on the result. Removes the task file |
-| `worktree.sh <branch>` | Puts the worktree `../betterspotify-review` on `origin/<branch>`. The reviewer works only there; the main checkout stays untouched |
+| `worktree.sh <branch>` | Puts the worktree `../homejam-review` on `origin/<branch>`. The reviewer works only there; the main checkout stays untouched |
 
 Override models with `IMPLEMENT_MODEL` / `REVIEW_MODEL` (pi model patterns).
 

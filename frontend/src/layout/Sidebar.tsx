@@ -13,7 +13,7 @@ import { Logo } from "../ui/Logo";
 
 const messages = defineMessages({
   en: {
-    appName: "betterspotify",
+    appName: "Homejam",
     home: "Home",
     library: "Library",
     playlists: "Playlists",
@@ -21,7 +21,7 @@ const messages = defineMessages({
     liked: "Liked songs",
   },
   de: {
-    appName: "betterspotify",
+    appName: "Homejam",
     home: "Start",
     library: "Bibliothek",
     playlists: "Playlists",

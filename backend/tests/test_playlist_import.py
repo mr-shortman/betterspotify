@@ -7,8 +7,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.downloader import PlaylistEntry, PlaylistInfo
-from betterspotify.models import Playlist, Track
+from homejam.downloader import PlaylistEntry, PlaylistInfo
+from homejam.models import Playlist, Track
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_track, db_session
 

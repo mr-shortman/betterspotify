@@ -1,6 +1,6 @@
 /// Everything that belongs to the logged-in user: player, live data, downloads.
 import AVFoundation
-import BetterspotifyCore
+import HomejamCore
 import Network
 import Observation
 import SwiftUI

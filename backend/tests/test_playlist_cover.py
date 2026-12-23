@@ -6,7 +6,7 @@ from typing import Any, cast
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from betterspotify import paths
+from homejam import paths
 from tests.media_helpers import image_size, make_image
 
 MAX_COVER_BYTES = 5 * 1024 * 1024

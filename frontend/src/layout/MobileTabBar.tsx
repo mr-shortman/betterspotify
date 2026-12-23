@@ -4,8 +4,8 @@ import { NavLink } from "react-router";
 import { defineMessages, useT } from "../i18n";
 
 const messages = defineMessages({
-  en: { appName: "betterspotify", home: "Home", search: "Search", library: "Library" },
-  de: { appName: "betterspotify", home: "Start", search: "Suchen", library: "Bibliothek" },
+  en: { appName: "Homejam", home: "Home", search: "Search", library: "Library" },
+  de: { appName: "Homejam", home: "Start", search: "Suchen", library: "Bibliothek" },
 });
 
 interface TabItem {

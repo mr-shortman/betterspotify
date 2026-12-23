@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from betterspotify.artist_duplicates import similar_pairs
+from homejam.artist_duplicates import similar_pairs
 from tests.helpers import create_track, create_user, db_session
 
 

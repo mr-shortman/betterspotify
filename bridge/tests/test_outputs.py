@@ -15,14 +15,14 @@ from pychromecast.controllers.media import MediaStatus
 from pychromecast.socket_client import ConnectionStatus
 from soco.exceptions import SoCoUPnPException
 
-from betterspotify_bridge.audio import AudioServer
-from betterspotify_bridge.discovery import MISSES, Watch
-from betterspotify_bridge.outputs.base import OutputError, Status
-from betterspotify_bridge.outputs.cast import CastOutput
-from betterspotify_bridge.outputs.dlna import DlnaOutput, plays_aac
-from betterspotify_bridge.outputs.local import LocalOutput
-from betterspotify_bridge.outputs.sonos import SonosOutput, group_name
-from betterspotify_bridge.outputs.transport import (
+from homejam_bridge.audio import AudioServer
+from homejam_bridge.discovery import MISSES, Watch
+from homejam_bridge.outputs.base import OutputError, Status
+from homejam_bridge.outputs.cast import CastOutput
+from homejam_bridge.outputs.dlna import DlnaOutput, plays_aac
+from homejam_bridge.outputs.local import LocalOutput
+from homejam_bridge.outputs.sonos import SonosOutput, group_name
+from homejam_bridge.outputs.transport import (
     TransportTracker,
     clock_time,
     didl,

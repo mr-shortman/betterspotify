@@ -8,14 +8,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.models import SpotifyImport, SpotifyImportTrack
-from betterspotify.spotify import (
+from homejam.models import SpotifyImport, SpotifyImportTrack
+from homejam.spotify import (
     SpotifyError,
     SpotifyPlaylist,
     canonical_artist_url,
     canonical_playlist_url,
 )
-from betterspotify.spotify_import import refresh_spotify_import
+from homejam.spotify_import import refresh_spotify_import
 from tests.helpers import create_track, db_session
 from tests.spotify_fakes import FakeSpotifyClient, fake_spotify_playlist, fake_spotify_track
 

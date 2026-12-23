@@ -21,16 +21,16 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from betterspotify import __main__ as server
-from betterspotify import api, security
-from betterspotify.api.party_guest import guest_token
-from betterspotify.config import Settings
-from betterspotify.errors import AppError
-from betterspotify.logging_setup import JsonFormatter, WithoutQuery
-from betterspotify.main import MAX_BODY_BYTES, create_app
-from betterspotify.middleware import origin_of
-from betterspotify.models import User, UserSession, utcnow
-from betterspotify.ratelimit import ACCOUNT_LIMIT, RateLimiter, address_key
+from homejam import __main__ as server
+from homejam import api, security
+from homejam.api.party_guest import guest_token
+from homejam.config import Settings
+from homejam.errors import AppError
+from homejam.logging_setup import JsonFormatter, WithoutQuery
+from homejam.main import MAX_BODY_BYTES, create_app
+from homejam.middleware import origin_of
+from homejam.models import User, UserSession, utcnow
+from homejam.ratelimit import ACCOUNT_LIMIT, RateLimiter, address_key
 from tests.helpers import create_user, db_session
 
 
@@ -111,7 +111,7 @@ def test_https_with_custom_secret_starts(tmp_path: Path) -> None:
             session_secret="s" * 32,
         )
     )
-    assert app.title == "betterspotify"
+    assert app.title == "Homejam"
 
 
 @pytest.mark.parametrize(
@@ -174,7 +174,7 @@ def test_concurrent_setup_creates_one_admin(
         body = {"username": username, "password": "password123", "code": app.state.setup_code.value}
         return client.post("/api/auth/setup", json=body).status_code
 
-    monkeypatch.setattr("betterspotify.api.auth.hash_password", hash_together)
+    monkeypatch.setattr("homejam.api.auth.hash_password", hash_together)
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(setup, ["first", "second"])) == [201, 409]
     with db_session(client) as db:
@@ -288,7 +288,7 @@ def test_address_key(host: str, expected: str) -> None:
 
 
 def test_rate_limiter_forgets_old_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("betterspotify.ratelimit.MAX_KEYS", 3)
+    monkeypatch.setattr("homejam.ratelimit.MAX_KEYS", 3)
     now = 0.0
     limiter = RateLimiter(clock=lambda: now)
     for key in "abc":
@@ -390,7 +390,7 @@ def test_large_json_is_not_parsed_before_login(client: TestClient) -> None:
 
 
 def test_stalled_login_body_times_out(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("betterspotify.middleware.LOGIN_BODY_SECONDS", 0)
+    monkeypatch.setattr("homejam.middleware.LOGIN_BODY_SECONDS", 0)
     messages = []
 
     async def receive() -> Any:

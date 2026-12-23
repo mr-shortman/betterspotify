@@ -9,9 +9,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from betterspotify.catalog import search_track_ids
-from betterspotify.events import Event
-from betterspotify.models import (
+from homejam.catalog import search_track_ids
+from homejam.events import Event
+from homejam.models import (
     ImportJob,
     Playlist,
     PlaylistTrack,

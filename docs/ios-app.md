@@ -72,7 +72,7 @@ By cable from the computer, without another app on the iPhone. Once:
 
 For every version, and every 7 days at the latest, because the signature of a free account ends then:
 
-1. GitHub → Actions → "iOS app" → newest run with an artifact → `betterspotify.ipa` (needs a GitHub login).
+1. GitHub → Actions → "iOS app" → newest run with an artifact → `homejam.ipa` (needs a GitHub login).
 2. iloader: sign in with an Apple Account and import the IPA. Always use the same account and do not delete the app before, then login and
    downloads stay. A second account only for this is a good idea.
 3. Only the first time, on the iPhone: trust the account in Settings → General → VPN & Device Management, and switch on Settings → Privacy &

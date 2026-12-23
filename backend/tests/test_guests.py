@@ -7,10 +7,10 @@ from alembic import command
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from betterspotify.db import make_engine
-from betterspotify.metadata import extract_metadata, split_guests, title_with_guests
-from betterspotify.migrate import alembic_config
-from betterspotify.models import Artist
+from homejam.db import make_engine
+from homejam.metadata import extract_metadata, split_guests, title_with_guests
+from homejam.migrate import alembic_config
+from homejam.models import Artist
 from tests.helpers import create_track, db_session
 
 NOW = "2026-12-23 10:00:00.000000"

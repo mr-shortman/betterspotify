@@ -7,8 +7,8 @@ from alembic import command
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
-from betterspotify.db import make_engine
-from betterspotify.migrate import alembic_config
+from homejam.db import make_engine
+from homejam.migrate import alembic_config
 
 OUTPUT = (
     "INSERT INTO outputs (bridge_id, external_id, kind, name, last_seen_at) "

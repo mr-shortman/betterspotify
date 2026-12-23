@@ -13,12 +13,12 @@ val keystore = Properties().apply {
 }
 
 android {
-    namespace = "app.betterspotify"
+    namespace = "app.homejam"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "app.betterspotify"
+        applicationId = "app.homejam"
         minSdk = 26
         targetSdk = 36
         versionCode = 3

@@ -161,13 +161,13 @@ describe("ShortcutSection", () => {
     ).toBeDefined();
     expect(screen.getByText("How to build the shortcut")).toBeDefined();
     const steps = [
-      'Open the Shortcuts app on the iPhone and create a new shortcut named "betterspotify".',
+      'Open the Shortcuts app on the iPhone and create a new shortcut named "Homejam".',
       'In its details turn on "Show in Share Sheet" and accept only URLs and text.',
       'Add the action "Get Contents of URL" and enter the address above. Method: POST.',
       'Add a header: key "Authorization", value "Bearer", a space, then your token.',
       'Request body: JSON, with a text field "url" whose value is "Shortcut Input".',
       'Add "Get Dictionary Value" for the key "title", then "Show Notification" with that value.',
-      "In YouTube tap Share, then betterspotify. The iPhone must be connected to Tailscale.",
+      "In YouTube tap Share, then Homejam. The iPhone must be connected to Tailscale.",
     ];
     for (const step of steps) expect(screen.getByText(step)).toBeDefined();
   });
@@ -182,13 +182,13 @@ describe("ShortcutSection", () => {
     ).toBeDefined();
     expect(screen.getByText("So baust du den Kurzbefehl")).toBeDefined();
     const steps = [
-      "Öffne auf dem iPhone die App „Kurzbefehle“ und erstelle einen neuen Kurzbefehl namens „betterspotify“.",
+      "Öffne auf dem iPhone die App „Kurzbefehle“ und erstelle einen neuen Kurzbefehl namens „Homejam“.",
       "Schalte in den Details „Im Share-Sheet anzeigen“ ein und akzeptiere nur URLs und Text.",
       "Füge die Aktion „Inhalte von URL abrufen“ hinzu und trage die Adresse von oben ein. Methode: POST.",
       "Füge einen Header hinzu: Schlüssel „Authorization“, Wert „Bearer“, ein Leerzeichen, dann dein Token.",
       "Haupttext der Anfrage: JSON, mit einem Textfeld „url“ und dem Wert „Kurzbefehleingabe“.",
       "Füge „Wörterbuchwert abrufen“ für den Schlüssel „title“ hinzu, danach „Mitteilung anzeigen“ mit diesem Wert.",
-      "Tippe in YouTube auf Teilen und dann auf betterspotify. Das iPhone muss mit Tailscale verbunden sein.",
+      "Tippe in YouTube auf Teilen und dann auf Homejam. Das iPhone muss mit Tailscale verbunden sein.",
     ];
     for (const step of steps) expect(screen.getByText(step)).toBeDefined();
     expect(await screen.findByText("Nie genutzt")).toBeDefined();

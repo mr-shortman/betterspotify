@@ -1,9 +1,9 @@
 services:
-  betterspotify:
+  homejam:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    image: betterspotify:latest
+    image: homejam:latest
     restart: unless-stopped
     # A bridge or analyzer can share the Compose .env. Keep its credentials out of the server.
     environment:

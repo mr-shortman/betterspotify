@@ -14,5 +14,5 @@
 	encode @app zstd gzip
 
 	# Replaces an X-Forwarded-For of the visitor, and passes on event streams without a buffer.
-	reverse_proxy betterspotify:8000
+	reverse_proxy homejam:8000
 }

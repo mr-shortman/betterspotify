@@ -1,5 +1,5 @@
 /// Offline music: playlists, albums, single tracks and liked songs, kept in sync. iOS downloads them, also while the app is closed.
-import BetterspotifyCore
+import HomejamCore
 import Foundation
 import Observation
 
@@ -31,7 +31,7 @@ final class Downloads: NSObject {
         let saved = (try? Data(contentsOf: Self.planFile)).flatMap { try? Json.decode(OfflinePlan.self, from: $0) }
         plan = saved?.userId == userId ? saved! : OfflinePlan(userId: userId)
         super.init()
-        let configuration = URLSessionConfiguration.background(withIdentifier: "app.betterspotify.downloads")
+        let configuration = URLSessionConfiguration.background(withIdentifier: "app.homejam.downloads")
         configuration.httpMaximumConnectionsPerHost = 2
         configuration.httpShouldSetCookies = false
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)

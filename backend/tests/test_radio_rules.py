@@ -4,9 +4,9 @@ from collections import Counter
 from itertools import pairwise
 from typing import Any
 
-from betterspotify import queue_rules
-from betterspotify.queue_rules import KEEP_PLAYED, QueueState
-from betterspotify.radio_rules import AHEAD, RadioEntry, artist_key, plan, select
+from homejam import queue_rules
+from homejam.queue_rules import KEEP_PLAYED, QueueState
+from homejam.radio_rules import AHEAD, RadioEntry, artist_key, plan, select
 
 SEED = RadioEntry(youtube_id="seed", title="Lisa", artists=["Von Wegen Lisbeth"], duration_s=205)
 

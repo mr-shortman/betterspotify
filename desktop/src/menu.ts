@@ -18,7 +18,7 @@ export function setAppMenu(texts: Texts, actions: { changeServer: () => void }):
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
-        label: "betterspotify",
+        label: "Homejam",
         submenu: [
           { label: texts.changeServer, click: actions.changeServer },
           { type: "separator" },

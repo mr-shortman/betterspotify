@@ -1,11 +1,11 @@
-"""Tests for the ffmpeg wrappers in `betterspotify.media`."""
+"""Tests for the ffmpeg wrappers in `homejam.media`."""
 
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from betterspotify.media import (
+from homejam.media import (
     MediaError,
     extract_cover,
     gain_for,

@@ -9,11 +9,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.config import Settings
-from betterspotify.downloader import DownloadError
-from betterspotify.events import Event
-from betterspotify.models import ImportJob, ImportJobItem, Track, get_server_state
-from betterspotify.worker import Worker
+from homejam.config import Settings
+from homejam.downloader import DownloadError
+from homejam.events import Event
+from homejam.models import ImportJob, ImportJobItem, Track, get_server_state
+from homejam.worker import Worker
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import db_session
 from tests.media_helpers import image_size

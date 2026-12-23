@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 struct SettingsView: View {
@@ -64,7 +64,7 @@ struct SettingsView: View {
             }
             .listRowBackground(palette(.raised))
             Section {
-                Text(verbatim: "betterspotify \(version)").style(.second).foregroundStyle(palette(.muted))
+                Text(verbatim: "Homejam \(version)").style(.second).foregroundStyle(palette(.muted))
                     .listRowBackground(Color.clear)
             }
         }

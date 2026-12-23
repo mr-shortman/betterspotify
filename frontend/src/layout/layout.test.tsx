@@ -202,7 +202,7 @@ describe("AppLayout and Sidebar", () => {
     expect(main.className).toContain("safe-area-inset-bottom");
     const playerBar = container.querySelector("#player-bar") as HTMLElement;
     expect(playerBar.className).toContain("bottom-[calc(1.5rem+env(safe-area-inset-bottom))]");
-    const tabBar = screen.getAllByRole("navigation", { name: "betterspotify" }).at(-1) as HTMLElement;
+    const tabBar = screen.getAllByRole("navigation", { name: "Homejam" }).at(-1) as HTMLElement;
     expect(tabBar.parentElement?.className).toContain("safe-area-inset-bottom");
   });
 

@@ -31,10 +31,10 @@
     <!-- Login -->
     <string name="setup_step">Schritt %1$d von 2</string>
     <string name="setup_title">Mit deinem Server verbinden</string>
-    <string name="setup_text">Die Adresse, unter der du betterspotify im Browser öffnest.</string>
+    <string name="setup_text">Die Adresse, unter der du Homejam im Browser öffnest.</string>
     <string name="setup_next">Weiter</string>
     <string name="setup_invalid">Das ist keine gültige Adresse.</string>
-    <string name="setup_unreachable">Unter dieser Adresse antwortet kein betterspotify-Server.</string>
+    <string name="setup_unreachable">Unter dieser Adresse antwortet kein Homejam-Server.</string>
     <string name="login_title">Anmelden</string>
     <string name="login_text">Melde dich mit deinem Konto an.</string>
     <string name="log_in">Anmelden</string>
@@ -168,7 +168,7 @@
     <string name="devices">Geräte</string>
     <string name="this_device">Dieses Gerät</string>
     <string name="not_reachable">Nicht erreichbar</string>
-    <string name="devices_note">Andere Geräte mit deinem Konto erscheinen hier, solange betterspotify dort geöffnet ist.</string>
+    <string name="devices_note">Andere Geräte mit deinem Konto erscheinen hier, solange Homejam dort geöffnet ist.</string>
     <string name="volume">Lautstärke</string>
     <string name="volume_of">%1$s: %2$d %%</string>
     <string name="notice_device">Das Gerät</string>
@@ -186,7 +186,7 @@
     <string name="search_by_sound">Nach Klang</string>
     <string name="recent_searches">Zuletzt gesucht</string>
     <string name="links_title">Links gehen auch</string>
-    <string name="links_text">Füge einen Link von YouTube, YouTube Music, SoundCloud oder Spotify ein, oder teile ihn aus einer anderen App mit betterspotify.</string>
+    <string name="links_text">Füge einen Link von YouTube, YouTube Music, SoundCloud oder Spotify ein, oder teile ihn aus einer anderen App mit Homejam.</string>
     <string name="in_library">In der Bibliothek</string>
     <string name="in_library_already">Dieser Titel ist schon in der Bibliothek.</string>
     <string name="on_device">Auf diesem Gerät</string>
@@ -392,7 +392,7 @@
     <string name="error_device_not_found">Gerät nicht gefunden.</string>
     <string name="error_output_not_found">Lautsprecher nicht gefunden.</string>
     <string name="error_device_offline">Das Gerät ist nicht erreichbar.</string>
-    <string name="error_device_asleep">Öffne zuerst betterspotify auf diesem Gerät.</string>
+    <string name="error_device_asleep">Öffne zuerst Homejam auf diesem Gerät.</string>
     <string name="error_transfer_not_found">Das andere Gerät hat zu spät geantwortet.</string>
     <string name="error_sound_search_failed">Die Klangsuche funktioniert gerade nicht. Versuch es später noch einmal.</string>
     <string name="error_ytmusic_unavailable">YouTube Music ist nicht erreichbar. Versuch es später noch einmal.</string>

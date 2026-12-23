@@ -2,10 +2,10 @@
 # it, replaces an X-Forwarded-For of the visitor, and passes on event streams without a buffer.
 http:
   routers:
-    betterspotify:
+    homejam:
       rule: Host(`{{ (urlParse (env "PUBLIC_URL")).hostname }}`)
       entryPoints: [websecure]
-      service: betterspotify
+      service: homejam
       middlewares: [request-rate, concurrent-requests]
       tls:
         certResolver: letsencrypt
@@ -26,10 +26,10 @@ http:
           ipStrategy:
             ipv6Subnet: 64
   services:
-    betterspotify:
+    homejam:
       loadBalancer:
         servers:
-          - url: http://betterspotify:8000
+          - url: http://homejam:8000
 
 tls:
   options:

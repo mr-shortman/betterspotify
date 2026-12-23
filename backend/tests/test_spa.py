@@ -2,8 +2,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from betterspotify.config import Settings
-from betterspotify.main import create_app
+from homejam.config import Settings
+from homejam.main import create_app
 
 
 def test_serves_built_frontend_with_spa_fallback(settings: Settings, tmp_path: Path) -> None:

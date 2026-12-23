@@ -6,7 +6,7 @@ from typing import Any, cast
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from betterspotify.models import Playlist
+from homejam.models import Playlist
 from tests.helpers import create_track, db_session
 
 
@@ -107,7 +107,7 @@ def test_artist_prefix_matches_come_first(client_factory) -> None:
 def test_artist_without_tracks_is_not_listed(client_factory) -> None:
     alice = client_factory("alice")
     with db_session(alice) as db:
-        from betterspotify import catalog
+        from homejam import catalog
 
         catalog.get_or_create_artist(db, "Beyonce Fan Club")
         db.commit()

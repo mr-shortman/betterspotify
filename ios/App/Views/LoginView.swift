@@ -1,4 +1,4 @@
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 /// Two steps, like in the other apps: which server, then which user.
@@ -17,7 +17,7 @@ struct LoginView: View {
         let palette = Palette(setting: "honey", cover: nil, dark: scheme == .dark)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(verbatim: "betterspotify").style(.section).padding(.bottom, 18)
+                Text(verbatim: "Homejam").style(.section).padding(.bottom, 18)
                 if let server = app.server { loginStep(server, palette) } else { serverStep(palette) }
             }
             .frame(maxWidth: 420)

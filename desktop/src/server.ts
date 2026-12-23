@@ -19,7 +19,7 @@ export function candidates(input: string): string[] {
   });
 }
 
-/** The origin that really answers (after redirects, e.g. from http to https), null when it is no betterspotify server. */
+/** The origin that really answers (after redirects, e.g. from http to https), null when it is no Homejam server. */
 export async function probe(origin: string, fetch: Fetch): Promise<string | null> {
   try {
     const response = await fetch(`${origin}/api/health`, {

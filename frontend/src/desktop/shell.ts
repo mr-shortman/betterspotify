@@ -20,13 +20,13 @@ export interface DesktopShell {
 
 declare global {
   interface Window {
-    betterspotifyDesktop?: DesktopShell;
+    homejamDesktop?: DesktopShell;
   }
 }
 
 /** Undefined in browsers and in the PWA. */
 export function desktopShell(): DesktopShell | undefined {
-  return window.betterspotifyDesktop;
+  return window.homejamDesktop;
 }
 
 export function useDesktopShell(): void {

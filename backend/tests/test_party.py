@@ -8,9 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.models import Party, PlayHistory, Track, UserOutput
-from betterspotify.party import CALIBRATION_S, START_LEAD_S, PartyHub
-from betterspotify.player import PlayerHub, Registration
+from homejam.models import Party, PlayHistory, Track, UserOutput
+from homejam.party import CALIBRATION_S, START_LEAD_S, PartyHub
+from homejam.player import PlayerHub, Registration
 from tests.conftest import ORIGIN
 from tests.helpers import create_track, db_session
 from tests.player_helpers import Browser, Player, drain, make_tracks
@@ -376,7 +376,7 @@ def test_repeat_all_begins_again_after_the_end(player: Player, alice: Page, trac
 def test_shuffle_mixes_the_queue_of_the_host_and_brings_it_back(
     monkeypatch: pytest.MonkeyPatch, alice: Page, bob: Page, tracks: list[int]
 ) -> None:
-    monkeypatch.setattr("betterspotify.party.random.shuffle", lambda entries: entries.reverse())
+    monkeypatch.setattr("homejam.party.random.shuffle", lambda entries: entries.reverse())
     alice.play(tracks[:5])
     start(alice, bob)
     bob.do("add", track_ids=[tracks[5], tracks[0]])
@@ -394,7 +394,7 @@ def test_shuffle_mixes_the_queue_of_the_host_and_brings_it_back(
 def test_the_order_comes_back_around_the_song_that_plays(
     monkeypatch: pytest.MonkeyPatch, alice: Page, tracks: list[int]
 ) -> None:
-    monkeypatch.setattr("betterspotify.party.random.shuffle", lambda entries: entries.reverse())
+    monkeypatch.setattr("homejam.party.random.shuffle", lambda entries: entries.reverse())
     alice.play(tracks[:5])
     start(alice)
     alice.do("shuffle", on=True)
@@ -413,7 +413,7 @@ def test_the_order_comes_back_around_the_song_that_plays(
 def test_shuffle_mixes_what_was_added_when_nothing_else_is_left(
     monkeypatch: pytest.MonkeyPatch, alice: Page, tracks: list[int]
 ) -> None:
-    monkeypatch.setattr("betterspotify.party.random.shuffle", lambda entries: entries.reverse())
+    monkeypatch.setattr("homejam.party.random.shuffle", lambda entries: entries.reverse())
     start(alice)
     alice.do("add", track_ids=tracks[:4])
     alice.do("shuffle", on=True)

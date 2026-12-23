@@ -15,7 +15,7 @@ const messages = defineMessages({
   en: {
     title: "Server",
     change: "Change server",
-    webMessage: "Opens betterspotify on another server. You need an account there. Your login and downloads here stay.",
+    webMessage: "Opens Homejam on another server. You need an account there. Your login and downloads here stay.",
     installed:
       "The installed app always starts with {server}. For the other server, open its address in the browser and install the app from there.",
     address: "Server address",
@@ -28,7 +28,7 @@ const messages = defineMessages({
     title: "Server",
     change: "Server wechseln",
     webMessage:
-      "Öffnet betterspotify auf einem anderen Server. Du brauchst dort ein Konto. Deine Anmeldung und deine Downloads hier bleiben.",
+      "Öffnet Homejam auf einem anderen Server. Du brauchst dort ein Konto. Deine Anmeldung und deine Downloads hier bleiben.",
     installed:
       "Die installierte App startet immer mit {server}. Öffne für den anderen Server dessen Adresse im Browser und installiere die App von dort.",
     address: "Serveradresse",

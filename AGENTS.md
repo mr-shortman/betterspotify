@@ -1,4 +1,4 @@
-# betterspotify
+# Homejam
 
 Self-hosted Spotify-style music app: the server downloads audio (yt-dlp, ffmpeg) and streams it to browser, PWA, desktop and
 phone apps. Backend Python 3.12 + FastAPI + SQLite, frontend React + TypeScript + Vite.
@@ -20,6 +20,8 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 ## Conventions
 
 - Everything in the repo is English. UI texts are English **and** German through `defineMessages` (Android: `values/` and `values-de/`).
+- The app was called betterspotify until 2026-12-23. The old name only remains where data from then is taken over: `old_name.py` and
+  `desktop/src/oldName.ts`, and in `AppSection.tsx`, which recognizes the old Android app. The short prefixes `bs_`, `bs-` and `ba_` of cookies, tokens and caches stay, a change would log everybody out.
 - Ask before you add a dependency. Dependencies of `bridge/`, `analyzer/`, `desktop/` and `android/` stay in their own package.
 - Never edit a merged Alembic migration, add a new one. `data/` and `.env` are real user data.
 - Colors only through the roles of `index.css` (`bg-surface`, `text-accent`, …): the whole app changes its hue with the cover.

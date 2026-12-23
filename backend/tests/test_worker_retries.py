@@ -9,8 +9,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.downloader import DownloadError
-from betterspotify.models import ImportJob, ImportJobItem, Track, utcnow
+from homejam.downloader import DownloadError
+from homejam.models import ImportJob, ImportJobItem, Track, utcnow
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import db_session
 

@@ -1,6 +1,6 @@
 import pytest
 
-from betterspotify_bridge.config import ConfigError, load_config
+from homejam_bridge.config import ConfigError, load_config
 
 REQUIRED = {"SERVER_URL": "https://music.example.ts.net/", "BRIDGE_TOKEN": "bb_x"}
 

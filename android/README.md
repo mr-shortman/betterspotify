@@ -26,7 +26,7 @@ cd android
 ./gradlew assembleDebug                  # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug app has its own id (`app.betterspotify.debug`) and can be installed next to the release.
+The debug app has its own id (`app.homejam.debug`) and can be installed next to the release.
 
 ## Release
 
@@ -35,11 +35,11 @@ has to uninstall the app first and loses the downloads.
 
 ```sh
 cd android
-keytool -genkeypair -keystore release.jks -alias betterspotify -keyalg RSA -keysize 4096 -validity 10000
+keytool -genkeypair -keystore release.jks -alias homejam -keyalg RSA -keysize 4096 -validity 10000
 cat > keystore.properties <<EOF
 storeFile=release.jks
 storePassword=...
-keyAlias=betterspotify
+keyAlias=homejam
 EOF
 ./gradlew assembleRelease                # app/build/outputs/apk/release/app-release.apk
 ```
@@ -65,6 +65,6 @@ Compose and Coil are one step behind on purpose: newer ones need Android platfor
 
 ## Updating from version 1
 
-Version 1 was a window around the web app. The new one has the same id and replaces it when both are signed with the same key. Downloads stay,
-everybody logs in once more. The web app no longer supports the old version: it goes on in it like in a browser, so music stops in the
-background, and Settings says so. Therefore hand out the new app together with the update of the server.
+Version 1 was a window around the web app and was called betterspotify. This one has a new id, so for the phone it is another app: install it,
+log in, download the music again and delete the old one. The web app no longer supports the old version: it goes on in it like in a browser,
+so music stops in the background, and Settings says so. Therefore hand out the new app together with the update of the server.

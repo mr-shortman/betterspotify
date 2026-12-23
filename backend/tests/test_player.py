@@ -9,9 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.errors import AppError
-from betterspotify.models import Device, PlayerState, utcnow
-from betterspotify.player import PlayerHub, without_tracks
+from homejam.errors import AppError
+from homejam.models import Device, PlayerState, utcnow
+from homejam.player import PlayerHub, without_tracks
 from tests.helpers import db_session
 from tests.player_helpers import Browser, Player, drain, make_tracks
 

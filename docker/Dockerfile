@@ -47,4 +47,4 @@ VOLUME /data
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
 
-ENTRYPOINT ["python", "-m", "betterspotify"]
+ENTRYPOINT ["python", "-m", "homejam"]

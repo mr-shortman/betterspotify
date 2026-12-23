@@ -11,7 +11,7 @@ import { Logo } from "../ui/Logo";
 
 const messages = defineMessages({
   en: {
-    appName: "betterspotify",
+    appName: "Homejam",
     back: "Back",
     downloads: "Downloads",
     loading: "Downloads, {count} loading",
@@ -20,7 +20,7 @@ const messages = defineMessages({
     settings: "Settings",
   },
   de: {
-    appName: "betterspotify",
+    appName: "Homejam",
     back: "Zurück",
     downloads: "Downloads",
     loading: "Downloads, {count} laden",

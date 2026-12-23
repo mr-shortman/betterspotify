@@ -1,7 +1,7 @@
 #!/bin/bash
 # Makes the sound for calibrating the speakers of a party: a tick every second, every fourth one higher.
 # AAC like the music (`media.to_m4a`): browsers place the beginning of AAC files a little differently, and the
-# calibration has to include that. The length is CALIBRATION_S in backend/src/betterspotify/party.py.
+# calibration has to include that. The length is CALIBRATION_S in backend/src/homejam/party.py.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 pitch='if(lt(mod(t\,4)\,1)\,1760\,1175)'

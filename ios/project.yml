@@ -1,34 +1,34 @@
 # Xcode project, made by XcodeGen: `cd ios && xcodegen generate`. The .xcodeproj itself is not in the repository.
-name: Betterspotify
+name: Homejam
 options:
-  bundleIdPrefix: app.betterspotify
+  bundleIdPrefix: app.homejam
   deploymentTarget: {iOS: "26.0"}
   developmentLanguage: en
 packages:
-  BetterspotifyCore: {path: Core}
+  HomejamCore: {path: Core}
 settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
-  Betterspotify:
+  Homejam:
     type: application
     platform: iOS
     sources: [App]
     dependencies:
-      - package: BetterspotifyCore
+      - package: HomejamCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.betterspotify.ios
-        PRODUCT_MODULE_NAME: Betterspotify
-        PRODUCT_NAME: betterspotify
+        PRODUCT_BUNDLE_IDENTIFIER: app.homejam.ios
+        PRODUCT_MODULE_NAME: Homejam
+        PRODUCT_NAME: Homejam
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: build/Info.plist
       properties:
-        CFBundleDisplayName: betterspotify
+        CFBundleDisplayName: Homejam
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleLocalizations: [en, de]
@@ -43,20 +43,20 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         # The server is the user's own and may run in the home network without HTTPS.
         NSAppTransportSecurity: {NSAllowsArbitraryLoads: true}
-        NSLocalNetworkUsageDescription: Needed when your betterspotify server is in the home network.
+        NSLocalNetworkUsageDescription: Needed when your Homejam server is in the home network.
         ITSAppUsesNonExemptEncryption: false
-  BetterspotifyUITests:
+  HomejamUITests:
     type: bundle.ui-testing
     platform: iOS
     sources: [UITests]
     dependencies:
-      - target: Betterspotify
+      - target: Homejam
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
 schemes:
-  Betterspotify:
+  Homejam:
     build:
-      targets: {Betterspotify: all, BetterspotifyUITests: [test]}
+      targets: {Homejam: all, HomejamUITests: [test]}
     test:
-      targets: [BetterspotifyUITests]
+      targets: [HomejamUITests]

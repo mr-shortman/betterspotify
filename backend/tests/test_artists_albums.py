@@ -10,9 +10,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from betterspotify import catalog
-from betterspotify.events import Event
-from betterspotify.models import Album, AlbumFavorite, Artist, Track, utcnow
+from homejam import catalog
+from homejam.events import Event
+from homejam.models import Album, AlbumFavorite, Artist, Track, utcnow
 from tests.helpers import create_track, create_user
 
 

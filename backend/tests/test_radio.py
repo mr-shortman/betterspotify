@@ -10,10 +10,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from betterspotify import radio as radio_module
-from betterspotify.config import Settings
-from betterspotify.downloader import DownloadError
-from betterspotify.models import (
+from homejam import radio as radio_module
+from homejam.config import Settings
+from homejam.downloader import DownloadError
+from homejam.models import (
     ImportJob,
     PlayerState,
     Radio,
@@ -22,10 +22,10 @@ from betterspotify.models import (
     User,
     utcnow,
 )
-from betterspotify.queue_rules import KEEP_PLAYED
-from betterspotify.radio import KEEP_FOR, PAUSE_S, RECENT, RadioHub, RunningRadio
-from betterspotify.radio_rules import AHEAD
-from betterspotify.ytmusic import YtmRadioPage, YtmRadioSong, YtmTrack, YtMusicError
+from homejam.queue_rules import KEEP_PLAYED
+from homejam.radio import KEEP_FOR, PAUSE_S, RECENT, RadioHub, RunningRadio
+from homejam.radio_rules import AHEAD
+from homejam.ytmusic import YtmRadioPage, YtmRadioSong, YtmTrack, YtMusicError
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_track, db_session
 from tests.player_helpers import Browser, Player, drain

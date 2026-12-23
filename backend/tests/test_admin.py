@@ -11,12 +11,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from betterspotify.api.admin import MAX_COOKIES_BYTES, get_upgrader
-from betterspotify.config import Settings
-from betterspotify.errors import AppError
-from betterspotify.models import ImportJobItem, get_server_state
-from betterspotify.worker import Worker
-from betterspotify.ytdlp_admin import (
+from homejam.api.admin import MAX_COOKIES_BYTES, get_upgrader
+from homejam.config import Settings
+from homejam.errors import AppError
+from homejam.models import ImportJobItem, get_server_state
+from homejam.worker import Worker
+from homejam.ytdlp_admin import (
     UPGRADE_TIMEOUT_S,
     RestartController,
     UpgradeResult,

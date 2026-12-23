@@ -25,4 +25,4 @@ RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin app \
 USER app
 VOLUME /models
 
-CMD ["python", "-m", "betterspotify_analyzer"]
+CMD ["python", "-m", "homejam_analyzer"]

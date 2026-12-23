@@ -5,7 +5,7 @@ services:
     build:
       context: .
       dockerfile: docker/analyzer.Dockerfile
-    image: betterspotify-analyzer:latest
+    image: homejam-analyzer:latest
     restart: unless-stopped
     environment:
       SERVER_URL: ${SERVER_URL:?}

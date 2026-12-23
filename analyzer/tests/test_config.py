@@ -1,6 +1,6 @@
 import pytest
 
-from betterspotify_analyzer.config import ConfigError, load_config
+from homejam_analyzer.config import ConfigError, load_config
 
 ENV = {"SERVER_URL": "https://music.example.com/", "ANALYZER_TOKEN": " bn_secret "}
 

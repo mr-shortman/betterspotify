@@ -1,5 +1,5 @@
 /// Colors, type and shapes of `docs/design.md`.
-import BetterspotifyCore
+import HomejamCore
 import SwiftUI
 
 extension EnvironmentValues {
