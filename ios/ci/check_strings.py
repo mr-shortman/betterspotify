@@ -13,11 +13,12 @@ CALLS = (
 STRING = r'"((?:[^"\\]|\\\((?:[^()]|\([^()]*\))*\)|\\.)*)"'
 PATTERNS = [
     rf"(?:{CALLS})\(?\s*{STRING}",
-    rf"(?:second|success|prompt|note|description: Text\(|title): ?{STRING}",
+    rf"(?:second|success|prompt|note|action|addedTitle|description: Text\(|title): ?{STRING}",
     # Both sides of a condition, the second line of an offer and of a device.
-    rf"(?:\?|:) {STRING}(?=\s*[:),}}])",
+    rf"(?:\?|:) {STRING}(?=\s*(?:[:),}}]|case ))",
     rf'offer\("[^"]*", {STRING}',
     rf"return {STRING}",
+    rf"LocalizedStringKey = {STRING}",
 ]
 
 
@@ -37,7 +38,7 @@ def used() -> set[str]:
     return {
         text
         for text in found - {"Instrument Sans"}
-        if re.match(r"(?!\w+-\w+$|[A-Z]+$)([A-Z][A-Za-z]|“|% [a-z])", text)
+        if re.match(r"(?!\w+-\w+$|[A-Z]+$)([A-Z][A-Za-z ]|“|% \(?[a-z])", text)
     }
 
 

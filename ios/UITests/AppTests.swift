@@ -221,6 +221,62 @@ final class AppTests: XCTestCase {
         picture("09-album")
     }
 
+    /// Opens a menu and taps an entry. A slow simulator may lose a tap while a page still slides in; the log says how
+    /// often it took, so that a menu that really does not open is not mistaken for that.
+    private func choose(_ title: String, in id: String, line: UInt = #line) {
+        let menu = app.descendants(matching: .button)[id].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 40), "\(id) is missing", line: line)
+        let entry = app.buttons[title].firstMatch
+        for attempt in 1...4 where menu.exists {
+            print("MENU \(id) attempt \(attempt) at \(menu.frame) hittable \(menu.isHittable)")
+            menu.tap()
+            if attempt == 1 { picture("30-menu-\(id)") }
+            if entry.waitForExistence(timeout: 10) {
+                print("MENU \(id) opened, \(title) at \(entry.frame)")
+                entry.tap()
+                return
+            }
+        }
+        print("MENU \(id) buttons: \(app.buttons.allElementsBoundByIndex.prefix(30).map { $0.identifier + "|" + $0.label })")
+        XCTFail("\(title) is missing in the menu \(id)", line: line)
+    }
+
+    func test7PlaylistTools() async throws {
+        launch()
+        logIn()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 40))
+        app.tabBars.buttons["Library"].tap()
+        XCTAssertTrue(app.staticTexts["Morning Coffee"].waitForExistence(timeout: 40))
+        app.staticTexts["Morning Coffee"].tap()
+        choose("Title", in: "sort-custom")
+        func top(_ title: String) -> CGFloat { app.buttons["track-\(title)"].frame.minY }
+        wait("sorted by title") { top("First Frost") > 0 && top("First Frost") < top("Glass Harbor") && top("Glass Harbor") < top("Letters Home") }
+        sleep(1)
+        picture("17-playlist-sorted")
+        app.navigationBars.buttons.firstMatch.tap()
+        // The same for the list of playlists, which begins with the one that changed last.
+        choose("Name", in: "sort-updated")
+        wait("playlists by name") {
+            self.app.staticTexts["Morning Coffee"].frame.minY < self.app.staticTexts["Night Drive"].frame.minY
+        }
+        picture("20-library-sorted")
+        app.staticTexts["Morning Coffee"].firstMatch.tap()
+        wait("remembered") { top("First Frost") > 0 && top("First Frost") < top("Parallel Streets") }
+
+        let paths = try await ask("GET", "/openapi.json")["paths"] as? [String: Any]
+        if paths?["/api/playlists/merge"] == nil { return }
+        choose("Fork playlist", in: "playlist-menu")
+        XCTAssertTrue(app.textFields["fork-name"].waitForExistence(timeout: 20))
+        picture("18-fork")
+        tap("send")
+        XCTAssertTrue(app.staticTexts["Morning Coffee (copy)"].waitForExistence(timeout: 20), "opens the copy")
+        choose("Merge playlists", in: "playlist-menu")
+        tap("merge-Night Drive")
+        picture("19-merge")
+        tap("send")
+        XCTAssertTrue(app.staticTexts["Morning Coffee (copy) + Night Drive"].waitForExistence(timeout: 20))
+    }
+
     func test4Search() {
         launch()
         logIn()

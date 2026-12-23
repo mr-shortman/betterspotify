@@ -315,6 +315,37 @@ struct ServerTests {
         phone.stop()
     }
 
+    @Test func forksAndMergesPlaylists() async throws {
+        let api = API(server: server!, token: try await login("tap"), clientId: "x")
+        struct New: Encodable { var name: String }
+        struct Tracks: Encodable { var trackIds: [Int] }
+        struct Merge: Encodable { var sourceIds: [Int], targetId: Int? = nil, name: String? = nil }
+        let page: Page<Track> = try await api.get("/api/tracks?limit=5&sort=title&status=ready")
+        let ids = page.items.map(\.id)
+        let one: Playlist = try await api.post("/api/playlists", New(name: "One"))
+        let two: Playlist = try await api.post("/api/playlists", New(name: "Two"))
+        let _: AddedTracks = try await api.post("/api/playlists/\(one.id)/tracks", Tracks(trackIds: Array(ids[0..<3])))
+        let _: AddedTracks = try await api.post("/api/playlists/\(two.id)/tracks", Tracks(trackIds: Array(ids[2..<5])))
+        var made = [one.id, two.id]
+        do {
+            let copy: Playlist = try await api.post("/api/playlists/\(one.id)/fork", New(name: "Copy"))
+            made.append(copy.id)
+            #expect(copy.name == "Copy" && copy.trackCount == 3 && copy.isOwner)
+            let new: PlaylistMerge = try await api.post(
+                "/api/playlists/merge", Merge(sourceIds: [one.id, two.id], name: "Both"))
+            made.append(new.playlist.id)
+            #expect(new.added == 5 && new.skipped == 1 && new.playlist.name == "Both")
+            let same: PlaylistMerge = try await api.post(
+                "/api/playlists/merge", Merge(sourceIds: [two.id], targetId: one.id))
+            #expect(same.playlist.id == one.id && same.added == 2 && same.playlist.trackCount == 5)
+            let detail: PlaylistDetail = try await api.get("/api/playlists/\(one.id)")
+            #expect(SortChoice(.title).sorted(detail.entries).map(\.id) == ids && !detail.entries[0].addedAt.isEmpty)
+        } catch let error as APIError where error.status == 404 || error.status == 405 {
+            // The server on GitHub may be older than these.
+        }
+        for id in made { try await api.run("DELETE", "/api/playlists/\(id)") }
+    }
+
     @Test func partyOfTwo() async throws {
         let one = Phone("One", token: try await login("host")), two = Phone("Two", token: try await login("friend"))
         let time: ServerClock.Answer? = try? await one.api.get("/api/time")

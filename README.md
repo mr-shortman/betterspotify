@@ -43,7 +43,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, analy
 | `backend/` | FastAPI app (`src/betterspotify`), Alembic migrations, pytest tests |
 | `frontend/` | React + Vite SPA, PWA |
 | `desktop/` | Desktop app for Linux and Windows: Electron around the web app |
-| `ios/` | Native iOS app (SwiftUI), built on GitHub, installed with SideStore ([docs/ios-app.md](docs/ios-app.md)) |
+| `ios/` | Native iOS app (SwiftUI), built on GitHub, installed by cable ([docs/ios-app.md](docs/ios-app.md)) |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
 | `analyzer/` | Program for a stronger computer that listens to the songs, for the search by sound (own Python package and image) |
 | `android/` | Android app: the web app with a native player and downloads ([android/README.md](android/README.md)) |

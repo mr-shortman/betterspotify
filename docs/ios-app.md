@@ -11,7 +11,7 @@ installed without a paid Apple developer account.
 | Users | At first only the author. Everyone else keeps the PWA |
 | iOS version | 26 or newer |
 | Build | GitHub Actions on a Mac runner, free for a public repository |
-| Signing | Free Apple Account with SideStore: 7 days, renewed on the phone |
+| Signing | Free Apple Account, installed by cable with iloader: 7 days, then again |
 | Not in the app | Review of Spotify imports, metadata editing, admin pages, invites, pairing of speakers: web app |
 
 ## 2. Structure
@@ -42,6 +42,8 @@ installed without a paid Apple developer account.
 - **Offline mode:** closes `NetworkGate`, which every request asks, and cancels the background downloads.
 - **The token** is stored in the keychain and sent only to the own server, never to the picture servers of YouTube.
 
+- **Sort orders** are remembered per device (`Sorting.swift` is a port of `frontend/src/tracks/sortTracks.ts`). Tracks can be moved only in the
+  custom order.
 - **Party:** the app shows a party and can be one of its speakers (`PartySync` is a port of `frontend/src/party/sync.ts`).
   `PartySound` starts an `AVPlayer` at an exact host time and corrects it like the web app: a little faster or slower below 150 ms,
   a new start above. The next track gets its exact start time 2 s in advance, also for a crossfade. Unplugging headphones switches the speaker off. Guests without an account use the browser. Servers without
@@ -62,21 +64,25 @@ screenshots into `ios/screenshots/`. Errors stand at the commit.
 
 ## 5. Installation
 
-Once, with a cable:
+By cable from the computer, without another app on the iPhone. Once:
 
-1. Install iloader and `usbmuxd` on the computer (Linux: DEB, RPM or AppImage; the AUR package is made by the community), see the
-   [SideStore documentation](https://docs.sidestore.io/docs/installation/prerequisites).
-2. iPhone: install LocalDevVPN from the App Store. Install SideStore with iloader and sign in with an Apple Account. A second
-   account only for this is a good idea.
-3. iPhone: trust the developer in Settings → General → VPN & Device Management, switch on Settings → Privacy & Security →
-   Developer Mode.
+1. Install iloader and `usbmuxd` on the computer. CachyOS: `sudo pacman -S iloader`. Others: the [releases](https://github.com/nab138/iloader/releases)
+   have DEB, RPM and AppImage.
+2. Connect the unlocked iPhone and tap "Trust This Computer".
 
-For every version:
+For every version, and every 7 days at the latest, because the signature of a free account ends then:
 
-1. GitHub → Actions → "iOS app" → newest run → artifact `betterspotify.ipa` (needs a GitHub login).
-2. Connect LocalDevVPN, open the file in SideStore. Then connect Tailscale again: iOS runs only one VPN at a time.
+1. GitHub → Actions → "iOS app" → newest run with an artifact → `betterspotify.ipa` (needs a GitHub login).
+2. iloader: sign in with an Apple Account and import the IPA. Always use the same account and do not delete the app before, then login and
+   downloads stay. A second account only for this is a good idea.
+3. Only the first time, on the iPhone: trust the account in Settings → General → VPN & Device Management, and switch on Settings → Privacy &
+   Security → Developer Mode. The iPhone restarts.
 
-Every 7 days at the latest: connect LocalDevVPN, "Refresh All" in SideStore. Login and downloads stay.
+When iloader keeps loading devices: close it, unplug the iPhone, `sudo systemctl restart usbmuxd`, unlock the iPhone and connect it again.
+`idevicepair validate` has to say `SUCCESS`; the error -8 means that the iPhone does not answer.
+
+SideStore could renew the app on the iPhone itself, but it needs LocalDevVPN, which was removed from the App Store in December 2026. There are
+[ways around it](https://github.com/SideStore/SideStore/issues/1826), none of them tried here.
 
 The server needs the endpoint `POST /api/auth/app-login`.
 
@@ -96,4 +102,4 @@ The simulator cannot show these:
 - [ ] Radio, started on another device: it plays on with a locked screen while the server adds songs, and "next" works
 - [ ] AirPlay and Bluetooth
 - [ ] Settings → Change server: logging in to another server deletes the downloads, logging in to the same one keeps them
-- [ ] Login and downloads are still there after "Refresh All"
+- [ ] Login and downloads are still there after installing it again

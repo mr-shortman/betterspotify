@@ -9,7 +9,7 @@ def main() -> None:
     log = Path(sys.argv[1]).read_text(errors="replace")
     root = str(Path(__file__).resolve().parents[2]) + "/"
     interesting = re.compile(
-        r"error: |: error|✘|↳ |\*\* .* FAILED|Test Case .*(failed|passed)|Fatal error|crash", re.I
+        r"error: |: error|✘|↳ |\*\* .* FAILED|Test Case .*(failed|passed)|Fatal error|crash|^MENU ", re.I
     )
     lines: list[str] = []
     for line in log.splitlines():

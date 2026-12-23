@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ (copy)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (Kopie)"
+          }
+        }
+      }
+    },
     "%@ did not answer.": {
       "localizations": {
         "de": {
@@ -117,6 +127,36 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld tracks added, %lld duplicates skipped": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Titel hinzugefügt, %lld doppelte übersprungen"
+          }
+        }
+      }
+    },
+    "A new playlist": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine neue Playlist"
+          }
+        }
+      }
+    },
+    "A to Z": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A bis Z"
           }
         }
       }
@@ -441,6 +481,16 @@
         }
       }
     },
+    "Created": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erstellt"
+          }
+        }
+      }
+    },
     "Crossfade songs": {
       "localizations": {
         "de": {
@@ -451,12 +501,42 @@
         }
       }
     },
+    "Custom order": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eigene Reihenfolge"
+          }
+        }
+      }
+    },
     "Dark": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Dunkel"
+          }
+        }
+      }
+    },
+    "Date added": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hinzugefügt"
+          }
+        }
+      }
+    },
+    "Date liked": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geliked"
           }
         }
       }
@@ -581,6 +661,16 @@
         }
       }
     },
+    "Duration": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dauer"
+          }
+        }
+      }
+    },
     "Edit details": {
       "localizations": {
         "de": {
@@ -687,6 +777,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Für alle in der Party. Lautsprecher wie Chromecast oder Sonos können nicht überblenden."
+          }
+        }
+      }
+    },
+    "Fork": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forken"
+          }
+        }
+      }
+    },
+    "Fork playlist": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playlist forken"
           }
         }
       }
@@ -961,6 +1071,16 @@
         }
       }
     },
+    "Last changed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuletzt geändert"
+          }
+        }
+      }
+    },
     "Later": {
       "localizations": {
         "de": {
@@ -1141,12 +1261,62 @@
         }
       }
     },
+    "Longest first": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Längste zuerst"
+          }
+        }
+      }
+    },
     "Loud tracks are turned down.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Laute Titel werden leiser gespielt."
+          }
+        }
+      }
+    },
+    "Merge": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zusammenfügen"
+          }
+        }
+      }
+    },
+    "Merge into": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zusammenfügen in"
+          }
+        }
+      }
+    },
+    "Merge playlists": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playlists zusammenfügen"
+          }
+        }
+      }
+    },
+    "Merge with": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zusammenfügen mit"
           }
         }
       }
@@ -1237,6 +1407,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Neue Playlist"
+          }
+        }
+      }
+    },
+    "Newest first": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neueste zuerst"
           }
         }
       }
@@ -1431,6 +1611,16 @@
         }
       }
     },
+    "Oldest first": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Älteste zuerst"
+          }
+        }
+      }
+    },
     "On YouTube Music": {
       "localizations": {
         "de": {
@@ -1497,6 +1687,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Web-App öffnen"
+          }
+        }
+      }
+    },
+    "Order": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reihenfolge"
           }
         }
       }
@@ -1881,6 +2081,16 @@
         }
       }
     },
+    "Shortest first": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kürzeste zuerst"
+          }
+        }
+      }
+    },
     "Show link and QR code": {
       "localizations": {
         "de": {
@@ -2171,6 +2381,16 @@
         }
       }
     },
+    "The other playlists stay as they are, and no track appears twice.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die anderen Playlists bleiben unverändert, und kein Titel kommt doppelt vor."
+          }
+        }
+      }
+    },
     "The party has too many guests.": {
       "localizations": {
         "de": {
@@ -2311,6 +2531,16 @@
         }
       }
     },
+    "There are no other playlists in your library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In deiner Bibliothek gibt es keine anderen Playlists."
+          }
+        }
+      }
+    },
     "There is nobody else on this server yet.": {
       "localizations": {
         "de": {
@@ -2371,6 +2601,16 @@
         }
       }
     },
+    "This playlist": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Playlist"
+          }
+        }
+      }
+    },
     "This playlist cannot be followed.": {
       "localizations": {
         "de": {
@@ -2387,6 +2627,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dieser Server kennt die App nicht. Ist er aktuell?"
+          }
+        }
+      }
+    },
+    "This server is too old for that.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Server ist dafür zu alt."
           }
         }
       }
@@ -2601,6 +2851,16 @@
         }
       }
     },
+    "You get your own private copy. Later changes to “%@” do not reach it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du bekommst eine eigene, private Kopie. Spätere Änderungen an „%@“ kommen dort nicht an."
+          }
+        }
+      }
+    },
     "You were logged out. Please log in again.": {
       "localizations": {
         "de": {
@@ -2667,6 +2927,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deine Party"
+          }
+        }
+      }
+    },
+    "Z to A": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Z bis A"
           }
         }
       }

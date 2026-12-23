@@ -77,6 +77,41 @@ import Testing
     #expect(counter.advance(toMs: 13000) == nil, "counted on the other device")
 }
 
+@Test func sorting() {
+    func entry(_ id: Int, _ title: String, _ artist: String, _ album: String?, _ seconds: Int?, _ day: Int) -> PlaylistEntry {
+        let album = album.map { AlbumRef(id: 1, title: $0) }
+        return PlaylistEntry(
+            track: Track(id: id, youtubeId: "\(id)", title: title, artist: ArtistRef(id: 1, name: artist), album: album, durationS: seconds),
+            addedAt: "2026-12-0\(day)T10:00:00Z")
+    }
+    let entries = [
+        entry(1, "Track 10", "beta", "Zoo", 200, 3), entry(2, "track 2", "Alpha", nil, nil, 1),
+        entry(3, "Äther", "Beta", "Ark", 100, 2), entry(4, "Zebra", "alpha", "Ark", 300, 4),
+    ]
+    func ids(_ key: SortKey, ascending: Bool? = nil) -> [Int] {
+        var choice = SortChoice(key)
+        if let ascending { choice.ascending = ascending }
+        return choice.sorted(entries).map(\.id)
+    }
+    #expect(ids(.custom) == [1, 2, 3, 4])
+    #expect(ids(.added) == [4, 1, 3, 2], "the newest first")
+    #expect(ids(.added, ascending: true) == [2, 3, 1, 4])
+    #expect(ids(.title) == [3, 2, 1, 4], "2 before 10")
+    #expect(ids(.artist) == [2, 4, 3, 1], "then by title")
+    #expect(ids(.artist, ascending: false) == [3, 1, 2, 4])
+    #expect(ids(.album) == [3, 4, 1, 2] && ids(.album, ascending: false) == [1, 3, 4, 2], "without one last")
+    #expect(ids(.duration) == [3, 1, 4, 2] && ids(.duration, ascending: false) == [4, 1, 3, 2])
+    let liked = entries.map(\.track)
+    #expect(SortChoice(.added).sorted(liked: liked).map(\.id) == [1, 2, 3, 4])
+    #expect(SortChoice("added asc", keys: [.added, .title]).sorted(liked: liked).map(\.id) == [4, 3, 2, 1])
+
+    let keys: [SortKey] = [.custom, .title]
+    var choice = SortChoice(.title)
+    choice.ascending = false
+    #expect(SortChoice(choice.description, keys: keys) == choice)
+    #expect(SortChoice("", keys: keys) == SortChoice(.custom) && SortChoice("album asc", keys: keys).key == .custom)
+}
+
 @Test func offlinePlan() {
     var plan = OfflinePlan(userId: 1)
     plan.set(OfflineSource(id: OfflineSource.liked, name: "Liked", tracks: [track(1), track(2, ready: false)]))
