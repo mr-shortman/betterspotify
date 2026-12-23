@@ -327,6 +327,15 @@ public final class PlayerSync {
         record { $1.previous(&$0) }
     }
 
+    /// The track before, also when the current one has played for a while.
+    public func previousTrack() {
+        if let party { return party.jump(to: model.index - 1) }
+        record { state, rules in
+            state.positionMs = 0
+            rules.previous(&state)
+        }
+    }
+
     public func seek(toMs position: Int) {
         if let party { return party.seek(toMs: position) }
         record { $1.seek(&$0, toMs: position) }
@@ -350,6 +359,15 @@ public final class PlayerSync {
         let state = model.state
         if state.repeat == .one { return nil }
         return rules.nextIndex(state).map { state.queue[$0] }
+    }
+
+    /// The tracks a swipe leads to; `nil` where the queue ends.
+    public var neighbors: (before: Track?, after: Track?) {
+        let state = model.state
+        guard state.queue.indices.contains(state.index) else { return (nil, nil) }
+        let before = state.queue[..<state.index].last { connectivity.online || isPlayable($0) }
+        let after = rules.nextIndex(state).flatMap { $0 == state.index ? nil : state.queue[$0] }
+        return (before, after)
     }
 
     public func isPlayable(_ track: Track) -> Bool {

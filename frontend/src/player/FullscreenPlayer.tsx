@@ -1,4 +1,5 @@
-/** Full-screen player: large cover next to the controls, on phones above them. Closes by swipe down,
+/** Full-screen player: large cover next to the controls, on phones above them. A swipe to the side on the cover changes
+ * the track. Closes by swipe down,
  * the close button, Escape or when a link leads to another page. */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { BookmarkPlus, ChevronDown, Heart, ListMusic, Radio } from "lucide-react";
@@ -18,6 +19,7 @@ import { DeviceButton } from "./DeviceButton";
 import { usePanels } from "./panelStore";
 import { currentTrack, usePlayer } from "./store";
 import { swipeDirection } from "./swipe";
+import { TrackStrip, useTrackSwipe } from "./TrackSwipe";
 import { WaitingHint } from "./WaitingHint";
 
 const SWIPE_THRESHOLD = 80;
@@ -84,6 +86,17 @@ function KeepButton({ track }: { track: Track }) {
   );
 }
 
+function LargeCover({ track }: { track: Track }) {
+  return (
+    <Cover
+      youtubeId={track.youtube_id}
+      hasCover={track.has_cover}
+      size={600}
+      className="h-full w-full rounded-3xl shadow-float"
+    />
+  );
+}
+
 function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
   const t = useT(messages);
   const contextLabel = useContextLabel();
@@ -97,6 +110,10 @@ function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
   const [entered, setEntered] = useState(false);
   const [swiping, setSwiping] = useState(false);
   const swipeStartY = useRef<number | null>(null);
+  const trackSwipe = useTrackSwipe(() => {
+    swipeStartY.current = null;
+    setSwiping(false);
+  });
 
   useEffect(() => {
     if (!swiping) return;
@@ -152,7 +169,7 @@ function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
       aria-label={t("player")}
     >
       <StatusBarInset />
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-linear-to-b from-hero to-canvas to-85% pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
+      <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-linear-to-b from-hero to-canvas to-85% pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
         <div className="flex shrink-0 items-center gap-2 px-4 pt-3 md:px-6 md:pt-5">
           <IconButton label={t("close")} className="touch-none" onClick={onClose} onPointerDown={handlePointerDown}>
             <ChevronDown size={26} aria-hidden="true" />
@@ -177,14 +194,20 @@ function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
         <div className="mx-auto flex w-full flex-1 flex-col justify-around gap-6 px-6 py-5 md:w-[min(100%,68rem)] md:flex-row md:items-center md:justify-center md:gap-[clamp(1.5rem,6vw,5.5rem)] md:px-10">
           <div
             className="mx-auto aspect-square w-full max-w-[min(100%,46dvh)] shrink-0 touch-none md:mx-0 md:max-w-[min(44%,66dvh)]"
-            onPointerDown={handlePointerDown}
+            {...trackSwipe.handlers}
+            onPointerDown={(event) => {
+              handlePointerDown(event);
+              trackSwipe.handlers.onPointerDown(event);
+            }}
           >
-            <Cover
-              youtubeId={track.youtube_id}
-              hasCover={track.has_cover}
-              size={600}
-              className="h-full w-full rounded-3xl shadow-float"
-            />
+            <TrackStrip
+              swipe={trackSwipe}
+              className={`h-full w-full ${trackSwipe.moving ? "md:overflow-hidden md:rounded-3xl" : ""}`}
+              fullWidth
+              neighbor={(other) => <LargeCover track={other} />}
+            >
+              <LargeCover track={track} />
+            </TrackStrip>
           </div>
           <div className="min-w-0 md:flex-1">
             <div className="flex items-center gap-3">

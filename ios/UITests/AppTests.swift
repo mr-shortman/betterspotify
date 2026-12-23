@@ -147,6 +147,12 @@ final class AppTests: XCTestCase {
         let first = title
         tap("player-next")
         wait("another track") { self.title != first }
+        // A swipe on the cover changes the track in both directions.
+        let beforeSwipe = title
+        app.descendants(matching: .any)["player-cover"].firstMatch.swipeLeft()
+        wait("swiped to the next track") { self.title != beforeSwipe }
+        app.descendants(matching: .any)["player-cover"].firstMatch.swipeRight()
+        wait("swiped back") { self.title == beforeSwipe }
         // To the end of the track: the next one starts by itself.
         let second = title
         app.descendants(matching: .any)["scrubber"].firstMatch
