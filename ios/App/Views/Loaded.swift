@@ -82,6 +82,7 @@ func errorText(_ error: Error) -> String {
     switch (error as? APIError)?.code {
     case "offline": String(localized: "No connection to the server.")
     case "invalid_server": String(localized: "That is not the address of a server.")
+    case "no_server": String(localized: "No betterspotify server answers at this address.")
     case "not_authenticated": String(localized: "Please log in.")
     case "invalid_credentials": String(localized: "Wrong username or password.")
     case "rate_limited": String(localized: "Too many attempts. Please wait a minute.")

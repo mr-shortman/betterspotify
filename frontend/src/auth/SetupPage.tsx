@@ -63,7 +63,7 @@ export function SetupPage() {
   }
 
   return (
-    <AuthLayout title={t("title")} subtitle={t("subtitle")}>
+    <AuthLayout title={t("title")} subtitle={t("subtitle")} afterServer>
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <div>
             <label htmlFor="setup-username" className="block text-sm font-medium">

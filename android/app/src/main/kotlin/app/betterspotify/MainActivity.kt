@@ -235,6 +235,8 @@ class MainActivity : ComponentActivity(), WebBridge.Window, PageClient.Window {
         findViewById<TextView>(R.id.text).text = text
         findViewById<TextView>(R.id.error).isVisible = false
         findViewById<EditText>(R.id.address).isVisible = second == null
+        // The page shows the second step, the login (`auth/ServerStep.tsx`).
+        findViewById<View>(R.id.steps).isVisible = second == null
         findViewById<Button>(R.id.primary).setText(button)
         with(findViewById<Button>(R.id.secondary)) {
             isVisible = second != null
@@ -244,7 +246,7 @@ class MainActivity : ComponentActivity(), WebBridge.Window, PageClient.Window {
 
     private fun askForServer() {
         findViewById<EditText>(R.id.address).setText(app.server.orEmpty())
-        showPanel(R.string.setup_title, getString(R.string.setup_text), R.string.setup_connect, null)
+        showPanel(R.string.setup_title, getString(R.string.setup_text), R.string.setup_next, null)
     }
 
     private fun connectPanel() {

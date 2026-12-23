@@ -33,10 +33,37 @@
                 android:tint="@color/accent"
                 tools:ignore="UseAppTint" />
 
+            <LinearLayout
+                android:id="@+id/steps"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="24dp"
+                    android:layout_height="4dp"
+                    android:background="@drawable/step"
+                    android:backgroundTint="@color/accent" />
+
+                <View
+                    android:layout_width="24dp"
+                    android:layout_height="4dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/step" />
+
+                <TextView
+                    style="@style/PanelText"
+                    android:layout_marginStart="12dp"
+                    android:text="@string/setup_step"
+                    android:textColor="@color/text_muted" />
+            </LinearLayout>
+
             <TextView
                 android:id="@+id/title"
                 style="@style/PanelText"
-                android:layout_marginTop="24dp"
+                android:layout_marginTop="16dp"
                 android:accessibilityHeading="true"
                 android:textColor="@color/text"
                 android:textSize="22sp"
@@ -83,7 +110,7 @@
                 android:textAllCaps="false"
                 android:textColor="@color/on_accent"
                 android:textStyle="bold"
-                tools:text="@string/setup_connect" />
+                tools:text="@string/setup_next" />
 
             <Button
                 android:id="@+id/secondary"

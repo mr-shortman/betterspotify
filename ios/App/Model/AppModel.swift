@@ -14,16 +14,29 @@ struct SavedLogin: Codable {
 @MainActor @Observable
 final class AppModel {
     private(set) var account: Account?
+    /// Whom to log in to: step 1 of the login page finds it, nil asks for it.
+    private(set) var server: URL?
     /// Shown on the login page.
     var message: String?
 
     init() {
         if ProcessInfo.processInfo.arguments.contains("-reset") { Self.reset() }
+        server = UserDefaults.standard.string(forKey: "server").flatMap(API.serverURL(from:))
         if let login = Keychain.read() { open(login) }
     }
 
-    func login(server text: String, username: String, password: String) async throws {
-        guard let server = API.serverURL(from: text) else { throw APIError(status: 400, code: "invalid_server") }
+    func connect(to address: String) async throws {
+        server = try await API.findServer(address)
+        message = nil
+    }
+
+    func askForServer() {
+        server = nil
+        message = nil
+    }
+
+    func login(username: String, password: String) async throws {
+        guard let server else { return }
         struct Body: Encodable { var username: String, password: String, deviceName: String }
         let login: Login = try await API(server: server, token: nil, clientId: randomId()).post(
             "/api/auth/app-login",
@@ -44,15 +57,16 @@ final class AppModel {
         close()
     }
 
-    /// The login page asks for the new address. The old server may be gone, so nobody waits for it.
+    /// Back to step 1 of the login page. The old server may be gone, so nobody waits for it.
     func changeServer() {
         guard let api = account?.api else { return }
-        message = nil
         close()
+        askForServer()
         Task { try? await api.run("POST", "/api/auth/logout") }
     }
 
     private func open(_ login: SavedLogin) {
+        server = login.server
         account = Account(login: login) { [weak self] in
             self?.message = String(localized: "You were logged out. Please log in again.")
             self?.close()
