@@ -59,6 +59,17 @@ private struct PageGround: ViewModifier {
     }
 }
 
+/// Symbol and text next to each other. In a list the system would line the texts of all labels up in a column of its own,
+/// which leaves a gap in a button, and no width at all for its text when the label has a `fixedSize`.
+private struct ButtonLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
 /// Round button with the accent color.
 struct MainButtonStyle: ButtonStyle {
     @Environment(\.palette) private var palette
@@ -66,6 +77,7 @@ struct MainButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .labelStyle(ButtonLabelStyle())
             .style(.title)
             .padding(.horizontal, 20)
             .frame(minHeight: 46)
@@ -83,6 +95,7 @@ struct QuietButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .labelStyle(ButtonLabelStyle())
             .style(.title)
             .padding(.horizontal, 14)
             .frame(minWidth: 46, minHeight: 46)
