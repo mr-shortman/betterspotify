@@ -47,7 +47,7 @@ from homejam.models import (
 )
 from homejam.player import PlayerHub, PlayerSession
 from homejam.playlists import add_tracks
-from homejam.radio_rules import SIZE, RadioEntry, artist_key, plan
+from homejam.radio_rules import AHEAD, SIZE, RadioEntry, artist_key, plan
 from homejam.radio_rules import select as select_songs
 from homejam.schemas import ApiModel, TrackOut, track_outs
 from homejam.uploads import LibrarySongs, Song
@@ -244,7 +244,11 @@ class RadioHub:
                 db.commit()
             session = self._player.session(db, radio.user_id)
             waiting = [entry for entry in state.entries if entry.state == "waiting"]
-            few = len(waiting) < REFILL_BELOW or _is_makeshift(state, waiting)
+            # After "Keep all" many are loading or in the queue already: those have to play first.
+            coming = sum(entry.state in ("loading", "ready") and not entry.queued for entry in state.entries)
+            coming += len(session.queue) - session.index - 1
+            left = len(waiting) + max(0, coming - AHEAD)
+            few = left < REFILL_BELOW or _is_makeshift(state, waiting)
             wanted = not state.started or (_is_listening(radio, session) and few)
         # Who asks for more does not wait: during a block the client of YouTube Music asks for nothing anyway.
         if state.extending or (wanted and self.clock() >= radio.ask_after):

@@ -795,6 +795,23 @@ def test_keeping_all_songs(bob: Listener, private: bool) -> None:
     assert len(bob.http.get("/api/import/jobs").json()) == 1
 
 
+def test_a_kept_radio_does_not_grow_by_itself(bob: Listener) -> None:
+    """Otherwise a playlist made right after it has songs that nobody saw."""
+    bob.music.pages = [[suggestion(number) for number in range(start, start + 25)] for start in (1, 26)]
+    bob.start()
+    bob.hub.tick()
+    assert bob.http.post(f"/api/radios/{bob.seed}/keep").status_code == 200
+    bob.hub.tick()
+    assert (len(titles(bob)), bob.view["unkept"]) == (25, 0)
+    bob.loaded()
+    bob.hub.tick()
+    assert (len(bob.queue()), len(titles(bob)), bob.view["unkept"]) == (26, 25, 0)
+    # Towards the end the radio goes on as ever.
+    assert bob.page.patch(index=17, position_ms=0).status_code == 200
+    bob.hub.tick()
+    assert len(titles(bob)) == 50
+
+
 def test_the_worker_loads_a_kept_radio_before_other_lists(bob: Listener) -> None:
     bob.music.pages = [[suggestion(number) for number in (1, 2)]]
     with db_session(bob.client) as db:
