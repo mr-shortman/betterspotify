@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from typing import Any, cast
 
 import numpy as np
@@ -647,19 +648,27 @@ def test_waiting_searches_do_not_take_all_threads(
 
 
 def test_the_text_half_ends_when_nobody_searches(
-    admin_client: TestClient, analyzer: FakeAnalyzer, settings: Settings
+    admin_client: TestClient, analyzer: FakeAnalyzer, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    songs(admin_client, settings, 1)
+    ids = songs(admin_client, settings, 1)
     analyzer.store(IDS[0], 1)
     analyzer.bring_text_half()
     encoder = app_of(admin_client).state.text_encoder
     encoder.idle_s = 0.05
+    stopped = Event()
+    stop = encoder.stop
+
+    def stop_on_idle() -> None:
+        # The idle timer can fire while the HTTP response is still being assembled.
+        process = encoder._process
+        stop()
+        if process is not None and process.poll() is not None:
+            stopped.set()
+
+    monkeypatch.setattr(encoder, "stop", stop_on_idle)
     assert encoder._process is None
-    search(admin_client, "0")
-    process = encoder._process
-    assert process is not None
-    process.wait(5)
-    encoder.stop()
+    assert search(admin_client, "0") == ids
+    assert stopped.wait(5)
     assert encoder._process is None
 
 
