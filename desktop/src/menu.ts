@@ -13,8 +13,16 @@ function editItems(texts: Texts): MenuItemConstructorOptions[] {
   ];
 }
 
+export function updateItems(texts: Texts, version: string | null, restart: () => void): MenuItemConstructorOptions[] {
+  return version === null ? [] : [{ label: texts.restartToUpdate.replace("{version}", version), click: restart }];
+}
+
 /** Hidden until Alt is pressed; it mainly carries the keyboard shortcuts. */
-export function setAppMenu(texts: Texts, actions: { changeServer: () => void }): void {
+export function setAppMenu(
+  texts: Texts,
+  update: string | null,
+  actions: { changeServer: () => void; restart: () => void },
+): void {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
@@ -22,6 +30,7 @@ export function setAppMenu(texts: Texts, actions: { changeServer: () => void }):
         submenu: [
           { label: texts.changeServer, click: actions.changeServer },
           { type: "separator" },
+          ...updateItems(texts, update, actions.restart),
           { role: "close", label: texts.closeWindow },
           { role: "quit", label: texts.quit, accelerator: "Ctrl+Q" },
         ],

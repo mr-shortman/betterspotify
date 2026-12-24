@@ -359,6 +359,14 @@ only on pages of the server, and the main process checks the sender of every mes
 a device; quitting gives the device up at once. When Windows shuts down there may be no time for that, and the server notices the closed
 stream instead.
 
+**Updates for Linux** come from the latest release on GitHub, not from the own server like the Android app: pacman cannot log in, and
+Android checks a signature, while the updater of the AppImage only checks a hash from the same place. Whoever controls the account on GitHub
+can therefore change the AppImage, but not the pacman package, whose key is only on the computer that publishes. Most changes need no update,
+because the window shows the web app of the server.
+
+- **The pacman package never updates itself.** It would have to ask for the password and go around the signatures of pacman.
+- **The AppImage replaces its file only when it quits,** so no music stops, and keeps its name, so autostart still finds it.
+
 ## 9. Android app (`android/`)
 
 Native: Kotlin, Compose and Media3 (decided 2026-12-23; before, it was a WebView around the web app). What is needed every day is in the app.
@@ -448,3 +456,4 @@ one: it cannot check it first (the page may talk only to its own server), and an
 - Android: a song as the ringtone, also on phones whose maker changed the settings, and its preview while music plays.
 - Radio: two hours without a break on the real server, also with a locked phone, and whether YouTube puts up with it.
 - Windows: the desktop app ran only in Wine. Tray, media keys, sound, shutdown and an update while the app runs are open.
+- Desktop app for Linux: the first real update from GitHub, with pacman and with the AppImage.
