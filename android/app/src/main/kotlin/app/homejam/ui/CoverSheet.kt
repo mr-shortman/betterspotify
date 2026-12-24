@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -203,7 +204,8 @@ private fun Waiting() = Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Ce
 
 @Composable
 private fun CoverTile(title: String, second: String?, chosen: Boolean, onClick: () -> Unit, picture: @Composable () -> Unit) =
-    Column(Modifier.clip(Shapes.card).tap(onClick = onClick).semantics { selected = chosen }) {
+    // Round only at the picture: below, the corners would cut into the title.
+    Column(Modifier.clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).tap(onClick = onClick).semantics { selected = chosen }) {
         val colors = LocalColors.current
         Box(if (chosen) Modifier.border(3.dp, colors[Role.ACCENT], Shapes.card) else Modifier, Alignment.BottomEnd) {
             picture()
