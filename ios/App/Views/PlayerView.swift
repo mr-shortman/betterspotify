@@ -291,7 +291,7 @@ struct PlayerView: View {
             if let track = player.current {
                 Button {
                     account.startRadio(track)
-                    navigator.open(.radio)
+                    navigator.open(.radio(track.id))
                 } label: {
                     Image(systemName: radioSymbol).font(.title3).frame(width: 44, height: 44).contentShape(.rect)
                 }

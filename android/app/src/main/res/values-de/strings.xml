@@ -170,8 +170,12 @@
     <string name="radio">Radio</string>
     <string name="radio_of">Radio: %1$s</string>
     <string name="go_to_radio">Zum Radio</string>
-    <string name="radio_none">Noch kein Radio</string>
-    <string name="radio_none_note">Wähle „Zum Radio“ im Menü eines Titels.</string>
+    <string name="radio_by">Radio · %1$s</string>
+    <string name="radio_hide">Bei Playlists ausblenden</string>
+    <string name="radio_show">Bei Playlists anzeigen</string>
+    <string name="radio_hidden">Das Radio ist ausgeblendet, bis du es neu startest.</string>
+    <string name="radio_list">Radios bei den Playlists anzeigen</string>
+    <string name="radio_list_note">Jedes Radio, das du startest, bleibt dort, bis du es ausblendest, höchstens zehn.</string>
     <string name="radio_starting">Suche passende Titel…</string>
     <string name="radio_note">Neue Titel verschwinden nach zwei Tagen, wenn du sie nicht behältst.</string>
     <string name="radio_new">Neu</string>
@@ -190,7 +194,6 @@
     <string name="radio_youtube_unavailable">YouTube Music antwortet gerade nicht. Solange spielt das Radio Titel aus der Bibliothek.</string>
     <string name="radio_no_match">Diesen Titel hat YouTube Music nicht, deshalb kennt es auch nichts, was dazu passt.</string>
     <string name="radio_no_songs">Gerade gibt es nichts Neues, was passt.</string>
-    <string name="radio_memory">Gedächtnis des Radios</string>
     <string name="radio_memory_note">Der Server merkt sich, welche Titel des Radios du gehört, übersprungen oder behalten hast, damit sie zwei Wochen lang nicht noch einmal kommen. Das sieht sonst niemand, auch kein Admin.</string>
     <string name="radio_forget">Gedächtnis löschen</string>
     <string name="radio_forget_title">Gedächtnis des Radios löschen?</string>
@@ -508,6 +511,7 @@
     <string name="error_cover_not_found">Cover nicht gefunden.</string>
     <string name="error_cover_download_failed">Das Cover konnte nicht geladen werden. Bitte wähle ein anderes.</string>
     <string name="error_radio_in_party">In einer Party gibt es kein Radio.</string>
+    <string name="error_radio_not_found">Dieses Radio gibt es nicht mehr. Wähle „Zum Radio“ im Menü seines Titels, um es neu zu starten.</string>
     <string name="error_radio_full">In diesem Radio warten noch sehr viele Titel. Hör erst ein paar davon, bevor du mehr holst.</string>
     <string name="error_radio_private_file">Für private Dateien gibt es kein Radio, weil ihr Titel nicht an YouTube geht.</string>
     <string name="error_too_large">Die Datei ist zu groß.</string>

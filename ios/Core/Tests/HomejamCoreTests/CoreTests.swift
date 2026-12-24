@@ -3,9 +3,35 @@ import Testing
 
 @testable import HomejamCore
 
-/// Before the first radio the server answers with null.
-@Test func readsNoRadio() throws {
-    #expect(try Json.decode(Radio?.self, from: Data("null".utf8)) == nil)
+private func song(_ id: Int) -> Track {
+    Track(
+        id: id, youtubeId: "video\(id)", title: "Song \(id)", artist: ArtistRef(id: 1, name: "Artist"), status: "ready",
+        hasCover: false, liked: false)
+}
+
+private func entry(_ id: Int, _ state: String = "ready", result: String? = nil, known: Bool = true) -> RadioEntry {
+    RadioEntry(
+        youtubeId: "video\(id)", title: "Song \(id)", artists: [], state: state, new: true, result: result,
+        track: known ? song(id) : nil)
+}
+
+private func radio(_ entries: [RadioEntry], seed: Track? = song(1)) -> Radio {
+    Radio(seedTrackId: 1, title: "Song 1", artist: "Artist", starting: false, seed: seed, entries: entries)
+}
+
+@Test func aRadioGoesOnWhereItWas() {
+    func check(_ start: (tracks: [Track], index: Int), _ ids: [Int], _ index: Int, _ why: Comment) {
+        #expect(start.tracks.map(\.id) == ids && start.index == index, why)
+    }
+    let new = radio([entry(2), entry(3, "waiting"), entry(4, "loading", known: false)])
+    check(new.goOn(), [1, 2], 0, "begins with its song and what is ready")
+    #expect(new.songs.map(\.youtubeId) == ["video1", "video2", "video3", "video4"])
+    check(radio([entry(2, result: "heard"), entry(3, "waiting"), entry(4)]).goOn(), [1, 2, 4], 2, "the one that is ready first")
+    check(radio([entry(2, result: "skipped"), entry(3, "waiting")]).goOn(), [1, 2, 3], 2, "else the one that waits")
+    check(radio([entry(2, result: "heard")]).goOn(), [1], 0, "all heard: new ones follow the first")
+    check(radio([entry(2), entry(3, "waiting"), entry(4, "waiting")]).startAt(song(3)), [1, 2, 3], 2, "the picked one")
+    check(radio([entry(2)], seed: nil).goOn(), [2], 0, "its song is gone")
+    #expect(radio([], seed: nil).goOn().tracks.isEmpty)
 }
 
 @Test func parsesEventsInAnyPieces() {

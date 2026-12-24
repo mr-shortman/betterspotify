@@ -171,8 +171,12 @@
     <string name="radio">Radio</string>
     <string name="radio_of">Radio: %1$s</string>
     <string name="go_to_radio">Go to radio</string>
-    <string name="radio_none">No radio yet</string>
-    <string name="radio_none_note">Choose “Go to radio” in the menu of a song.</string>
+    <string name="radio_by">Radio · %1$s</string>
+    <string name="radio_hide">Hide from playlists</string>
+    <string name="radio_show">Show in playlists</string>
+    <string name="radio_hidden">The radio is hidden until you start it again.</string>
+    <string name="radio_list">Show radios among the playlists</string>
+    <string name="radio_list_note">Every radio you start stays there until you hide it, up to ten.</string>
     <string name="radio_starting">Looking for songs that fit…</string>
     <string name="radio_note">New songs disappear after two days unless you keep them.</string>
     <string name="radio_new">New</string>
@@ -191,7 +195,6 @@
     <string name="radio_youtube_unavailable">YouTube Music does not answer right now. Until it does, the radio plays songs of the library.</string>
     <string name="radio_no_match">YouTube Music does not have this song, so it knows nothing that fits.</string>
     <string name="radio_no_songs">There is nothing new that fits right now.</string>
-    <string name="radio_memory">Memory of the radio</string>
     <string name="radio_memory_note">The server remembers which songs of the radio you heard, skipped or kept, so that they do not come again for two weeks. Nobody else can see that, not even admins.</string>
     <string name="radio_forget">Delete the memory</string>
     <string name="radio_forget_title">Delete the memory of the radio?</string>
@@ -509,6 +512,7 @@
     <string name="error_cover_not_found">Cover not found.</string>
     <string name="error_cover_download_failed">The cover could not be loaded. Please choose another one.</string>
     <string name="error_radio_in_party">There is no radio in a party.</string>
+    <string name="error_radio_not_found">This radio does not exist any more. Choose “Go to radio” in the menu of its song to start it again.</string>
     <string name="error_radio_full">Many songs of this radio are still waiting. Hear some of them before you add more.</string>
     <string name="error_radio_private_file">There is no radio for private files, because their titles are not sent to YouTube.</string>
     <string name="error_too_large">The file is too large.</string>

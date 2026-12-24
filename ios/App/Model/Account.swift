@@ -365,15 +365,16 @@ final class Account {
         engine.update()
     }
 
-    func change(theme: String? = nil, color: String? = nil, normalizeVolume: Bool? = nil) {
-        struct Body: Encodable { var theme: String?, color: String?, normalizeVolume: Bool? }
+    func change(theme: String? = nil, color: String? = nil, normalizeVolume: Bool? = nil, showRadios: Bool? = nil) {
+        struct Body: Encodable { var theme: String?, color: String?, normalizeVolume: Bool?, showRadios: Bool? }
         let before = me
         if let theme { me.theme = theme }
         if let color { me.color = color }
         if let normalizeVolume { me.normalizeVolume = normalizeVolume }
+        if let showRadios { me.showRadios = showRadios }
         attempt {
             self.setMe(try await self.api.patch(
-                "/api/me", Body(theme: theme, color: color, normalizeVolume: normalizeVolume)))
+                "/api/me", Body(theme: theme, color: color, normalizeVolume: normalizeVolume, showRadios: showRadios)))
         } undo: { self.me = before }
     }
 
@@ -455,8 +456,8 @@ final class Account {
 
     // MARK: Radio
 
-    /// The server does not know the new radio yet.
-    private(set) var startsRadio = false
+    /// The song of a new radio that the server does not know yet.
+    private(set) var startsRadio: Int?
     /// Newer than what the loaded lists say, like `likes`.
     private var kept: Set<Int> = []
 
@@ -473,13 +474,25 @@ final class Account {
     func startRadio(_ track: Track) {
         struct Body: Encodable { var trackId: Int }
         sync.startRadio(track)
-        startsRadio = true
+        startsRadio = track.id
         attempt {
-            defer { self.startsRadio = false }
-            self.answers[Radio.path] = try await self.api.send(
-                "POST", Radio.path, body: try Json.encode(Body(trackId: track.id)))
+            defer { if self.startsRadio == track.id { self.startsRadio = nil } }
+            self.answers[Radio.path(track.id)] = try await self.api.send(
+                "POST", Radio.start, body: try Json.encode(Body(trackId: track.id)))
             self.live.bump(["radio"])
         }
+    }
+
+    var showsRadios: Bool { me.showRadios ?? true }
+
+    /// Takes a radio out of the playlists or puts it back there; whether it plays does not matter.
+    func hideRadio(_ seedTrackId: Int, _ hidden: Bool) {
+        struct Body: Encodable { var hidden: Bool }
+        attempt {
+            try await self.api.run("PATCH", Radio.path(seedTrackId), Body(hidden: hidden))
+            if hidden { self.toast = Toast(text: String(localized: "The radio is hidden until you start it again.")) }
+            self.live.bump(["radio"])
+        } undo: { self.live.bump(["radio"]) }
     }
 
     private func setKept(_ id: Int) {

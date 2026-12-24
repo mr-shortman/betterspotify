@@ -10,7 +10,6 @@ import app.homejam.net.Device
 import app.homejam.net.HomeData
 import app.homejam.net.Job
 import app.homejam.net.JobDetail
-import app.homejam.net.LastRadio
 import app.homejam.net.Login
 import app.homejam.net.Me
 import app.homejam.net.OfflineModeException
@@ -21,6 +20,7 @@ import app.homejam.net.PlayerSession
 import app.homejam.net.Playlist
 import app.homejam.net.PlaylistDetail
 import app.homejam.net.Radio
+import app.homejam.net.RadioRef
 import app.homejam.net.Repeat
 import app.homejam.net.SearchResult
 import app.homejam.net.ServerStream
@@ -248,7 +248,7 @@ class ServerTest {
     fun `a radio goes on with songs of the server`() = runBlocking {
         val phone = Phone(this, login("radio"))
         phone.startActive()
-        assertEquals(null, phone.api.get<LastRadio>(LastRadio.PATH).radio)
+        assertEquals(emptyList<RadioRef>(), phone.api.get<List<RadioRef>>(RadioRef.PATH))
         val songs = tracks(phone)
         phone.sync.playContext(songs, 1, PlayerContext("tracks"))
         phone.sync.addToQueue(listOf(songs[5]))
@@ -258,20 +258,27 @@ class ServerTest {
         assertEquals("the queued song stays, the rest of the list goes", listOf(songs[1].id, songs[5].id), phone.queueIds)
         assertTrue("the song goes on", phone.model.positionMs == 9000L && phone.model.isPlaying)
         val body = buildJsonObject { put("track_id", songs[1].id) }
-        assertEquals(songs[1].id, phone.api.request<LastRadio>("POST", LastRadio.PATH, body).radio?.seedTrackId)
+        assertEquals(songs[1].id, phone.api.request<Radio>("POST", Radio.START, body).seedTrackId)
 
         // The server looks every two seconds, and a download of the demo takes one.
         phone.waitUntil("the first song of the radio", tries = 400) { phone.model.queue.size > 2 }
         val song = phone.model.queue[2]
         assertTrue(song.temporary && song.private && song.isReady && phone.model.isPlaying)
         assertEquals(PlayerContext(PlayerContext.RADIO, songs[1].id), phone.model.context)
-        val radio = phone.api.get<LastRadio>(LastRadio.PATH).radio!!
+        val radio = phone.api.get<Radio>(Radio.path(songs[1].id))
         assertTrue(!radio.starting && radio.notice == null)
         assertTrue(radio.entries.first { it.track?.id == song.id }.new)
         assertTrue("some are only announced", radio.entries.any { it.track == null })
 
         assertFalse(phone.api.request<Track>("POST", "/api/tracks/${song.id}/keep").temporary)
         phone.waitUntil("the page hears of it") { "radio" in phone.topics }
+
+        // It stands among the playlists until it is hidden.
+        assertEquals(songs[1].id, radio.seed?.id)
+        assertEquals(listOf(songs[1].id), phone.api.get<List<RadioRef>>(RadioRef.PATH).map { it.seed.id })
+        val hide = buildJsonObject { put("hidden", true) }
+        assertTrue(phone.api.request<Radio>("PATCH", radio.path, hide).hidden)
+        assertEquals(emptyList<RadioRef>(), phone.api.get<List<RadioRef>>(RadioRef.PATH))
 
         // More songs, and then all of them.
         assertTrue(phone.api.request<Radio>("POST", "${radio.path}/extend").extending)

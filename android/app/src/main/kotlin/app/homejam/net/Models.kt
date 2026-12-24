@@ -35,6 +35,8 @@ data class Me(
     /** 0 is off. */
     val crossfadeS: Int = 0,
     val importPrivate: Boolean = false,
+    /** Whether the radios stand among the playlists. */
+    val showRadios: Boolean = true,
 )
 
 @Serializable
@@ -251,23 +253,57 @@ data class Radio(
     val unkept: Int? = null,
     /** `youtube_blocked`, `youtube_unavailable`, `no_match`, `no_songs` or null. */
     val notice: String? = null,
+    /** The user does not want to see it among the playlists. */
+    val hidden: Boolean = false,
+    /** Always the first song, not one of the entries; null when it was deleted. */
+    val seed: Track? = null,
+    /** In the order they play, then those that wait. */
     val entries: List<RadioEntry> = emptyList(),
 ) {
-    val path get() = "/api/radios/$seedTrackId"
-}
+    val path get() = path(seedTrackId)
 
-/** The answer to `GET /api/radio`. In a class of its own because it can be null, which for a page means "not loaded yet". */
-@Serializable(LastRadio.Serializer::class)
-data class LastRadio(val radio: Radio?) {
-    object Serializer : KSerializer<LastRadio> {
-        private val inner = Radio.serializer().nullable
-        override val descriptor: SerialDescriptor = SerialDescriptor("app.homejam.net.LastRadio", inner.descriptor)
-        override fun serialize(encoder: Encoder, value: LastRadio) = encoder.encodeSerializableValue(inner, value.radio)
-        override fun deserialize(decoder: Decoder) = LastRadio(decoder.decodeSerializableValue(inner))
+    /** All songs of its page. The first one can come from another radio, and can be kept as well then. */
+    val songs: List<RadioEntry>
+        get() {
+            val first = seed?.let { RadioEntry(it.youtubeId, it.title, listOf(it.artist.name), state = "ready", new = it.temporary, track = it) }
+            return (listOfNotNull(first) + entries).distinctBy(RadioEntry::youtubeId)
+        }
+
+    /**
+     * The queue that plays [track], and its place in there. Only what the server already handed over: songs of the library that
+     * still wait would fill the queue, and nothing new would be loaded.
+     */
+    fun startAt(track: Track): Pair<List<Track>, Int> {
+        val tracks = playable(track)
+        return tracks to tracks.indexOfFirst { it.id == track.id }
     }
 
+    /** Goes on after what was heard already, or begins with the song of the radio. */
+    fun goOn(): Pair<List<Track>, Int> {
+        val begun = entries.any { it.result != null }
+        val left = entries.filter { it.track != null && it.result == null }
+        val next = (left.firstOrNull { it.state == "ready" } ?: left.firstOrNull())?.track
+        if (begun && next != null) return startAt(next)
+        // All of them were heard: only the first song, so that new ones follow it.
+        return (if (begun) playable().take(1) else playable()) to 0
+    }
+
+    private fun playable(also: Track? = null): List<Track> =
+        listOfNotNull(seed) + entries.filter { it.state == "ready" || it.track?.id == also?.id }.mapNotNull(RadioEntry::track)
+
     companion object {
-        const val PATH = "/api/radio"
+        /** Starts one. */
+        const val START = "/api/radio"
+
+        fun path(seedTrackId: Long) = "${RadioRef.PATH}/$seedTrackId"
+    }
+}
+
+/** A radio among the playlists, the last one started first. */
+@Serializable
+data class RadioRef(val seedTrackId: Long, val seed: Track) {
+    companion object {
+        const val PATH = "/api/radios"
     }
 }
 

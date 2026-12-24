@@ -127,6 +127,8 @@ func errorText(_ error: Error) -> String {
     case "no_party_speaker": String(localized: "Switch on a speaker first.")
     case "device_not_supported": String(localized: "This device cannot play along in a party.")
     case "radio_in_party": String(localized: "There is no radio in a party.")
+    case "radio_not_found":
+        String(localized: "This radio does not exist any more. Choose “Go to radio” in the menu of its track to start it again.")
     case "radio_full":
         String(localized: "Many songs of this radio are still waiting. Hear some of them before you add more.")
     case "radio_private_file": String(localized: "There is no radio for private files, because their titles are not sent to YouTube.")

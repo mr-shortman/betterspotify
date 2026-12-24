@@ -35,6 +35,7 @@ import app.homejam.net.Artist
 import app.homejam.net.Page
 import app.homejam.net.PlayerContext
 import app.homejam.net.Playlist
+import app.homejam.net.RadioRef
 import app.homejam.net.Track
 import app.homejam.net.escaped
 import app.homejam.net.get
@@ -68,6 +69,13 @@ private fun Playlists(chips: LazyListScope.() -> Unit) = Loaded<List<Playlist>>(
     val ui = LocalUi.current
     val account = LocalAccount.current
     val others = rememberAnswer<List<Playlist>>("/api/playlists?scope=discover", "playlists").value.orEmpty()
+    // They need the server, so there are none without a connection.
+    val radios = if (account.me.showRadios && account.connectivity.online) {
+        rememberAnswer<List<RadioRef>>(RadioRef.PATH, "radio", "library").value.orEmpty()
+    } else {
+        emptyList()
+    }
+    var hidden by remember(radios) { mutableStateOf(emptySet<Long>()) }
     var creates by remember { mutableStateOf(false) }
     TabPage(text(R.string.tab_library)) {
         chips()
@@ -75,6 +83,13 @@ private fun Playlists(chips: LazyListScope.() -> Unit) = Loaded<List<Playlist>>(
             ResultRow(text(R.string.liked_songs), null, onClick = { ui.open(Route.Liked) }) {
                 Box(it.hero(Shapes.small), Alignment.Center) { Glyph(Icons.HeartFilled, Role.TEXT) }
             }
+        }
+        items(radios.filter { it.seedTrackId !in hidden }, { "radio-${it.seedTrackId}" }) { radio ->
+            val id = radio.seedTrackId
+            RadioRow(radio, {
+                hidden = hidden + id
+                account.hideRadio(id, true) { hidden = hidden - id }
+            }, Modifier.animateItem())
         }
         items(lists, { "list-${it.id}" }) { PlaylistRow(it, Modifier.animateItem()) }
         if (account.connectivity.online) {

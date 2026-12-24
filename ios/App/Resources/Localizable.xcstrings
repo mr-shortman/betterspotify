@@ -561,16 +561,6 @@
         }
       }
     },
-    "Choose “Go to radio” in the menu of a track.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wähle „Zum Radio“ im Menü eines Titels."
-          }
-        }
-      }
-    },
     "Clear": {
       "localizations": {
         "de": {
@@ -901,6 +891,16 @@
         }
       }
     },
+    "Every radio you start stays there until you hide it, up to ten.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jedes Radio, das du startest, bleibt dort, bis du es ausblendest, höchstens zehn."
+          }
+        }
+      }
+    },
     "Everybody in the party changes the same queue. It begins with yours.": {
       "localizations": {
         "de": {
@@ -1107,6 +1107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lange nicht gehört"
+          }
+        }
+      }
+    },
+    "Hide from playlists": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei Playlists ausblenden"
           }
         }
       }
@@ -1831,16 +1841,6 @@
         }
       }
     },
-    "No radio yet": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Noch kein Radio"
-          }
-        }
-      }
-    },
     "No tracks yet": {
       "localizations": {
         "de": {
@@ -2321,6 +2321,16 @@
         }
       }
     },
+    "Radio · %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Radio · %@"
+          }
+        }
+      }
+    },
     "Radio: %@": {
       "localizations": {
         "de": {
@@ -2581,12 +2591,32 @@
         }
       }
     },
+    "Show in playlists": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei Playlists anzeigen"
+          }
+        }
+      }
+    },
     "Show link and QR code": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Link und QR-Code zeigen"
+          }
+        }
+      }
+    },
+    "Show radios among the playlists": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Radios bei den Playlists anzeigen"
           }
         }
       }
@@ -2991,6 +3021,16 @@
         }
       }
     },
+    "The radio is hidden until you start it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Radio ist ausgeblendet, bis du es neu startest."
+          }
+        }
+      }
+    },
     "The server remembers which songs of the radio you heard, skipped or kept, so that they do not come again for two weeks. Nobody else can see that, not even admins.": {
       "localizations": {
         "de": {
@@ -3227,6 +3267,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dieser Playlist kann man nicht folgen."
+          }
+        }
+      }
+    },
+    "This radio does not exist any more. Choose “Go to radio” in the menu of its track to start it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Radio gibt es nicht mehr. Wähle „Zum Radio“ im Menü seines Titels, um es neu zu starten."
           }
         }
       }

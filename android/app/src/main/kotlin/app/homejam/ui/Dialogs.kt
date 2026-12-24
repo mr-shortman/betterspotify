@@ -138,7 +138,7 @@ private fun ColumnScope.TrackMenuItems(menu: TrackMenu) {
         track.album?.takeIf { !borrowed }?.let { MenuItem(Icons.Disc3, text(R.string.go_to_album), { ui.open(Route.Album(it.id)) }) }
         MenuItem(Icons.Radio, text(R.string.go_to_radio), {
             account.startRadio(track)
-            ui.open(Route.Radio)
+            ui.open(Route.Radio(track.id))
         }, account.canStartRadio(track))
         MenuItem(Icons.AudioLines, text(R.string.similar), { ui.open(Route.Similar(track.id)) }, online && track.isReady)
         MenuLine()
