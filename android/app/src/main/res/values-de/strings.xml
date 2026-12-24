@@ -483,6 +483,7 @@
     <string name="error_members_only">Das Video ist nur für Kanalmitglieder.</string>
     <string name="error_live_stream">Livestreams werden nicht unterstützt.</string>
     <string name="error_bot_detected">YouTube hat den Download blockiert (Bot-Prüfung). Ein Admin kann eine cookies.txt hochladen.</string>
+    <string name="error_youtube_rate_limited">YouTube begrenzt gerade die Downloads des Servers.</string>
     <string name="error_network_error">Netzwerkproblem beim Herunterladen.</string>
     <string name="error_processing_failed">Die Tonspur konnte nicht verarbeitet werden.</string>
     <string name="error_cancelled">Der Download wurde gestoppt.</string>

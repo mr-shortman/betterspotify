@@ -1,5 +1,6 @@
 """Tests for `homejam.downloader` and its fake."""
 
+import importlib
 import importlib.util
 import logging
 from concurrent.futures import ThreadPoolExecutor
@@ -12,11 +13,14 @@ import yt_dlp
 from homejam.config import Settings
 from homejam.downloader import (
     DOWNLOAD_ERROR_CODES,
+    FAST_CLIENT_FAILURES,
+    FAST_CLIENT_REST_S,
     MAX_DOWNLOAD_BYTES,
     TRANSIENT_CODES,
     Downloader,
     DownloadError,
     DownloadPacer,
+    FastClientHealth,
     PlaylistEntry,
     PlaylistInfo,
     YtDlpDownloader,
@@ -43,6 +47,7 @@ def test_download_error_codes() -> None:
         "members_only",
         "live_stream",
         "bot_detected",
+        "youtube_rate_limited",
         "network_error",
         "processing_failed",
         "too_large",
@@ -74,6 +79,15 @@ def test_download_error_carries_code_and_detail() -> None:
         (
             "ERROR: [youtube] abc: Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser",
             "bot_detected",
+        ),
+        (
+            "ERROR: [youtube] abc: Video unavailable. This content isn't available, try again later. "
+            "The current session has been rate-limited by YouTube for up to an hour.",
+            "youtube_rate_limited",
+        ),
+        (
+            "ERROR: [youtube] abc: Unable to download webpage: HTTP Error 429: Too Many Requests",
+            "youtube_rate_limited",
         ),
         (
             "ERROR: [youtube] abc: Join this channel to get access to members-only content",
@@ -507,10 +521,141 @@ def test_download_waits_for_the_pacer_before_calling_ytdlp(
         (tmp_path / "abc12345678.m4a").touch()
         return {"id": "abc12345678", "title": "Fake Song"}
 
-    monkeypatch.setattr(downloader._pacer, "wait", lambda: calls.append("wait"))
+    monkeypatch.setattr(downloader._pacer, "wait", lambda cost: calls.append("wait"))
     monkeypatch.setattr(downloader, "_extract", fake_extract)
     downloader.download("abc12345678", tmp_path, lambda value: None)
     assert calls == ["wait", "extract"]
+
+
+def test_a_higher_cost_makes_the_next_pauses_longer() -> None:
+    sleeps: list[float] = []
+    pacer = DownloadPacer(10, clock=lambda: 100.0, sleep=sleeps.append)
+    pacer.wait(1.5)
+    pacer.charge(1.5)
+    pacer.wait()
+    assert 30 <= sleeps[0] <= 45
+
+
+class FakeYouTube:
+    """What yt-dlp gets for a video: the fast client and the default clients each succeed or fail."""
+
+    def __init__(self, downloader: YtDlpDownloader, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.downloader = downloader
+        self.fast: str | None = None
+        self.default: str | None = None
+        self.info: dict[str, Any] = {"id": "abc12345678"}
+        self.calls: list[str] = []
+        self.costs: list[float] = []
+        monkeypatch.setattr(downloader, "_extract", self.extract)
+        monkeypatch.setattr(downloader._pacer, "wait", self.costs.append)
+        monkeypatch.setattr(downloader._pacer, "charge", self.costs.append)
+
+    def extract(self, url: str, options: dict[str, Any], *, download: bool = False) -> dict[str, Any]:
+        client = "fast" if "extractor_args" in options else "default"
+        self.calls.append(client)
+        code = self.fast if client == "fast" else self.default
+        if code is not None:
+            raise DownloadError(code, "")
+        if download:
+            Path(str(options["outtmpl"])).with_name("abc12345678.m4a").touch()
+        return self.info
+
+    def load(self, work_dir: Path) -> tuple[list[str], list[float]]:
+        self.calls.clear()
+        self.costs.clear()
+        self.downloader.download("abc12345678", work_dir, lambda value: None)
+        return list(self.calls), list(self.costs)
+
+
+@pytest.fixture
+def youtube(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeYouTube:
+    return FakeYouTube(_downloader(tmp_path / "data"), monkeypatch)
+
+
+def test_the_fast_client_comes_first(youtube: FakeYouTube, tmp_path: Path) -> None:
+    assert youtube.load(tmp_path) == (["fast"], [1.0])
+
+
+@pytest.mark.parametrize("code", ["video_unavailable", "unknown_error"])
+def test_the_default_clients_load_what_the_fast_one_cannot(
+    youtube: FakeYouTube, tmp_path: Path, code: str
+) -> None:
+    youtube.fast = code
+    assert youtube.load(tmp_path) == (["fast", "default"], [1.0, 1.5])
+
+
+@pytest.mark.parametrize("code", ["bot_detected", "youtube_rate_limited", "video_private", "network_error"])
+def test_no_second_try_after_a_block_or_an_error_of_the_video(
+    youtube: FakeYouTube, tmp_path: Path, code: str
+) -> None:
+    youtube.fast = code
+    with pytest.raises(DownloadError) as error:
+        youtube.load(tmp_path)
+    assert (error.value.code, youtube.calls) == (code, ["fast"])
+
+
+def test_the_fast_client_rests_after_failures_in_a_row(
+    youtube: FakeYouTube, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 100.0
+    monkeypatch.setattr(youtube.downloader, "_fast_client", FastClientHealth(clock=lambda: now))
+    youtube.fast = "unknown_error"
+    youtube.load(tmp_path)
+    youtube.load(tmp_path)
+    youtube.fast = None
+    youtube.load(tmp_path)  # in between it works: the count begins again
+    youtube.fast = "unknown_error"
+    for _ in range(FAST_CLIENT_FAILURES):
+        assert youtube.load(tmp_path)[0] == ["fast", "default"]
+    assert youtube.load(tmp_path) == (["default"], [1.5])
+    # After the rest one more failure is enough, and one success brings it back.
+    now += FAST_CLIENT_REST_S
+    assert youtube.load(tmp_path)[0] == ["fast", "default"]
+    assert youtube.load(tmp_path)[0] == ["default"]
+    now += FAST_CLIENT_REST_S
+    youtube.fast = None
+    assert youtube.load(tmp_path)[0] == ["fast"]
+    youtube.fast = "unknown_error"
+    assert youtube.load(tmp_path)[0] == ["fast", "default"]
+    assert youtube.load(tmp_path)[0] == ["fast", "default"]
+
+
+def test_videos_that_nobody_can_load_do_not_count_against_the_fast_client(
+    youtube: FakeYouTube, tmp_path: Path
+) -> None:
+    youtube.fast = youtube.default = "video_unavailable"
+    for _ in range(FAST_CLIENT_FAILURES + 1):
+        with pytest.raises(DownloadError):
+            youtube.load(tmp_path)
+        assert youtube.calls == ["fast", "default"]
+    youtube.default = None
+    youtube.info = {"id": "abc12345678", "is_live": True}
+    for _ in range(FAST_CLIENT_FAILURES + 1):
+        youtube.calls.clear()
+        with pytest.raises(DownloadError) as error:
+            youtube.downloader.video_info("abc12345678")
+        assert (error.value.code, youtube.calls) == ("live_stream", ["fast", "default"])
+
+
+def test_the_cookies_of_an_account_need_the_default_clients(youtube: FakeYouTube, tmp_path: Path) -> None:
+    cookies = tmp_path / "data" / "cookies.txt"
+    cookies.parent.mkdir(exist_ok=True)
+    cookies.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tPREF\tx\n")
+    assert youtube.load(tmp_path)[0] == ["fast"]
+    cookies.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tx\n")
+    assert youtube.load(tmp_path) == (["default"], [1.5])
+
+
+def test_soundcloud_has_no_clients(youtube: FakeYouTube, tmp_path: Path) -> None:
+    youtube.info = {"id": "123"}
+    (tmp_path / "123.m4a").touch()
+    youtube.downloader.download_url("https://soundcloud.com/a/b", tmp_path, lambda value: None)
+    assert (youtube.calls, youtube.costs) == (["default"], [1.0])
+
+
+def test_yt_dlp_knows_the_fast_client() -> None:
+    clients = importlib.import_module("yt_dlp.extractor.youtube._base").INNERTUBE_CLIENTS
+    assert clients["visionos"]["REQUIRE_JS_PLAYER"] is False
 
 
 def test_ytdlp_version() -> None:

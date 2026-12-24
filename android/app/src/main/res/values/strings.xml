@@ -484,6 +484,7 @@
     <string name="error_members_only">The video is for channel members only.</string>
     <string name="error_live_stream">Live streams are not supported.</string>
     <string name="error_bot_detected">YouTube blocked the download (bot check). An admin can upload a cookies.txt.</string>
+    <string name="error_youtube_rate_limited">YouTube is limiting the downloads of the server right now.</string>
     <string name="error_network_error">Network problem while downloading.</string>
     <string name="error_processing_failed">The audio could not be processed.</string>
     <string name="error_cancelled">The download was stopped.</string>

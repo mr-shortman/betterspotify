@@ -3631,6 +3631,16 @@
         }
       }
     },
+    "YouTube is limiting the downloads of the server right now.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube begrenzt gerade die Downloads des Servers."
+          }
+        }
+      }
+    },
     "YouTube is limiting the server right now. Until that is over, the radio plays songs of the library.": {
       "localizations": {
         "de": {

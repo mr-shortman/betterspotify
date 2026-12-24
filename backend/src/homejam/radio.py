@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from homejam import catalog
 from homejam.config import Settings
-from homejam.downloader import Downloader, DownloadError
+from homejam.downloader import BLOCK_CODES, Downloader, DownloadError
 from homejam.errors import AppError
 from homejam.events import EventBus, changed, publish_after_commit, track_event
 from homejam.importer import job_event, refresh_job
@@ -77,7 +77,6 @@ PAUSE_S = 600.0
 MAX_ENTRIES = 300
 # Radios of one user; a new one more takes the place of a hidden one or of the oldest.
 MAX_RADIOS = 10
-_BLOCK_CODES = frozenset({"bot_detected"})
 
 Notice = Literal["youtube_blocked", "youtube_unavailable", "no_match", "no_songs"]
 
@@ -854,7 +853,7 @@ class RadioHub:
                     radio.state.notice = None
                 continue
             entry.state, entry.track_id = "failed", None
-            if track.error_code in _BLOCK_CODES:
+            if track.error_code in BLOCK_CODES:
                 # Not the fault of the song: later it may work.
                 entry.state = "waiting"
                 radio.state.notice = "youtube_blocked"
