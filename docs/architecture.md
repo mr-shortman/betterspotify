@@ -150,8 +150,9 @@ All of these are unofficial and change without notice.
 - **yt-dlp** ships with the matching Deno solver from `yt-dlp[default]` in the lockfile. A provider change can require a
   prompt lockfile update and image rebuild. Runtime installation of new code is disabled by default. Only writable installs
   outside Docker can opt into `YTDLP_UPDATES`. In that mode the worker finishes active items before a supervisor restarts it.
-- **Download pace:** YouTube allows guests about 300 videos per hour, therefore the pause between download starts. Single songs go
-  before playlists, albums and artists. Only network and unknown errors are retried.
+- **Download pace:** YouTube allows guests about 300 videos per hour, therefore the pause between download starts. After a rest
+  three start at once, and the pauses are made up for afterwards: a radio needs its first songs soon. Single songs go before
+  playlists, albums and artists. Only network and unknown errors are retried.
 - **The YouTube search** goes through yt-dlp as well (`ytsearch`).
 - **YouTube Music** is read like by its anonymous web client. All users share the IP of the server, so all requests share one limit.
   After a block nothing is requested for minutes instead of retrying: retries make the block longer.

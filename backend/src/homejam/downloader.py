@@ -40,6 +40,8 @@ TRANSIENT_CODES = frozenset({"network_error", "unknown_error"})
 _IMAGE_EXTENSIONS = ("jpg", "jpeg", "webp", "png")
 _AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio/best"
 MAX_DOWNLOAD_BYTES = 1024**3
+# So many downloads start without a pause after a rest, so that a radio soon has a few songs.
+DOWNLOAD_BURST = 3
 _SOUNDCLOUD_ID = re.compile(r"[0-9]{1,20}")
 _UNAVAILABLE_TITLES = frozenset({"[Private video]", "[Deleted video]"})
 _UNAVAILABLE_AVAILABILITY = frozenset({"private", "premium_only", "subscriber_only", "needs_auth"})
@@ -271,28 +273,33 @@ def _soundcloud_url(url: str) -> str:
 
 
 class DownloadPacer:
-    """Spaces out download starts across all worker threads: each start comes at least
-    `pause_s` after the previous one, plus up to 50 % random jitter. The first one never waits."""
+    """Spaces out download starts across all worker threads: on average at least `pause_s` lie between two,
+    plus up to 50 % random jitter. After a rest the first `burst` starts do not wait; the pauses they left
+    out come after them."""
 
     def __init__(
         self,
         pause_s: float,
         *,
+        burst: int = 1,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._pause_s = pause_s
+        # So much earlier than its turn a start may come: the longest pauses of the others of a burst.
+        self._ahead_s = (burst - 1) * pause_s * 1.5
         self._clock = clock
         self._sleep = sleep
         self._lock = threading.Lock()
-        self._next_start = 0.0
+        # When the next start has its turn.
+        self._next_turn = 0.0
 
     def wait(self) -> None:
         """Reserve the next free start and sleep until then. The lock is not held while sleeping."""
         with self._lock:
             now = self._clock()
-            start = max(now, self._next_start)
-            self._next_start = start + self._pause_s * random.uniform(1.0, 1.5)
+            start = max(now, self._next_turn - self._ahead_s)
+            self._next_turn = max(now, self._next_turn) + self._pause_s * random.uniform(1.0, 1.5)
         if start > now:
             self._sleep(start - now)
 
@@ -303,7 +310,7 @@ class YtDlpDownloader:
     def __init__(self, settings: Settings, music: YtMusicClient | None = None) -> None:
         self._settings = settings
         self._music = music if music is not None else WebYtMusicClient()
-        self._pacer = DownloadPacer(settings.download_pause_s)
+        self._pacer = DownloadPacer(settings.download_pause_s, burst=DOWNLOAD_BURST)
         self._search_pacer = DownloadPacer(settings.search_pause_s)
 
     def build_options(
