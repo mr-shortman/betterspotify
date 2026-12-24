@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
 import android.os.Build
 import android.system.ErrnoException
 import android.system.OsConstants
@@ -35,6 +36,7 @@ import app.homejam.net.await
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,7 +47,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import okhttp3.Request
 
-enum class DownloadStatus { IDLE, SYNCING, PAUSED, FULL }
+enum class DownloadStatus { IDLE, SYNCING, PAUSED, WIFI, FULL }
 
 /**
  * Music on this device: playlists, albums, single tracks and liked songs, kept in sync. [plan] says what should be here;
@@ -58,8 +60,13 @@ class Downloads(
     private val transport: Transport,
     private val scope: CoroutineScope,
     private val offlineMode: () -> Boolean,
+    private val wifiOnly: () -> Boolean,
 ) {
     private val work get() = WorkManager.getInstance(context)
+
+    /** The network counts the data, or there is none. The same question WorkManager asks for `UNMETERED`. */
+    val waitsForWifi: Boolean
+        get() = wifiOnly() && context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
     /** Null while nobody is logged in; the files stay, because they belong to the device. */
     var plan by mutableStateOf<OfflinePlan?>(null)
@@ -146,28 +153,38 @@ class Downloads(
         }
     }
 
-    private fun go() {
+    private fun go(again: Boolean = false) {
+        showStatus()
+        if (status == DownloadStatus.SYNCING || status == DownloadStatus.WIFI) scope.launch { start(again) }
+    }
+
+    private fun showStatus() {
         val missing = files.missing().isNotEmpty()
         status = when {
             !missing -> DownloadStatus.IDLE
             offlineMode() -> DownloadStatus.PAUSED
+            waitsForWifi -> DownloadStatus.WIFI
             else -> DownloadStatus.SYNCING
         }
-        if (status == DownloadStatus.SYNCING) scope.launch { start() }
     }
 
-    private suspend fun start() {
-        val running = work.getWorkInfosForUniqueWorkFlow(WORK).first().any { it.state == WorkInfo.State.RUNNING }
+    /** With [again] a running one ends, because it may use the wrong network. */
+    private suspend fun start(again: Boolean) {
+        val running = !again && work.getWorkInfosForUniqueWorkFlow(WORK).first().any { it.state == WorkInfo.State.RUNNING }
         // It reads the list again after every track.
         if (running && files.missing().isEmpty()) return
+        val network = if (wifiOnly()) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
             .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
             .build()
         // The one behind a running one catches what that no longer saw.
         val policy = if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
         work.enqueueUniqueWork(WORK, policy, request)
     }
+
+    /** The user allowed or forbade other networks than Wi-Fi. */
+    fun networkChosen() = go(again = true)
 
     /** The offline mode begins. */
     fun pause() {
@@ -244,6 +261,9 @@ class Downloads(
 
     fun report(next: DownloadStatus) = scope.launch { status = next }
 
+    /** The network it may use is gone. WorkManager starts it again. */
+    fun stopped() = scope.launch { showStatus() }
+
     fun saved(youtubeId: String) = scope.launch {
         files.stored()[youtubeId]?.let { stored = stored + (youtubeId to it) }
     }
@@ -258,7 +278,14 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
     private val app = context.applicationContext as App
     private val files = app.files
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = try {
+        loadMissing()
+    } catch (e: CancellationException) {
+        app.downloads.stopped()
+        throw e
+    }
+
+    private suspend fun loadMissing(): Result {
         // `Downloads.resume` starts it again.
         if (app.offlineMode) return Result.success()
         val skipped = mutableSetOf<String>()

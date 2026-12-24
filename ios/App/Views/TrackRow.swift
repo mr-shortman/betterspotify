@@ -147,7 +147,9 @@ struct TrackMenu: View {
         } else {
             Button("Download", systemImage: "arrow.down.circle") {
                 downloads.set(source, on: true)
-                account.toast = Toast(text: String(localized: "Is being downloaded"))
+                account.toast = Toast(
+                    text: downloads.waitsForWifi
+                        ? String(localized: "Will be downloaded over Wi-Fi") : String(localized: "Is being downloaded"))
             }
             .disabled(!track.isReady || !account.connectivity.online)
         }
@@ -221,6 +223,7 @@ struct PlayButtons: View {
 /// Keeps a list on the device.
 struct DownloadButton: View {
     let source: OfflineSource
+    @Environment(Account.self) private var account
     @Environment(Downloads.self) private var downloads
     @Environment(\.palette) private var palette
     @State private var asks = false
@@ -228,7 +231,12 @@ struct DownloadButton: View {
     var body: some View {
         let progress = downloads.progress(source.id)
         Button {
-            if progress == nil { downloads.set(source, on: true) } else { asks = true }
+            if progress == nil {
+                downloads.set(source, on: true)
+                if downloads.waitsForWifi { account.toast = Toast(text: String(localized: "Will be downloaded over Wi-Fi")) }
+            } else {
+                asks = true
+            }
         } label: {
             if let progress, progress.done < progress.total {
                 ProgressView(value: Double(progress.done), total: Double(max(1, progress.total)))

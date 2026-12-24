@@ -50,6 +50,7 @@ struct SettingsView: View {
             }
             .listRowBackground(palette(.raised))
             offlineMode.listRowBackground(palette(.raised))
+            wifiOnly.listRowBackground(palette(.raised))
             offline.listRowBackground(palette(.raised))
             Section("Account") {
                 LabeledContent("Username", value: account.me.username)
@@ -109,6 +110,15 @@ struct SettingsView: View {
         }
     }
 
+    private var wifiOnly: some View {
+        Section {
+            Toggle("Download only over Wi-Fi", isOn: Binding { downloads.wifiOnly } set: { downloads.setWifiOnly($0) })
+                .accessibilityIdentifier("wifi-only")
+        } footer: {
+            Text("Saves your mobile data. Playing tracks that are not downloaded still uses it.").foregroundStyle(palette(.muted))
+        }
+    }
+
     private var lists: [OfflineSource] { downloads.plan.sources.filter { !$0.isSingle } }
     private var singles: [OfflineSource] { downloads.plan.sources.filter(\.isSingle) }
 
@@ -138,6 +148,9 @@ struct SettingsView: View {
                 } label: {
                     LabeledContent("Single tracks", value: "\(singles.count)")
                 }
+            }
+            if downloads.waitsForWifi && downloads.missing > 0 {
+                Text("Waiting for Wi-Fi").style(.second).foregroundStyle(palette(.muted))
             }
             if !downloads.stored.isEmpty {
                 LabeledContent("Used space", value: Int64(downloads.usedBytes).formatted(.byteCount(style: .file)))

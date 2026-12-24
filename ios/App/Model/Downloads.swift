@@ -20,6 +20,10 @@ final class Downloads: NSObject {
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     /// The offline mode is on.
     private(set) var paused: Bool
+    /// Not over mobile data, nor over the hotspot of another phone.
+    private(set) var wifiOnly = UserDefaults.standard.object(forKey: "wifiOnly") as? Bool ?? true
+    /// `Account` watches the network.
+    var hasWifi = true
 
     nonisolated private static let audio = Files.folder("audio")
     nonisolated private static let covers = Files.folder("covers")
@@ -40,6 +44,7 @@ final class Downloads: NSObject {
         if saved?.userId != userId { clear() }
     }
 
+    var waitsForWifi: Bool { wifiOnly && !hasWifi && !paused }
     var usedBytes: Int { stored.values.reduce(0, +) }
     var missing: Int { plan.missing(stored: Set(stored.keys)).count }
 
@@ -75,6 +80,12 @@ final class Downloads: NSObject {
     func markBroken(_ youtubeId: String) {
         try? FileManager.default.removeItem(at: Self.audio.appending(path: "\(youtubeId).m4a"))
         stored[youtubeId] = nil
+        reconcile()
+    }
+
+    func setWifiOnly(_ on: Bool) {
+        wifiOnly = on
+        UserDefaults.standard.set(on, forKey: "wifiOnly")
         reconcile()
     }
 
@@ -148,7 +159,10 @@ final class Downloads: NSObject {
             var running: Set<String> = []
             for task in await session.allTasks {
                 let name = task.taskDescription ?? ""
-                if paused || wanted[String(name.drop { $0 != ":" }.dropFirst())] == nil { task.cancel() } else { running.insert(name) }
+                let isWanted = wanted[String(name.drop { $0 != ":" }.dropFirst())] != nil
+                // A request keeps the networks it was made for.
+                let fits = task.originalRequest?.allowsExpensiveNetworkAccess == !wifiOnly
+                if paused || !isWanted || !fits { task.cancel() } else { running.insert(name) }
             }
             guard !paused else { return }
             for track in plan.missing(stored: Set(stored.keys)) where !failed.contains(track.youtubeId) {
@@ -164,6 +178,7 @@ final class Downloads: NSObject {
         guard !running.contains(name) else { return }
         var request = URLRequest(url: api.url(path))
         for (header, value) in api.headers { request.setValue(value, forHTTPHeaderField: header) }
+        request.allowsExpensiveNetworkAccess = !wifiOnly
         let task = session.downloadTask(with: request)
         task.taskDescription = name
         task.resume()

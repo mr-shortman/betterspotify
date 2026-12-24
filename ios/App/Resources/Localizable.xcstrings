@@ -631,6 +631,16 @@
         }
       }
     },
+    "Download only over Wi-Fi": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur im WLAN herunterladen"
+          }
+        }
+      }
+    },
     "Downloaded": {
       "localizations": {
         "de": {
@@ -2001,6 +2011,16 @@
         }
       }
     },
+    "Saves your mobile data. Playing tracks that are not downloaded still uses it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schont dein Datenvolumen. Titel, die nicht heruntergeladen sind, brauchen es beim Hören weiterhin."
+          }
+        }
+      }
+    },
     "Search": {
       "localizations": {
         "de": {
@@ -2771,6 +2791,16 @@
         }
       }
     },
+    "Waiting for Wi-Fi": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wartet auf WLAN"
+          }
+        }
+      }
+    },
     "Waiting for connection…": {
       "localizations": {
         "de": {
@@ -2787,6 +2817,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wer diesen Link hat, kann bis zum Ende der Party Songs der gemeinsamen Bibliothek hinzufügen. Ein Konto ist nicht nötig."
+          }
+        }
+      }
+    },
+    "Will be downloaded over Wi-Fi": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird im WLAN heruntergeladen"
           }
         }
       }

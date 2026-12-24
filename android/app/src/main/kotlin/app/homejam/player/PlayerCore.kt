@@ -31,9 +31,11 @@ import java.io.FileNotFoundException
 import kotlin.math.min
 import kotlin.math.pow
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Everything the player should do, at once, so that it changes only once. */
 data class Wanted(
@@ -65,6 +67,7 @@ class PlayerCore(
     private val context: Context,
     private val api: Api,
     private val files: OfflineFiles,
+    private val streams: StreamCache,
     private val scope: CoroutineScope,
     private val offlineMode: () -> Boolean,
     /** Asks the server whether it is there. */
@@ -84,7 +87,7 @@ class PlayerCore(
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
                 ResolvingDataSource.Factory(
-                    DefaultDataSource.Factory(context, OkHttpDataSource.Factory(api.client)),
+                    DefaultDataSource.Factory(context, streams.over(OkHttpDataSource.Factory(api.client))),
                     ::locate,
                 ),
             ),
@@ -108,6 +111,9 @@ class PlayerCore(
     /** The track [spare] is ready for, with the queue it has. */
     private var prepared: Prepared? = null
     private var fade: Fade? = null
+
+    /** The song whose copy in [streams] was given up last. */
+    private var loadedAgain: String? = null
     var waiting = false
         private set
     private var errors = 0
@@ -485,6 +491,16 @@ class PlayerCore(
             exo.prepare()
             return
         }
+        // A broken copy would fail every time. Only once: the file on the server may be the broken one.
+        if (error.errorCode in FORMAT_ERRORS && broken.youtubeId != loadedAgain) {
+            loadedAgain = broken.youtubeId
+            val copied = withContext(Dispatchers.IO) { streams.remove(broken.youtubeId) }
+            if (entry?.id != broken.id) return
+            if (copied) {
+                exo.prepare()
+                return
+            }
+        }
         // Paused: the next "play" tries again.
         if (!exo.playWhenReady) return
         val reachable = isReachable()
@@ -551,13 +567,17 @@ class PlayerCore(
         private val MUSIC: AudioAttributes =
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
 
-        private val FILE_ERRORS = setOf(
-            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
-            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
-            PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
+        /** The content is wrong, not the way to it. */
+        private val FORMAT_ERRORS = setOf(
             PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+        )
+
+        private val FILE_ERRORS = FORMAT_ERRORS + setOf(
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+            PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
         )
     }
 }

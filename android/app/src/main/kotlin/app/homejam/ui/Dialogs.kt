@@ -121,7 +121,7 @@ private fun ColumnScope.TrackMenuItems(menu: TrackMenu) {
                 then {
                     ui.askForNotifications()
                     account.downloads.add(OfflineSource.of(track))
-                    account.say(R.string.download_started, track.title)
+                    account.say(if (account.downloads.waitsForWifi) R.string.download_waits else R.string.download_started, track.title)
                 },
                 online && track.isReady,
             )
