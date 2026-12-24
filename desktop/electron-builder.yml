@@ -10,6 +10,11 @@ electronLanguages:
 toolsets:
   # The older runtime needs libfuse2, which current distributions no longer install.
   appimage: 1.0.3
+# scripts/release-desktop.sh publishes; from here only the updater in the app learns where to look.
+publish:
+  provider: github
+  owner: mr-shortman
+  repo: homejam
 linux:
   target:
     - AppImage
@@ -22,6 +27,9 @@ linux:
     entry:
       StartupWMClass: Homejam
       Keywords: music;player;
+appImage:
+  # Without the version: the updater keeps the name then, and with it autostart and shortcuts, and the download has a fixed address.
+  artifactName: ${productName}-${arch}.${ext}
 win:
   executableName: homejam
   target:
@@ -31,6 +39,9 @@ win:
 nsis:
   include: installer.nsh
 pacman:
+  # As pacman names packages, so that its tools for the cache know it.
+  artifactName: homejam-${version}-1-x86_64.pkg.tar.xz
+  synopsis: Desktop app for a Homejam server
   # The package from before the app was called Homejam: pacman offers to remove it.
   fpm: [--conflicts, betterspotify, --replaces, betterspotify]
   # The defaults name packages that Arch no longer has.

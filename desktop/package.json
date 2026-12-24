@@ -4,7 +4,7 @@
   "description": "Desktop app for a Homejam server",
   "homepage": "https://github.com/mr-shortman/homejam",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "main": "dist/main.js",
   "desktopName": "homejam.desktop",
@@ -13,8 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "start": "pnpm build && electron .",
-    "package": "pnpm build && electron-builder --linux",
-    "package:win": "pnpm build && electron-builder --win"
+    "package": "pnpm build && electron-builder --linux --publish never",
+    "package:win": "pnpm build && electron-builder --win --publish never"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
@@ -22,5 +22,8 @@
     "electron-builder": "^26.18.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

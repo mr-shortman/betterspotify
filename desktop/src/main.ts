@@ -1,6 +1,7 @@
 /** The desktop app: a window around the web app of the server, which keeps running in the tray. */
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import electronUpdater from "electron-updater";
 import { app, BrowserWindow, ipcMain, net, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { HIDDEN_FLAG, LinuxAutostart, WindowsAutostart, type Autostart } from "./autostart.js";
 import { addTextFieldMenu, setAppMenu } from "./menu.js";
@@ -9,6 +10,7 @@ import { adoptAutostart, adoptUserData } from "./oldName.js";
 import { findServer, isFrom, probe } from "./server.js";
 import { SettingsFile } from "./settings.js";
 import { AppTray, type PlayerState } from "./tray.js";
+import { replaceableAppImage, startAfterExit, Updates } from "./updates.js";
 
 const RETRY_MS = 5000;
 const ERR_ABORTED = -3;
@@ -78,17 +80,29 @@ function start(): void {
     settings.update({ width: size.width, height: size.height, maximized: window.isMaximized() });
   }
 
+  const appImage = replaceableAppImage(app.isPackaged, process.env.APPIMAGE);
+  // Not `autoUpdater`: it goes by a file that the pacman package leaves behind in the shared build folder.
+  const updates = appImage === null ? null : new Updates(new electronUpdater.AppImageUpdater(), () => showTexts());
+
+  /** The updater replaces the file on the way out. */
+  function restart(): void {
+    if (appImage !== null) startAfterExit(appImage);
+    app.quit();
+  }
+
   const tray = new AppTray(ICON, {
     open,
     quit: () => app.quit(),
+    restart,
     player: (command) => {
       if (isFrom(settings.get().server, contents.getURL())) contents.send("desktop:command", command);
     },
   });
 
   function showTexts(): void {
-    tray.update(texts[locale], player);
-    setAppMenu(texts[locale], { changeServer: () => void askForServer() });
+    const update = updates?.ready ?? null;
+    tray.update(texts[locale], player, update);
+    setAppMenu(texts[locale], update, { changeServer: () => void askForServer(), restart });
   }
 
   function stopRetrying(): void {
@@ -155,6 +169,12 @@ function start(): void {
     if (!fromServer(event)) return false;
     autostart.set(enabled === true);
     return autostart.isEnabled();
+  });
+  ipcMain.handle("desktop:get-version", (event) =>
+    fromServer(event) ? { installed: app.getVersion(), ready: updates?.ready ?? null } : null,
+  );
+  ipcMain.on("desktop:restart", (event) => {
+    if (fromServer(event) && updates?.ready) restart();
   });
   ipcMain.on("desktop:change-server", (event) => {
     if (fromServer(event)) void askForServer();
@@ -223,6 +243,7 @@ function start(): void {
   });
 
   showTexts();
+  updates?.start();
   if (!process.argv.includes(HIDDEN_FLAG)) {
     window.once("ready-to-show", () => {
       if (maximized) window.maximize();

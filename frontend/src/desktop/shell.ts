@@ -9,6 +9,10 @@ export interface DesktopShell {
   /** Answers with what is really set now. */
   setAutostart: (enabled: boolean) => Promise<boolean>;
   changeServer: () => void;
+  /** `ready`: a newer version that is there after the next start. Missing in older shells. */
+  getVersion?: () => Promise<{ installed: string; ready: string | null }>;
+  /** Starts the app again with the version that is ready. */
+  restart?: () => void;
   /** Whether it lets the page keep the downloads in a folder; missing in older ones. */
   canChooseFolder?: boolean;
   /** What the tray shows. */

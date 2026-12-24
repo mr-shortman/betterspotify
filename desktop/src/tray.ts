@@ -1,4 +1,5 @@
 import { Menu, nativeImage, Tray, type MenuItemConstructorOptions } from "electron";
+import { updateItems } from "./menu.js";
 import type { Texts } from "./messages.js";
 
 export type PlayerCommand = "toggle" | "next" | "previous";
@@ -12,6 +13,7 @@ export interface PlayerState {
 interface Actions {
   open: () => void;
   quit: () => void;
+  restart: () => void;
   player: (command: PlayerCommand) => void;
 }
 
@@ -22,7 +24,13 @@ export function trayTitle(track: { title: string; artist: string }): string {
   return text.length > MAX_TITLE ? `${text.slice(0, MAX_TITLE - 1).trimEnd()}…` : text;
 }
 
-export function trayTemplate(texts: Texts, player: PlayerState, actions: Actions): MenuItemConstructorOptions[] {
+/** @param update version that is ready, see `updates.ts` */
+export function trayTemplate(
+  texts: Texts,
+  player: PlayerState,
+  update: string | null,
+  actions: Actions,
+): MenuItemConstructorOptions[] {
   const { track, isPlaying } = player;
   const controls: MenuItemConstructorOptions[] = track
     ? [
@@ -37,6 +45,7 @@ export function trayTemplate(texts: Texts, player: PlayerState, actions: Actions
   return [
     ...controls,
     { label: texts.open, click: actions.open },
+    ...updateItems(texts, update, actions.restart),
     { label: texts.quit, click: actions.quit },
   ];
 }
@@ -52,9 +61,9 @@ export class AppTray {
     this.tray.on("click", actions.open);
   }
 
-  update(texts: Texts, player: PlayerState): void {
+  update(texts: Texts, player: PlayerState, update: string | null): void {
     this.tray.setToolTip(player.track ? trayTitle(player.track) : "Homejam");
     // Linux only takes over changes with a new menu.
-    this.tray.setContextMenu(Menu.buildFromTemplate(trayTemplate(texts, player, this.actions)));
+    this.tray.setContextMenu(Menu.buildFromTemplate(trayTemplate(texts, player, update, this.actions)));
   }
 }
