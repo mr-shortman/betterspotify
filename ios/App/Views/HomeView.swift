@@ -43,7 +43,7 @@ struct HomeView: View {
                     Button {
                         account.sync.playContext(tracks, at: index, context: PlayerContext(type: "tracks"))
                     } label: {
-                        Tile(title: track.title, second: track.artist.name) { Cover(track, large: true, radius: 16) }
+                        Tile(title: track.title, second: track.artist.name, isPrivate: track.isPrivate) { Cover(track, large: true, radius: 16) }
                     }
                     .disabled(!track.isReady)
                 }
@@ -66,6 +66,7 @@ struct HomeView: View {
 struct Tile<Picture: View>: View {
     let title: String
     var second: String?
+    var isPrivate = false
     var width: CGFloat? = 144
     @ViewBuilder let picture: Picture
     @Environment(\.palette) private var palette
@@ -74,7 +75,14 @@ struct Tile<Picture: View>: View {
         VStack(alignment: .leading, spacing: 2) {
             picture.frame(width: width, height: width).padding(.bottom, 6)
             Text(title).style(.title)
-            if let second { Text(second).style(.second).foregroundStyle(palette(.muted)) }
+            if let second {
+                HStack(spacing: 4) {
+                    if isPrivate { PrivateMark() }
+                    Text(second)
+                }
+                .style(.second)
+                .foregroundStyle(palette(.muted))
+            }
         }
         .lineLimit(1)
         .frame(width: width, alignment: .leading)

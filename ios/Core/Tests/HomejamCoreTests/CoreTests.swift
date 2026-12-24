@@ -283,3 +283,39 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
     // Stored before covers had an id, or from an older server.
     #expect(track(coverId: nil, hasCover: true).cover == "audio000001")
 }
+
+@Test func linksOfYouTubeMusic() {
+    let channel = "UC" + String(repeating: "a", count: 22)
+    #expect(MusicLink("https://music.youtube.com/channel/\(channel)?si=x") == .artist(channel))
+    #expect(MusicLink("https://music.youtube.com/browse/\(channel)") == .artist(channel))
+    #expect(MusicLink("https://music.youtube.com/browse/MPREb_a-1") == .album("MPREb_a-1"))
+    #expect(MusicLink("https://music.youtube.com/watch?v=abc") == nil)
+    #expect(MusicLink("https://www.youtube.com/channel/\(channel)") == nil)
+}
+
+@Test func anImportTakesTheAlbumsFirst() {
+    func release(_ id: String, _ kind: String) -> YtMusicRelease {
+        YtMusicRelease(browseId: id, title: id, artists: [], kind: kind)
+    }
+    let artist = YtMusicArtist(
+        channelId: "UC", name: "A", releases: [release("s", "single"), release("a", "album"), release("b", "album")],
+        maxImportReleases: 2)
+    #expect(artist.groups.map(\.kind) == ["album", "single"])
+    #expect(artist.preselected == ["a", "b"])
+    var later = artist
+    later.releases[1].imported = "all"
+    later.releases[2].imported = "some"
+    #expect(later.preselected == ["b", "s"] && !later.isComplete)
+    for index in later.releases.indices { later.releases[index].imported = "all" }
+    #expect(later.preselected.isEmpty && later.isComplete)
+}
+
+/// The login and the last session are stored on the device: an update of the app must still read what an older one wrote.
+@Test func readsWhatOlderVersionsStored() throws {
+    let me = #"{"id":1,"username":"a","role":"user","theme":"dark","color":"cover","normalize_volume":true}"#
+    #expect(try Json.decode(Me.self, from: Data(me.utf8)).importPrivate == nil)
+    var track = Track(id: 1, youtubeId: "a", title: "A", artist: ArtistRef(id: 1, name: "A"))
+    #expect(try Json.decode(Track.self, from: Json.encode(track)).isPrivate == false)
+    track.private = true
+    #expect(try Json.decode(Track.self, from: Json.encode(track)).isPrivate)
+}

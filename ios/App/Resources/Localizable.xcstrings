@@ -81,6 +81,46 @@
         }
       }
     },
+    "%lld releases": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld release"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld releases"
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Veröffentlichung"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Veröffentlichungen"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld songs are in the party queue": {
       "localizations": {
         "de": {
@@ -137,6 +177,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld Titel hinzugefügt, %lld doppelte übersprungen"
+          }
+        }
+      }
+    },
+    "%lld tracks are being downloaded": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld track is being downloaded"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tracks are being downloaded"
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Titel wird heruntergeladen"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Titel werden heruntergeladen"
+                }
+              }
+            }
           }
         }
       }
@@ -311,6 +391,16 @@
         }
       }
     },
+    "An album or artist on YouTube Music": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Album oder Künstler auf YouTube Music"
+          }
+        }
+      }
+    },
     "Anonymous guest": {
       "localizations": {
         "de": {
@@ -357,6 +447,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Künstler"
+          }
+        }
+      }
+    },
+    "At most %lld releases can be imported at once.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es können höchstens %lld Veröffentlichungen auf einmal importiert werden."
           }
         }
       }
@@ -731,6 +831,26 @@
         }
       }
     },
+    "Everything from this artist is in the library": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles von diesem Künstler ist in der Bibliothek"
+          }
+        }
+      }
+    },
+    "Everything is already in the library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es ist schon alles in der Bibliothek."
+          }
+        }
+      }
+    },
     "Failed": {
       "localizations": {
         "de": {
@@ -927,6 +1047,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Album importieren"
+          }
+        }
+      }
+    },
+    "Import selection (%lld)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auswahl importieren (%lld)"
           }
         }
       }
@@ -1651,6 +1781,16 @@
         }
       }
     },
+    "Only the first %lld releases are shown.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es werden nur die ersten %lld Veröffentlichungen angezeigt."
+          }
+        }
+      }
+    },
     "Only the video": {
       "localizations": {
         "de": {
@@ -1661,12 +1801,42 @@
         }
       }
     },
+    "Only you see and hear private songs.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Songs siehst und hörst nur du."
+          }
+        }
+      }
+    },
+    "Only you see this": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das siehst nur du"
+          }
+        }
+      }
+    },
     "Only you so far": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Bisher nur du"
+          }
+        }
+      }
+    },
+    "Open": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnen"
           }
         }
       }
@@ -1697,6 +1867,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reihenfolge"
+          }
+        }
+      }
+    },
+    "Partly in the library": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teilweise in der Bibliothek"
           }
         }
       }
@@ -1847,6 +2027,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vorheriger Titel"
+          }
+        }
+      }
+    },
+    "Private": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privat"
           }
         }
       }
@@ -2031,6 +2221,36 @@
         }
       }
     },
+    "Select %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ auswählen"
+          }
+        }
+      }
+    },
+    "Select all": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle auswählen"
+          }
+        }
+      }
+    },
+    "Select none": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine auswählen"
+          }
+        }
+      }
+    },
     "Server": {
       "localizations": {
         "de": {
@@ -2131,6 +2351,16 @@
         }
       }
     },
+    "Singles": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Singles"
+          }
+        }
+      }
+    },
     "Skipped": {
       "localizations": {
         "de": {
@@ -2147,6 +2377,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Etwas ist schiefgelaufen."
+          }
+        }
+      }
+    },
+    "Songs of a single that are already on a selected album or EP are skipped.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Single-Titel, die schon auf einem ausgewählten Album oder einer EP sind, werden übersprungen."
           }
         }
       }
@@ -2447,6 +2687,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Der Ton konnte nicht starten. Tippe noch einmal auf Abspielen."
+          }
+        }
+      }
+    },
+    "The tracks are being collected. This can take a minute or two.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Titel werden zusammengestellt. Das kann ein, zwei Minuten dauern."
           }
         }
       }

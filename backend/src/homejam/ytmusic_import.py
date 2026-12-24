@@ -1,8 +1,7 @@
 """Album and artist imports from YouTube Music: one import job with all tracks, metadata
 from the YouTube Music catalog, no playlist. Nothing is downloaded here; the worker does that."""
 
-from collections.abc import Iterable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 
 from sqlalchemy.orm import Session
@@ -10,7 +9,6 @@ from sqlalchemy.orm import Session
 from homejam.catalog import get_or_create_album, get_or_create_artist, normalize_name, reindex_tracks
 from homejam.errors import AppError
 from homejam.importer import refresh_job
-from homejam.matching import comparable_title
 from homejam.metadata import title_with_guests
 from homejam.models import ImportJob, ImportJobItem, Track, User, utcnow
 from homejam.visibility import usable_tracks
@@ -22,11 +20,9 @@ from homejam.ytmusic import (
     YtMusicClient,
     YtMusicError,
 )
+from homejam.ytmusic_library import ArtistLibrary, Songs, fetch_releases, remember_releases, title_key
 
 MAX_IMPORT_RELEASES = 200
-FETCH_WORKERS = 4
-# Two recordings with the same title count as the same song up to this difference.
-SAME_SONG_TOLERANCE_S = 2
 UNKNOWN_ARTIST = "Unknown artist"
 
 _ERROR_STATUS = {"ytmusic_not_found": 404, "ytmusic_unavailable": 502, "ytmusic_rate_limited": 503}
@@ -53,51 +49,18 @@ def artist_url(channel_id: str) -> str:
     return f"https://music.youtube.com/channel/{channel_id}"
 
 
-def fetch_releases(client: YtMusicClient, releases: Sequence[YtmRelease]) -> list[YtmAlbum]:
-    """The track lists of all releases, a few at a time; releases that no longer exist are left out."""
-
-    def load(release: YtmRelease) -> YtmAlbum | None:
-        try:
-            return YtmAlbum(release=release, tracks=client.release_tracks(release))
-        except YtMusicError as exc:
-            if exc.code == "ytmusic_not_found":
-                return None
-            raise
-
-    with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
-        return [album for album in pool.map(load, releases) if album is not None]
-
-
-class _Songs:
-    """The songs already planned, to find the same recording on another release."""
-
-    def __init__(self) -> None:
-        self._durations: dict[str, list[int]] = {}
-
-    @staticmethod
-    def _key(track: YtmTrack) -> str:
-        return comparable_title(track.title) or track.title.strip().casefold()
-
-    def add(self, track: YtmTrack) -> None:
-        if track.duration_s is not None:
-            self._durations.setdefault(self._key(track), []).append(track.duration_s)
-
-    def has(self, track: YtmTrack) -> bool:
-        duration = track.duration_s
-        return duration is not None and any(
-            abs(duration - other) <= SAME_SONG_TOLERANCE_S
-            for other in self._durations.get(self._key(track), ())
-        )
-
-
-def plan_tracks(albums: Iterable[YtmAlbum]) -> list[PlannedTrack]:
+def plan_tracks(
+    albums: Iterable[YtmAlbum], owned: Callable[[YtmTrack], bool] = lambda track: False
+) -> list[PlannedTrack]:
     """Decide which tracks an import takes and under which album: albums first, then EPs,
     then singles. A song of a single is left out when an album or EP already has it, and so is a song of a
     second release with the same title (the library has one album per artist and title). A single or EP
-    named like an album gets ` (Single)` / ` (EP)`, so its tracks do not mix into that album."""
+    named like an album gets ` (Single)` / ` (EP)`, so its tracks do not mix into that album. `owned`
+    tells which songs the library has from another release: they are left out like those of an album in the
+    same import."""
     ordered = sorted(albums, key=lambda album: _KIND_ORDER[album.release.kind])
     album_titles = {normalize_name(a.release.title) for a in ordered if a.release.kind == "album"}
-    songs = _Songs()
+    songs = Songs()
     video_ids: set[str] = set()
     last_number: dict[str, int] = {}
     planned: list[PlannedTrack] = []
@@ -105,25 +68,28 @@ def plan_tracks(albums: Iterable[YtmAlbum]) -> list[PlannedTrack]:
         release = album.release
         if release.kind != "album" and normalize_name(release.title) in album_titles:
             release = replace(release, title=f"{release.title} ({_KIND_LABEL[release.kind]})")
-        title_key = normalize_name(release.title) or release.title.strip().casefold()
-        offset = last_number.get(title_key)
+        key = title_key(release.title)
+        offset = last_number.get(key)
         only_new_songs = release.kind == "single" or offset is not None
         taken: list[YtmTrack] = []
         for index, track in enumerate(album.tracks, start=1):
             if track.youtube_id is not None:
-                if track.youtube_id in video_ids or (only_new_songs and songs.has(track)):
+                if track.youtube_id in video_ids or (
+                    only_new_songs and (songs.has(track.title, track.duration_s) or owned(track))
+                ):
                     continue
                 video_ids.add(track.youtube_id)
             taken.append(track)
             planned.append(PlannedTrack(track=track, release=release, number=(offset or 0) + index))
         for track in taken:
-            songs.add(track)
-        last_number[title_key] = (offset or 0) + len(album.tracks)
+            songs.add(track.title, track.duration_s)
+        last_number[key] = (offset or 0) + len(album.tracks)
     return planned
 
 
 def import_album(db: Session, user: User, album: YtmAlbum, private: bool) -> tuple[ImportJob, list[Track]]:
     release = album.release
+    remember_releases(db, [album])
     title = f"{release.artists[0]} - {release.title}" if release.artists else release.title
     url = album_url(release.browse_id)
     return _create_job(db, user, url=url, title=title, planned=plan_tracks([album]), private=private)
@@ -141,7 +107,10 @@ def import_artist(
     releases = [release for release in artist.releases if release.browse_id in wanted]
     if not releases:
         raise AppError(404, "ytmusic_not_found", "The artist has none of these releases")
-    planned = plan_tracks(fetch_releases(client, releases))
+    albums = fetch_releases(client, releases)
+    remember_releases(db, albums)
+    library = ArtistLibrary(db, user.id, artist.name)
+    planned = plan_tracks(albums, library.has_elsewhere)
     url = artist_url(artist.channel_id)
     return _create_job(db, user, url=url, title=artist.name, planned=planned, private=private)
 

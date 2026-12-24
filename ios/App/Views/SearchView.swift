@@ -106,10 +106,18 @@ private struct MusicResults: View {
     var body: some View {
         Group {
             // In a list the task belongs to a single row: on the group every row would start its own.
-            ResultHead(title: "On YouTube Music").task(id: query) { await load() }
+            HStack {
+                Text("On YouTube Music").style(.section).accessibilityAddTraits(.isHeader)
+                Spacer()
+                PrivateSwitch()
+            }
+            .padding(.top, 14)
+            .plainRow()
+            .task(id: query) { await load() }
             if let error { Text(error).style(.second).foregroundStyle(palette(.muted)).plainRow() }
             if let result, error == nil {
                 if result.isEmpty { Text("Nothing found.").style(.second).foregroundStyle(palette(.muted)).plainRow() }
+                if !result.artists.isEmpty { MusicArtists(artists: result.artists).plainRow() }
                 ForEach(Array(result.songs.prefix(8).enumerated()), id: \.offset) { _, song in
                     MusicTrackRow(song: song).plainRow()
                 }
@@ -121,12 +129,6 @@ private struct MusicResults: View {
                         ) {
                             ForeignCover(url: album.thumbnailUrl)
                         }
-                    }
-                    .plainRow()
-                }
-                ForEach(result.artists.prefix(3)) { artist in
-                    RouteButton(route: .musicArtist(artist.channelId)) {
-                        ResultRow(title: artist.name, second: nil) { ForeignCover(url: artist.thumbnailUrl, radius: 24) }
                     }
                     .plainRow()
                 }
@@ -150,6 +152,35 @@ private struct MusicResults: View {
             self.error = errorText(error)
             busy = false
         }
+    }
+}
+
+/// The artists of a search in one line; each of them can be imported as a whole.
+private struct MusicArtists: View {
+    let artists: [YtMusicArtistRef]
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(artists) { artist in
+                    RouteButton(route: .musicArtist(artist.channelId)) {
+                        HStack(spacing: 8) {
+                            ForeignCover(url: artist.thumbnailUrl, radius: 17).frame(width: 34, height: 34)
+                            Text(artist.name).style(.title).lineLimit(1)
+                        }
+                        .padding(.leading, 6)
+                        .padding(.trailing, 16)
+                        .frame(minHeight: 46)
+                        .background(palette(.raised), in: .capsule)
+                        .contentShape(.capsule)
+                    }
+                    .accessibilityIdentifier("music-artist-\(artist.name)")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
     }
 }
 
@@ -201,7 +232,7 @@ struct MusicTrackRow: View {
             } else if let id = song.youtubeId {
                 Button {
                     requested = true
-                    account.importLink("https://www.youtube.com/watch?v=\(id)")
+                    account.importLink("https://www.youtube.com/watch?v=\(id)") { requested = false }
                 } label: {
                     Image(systemName: "plus.circle").imageScale(.large).frame(width: 44, height: 44).contentShape(.rect)
                 }
@@ -223,11 +254,17 @@ private struct LinkImport: View {
     @State private var done = false
 
     private var isSpotify: Bool { url.contains("open.spotify.com") }
+    private var music: MusicLink? { MusicLink(url) }
 
     var body: some View {
         // One row, whatever it shows: another row would start the task again.
         VStack(alignment: .leading, spacing: 0) {
-            if isSpotify {
+            if let music {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("An album or artist on YouTube Music").style(.title)
+                    RouteButton(route: route(music)) { Text("Open") }.buttonStyle(MainButtonStyle())
+                }
+            } else if isSpotify {
                 offer("Spotify playlist", "The matches are reviewed in the web app.") { importSpotify() }
             } else if let error {
                 Text(error).style(.title).foregroundStyle(palette(.danger))
@@ -237,21 +274,24 @@ private struct LinkImport: View {
                     if video.existingTrackId != nil {
                         Label("In the library", systemImage: "checkmark").style(.second)
                     } else {
-                        button { account.importLink(url) }
+                        PrivateSwitch(hint: true)
+                        button { account.importLink(url, undo: again) }
                     }
                 }
             } else if let list = preview?.playlist {
                 VStack(alignment: .leading, spacing: 14) {
                     ResultRow(title: list.title, second: list.channel) { ForeignCover() }
                     Text("\(list.count) tracks").style(.second)
-                    button { account.importLink(url, playlist: true) }
+                    PrivateSwitch(hint: true)
+                    button { account.importLink(url, playlist: true, undo: again) }
                 }
             } else if preview?.kind == "needs_choice" {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("The link belongs to a video in a playlist. What should be imported?").style(.title)
+                    PrivateSwitch(hint: true)
                     HStack {
-                        Button("Only the video") { importNow { account.importLink(url) } }
-                        Button("The playlist") { importNow { account.importLink(url, playlist: true) } }
+                        Button("Only the video") { importNow { account.importLink(url, undo: again) } }
+                        Button("The playlist") { importNow { account.importLink(url, playlist: true, undo: again) } }
                     }
                     .buttonStyle(QuietButtonStyle())
                     .disabled(done)
@@ -262,7 +302,7 @@ private struct LinkImport: View {
         }
         .plainRow()
         .task(id: url) {
-            guard !isSpotify else { return }
+            guard !isSpotify, music == nil else { return }
             struct Body: Encodable { var url: String }
             (preview, error, done) = (nil, nil, false)
             do {
@@ -289,80 +329,21 @@ private struct LinkImport: View {
         run()
     }
 
+    /// The server refused it, so the buttons work again.
+    private func again() { done = false }
+
+    private func route(_ link: MusicLink) -> Route {
+        switch link {
+        case .artist(let id): .musicArtist(id)
+        case .album(let id): .musicAlbum(id)
+        }
+    }
+
     private func importSpotify() {
         struct Body: Encodable { var url: String }
         account.attempt(success: "Searching for the songs. Go on in the web app.") {
             let _: SpotifyImport = try await account.api.post("/api/spotify-imports", Body(url: url))
         } undo: { done = false }
-    }
-}
-
-struct MusicAlbumView: View {
-    let id: String
-    @Environment(Account.self) private var account
-    @Environment(\.palette) private var palette
-    @State private var requested = false
-
-    var body: some View {
-        Loaded(path: "/api/ytmusic/albums/\(escaped(id))", topics: ["library"]) { (album: YtMusicAlbum) in
-            List {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .bottom, spacing: 16) {
-                        ForeignCover(url: album.thumbnailUrl, radius: 16).frame(width: 124, height: 124)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(album.title).style(.section).lineLimit(3)
-                            Text(album.artists.joined(separator: ", ")).style(.second)
-                            if let year = album.year { Text(verbatim: String(year)).style(.second) }
-                        }
-                    }
-                    Button("Import album") {
-                        requested = true
-                        account.attempt(success: "Added to the downloads") {
-                            let _: JobDetail = try await account.api.post(
-                                "/api/ytmusic/albums/\(escaped(id))/import", [String: String]())
-                        } undo: { requested = false }
-                    }
-                    .buttonStyle(MainButtonStyle())
-                    .disabled(requested || album.tracks.allSatisfy { $0.existingTrackId != nil || $0.youtubeId == nil })
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.hero, in: .rect(cornerRadius: 24))
-                .plainRow()
-                ForEach(Array(album.tracks.enumerated()), id: \.offset) { _, song in MusicTrackRow(song: song).plainRow() }
-            }
-            .listStyle(.plain)
-        }
-        .buttonStyle(.plain)
-        .page()
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-struct MusicArtistView: View {
-    let id: String
-
-    var body: some View {
-        Loaded(path: "/api/ytmusic/artists/\(escaped(id))", topics: ["library"]) { (artist: YtMusicArtist) in
-            List {
-                Text(artist.name).style(.page).plainRow()
-                ForEach(artist.releases) { release in
-                    RouteButton(route: .musicAlbum(release.browseId)) {
-                        ResultRow(
-                            title: release.title,
-                            second: ([kindName(release.kind)] + (release.year.map { [String($0)] } ?? [])).joined(separator: " · ")
-                        ) {
-                            ForeignCover(url: release.thumbnailUrl)
-                        }
-                    }
-                    .plainRow()
-                }
-            }
-            .listStyle(.plain)
-        }
-        .buttonStyle(.plain)
-        .page()
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -383,7 +364,10 @@ struct ImportsView: View {
                 ForEach(jobs) { job in
                     RouteButton(route: .importDetail(job.id)) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(job.title).style(.title).lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(job.title).style(.title).lineLimit(1)
+                                if job.isPrivate { PrivateMark().foregroundStyle(palette(.muted)) }
+                            }
                             if job.isActive {
                                 ProgressView(value: Double(job.done + job.failed + job.skipped), total: Double(max(1, job.total)))
                             }

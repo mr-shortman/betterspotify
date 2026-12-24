@@ -13,6 +13,8 @@ public struct Me: Codable, Hashable, Sendable {
     public var theme: String
     public var color: String
     public var normalizeVolume: Bool
+    /// Whether imports are private when nobody says otherwise. Missing in what older versions of the app stored.
+    public var importPrivate: Bool?
 }
 
 public struct Login: Codable, Sendable {
@@ -57,7 +59,10 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var liked: Bool
     /// Missing in what older versions of the app stored.
     public var addedAt: String?
+    public var `private`: Bool?
 
+    /// Only this user sees and hears it.
+    public var isPrivate: Bool { `private` == true }
     public var isReady: Bool { status == "ready" }
     /// The id of the picture it shows (`MediaPath.cover`).
     public var cover: String? { coverId ?? (hasCover ? youtubeId : nil) }
@@ -194,7 +199,9 @@ public struct Job: Codable, Hashable, Identifiable, Sendable {
     public var failed: Int
     public var skipped: Int
     public var createdAt: String
+    public var `private`: Bool?
 
+    public var isPrivate: Bool { `private` == true }
     public var isActive: Bool { status == "queued" || status == "running" }
 }
 
@@ -212,6 +219,9 @@ public struct JobDetail: Codable, Hashable, Sendable {
     public var status: String
     public var failed: Int
     public var items: [JobItem]
+
+    /// Tracks that were not in the library before the import.
+    public var newTracks: Int { items.count(where: { $0.status == "queued" }) }
 }
 
 public struct VideoPreview: Codable, Hashable, Sendable {
@@ -273,8 +283,11 @@ public struct YtMusicRelease: Codable, Hashable, Identifiable, Sendable {
     public var kind: String
     public var year: Int?
     public var thumbnailUrl: String?
+    /// On the page of an artist: whether the library has `all` or `some` of its songs. Older servers do not say it.
+    public var imported: String?
 
     public var id: String { browseId }
+    public var isImported: Bool { imported == "all" }
 }
 
 public struct YtMusicAlbum: Codable, Hashable, Sendable {
@@ -299,6 +312,38 @@ public struct YtMusicArtist: Codable, Hashable, Sendable {
     public var name: String
     public var releases: [YtMusicRelease]
     public var maxImportReleases: Int
+    /// There are more releases than the server lists.
+    public var truncated: Bool?
+
+    /// Albums, EPs and singles, as the pages show them; empty ones are left out.
+    public var groups: [(kind: String, releases: [YtMusicRelease])] {
+        ["album", "ep", "single"].map { kind in (kind, releases.filter { $0.kind == kind }) }.filter { !$0.releases.isEmpty }
+    }
+
+    /// What the library does not have completely, albums first.
+    public var missing: [String] { groups.flatMap(\.releases).filter { !$0.isImported }.map(\.browseId) }
+    public var isComplete: Bool { missing.isEmpty && !releases.isEmpty }
+
+    /// Everything that is missing, as far as one import can take it.
+    public var preselected: Set<String> { Set(missing.prefix(maxImportReleases)) }
+}
+
+/// The page of the app for a link to an artist or album on YouTube Music.
+public enum MusicLink: Equatable, Sendable {
+    case artist(String), album(String)
+
+    public init?(_ link: String) {
+        guard let url = URLComponents(string: link), url.host?.lowercased() == "music.youtube.com" else { return nil }
+        let parts = url.path.split(separator: "/").map(String.init)
+        guard parts.count == 2, ["channel", "browse"].contains(parts[0]) else { return nil }
+        if parts[1].wholeMatch(of: #/UC[\w-]{22}/#) != nil {
+            self = .artist(parts[1])
+        } else if parts[0] == "browse", parts[1].wholeMatch(of: #/MPREb_[\w-]+/#) != nil {
+            self = .album(parts[1])
+        } else {
+            return nil
+        }
+    }
 }
 
 public struct YtMusicSearchResult: Codable, Hashable, Sendable {

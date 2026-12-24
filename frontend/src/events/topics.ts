@@ -20,8 +20,8 @@ const LIBRARY_KEYS: QueryKey[] = [
 
 /** Every query that may show data of the topic. */
 export const TOPIC_KEYS: Record<Topic, QueryKey[]> = {
-  // An import knows which of its songs are still missing.
-  library: [...LIBRARY_KEYS, ["jobs"], ["job"]],
+  // An import knows which of its songs are still missing, the page of an artist which releases are there.
+  library: [...LIBRARY_KEYS, ["jobs"], ["job"], ["ytmusic", "artist"]],
   playlists: [["playlists"], ["playlist"], ["home"]],
   // Every list shows which tracks are liked.
   likes: LIBRARY_KEYS,

@@ -369,10 +369,15 @@ export interface YtMusicArtistRef {
   thumbnail_url: string | null;
 }
 
+export interface YtMusicArtistRelease extends YtMusicRelease {
+  /** What the library has of it; null: nothing, or nothing that the server knows yet. */
+  imported: "all" | "some" | null;
+}
+
 export interface YtMusicArtist {
   channel_id: string;
   name: string;
-  releases: YtMusicRelease[];
+  releases: YtMusicArtistRelease[];
   truncated: boolean;
   max_import_releases: number;
 }

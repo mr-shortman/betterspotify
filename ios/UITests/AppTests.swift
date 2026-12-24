@@ -315,6 +315,51 @@ final class AppTests: XCTestCase {
         picture("11-imports")
     }
 
+    func test8ArtistOnlyForMe() async throws {
+        launch()
+        logIn()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 40))
+        app.tabBars.buttons["Search"].tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 40))
+        focus(field)
+        field.typeText("mira\n")
+        tap("import-private", timeout: 40)
+        wait("private is on") { self.app.buttons["import-private"].firstMatch.isSelected }
+        picture("21-search-private")
+        tap("music-artist-Mira Falk")
+        let button = app.buttons["import-artist"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 40), "page of the artist")
+        XCTAssertTrue(app.buttons["import-private"].firstMatch.isSelected, "the switch is the same everywhere")
+        XCTAssertTrue(app.buttons["select-Lighthouse"].isSelected, "everything is preselected")
+        picture("22-music-artist")
+        // A second try after a failure finds it imported already.
+        if app.buttons["select-Undertow"].exists {
+            tap("select-releases")
+            wait("nothing is selected") { !button.isEnabled }
+            tap("select-Undertow")
+            wait("one release is selected") { button.isEnabled }
+            button.tap()
+        }
+        wait("what is imported cannot be selected") { !self.app.buttons["select-Undertow"].exists }
+        picture("24-artist-partly-imported")
+        var found: [[String: Any]] = []
+        for _ in 0..<60 where found.first?["status"] as? String != "ready" {
+            try await Task.sleep(for: .milliseconds(500))
+            found = try await ask("GET", "/api/search?q=driftwood")["tracks"] as? [[String: Any]] ?? []
+        }
+        XCTAssertEqual(found.first?["private"] as? Bool, true)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        field.tap()
+        field.buttons.firstMatch.tap()
+        field.typeText("driftwood\n")
+        let track = app.buttons["track-Driftwood"].firstMatch
+        XCTAssertTrue(track.waitForExistence(timeout: 40), "found in the library")
+        XCTAssertTrue(track.label.contains("Only you see this"), "has the lock: \(track.label)")
+        picture("23-private-track")
+    }
+
     func test6Party() async throws {
         do { _ = try await ask("DELETE", "/api/party") } catch {}
         let known = try await ask("GET", "/api/party")

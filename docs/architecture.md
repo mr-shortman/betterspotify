@@ -157,6 +157,10 @@ All of these are unofficial and change without notice.
   After a block nothing is requested for minutes instead of retrying: retries make the block longer.
 - **Album pages link the music video** of a song when there is one. The tracks are therefore read from the album's playlist
   (`OLAK5uy_…`), which has the album recordings.
+- **What of an artist is already imported** (`ytmusic_library.py`) needs the songs of every release, which the list of an artist does not
+  contain. The server remembers the songs of releases it reads anyway. For older imports it reads in the background only the releases of
+  which the library seems to have something, so the page may complete itself a few seconds later. A song of a single also counts when an
+  album has it, as in an import.
 - **Spotify** is read with the anonymous token of its embed page and persisted queries of the web player. When imports answer
   `spotify_unavailable`, a new query hash in the environment repairs it without a release. The official API is no option: since February
   2026 it returns playlist items only to their owner, with Premium. Private playlists come in as CSV.

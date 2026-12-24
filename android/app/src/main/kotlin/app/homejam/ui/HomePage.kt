@@ -85,6 +85,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.shelf(title: Int, tra
             itemsIndexed(tracks, { index, track -> "$index-${track.id}" }) { index, track ->
                 Tile(
                     track.title, track.artist.name, Modifier.width(148.dp).alpha(if (track.isReady) 1f else 0.45f),
+                    private = track.private,
                     onLongClick = { ui.menu = TrackMenu(track) },
                     onClick = { if (track.isReady) account.sync.playContext(tracks, index, PlayerContext("tracks")) },
                 ) { Cover(track, it, large = true, shape = Shapes.card) }

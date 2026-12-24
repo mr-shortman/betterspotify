@@ -8,6 +8,7 @@ import type {
   JobItemStatus,
   YtMusicAlbum,
   YtMusicArtist,
+  YtMusicArtistRelease,
   YtMusicKind,
   YtMusicRelease,
   YtMusicTrack,
@@ -218,11 +219,15 @@ describe("YtMusicAlbumPage", () => {
 });
 
 describe("YtMusicArtistPage", () => {
+  function listed(n: number, kind?: YtMusicKind, imported: YtMusicArtistRelease["imported"] = null) {
+    return { ...release(n, kind), imported };
+  }
+
   function artist(overrides: Partial<YtMusicArtist> = {}): YtMusicArtist {
     return {
       channel_id: ARTIST_ID,
       name: "Daft Punk",
-      releases: [release(3, "single"), release(1), release(2, "ep")],
+      releases: [listed(3, "single"), listed(1), listed(2, "ep")],
       truncated: false,
       max_import_releases: 200,
       ...overrides,
@@ -247,6 +252,32 @@ describe("YtMusicArtistPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Download selection (2)" }));
     await screen.findByText(/Download of 1 tracks started/);
     expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers only what is missing", async () => {
+    mockFetch({
+      [`GET /api/ytmusic/artists/${ARTIST_ID}`]: () =>
+        artist({ releases: [listed(1, "album", "all"), listed(2, "ep", "some"), listed(3, "single")] }),
+    });
+    renderAt(`/ytmusic/artists/${ARTIST_ID}`);
+    await screen.findByRole("button", { name: "Download selection (2)" });
+    expect(screen.queryByRole("checkbox", { name: "Select Release 1" })).toBeNull();
+    screen.getByText("2001 · In the library");
+    screen.getByText("2001 · Partly in the library");
+    fireEvent.click(screen.getByRole("button", { name: "Select none" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+    screen.getByRole("button", { name: "Download selection (2)" });
+  });
+
+  it("says when everything is there", async () => {
+    mockFetch({
+      [`GET /api/ytmusic/artists/${ARTIST_ID}`]: () =>
+        artist({ releases: [listed(1, "album", "all"), listed(3, "single", "all")] }),
+    });
+    renderAt(`/ytmusic/artists/${ARTIST_ID}`);
+    await screen.findByText("Everything from this artist is in the library");
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /Download/ })).toBeNull();
   });
 
   it("keeps the selection within the limit of one import", async () => {

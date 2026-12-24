@@ -60,7 +60,10 @@ fun ImportsPage() = Loaded<List<Job>>("/api/import/jobs", "jobs", "library") { j
                         .tap { ui.open(Route.Import(job.id)) }.padding(16.dp),
                     Arrangement.spacedBy(8.dp),
                 ) {
-                    Label(job.title, style = Type.title, lines = 1)
+                    Row(Modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        Label(job.title, Modifier.weight(1f, fill = false), Type.title, lines = 1)
+                        if (job.private) PrivateMark()
+                    }
                     if (job.isActive) Bar((job.done + job.failed + job.skipped).toFloat() / maxOf(1, job.total))
                     val failed = job.unresolved > 0
                     Label(
@@ -154,6 +157,7 @@ fun MusicAlbumPage(id: String) = Loaded<YtMusicAlbum>("/api/ytmusic/albums/${esc
                     requested = true
                     account.import("/api/ytmusic/albums/${escaped(id)}/import", album.title, { requested = false })
                 }, icon = if (complete) Icons.Check else Icons.ArrowDownToLine, enabled = !requested && !complete && account.connectivity.online)
+                if (!complete) PrivateSwitch()
             }
         }
         itemsIndexed(album.tracks) { index, song -> MusicTrackRow(song, index + 1) }
@@ -165,9 +169,21 @@ fun MusicAlbumPage(id: String) = Loaded<YtMusicAlbum>("/api/ytmusic/albums/${esc
 fun MusicArtistPage(id: String) = Loaded<YtMusicArtist>("/api/ytmusic/artists/${escaped(id)}", "library") { artist ->
     val account = LocalAccount.current
     val ui = LocalUi.current
-    val ids = artist.releases.map { it.browseId }
-    var chosen by remember(id) { mutableStateOf(ids.take(artist.maxImportReleases).toSet()) }
-    var requested by remember { mutableStateOf(false) }
+    /** null: the user changed nothing yet. */
+    var choice by remember(id) { mutableStateOf<Set<String>?>(null) }
+    val missing = artist.missing
+    val chosen = choice?.intersect(missing.toSet()) ?: artist.preselected
+    var busy by remember { mutableStateOf(false) }
+    /** What the last import took, so that it is not started twice. */
+    var imported by remember { mutableStateOf<Set<String>?>(null) }
+    fun import() {
+        val taken = chosen
+        busy = true
+        imported = taken
+        account.import("/api/ytmusic/artists/${escaped(id)}/import", artist.name, { imported = null }) {
+            put("album_ids", JsonArray(taken.map(::JsonPrimitive)))
+        }.invokeOnCompletion { busy = false }
+    }
     ListPage(artist.name) {
         item("head") {
             Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().hero().padding(16.dp), Arrangement.spacedBy(14.dp)) {
@@ -175,31 +191,51 @@ fun MusicArtistPage(id: String) = Loaded<YtMusicArtist>("/api/ytmusic/artists/${
                     Label("YouTube Music", style = Type.second)
                     Heading(artist.name, style = Type.page, lines = 3)
                 }
+                if (artist.truncated) Label(plural(R.plurals.import_truncated, artist.releases.size), style = Type.second)
+                if (artist.isComplete) {
+                    Row(Modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        Glyph(Icons.Check, Role.ACCENT)
+                        Label(text(R.string.artist_complete), style = Type.title)
+                    }
+                    return@Column
+                }
                 Row(Modifier, Arrangement.spacedBy(10.dp)) {
-                    MainButton(text(R.string.import_count, chosen.size), {
-                        requested = true
-                        account.import("/api/ytmusic/artists/${escaped(id)}/import", artist.name, { requested = false }) {
-                            put("album_ids", JsonArray(chosen.map(::JsonPrimitive)))
-                        }
-                    }, icon = Icons.ArrowDownToLine, enabled = chosen.isNotEmpty() && chosen.size <= artist.maxImportReleases && !requested && account.connectivity.online)
+                    MainButton(
+                        text(R.string.import_count, chosen.size), ::import, icon = Icons.ArrowDownToLine, busy = busy,
+                        enabled = chosen.isNotEmpty() && chosen.size <= artist.maxImportReleases && chosen != imported && account.connectivity.online,
+                    )
                     QuietButton(text(if (chosen.isEmpty()) R.string.all else R.string.none), {
-                        chosen = if (chosen.isEmpty()) ids.take(artist.maxImportReleases).toSet() else emptySet()
+                        choice = if (chosen.isEmpty()) artist.preselected else emptySet()
                     })
                 }
+                PrivateSwitch()
+                Label(text(if (busy) R.string.import_collecting else R.string.import_artist_note), style = Type.second)
+                if (missing.size > artist.maxImportReleases) Label(plural(R.plurals.import_limit, artist.maxImportReleases), style = Type.second)
             }
         }
         items(artist.releases, { it.browseId }) { release ->
             val on = release.browseId in chosen
             ResultRow(
-                release.title, listOfNotNull(kindName(release.kind), release.year?.toString()).joinToString(" · "),
+                release.title, listOfNotNull(kindName(release.kind), release.year?.toString(), importedText(release.imported)).joinToString(" · "),
                 onClick = { ui.open(Route.MusicAlbum(release.browseId)) },
                 trailing = {
-                    IconButton(
-                        if (on) Icons.SquareCheck else Icons.Square, release.title,
-                        { chosen = if (on) chosen - release.browseId else chosen + release.browseId }, role = if (on) Role.ACCENT else Role.MUTED,
-                    )
+                    if (release.isImported) {
+                        Box(Modifier.size(46.dp), Alignment.Center) { Glyph(Icons.Check, Role.ACCENT) }
+                    } else {
+                        IconButton(
+                            if (on) Icons.SquareCheck else Icons.Square, release.title,
+                            { choice = if (on) chosen - release.browseId else chosen + release.browseId }, role = if (on) Role.ACCENT else Role.MUTED,
+                        )
+                    }
                 },
             ) { Remote(release.thumbnailUrl, it) }
         }
     }
+}
+
+@Composable
+private fun importedText(imported: String?): String? = when (imported) {
+    "all" -> text(R.string.in_library)
+    "some" -> text(R.string.partly_in_library)
+    else -> null
 }

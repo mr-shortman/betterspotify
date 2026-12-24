@@ -22,7 +22,7 @@ from homejam.ytmusic import (
 )
 from homejam.ytmusic_import import plan_tracks
 from tests.fakes import FakeDownloader, fake_video
-from tests.helpers import create_track, db_session
+from tests.helpers import create_track, create_user, db_session
 
 ARTIST_ID = "UCRr1xG_2WIDs18a6cIiCxeA"
 
@@ -374,3 +374,85 @@ def test_track_number_belongs_to_the_album(
     assert admin_client.patch(f"/api/tracks/{track_id}", json=patch).status_code == 200
     with db_session(admin_client) as db:
         assert db.get_one(Track, track_id).track_number == number
+
+
+def artist_state(client: TestClient) -> dict[str, str | None]:
+    """Title of every release and what the library has of it."""
+    releases = client.get(f"/api/ytmusic/artists/{ARTIST_ID}").json()["releases"]
+    return {item["title"]: item["imported"] for item in releases}
+
+
+def test_artist_shows_what_is_imported(admin_client: TestClient) -> None:
+    use_music(
+        admin_client,
+        release(
+            1, "Discovery", song(1, "One More Time", 320), song(2, "Aerodynamic", 212), song(None, "Gone")
+        ),
+        release(2, "One More Time", song(10, "One More Time", 321), kind="single"),
+        release(3, "Homework", song(3, "Da Funk")),
+        release(4, "Aerodynamic", song(11, "Aerodynamic", 212), song(12, "Remix", 400), kind="single"),
+    )
+    assert set(artist_state(admin_client).values()) == {None}
+    import_artist(admin_client, 1, 2)
+    # The import left out the first single, because its song is on the album. The other one is looked up.
+    artist_state(admin_client)
+    assert artist_state(admin_client) == {
+        "Discovery": "all",
+        "One More Time": "all",
+        "Homework": None,
+        "Aerodynamic": "some",
+    }
+    job = import_artist(admin_client, 3, 4)
+    assert [item["title"] for item in job["items"]] == ["Da Funk", "Remix"]
+    assert set(artist_state(admin_client).values()) == {"all"}
+
+
+def test_imports_from_before_are_looked_up(admin_client: TestClient, settings: Settings) -> None:
+    fake = use_music(
+        admin_client,
+        release(1, "Discovery", song(1, "One More Time"), song(2, "Aerodynamic")),
+        release(2, "Homework", song(3, "Da Funk")),
+        release(3, "Alive", song(4, "Alive"), kind="single"),
+    )
+    with db_session(admin_client) as db:
+        for number, album in ((1, "Discovery"), (3, "Homework"), (4, "Alive (Single)")):
+            create_track(db, settings, vid(number), artist="Daft Punk", album=album, with_file=False)
+    # The answer does not wait for the lookup, which here runs directly after it.
+    assert set(artist_state(admin_client).values()) == {None}
+    assert artist_state(admin_client) == {"Discovery": "some", "Homework": "all", "Alive": "all"}
+    fake.release_tracks = lambda release: pytest.fail("is known")  # type: ignore[method-assign]
+    artist_state(admin_client)
+
+
+def test_failed_and_private_songs_of_others_are_not_imported(
+    admin_client: TestClient, settings: Settings
+) -> None:
+    use_music(
+        admin_client,
+        release(1, "Discovery", song(1, "One More Time")),
+        release(2, "Homework", song(2, "Da Funk")),
+    )
+    for number in (1, 2):
+        admin_client.get(f"/api/ytmusic/albums/{album_id(number)}")
+    with db_session(admin_client) as db:
+        other = create_user(db, "other", "password-of-other")
+        create_track(db, settings, vid(1), artist="Daft Punk", status="failed", with_file=False)
+        track = create_track(db, settings, vid(2), artist="Daft Punk", with_file=False)
+        track.private_to = other.id
+        db.commit()
+    assert artist_state(admin_client) == {"Discovery": None, "Homework": None}
+
+
+def test_a_failed_lookup_does_not_break_the_page(admin_client: TestClient, settings: Settings) -> None:
+    fake = use_music(admin_client, release(1, "Discovery", song(1, "One More Time")))
+    with db_session(admin_client) as db:
+        create_track(db, settings, vid(1), artist="Daft Punk", album="Discovery", with_file=False)
+
+    def blocked(release: YtmRelease) -> tuple[YtmTrack, ...]:
+        raise YtMusicError("ytmusic_rate_limited", "HTTP 429")
+
+    fake.release_tracks = blocked  # type: ignore[method-assign]
+    assert artist_state(admin_client) == {"Discovery": None}
+    del fake.release_tracks
+    artist_state(admin_client)
+    assert artist_state(admin_client) == {"Discovery": "all"}

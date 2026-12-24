@@ -31,7 +31,15 @@ from homejam.cover_color import set_cover_color
 from homejam.main import create_app
 from homejam.models import Like, PlayHistory, Playlist, PlaylistTrack, Track, utcnow
 from homejam.ratelimit import RateLimiter
-from homejam.ytmusic import YtmAlbum, YtmArtist, YtmRelease, YtmSearchResult, YtmTrack
+from homejam.ytmusic import (
+    YtmAlbum,
+    YtmArtist,
+    YtmArtistRef,
+    YtmRelease,
+    YtmSearchResult,
+    YtmTrack,
+    YtMusicError,
+)
 
 # artist, album, year, two colors of the cover, tracks
 ALBUMS = [
@@ -152,7 +160,18 @@ def seed(app: FastAPI) -> None:
         user = create_user(db, "demo", "demodemo", role="admin")
         other = create_user(db, "robin", "demodemo")
         # One each for the tests of ios/Core, which run at the same time.
-        for name in ("control", "offline", "mode", "likes", "tap", "sleep", "host", "friend", "swipe"):
+        for name in (
+            "control",
+            "offline",
+            "mode",
+            "likes",
+            "tap",
+            "sleep",
+            "host",
+            "friend",
+            "swipe",
+            "private",
+        ):
             create_user(db, name, "demodemo")
         tracks: list[Track] = []
         for album in ALBUMS:
@@ -197,44 +216,60 @@ def seed(app: FastAPI) -> None:
         db.commit()
 
 
-class DemoMusic:
-    """Answers every search of YouTube Music with the same invented songs."""
-
+def demo_release(number: int, title: str, kind: str, year: int, songs: list[str]) -> YtmAlbum:
     release = YtmRelease(
-        browse_id="MPREb_demo",
-        title="Tidewater",
+        browse_id=f"MPREb_demo{number}",
+        title=title,
         artists=("Mira Falk",),
-        kind="album",
-        year=2026,
+        kind=kind,
+        year=year,
         thumbnail_url=None,
-        playlist_id="demo",
+        playlist_id=f"demo{number}",
     )
-    songs = tuple(
+    tracks = tuple(
         YtmTrack(
-            youtube_id=f"song{number:07d}",
-            title=title,
+            youtube_id=f"song{number}{position:06d}",
+            title=song,
             artists=("Mira Falk",),
-            album="Tidewater",
-            duration_s=200 + number,
+            album=title,
+            duration_s=200 + 10 * number + position,
             thumbnail_url=None,
         )
-        for number, title in enumerate(["Tidewater", "Salt", "Moorings"])
+        for position, song in enumerate(songs)
     )
+    return YtmAlbum(release=release, tracks=tracks)
+
+
+class DemoMusic:
+    """Answers every search of YouTube Music with the same invented artist."""
+
+    albums = (
+        demo_release(0, "Tidewater", "album", 2026, ["Tidewater", "Salt", "Moorings"]),
+        demo_release(1, "Undertow", "ep", 2025, ["Undertow", "Driftwood"]),
+        demo_release(2, "Lighthouse", "single", 2024, ["Lighthouse"]),
+    )
+    songs = albums[0].tracks
+    channel_id = "UCdemo000000000000000000"
 
     def search(self, query: str) -> YtmSearchResult:
-        return YtmSearchResult(songs=self.songs, albums=(self.release,), artists=())
+        artist = YtmArtistRef(channel_id=self.channel_id, name="Mira Falk", thumbnail_url=None)
+        return YtmSearchResult(songs=self.songs, albums=(self.albums[0].release,), artists=(artist,))
 
     def search_songs(self, query: str) -> tuple[YtmTrack, ...]:
         return self.songs
 
     def album(self, browse_id: str) -> YtmAlbum:
-        return YtmAlbum(release=self.release, tracks=self.songs)
+        for album in self.albums:
+            if album.release.browse_id == browse_id:
+                return album
+        raise YtMusicError("ytmusic_not_found", "No such release")
 
     def release_tracks(self, release: YtmRelease) -> tuple[YtmTrack, ...]:
-        return self.songs
+        return self.album(release.browse_id).tracks
 
     def artist(self, channel_id: str) -> YtmArtist:
-        raise NotImplementedError
+        releases = tuple(album.release for album in self.albums)
+        return YtmArtist(channel_id=channel_id, name="Mira Falk", releases=releases, truncated=False)
 
 
 class FailsOnce:
@@ -274,7 +309,7 @@ def main() -> None:
     app.state.login_limiter = RateLimiter(limit=10_000)
     app.state.ytmusic = DemoMusic()
     app.state.downloader = FakeDownloader(delay_s=1)
-    for song in DemoMusic.songs:
+    for song in (track for album in DemoMusic.albums for track in album.tracks):
         app.state.downloader.videos[song.youtube_id] = fake_video(
             song.youtube_id, f"Mira Falk - {song.title}", "Mira Falk"
         )

@@ -47,6 +47,7 @@ struct TrackRow: View {
                                 Image(systemName: "arrow.down.circle.fill").imageScale(.small)
                                     .accessibilityLabel("Downloaded")
                             }
+                            if track.isPrivate { PrivateMark() }
                             track.isReady ? Text(verbatim: track.artist.name) : Text(statusText)
                         }
                         .style(.second)
@@ -101,6 +102,13 @@ struct TrackRow: View {
 
     @ViewBuilder private var menu: some View {
         TrackMenu(track: track, remove: remove, addToPlaylist: { addsToPlaylist = true }, addToQueue: addToQueue)
+    }
+}
+
+/// Small lock at a private track or import.
+struct PrivateMark: View {
+    var body: some View {
+        Image(systemName: "lock.fill").imageScale(.small).accessibilityLabel("Only you see this")
     }
 }
 

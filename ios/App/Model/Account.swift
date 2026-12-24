@@ -345,6 +345,8 @@ final class Account {
     }
 
     private func setMe(_ me: Me) {
+        // The default was changed in the web app: it counts again.
+        if let known = self.me.importPrivate, known != me.importPrivate { chosenPrivate = nil }
         self.me = me
         login.user = me
         Keychain.write(login)
@@ -361,6 +363,64 @@ final class Account {
             self.setMe(try await self.api.patch(
                 "/api/me", Body(theme: theme, color: color, normalizeVolume: normalizeVolume)))
         } undo: { self.me = before }
+    }
+
+    // MARK: Imports
+
+    /// What the user chose since the app was started. All pages share it: whoever switches to private in the search and
+    /// then opens an album must not import that one for everybody.
+    private var chosenPrivate: Bool?
+
+    /// The switch next to everything that can be imported; it begins as the user set it in the web app.
+    var importsPrivate: Bool {
+        get { chosenPrivate ?? me.importPrivate ?? false }
+        set { chosenPrivate = newValue }
+    }
+
+    private struct ImportBody: Encodable {
+        var url: String?
+        var mode: String?
+        var albumIds: [String]?
+        /// Left out while the setting is not known: then the server takes it.
+        var `private`: Bool?
+    }
+
+    func importLink(_ url: String, playlist: Bool = false, undo: @escaping @MainActor () -> Void) {
+        attempt(success: "Added to the downloads") {
+            let _: JobDetail = try await self.startImport(
+                "/api/import", ImportBody(url: url, mode: playlist ? "playlist" : "video"))
+        } undo: { undo() }
+    }
+
+    func importAlbum(_ id: String) async -> Bool {
+        await importMusic("/api/ytmusic/albums/\(escaped(id))/import", ImportBody())
+    }
+
+    func importArtist(_ id: String, releases: Set<String>) async -> Bool {
+        await importMusic("/api/ytmusic/artists/\(escaped(id))/import", ImportBody(albumIds: releases.sorted()))
+    }
+
+    /// Says how much is really new. False when it did not start; then the user has read why.
+    private func importMusic(_ path: String, _ body: ImportBody) async -> Bool {
+        do {
+            let job: JobDetail = try await startImport(path, body)
+            toast = Toast(
+                text: job.newTracks > 0
+                    ? String(localized: "\(job.newTracks) tracks are being downloaded")
+                    : String(localized: "Everything is already in the library."))
+            return true
+        } catch {
+            toast = Toast(text: errorText(error))
+            return false
+        }
+    }
+
+    private func startImport(_ path: String, _ body: ImportBody) async throws -> JobDetail {
+        var body = body
+        body.private = chosenPrivate ?? me.importPrivate
+        let job: JobDetail = try await api.post(path, body)
+        live.bump(["jobs"])
+        return job
     }
 
     // MARK: Likes
@@ -418,15 +478,6 @@ final class Account {
                 undo?()
                 toast = Toast(text: errorText(error))
             }
-        }
-    }
-
-    func importLink(_ url: String, playlist: Bool = false) {
-        struct Body: Encodable { var url: String, mode: String }
-        attempt(success: "Added to the downloads") {
-            let _: JobDetail = try await self.api.post(
-                "/api/import", Body(url: url, mode: playlist ? "playlist" : "video"))
-            self.live.bump(["jobs"])
         }
     }
 }

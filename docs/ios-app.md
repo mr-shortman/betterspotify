@@ -44,6 +44,8 @@ installed without a paid Apple developer account.
 
 - **Sort orders** are remembered per device (`Sorting.swift` is a port of `frontend/src/tracks/sortTracks.ts`). Tracks can be moved only in the
   custom order.
+- **Private imports:** the switch "Private" is one for all pages and lasts until the app is closed; it begins as set in the web app. Turning a
+  private song into a shared one, and back, is done in the web app.
 - **Party:** the app shows a party and can be one of its speakers (`PartySync` is a port of `frontend/src/party/sync.ts`).
   `PartySound` starts an `AVPlayer` at an exact host time and corrects it like the web app: a little faster or slower below 150 ms,
   a new start above. The next track gets its exact start time 2 s in advance, also for a crossfade. Unplugging headphones switches the speaker off. Guests without an account use the browser. Servers without

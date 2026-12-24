@@ -1,13 +1,13 @@
 /** A YouTube Music artist: all releases, preselected, downloaded with one job. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownToLine } from "lucide-react";
+import { ArrowDownToLine, Check } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { PrivateSwitch } from "../import/PrivateSwitch";
 import { api } from "../lib/api";
-import type { YtMusicArtist, YtMusicKind, YtMusicRelease } from "../lib/types";
+import type { YtMusicArtist, YtMusicArtistRelease, YtMusicKind } from "../lib/types";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { messages } from "./messages";
@@ -64,13 +64,13 @@ function ArtistView({ id }: { id: string }) {
     label,
     releases: artist.releases.filter((release) => release.kind === kind),
   })).filter((group) => group.releases.length > 0);
-  const everything = new Set(
-    groups
-      .flatMap((group) => group.releases)
-      .slice(0, max)
-      .map((release) => release.browse_id),
-  );
-  const selected = chosen ?? everything;
+  const missing = groups
+    .flatMap((group) => group.releases)
+    .filter((release) => release.imported !== "all")
+    .map((release) => release.browse_id);
+  const complete = missing.length === 0 && artist.releases.length > 0;
+  const everything = new Set(missing.slice(0, max));
+  const selected = chosen === null ? everything : new Set(missing.filter((id) => chosen.has(id)));
 
   function toggle(browseId: string) {
     const next = new Set(selected);
@@ -88,6 +88,12 @@ function ArtistView({ id }: { id: string }) {
         <p className="text-text-muted">YouTube Music</p>
         <h1 className="wrap-anywhere">{artist.name}</h1>
         <p className="text-sm text-text-muted">{t("releaseCount", { count: artist.releases.length })}</p>
+        {complete ? (
+          <p className="flex items-center gap-2 pt-2 font-semibold">
+            <Check size={20} className="text-accent" aria-hidden="true" />
+            {t("artistComplete")}
+          </p>
+        ) : (
         <div className="flex flex-wrap gap-2 pt-2">
           <Button
             variant="primary"
@@ -102,14 +108,15 @@ function ArtistView({ id }: { id: string }) {
           <Button variant="tonal" onClick={() => setChosen(everything)}>{t("selectAll")}</Button>
           <Button variant="tonal" onClick={() => setChosen(new Set())}>{t("selectNone")}</Button>
         </div>
+        )}
         {importArtist.isPending && <p className="text-sm text-text-muted">{t("collecting")}</p>}
         {importArtist.isError && (
           <p className="text-sm text-danger" role="alert">
             {errorMessage(importArtist.error, locale)}
           </p>
         )}
-        <p className="text-sm text-text-muted">{t("artistHint")}</p>
-        {artist.releases.length > max && <p className="text-sm text-text-muted">{t("limit", { max })}</p>}
+        {!complete && <p className="text-sm text-text-muted">{t("artistHint")}</p>}
+        {missing.length > max && <p className="text-sm text-text-muted">{t("limit", { max })}</p>}
         {artist.truncated && (
           <p className="text-sm text-text-muted">{t("truncated", { count: artist.releases.length })}</p>
         )}
@@ -135,28 +142,41 @@ function ArtistView({ id }: { id: string }) {
 }
 
 interface ReleaseRowProps {
-  release: YtMusicRelease;
+  release: YtMusicArtistRelease;
   checked: boolean;
   onToggle: () => void;
 }
 
 function ReleaseRow({ release, checked, onToggle }: ReleaseRowProps) {
   const t = useT(messages);
+  const cover = <Thumbnail url={release.thumbnail_url} className="size-12 rounded-xl" />;
+  const imported = release.imported === "all";
+  const details = [
+    release.year,
+    imported ? t("inLibrary") : release.imported === "some" ? t("partlyInLibrary") : null,
+  ].filter((part) => part !== null);
   return (
     <li className="flex items-center gap-3 rounded-2xl bg-surface-raised p-2">
-      <label className="flex shrink-0 cursor-pointer items-center gap-3">
-        <input
-          type="checkbox"
-          className="ml-2 size-5"
-          checked={checked}
-          aria-label={t("selectNamed", { title: release.title })}
-          onChange={onToggle}
-        />
-        <Thumbnail url={release.thumbnail_url} className="size-12 rounded-xl" />
-      </label>
+      {imported ? (
+        <div className="flex shrink-0 items-center gap-3">
+          <Check size={20} className="ml-2 text-accent" aria-hidden="true" />
+          {cover}
+        </div>
+      ) : (
+        <label className="flex shrink-0 cursor-pointer items-center gap-3">
+          <input
+            type="checkbox"
+            className="ml-2 size-5"
+            checked={checked}
+            aria-label={t("selectNamed", { title: release.title })}
+            onChange={onToggle}
+          />
+          {cover}
+        </label>
+      )}
       <Link to={`/ytmusic/albums/${release.browse_id}`} className="min-w-0 flex-1 hover:underline">
         <div className="truncate font-semibold">{release.title}</div>
-        {release.year !== null && <div className="text-sm text-text-muted">{release.year}</div>}
+        {details.length > 0 && <div className="truncate text-sm text-text-muted">{details.join(" · ")}</div>}
       </Link>
     </li>
   );
