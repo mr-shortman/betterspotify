@@ -50,7 +50,7 @@ export const routes: RouteObject[] = [
           { path: "playlists/:id", element: <PlaylistPage /> },
           { path: "artists/:id", element: <ArtistPage /> },
           { path: "albums/:id", element: <AlbumPage /> },
-          { path: "radio", element: <RadioPage /> },
+          { path: "radio/:id?", element: <RadioPage /> },
           { path: "tracks/:id/similar", element: <SimilarPage /> },
           { path: "ytmusic/albums/:id", element: <YtMusicAlbumPage /> },
           { path: "ytmusic/artists/:id", element: <YtMusicArtistPage /> },

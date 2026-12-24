@@ -282,6 +282,9 @@ answers to the search (UDP, mDNS port 5353 and SSDP) are blocked. A speaker is f
 suggests them, and the server loads a few in advance. Only the listener sees them, and they are deleted after two days unless they are kept
 ("Keep", a like or a playlist). At most 500 per user are there at a time, about 2 GB.
 
+The last ten radios stand among the playlists and go on where they were. They can be hidden one by one (right-click or on their page), or all of
+them in the settings under "Account".
+
 ### Search by sound (analyzer)
 
 With the switch "By sound" the search finds songs by a description, like "driving alone at night in the rain", and the menu of a song has

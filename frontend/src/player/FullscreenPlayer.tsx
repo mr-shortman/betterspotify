@@ -101,7 +101,7 @@ function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
   const t = useT(messages);
   const contextLabel = useContextLabel();
   const party = usePlayer((state) => state.role === "party");
-  const isRadio = usePlayer((state) => state.context.type === "radio") && !party;
+  const radioId = usePlayer(({ role, context }) => (context.type === "radio" && role !== "party" ? context.id : null));
   const canStartRadio = useCanStartRadio(track);
   const startRadio = useStartRadio();
   const { pathname } = useLocation();
@@ -178,8 +178,8 @@ function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
             {contextLabel !== null && (
               <>
                 {t("from")}{" "}
-                {isRadio ? (
-                  <Link to="/radio" onClick={onClose} className="font-semibold hover:underline">
+                {radioId !== null ? (
+                  <Link to={`/radio/${radioId}`} onClick={onClose} className="font-semibold hover:underline">
                     {contextLabel}
                   </Link>
                 ) : (

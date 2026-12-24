@@ -277,6 +277,7 @@ describe("the app in the offline mode", () => {
     crossfade_s: 0,
     import_private: false,
     analyze_private: false,
+    show_radios: true,
   };
 
   function App() {

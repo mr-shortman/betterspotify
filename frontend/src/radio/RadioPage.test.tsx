@@ -64,12 +64,14 @@ function radio(overrides: Partial<Radio> = {}): Radio {
       entry(4, { state: "loading" }),
       entry(5),
     ],
+    hidden: false,
+    seed: track(1),
     ...overrides,
   };
 }
 
 function show(value: Radio | null, more: Parameters<typeof mockFetch>[0] = {}) {
-  mockFetch({ "GET /api/radio": () => value, "GET /api/tracks/1": () => track(1), ...more });
+  mockFetch({ "GET /api/radio": () => value, "GET /api/auth/me": () => ({ id: 1, show_radios: true }), ...more });
   return renderWithProviders(
     <>
       <RadioPage />
@@ -96,7 +98,9 @@ describe("RadioPage", () => {
 
   it("shows which songs are new, loading and waiting", async () => {
     show(radio());
-    const rows = await screen.findAllByRole("listitem");
+    const [first, ...rows] = await screen.findAllByRole("listitem");
+    expect(within(first!).getByText("Song 1")).toBeTruthy();
+    expect(within(first!).queryByText("New")).toBeNull();
     expect(rows.map((row) => within(row).queryByText("New") !== null)).toEqual([true, false, true, true]);
     expect(rows.map((row) => within(row).queryByRole("status") !== null)).toEqual([false, false, true, false]);
     expect(within(rows[2]!).getByText("Artist 4, Guest")).toBeTruthy();
@@ -130,12 +134,47 @@ describe("RadioPage", () => {
 
   it("goes on with a radio that does not play any more", async () => {
     show(radio({ entries: [entry(2, { state: "ready", track: temporary, result: "heard" }), ...radio().entries.slice(1)] }));
-    await screen.findByRole("link", { name: "Artist 1" });
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Play" }));
     const state = usePlayer.getState();
     expect(state.queue.map(({ id }) => id)).toEqual([1, 2, 3]);
     expect(currentTrack(state)?.id).toBe(3);
     expect(state.context).toEqual({ type: "radio", id: 1 });
+  });
+
+  it("always begins with the song it is named after", async () => {
+    show(radio());
+    fireEvent.click(await screen.findByRole("button", { name: "Play" }));
+    expect(usePlayer.getState().queue.map(({ id }) => id)).toEqual([1, 2, 3]);
+    expect(currentTrack(usePlayer.getState())?.id).toBe(1);
+  });
+
+  it("begins again when everything was heard", async () => {
+    show(radio({ entries: [entry(2, { state: "ready", track: temporary, result: "heard" }), entry(4)] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Play" }));
+    // The server adds new songs behind it.
+    expect(usePlayer.getState().queue.map(({ id }) => id)).toEqual([1]);
+  });
+
+  it("leaves songs the server has not handed over to the server, except the chosen one", async () => {
+    const waiting = [6, 7].map((id) => entry(id, { new: false, track: track(id) }));
+    show(radio({ entries: [entry(2, { state: "ready", track: temporary }), ...waiting] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Play Song 7" }));
+    expect(usePlayer.getState().queue.map(({ id }) => id)).toEqual([1, 2, 7]);
+    expect(currentTrack(usePlayer.getState())?.id).toBe(7);
+  });
+
+  it("is hidden from the playlists and shown again", async () => {
+    let hidden = false;
+    show(radio(), {
+      "GET /api/radio": () => radio({ hidden }),
+      "PATCH /api/radios/1": (init) => {
+        hidden = (JSON.parse(String(init?.body)) as { hidden: boolean }).hidden;
+        return radio({ hidden });
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Hide from playlists" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show in playlists" }));
+    expect(await screen.findByRole("button", { name: "Hide from playlists" })).toBeTruthy();
   });
 
   it("jumps within the queue while it plays", async () => {

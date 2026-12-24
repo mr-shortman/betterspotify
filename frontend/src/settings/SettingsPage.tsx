@@ -23,6 +23,7 @@ import { DesktopSection } from "./DesktopSection";
 import { DevicesSection } from "./DevicesSection";
 import { PrivateImportSetting } from "./PrivateImportSetting";
 import { RadioHistorySetting } from "./RadioHistorySetting";
+import { RadioListSetting } from "./RadioListSetting";
 import { ServerSection } from "./ServerSection";
 import { SETTINGS_SECTIONS, SettingsLayout, type SettingsSection } from "./SettingsLayout";
 import { ShortcutSection } from "./ShortcutSection";
@@ -198,6 +199,7 @@ export function SettingsPage() {
           <ServerSection />
           <PrivateImportSetting user={user} />
           <AnalyzePrivateSetting user={user} />
+          <RadioListSetting user={user} />
           <RadioHistorySetting />
           <section className="space-y-3">
             <h2>{t("password")}</h2>

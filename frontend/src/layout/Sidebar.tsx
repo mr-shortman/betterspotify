@@ -9,6 +9,8 @@ import type { Playlist } from "../lib/types";
 import { NewPlaylistDialog } from "../playlists/NewPlaylistDialog";
 import { PlaylistCover } from "../playlists/PlaylistCover";
 import { usePlaylistMenu } from "../playlists/PlaylistMenu";
+import { useListedRadios } from "../radio/actions";
+import { RadioLine } from "../radio/RadioItems";
 import { IconButton } from "../ui/Button";
 import { Logo } from "../ui/Logo";
 
@@ -78,6 +80,7 @@ export function Sidebar() {
     queryKey: ["playlists", "library"],
     queryFn: () => api.get<Playlist[]>("/api/playlists?scope=library"),
   });
+  const radios = useListedRadios();
 
   return (
     <aside className="hidden w-19 shrink-0 flex-col overflow-hidden px-3 pt-2 md:flex lg:w-58">
@@ -108,6 +111,9 @@ export function Sidebar() {
             <span className="min-w-0 flex-1 truncate max-lg:sr-only">{t("liked")}</span>
           </NavLink>
         </li>
+        {radios.map((radio) => (
+          <RadioLine key={radio.seed_track_id} radio={radio} className={playlistClass} />
+        ))}
         {(playlists.data ?? []).map((playlist) => (
           <PlaylistItem key={playlist.id} playlist={playlist} />
         ))}

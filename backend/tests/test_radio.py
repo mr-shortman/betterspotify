@@ -104,7 +104,7 @@ class Listener:
 
     @property
     def radio(self) -> RunningRadio:
-        return self.hub.radios[self.id]
+        return self.hub.radios[self.id][self.seed]
 
     def states(self, state: str) -> list[str]:
         return [entry["title"] for entry in self.view["entries"] if entry["state"] == state]
@@ -302,15 +302,139 @@ def test_a_radio_survives_a_restart(bob: Listener) -> None:
     assert len(bob.queue()) == 4
 
 
-def test_a_new_radio_ends_the_old_one(bob: Listener) -> None:
+# --- several radios -------------------------------------------------------------------------------------
+
+
+def listed(bob: Listener) -> list[str]:
+    radios = bob.http.get("/api/radios").json()
+    assert all(radio["seed"]["id"] == radio["seed_track_id"] for radio in radios)
+    return [radio["seed"]["title"] for radio in radios]
+
+
+def test_a_new_radio_stands_next_to_the_old_one(bob: Listener) -> None:
     other = bob.song("otherseed01", "Other", "Other Artist")
     bob.start()
     bob.hub.tick()
     assert len(bob.temporary()) == 3
     bob.start(other)
+    # Nobody waits for the songs of the old one any more.
     assert bob.temporary() == []
     bob.hub.tick()
     assert (bob.view["title"], bob.music.seeds) == ("Other", [SEED_ID, "otherseed01"])
+    assert listed(bob) == ["Other", "Seed"]
+    old = bob.http.get(f"/api/radios/{bob.seed}").json()
+    assert (old["seed"]["title"], old["entries"][0]["title"]) == ("Seed", "Tune 1")
+    assert {entry["state"] for entry in old["entries"]} == {"waiting"}
+
+    bob.hub.radios.clear()
+    bob.hub.load()
+    assert listed(bob) == ["Other", "Seed"]
+    # Started again it is a new one and stands in front.
+    bob.start()
+    assert listed(bob) == ["Seed", "Other"]
+    assert code(bob.http.get("/api/radios/99999")) == (404, "radio_not_found")
+    assert bob.client.get("/api/radios").json() == []
+
+
+def test_an_old_radio_goes_on(bob: Listener) -> None:
+    other = bob.song("otherseed01", "Other", "Other Artist")
+    bob.start()
+    bob.hub.tick()
+    bob.loaded()
+    bob.next()
+    bob.start(other)
+    bob.hub.tick()
+    entries = bob.http.get(f"/api/radios/{bob.seed}").json()["entries"]
+    ready = [entry["track"]["id"] for entry in entries if entry["state"] == "ready"]
+    assert len(ready) == 3
+
+    # The page of the radio plays its first song and what is there, the server adds the rest.
+    bob.page.play([bob.seed, *ready], 3)
+    assert bob.page.patch(context={"type": "radio", "id": bob.seed}).status_code == 200
+    bob.hub.tick()
+    assert (bob.view["title"], bob.queue()) == ("Seed", ["Seed", "Tune 1", "Tune 2", "Tune 3"])
+    assert len(bob.states("loading")) == 3
+    bob.loaded()
+    assert bob.queue()[:4] == ["Seed", "Tune 1", "Tune 2", "Tune 3"]
+    assert len(bob.queue()) == 7
+
+
+def test_the_page_shows_the_songs_as_they_play(bob: Listener) -> None:
+    bob.song(vid(9), "Tune 9", "Band 9")
+    bob.start()
+    bob.hub.tick()
+    # It was suggested later, but is there already.
+    assert [entry["title"] for entry in bob.view["entries"]][:3] == ["Tune 9", "Tune 1", "Tune 2"]
+    bob.loaded()
+    assert [entry["title"] for entry in bob.view["entries"]][: len(bob.queue()) - 1] == bob.queue()[1:]
+
+
+def test_a_song_the_app_put_into_the_queue_is_not_added_again(bob: Listener) -> None:
+    known = bob.song(vid(9), "Tune 9", "Band 9")
+    bob.start()
+    bob.page.play([bob.seed, known], 1)
+    assert bob.page.patch(context={"type": "radio", "id": bob.seed}).status_code == 200
+    bob.hub.tick()
+    bob.loaded()
+    assert bob.queue().count("Tune 9") == 1
+    bob.hear()
+    assert bob.view["entries"][0]["result"] == "heard"
+
+
+def test_hiding_a_radio(bob: Listener) -> None:
+    bob.start()
+    bob.hub.tick()
+    url = f"/api/radios/{bob.seed}"
+    assert bob.http.patch(url, json={"hidden": True}).json()["hidden"] is True
+    assert listed(bob) == []
+    # It plays on.
+    bob.loaded()
+    assert len(bob.queue()) == 4
+    assert bob.view["title"] == "Seed"
+    assert code(bob.client.patch(url, json={"hidden": True})) == (404, "radio_not_found")
+
+    assert bob.http.patch(url, json={"hidden": False}).json()["hidden"] is False
+    assert listed(bob) == ["Seed"]
+    bob.http.patch(url, json={"hidden": True})
+    bob.start()
+    assert listed(bob) == ["Seed"]
+
+
+def test_only_some_radios_stay(bob: Listener, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(radio_module, "MAX_RADIOS", 3)
+    seeds = [bob.song(f"seed{number:07d}", f"Seed {number}", "X") for number in range(5)]
+    for seed in seeds[:3]:
+        bob.start(seed)
+    bob.http.patch(f"/api/radios/{seeds[1]}", json={"hidden": True})
+    bob.start(seeds[3])
+    assert listed(bob) == ["Seed 3", "Seed 2", "Seed 0"]
+    bob.start(seeds[4])
+    assert listed(bob) == ["Seed 4", "Seed 3", "Seed 2"]
+    bob.hub.radios.clear()
+    bob.hub.load()
+    assert listed(bob) == ["Seed 4", "Seed 3", "Seed 2"]
+
+
+def test_the_first_song_of_a_radio_is_not_deleted(bob: Listener) -> None:
+    bob.start()
+    bob.hub.tick()
+    bob.loaded()
+    first = bob.temporary()[0].id
+    bob.start(first)
+    bob.page.play([bob.seed])
+    bob.hub.now = lambda: utcnow() + KEEP_FOR + timedelta(minutes=1)
+    assert bob.hub.clean_up() == 2
+    assert [track.id for track in bob.temporary()] == [first]
+    assert listed(bob) == ["Tune 1", "Seed"]
+    # The id of a deleted song belongs to another one some day.
+    entries = bob.hub.radios[bob.id][bob.seed].state.entries
+    assert [entry.track_id for entry in entries if entry.track_id is not None] == [first]
+
+
+def test_the_list_can_be_switched_off(bob: Listener) -> None:
+    assert bob.http.get("/api/auth/me").json()["show_radios"] is True
+    assert bob.http.patch("/api/me", json={"show_radios": False}).json()["show_radios"] is False
+    assert bob.http.patch("/api/me", json={"show_radios": None}).status_code == 422
 
 
 # --- where it begins ------------------------------------------------------------------------------------

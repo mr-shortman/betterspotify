@@ -1,10 +1,10 @@
-/** The radio (`/radio`): the song it began with, what plays, what is still loading, and what the user wants to keep. */
-import { BookmarkPlus, Check, Pause, Play, Radio as RadioIcon } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+/** A radio (`/radio/:id`, without an id the last one): the song it began with, what plays, what is still loading, and what the user wants to keep. */
+import { BookmarkPlus, Check, Eye, EyeOff, Pause, Play, Radio as RadioIcon } from "lucide-react";
+import { useParams } from "react-router";
 import { ArtistLink } from "../artists/ArtistLink";
+import { useMe } from "../auth/useMe";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
-import { api } from "../lib/api";
 import { useConnection } from "../lib/connection";
 import type { Radio, RadioEntry, Track } from "../lib/types";
 import { currentTrack, usePlayer } from "../player/store";
@@ -15,7 +15,14 @@ import { Button } from "../ui/Button";
 import { DetailHeader } from "../ui/DetailHeader";
 import { Spinner } from "../ui/Spinner";
 import { Thumbnail } from "../ytmusic/Thumbnail";
-import { useIsRadioPlaying, useKeepTrack, useRadio } from "./actions";
+import {
+  playRadioTrack,
+  resumeRadio,
+  useHideRadio,
+  useIsRadioPlaying,
+  useKeepTrack,
+  useRadio,
+} from "./actions";
 
 const messages = defineMessages({
   en: {
@@ -30,6 +37,8 @@ const messages = defineMessages({
     keep: "Keep",
     kept: "Kept",
     skipped: "Skipped",
+    hide: "Hide from playlists",
+    show: "Show in playlists",
     youtube_blocked: "YouTube is limiting the server right now. Until that is over, the radio plays songs of the library.",
     youtube_unavailable: "YouTube Music does not answer right now. Until it does, the radio plays songs of the library.",
     no_match: "YouTube Music does not have this song, so it knows nothing that fits.",
@@ -47,6 +56,8 @@ const messages = defineMessages({
     keep: "Behalten",
     kept: "Behalten",
     skipped: "Übersprungen",
+    hide: "Bei Playlists ausblenden",
+    show: "Bei Playlists anzeigen",
     youtube_blocked: "YouTube bremst den Server gerade aus. Solange spielt das Radio Songs aus der Bibliothek.",
     youtube_unavailable: "YouTube Music antwortet gerade nicht. Solange spielt das Radio Songs aus der Bibliothek.",
     no_match: "Diesen Song hat YouTube Music nicht, deshalb kennt es auch nichts, was dazu passt.",
@@ -57,11 +68,12 @@ const messages = defineMessages({
 export function RadioPage() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
-  const query = useRadio();
+  const { id } = useParams<{ id?: string }>();
+  const query = useRadio(id === undefined ? null : Number(id));
   return (
     <div className="page">
       {query.isPending && <Spinner />}
-      {query.isError && <p className="text-sm text-danger">{errorMessage(query.error, locale)}</p>}
+      {query.isError && !query.data && <p className="text-sm text-danger">{errorMessage(query.error, locale)}</p>}
       {query.data === null && <p className="max-w-2xl text-text-muted">{t("none")}</p>}
       {query.data && <RadioView radio={query.data} />}
     </div>
@@ -70,31 +82,20 @@ export function RadioPage() {
 
 function RadioView({ radio }: { radio: Radio }) {
   const t = useT(messages);
-  const seed = useQuery({
-    queryKey: ["track", radio.seed_track_id],
-    queryFn: () => api.get<Track>(`/api/tracks/${radio.seed_track_id}`),
-    retry: false,
-  });
+  const { seed } = radio;
+  const listed = useMe().data?.show_radios === true;
+  const online = useConnection((state) => state.online);
+  const hide = useHideRadio();
   const active = useIsRadioPlaying(radio);
   const isPlaying = usePlayer((state) => state.isPlaying);
   const party = usePlayer((state) => state.role === "party");
-  const loaded = radio.entries.flatMap(({ track }) => (track ? [track] : []));
-  const tracks = seed.data ? [seed.data, ...loaded] : loaded;
-
-  function play(track: Track) {
-    const { queue, playFromQueue, playContext } = usePlayer.getState();
-    const position = active ? queue.findIndex(({ id }) => id === track.id) : -1;
-    if (position >= 0) playFromQueue(position);
-    else playContext(tracks, tracks.indexOf(track), { type: "radio", id: radio.seed_track_id });
-  }
+  const canPlay = !party && (seed !== null || radio.entries.some(({ track }) => track !== null));
+  const entries = seed ? [firstEntry(seed), ...radio.entries] : radio.entries;
+  const play = (track: Track) => playRadioTrack(radio, track);
 
   function toggle() {
     if (active) usePlayer.getState().toggle();
-    else {
-      // After what was heard already.
-      const next = radio.entries.find(({ track, result }) => track && result === null)?.track ?? tracks[0];
-      if (next) play(next);
-    }
+    else resumeRadio(radio);
   }
 
   const playing = active && isPlaying;
@@ -102,8 +103,8 @@ function RadioView({ radio }: { radio: Radio }) {
     <>
       <DetailHeader
         cover={
-          seed.data ? (
-            <Cover id={coverId(seed.data)} size={600} className="h-full w-full" />
+          seed ? (
+            <Cover id={coverId(seed)} size={600} className="h-full w-full" />
           ) : (
             <span className="flex h-full w-full items-center justify-center bg-surface-raised">
               <RadioIcon size={64} aria-hidden="true" />
@@ -113,20 +114,30 @@ function RadioView({ radio }: { radio: Radio }) {
         kind={t("kind")}
         title={radio.title}
         actions={
-          tracks.length > 0 &&
-          !party && (
-            <Button variant="primary" size="lg" onClick={toggle}>
-              {playing ? (
-                <Pause size={20} fill="currentColor" aria-hidden="true" />
-              ) : (
-                <Play size={20} fill="currentColor" aria-hidden="true" />
-              )}
-              {t(playing ? "pause" : "play")}
-            </Button>
-          )
+          <>
+            {canPlay && (
+              <Button variant="primary" size="lg" onClick={toggle}>
+                {playing ? (
+                  <Pause size={20} fill="currentColor" aria-hidden="true" />
+                ) : (
+                  <Play size={20} fill="currentColor" aria-hidden="true" />
+                )}
+                {t(playing ? "pause" : "play")}
+              </Button>
+            )}
+            {listed && (
+              <Button
+                disabled={!online || hide.isPending}
+                onClick={() => hide.mutate({ id: radio.seed_track_id, hidden: !radio.hidden })}
+              >
+                {radio.hidden ? <Eye size={18} aria-hidden="true" /> : <EyeOff size={18} aria-hidden="true" />}
+                {t(radio.hidden ? "show" : "hide")}
+              </Button>
+            )}
+          </>
         }
       >
-        <p>{seed.data ? <ArtistLink artist={seed.data.artist} /> : radio.artist}</p>
+        <p>{seed ? <ArtistLink artist={seed.artist} /> : radio.artist}</p>
         <p className="text-sm">{t("note")}</p>
       </DetailHeader>
       {radio.notice !== null && (
@@ -134,21 +145,37 @@ function RadioView({ radio }: { radio: Radio }) {
           {t(radio.notice)}
         </p>
       )}
+      {entries.length > 0 && (
+        <ul>
+          {entries.map((entry) => (
+            <EntryRow key={entry.youtube_id} entry={entry} active={active} onPlay={party ? undefined : play} />
+          ))}
+        </ul>
+      )}
       {radio.starting && (
         <p className="flex items-center gap-3 text-text-muted" role="status">
           <Spinner />
           {t("starting")}
         </p>
       )}
-      {radio.entries.length > 0 && (
-        <ul>
-          {radio.entries.map((entry) => (
-            <EntryRow key={entry.youtube_id} entry={entry} active={active} onPlay={party ? undefined : play} />
-          ))}
-        </ul>
-      )}
     </>
   );
+}
+
+/** The song the radio began with, as the first one of the list. */
+function firstEntry(track: Track): RadioEntry {
+  return {
+    youtube_id: track.youtube_id,
+    title: track.title,
+    artists: [track.artist.name],
+    duration_s: track.duration_s,
+    thumbnail_url: null,
+    state: "ready",
+    // It can come from another radio, and can be kept as well then.
+    new: track.temporary === true,
+    result: null,
+    track,
+  };
 }
 
 interface EntryRowProps {

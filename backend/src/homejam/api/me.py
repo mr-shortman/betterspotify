@@ -39,6 +39,7 @@ class MePatch(BaseModel):
     crossfade_s: int | None = Field(default=None, ge=0, le=12)
     import_private: bool | None = None
     analyze_private: bool | None = None
+    show_radios: bool | None = None
 
     @model_validator(mode="after")
     def _no_null_for_required_fields(self) -> MePatch:
@@ -49,6 +50,7 @@ class MePatch(BaseModel):
             "crossfade_s",
             "import_private",
             "analyze_private",
+            "show_radios",
         ):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} must not be null")
@@ -91,6 +93,8 @@ def patch_me(
         user.import_private = body.import_private
     if "analyze_private" in fields and body.analyze_private is not None:
         user.analyze_private = body.analyze_private
+    if "show_radios" in fields and body.show_radios is not None:
+        user.show_radios = body.show_radios
     db.commit()
     publish_changed(request, "me", user.id)
     return MeOut.model_validate(user)

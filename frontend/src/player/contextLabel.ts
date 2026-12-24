@@ -25,7 +25,7 @@ export function useContextLabel(): string | null {
     queryFn: () => api.get<Playlist[]>("/api/playlists?scope=library"),
     enabled: context.type === "playlist",
   });
-  const radio = useRadio(context.type === "radio");
+  const radio = useRadio(context.id, context.type === "radio");
   if (track === null) return null;
   switch (context.type) {
     case "playlist":
@@ -39,7 +39,7 @@ export function useContextLabel(): string | null {
     case "search":
       return t("search");
     case "radio":
-      return radio.data?.seed_track_id === context.id ? t("radio", { title: radio.data?.title ?? "" }) : "Radio";
+      return radio.data ? t("radio", { title: radio.data.title }) : "Radio";
     case "tracks":
       return t("library");
     default:

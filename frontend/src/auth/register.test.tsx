@@ -19,6 +19,7 @@ function registeredUser(overrides: Partial<Me> = {}): Me {
     crossfade_s: 0,
     import_private: false,
     analyze_private: false,
+    show_radios: true,
     ...overrides,
   };
 }

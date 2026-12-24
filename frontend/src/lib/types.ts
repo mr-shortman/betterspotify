@@ -33,6 +33,8 @@ export interface Me extends User {
   import_private: boolean;
   /** Whether analyzers of admins get the private songs as well. */
   analyze_private: boolean;
+  /** Whether the radios stand among the playlists. */
+  show_radios: boolean;
 }
 
 export interface ArtistRef {
@@ -407,7 +409,7 @@ export interface RadioEntry {
   track: Track | null;
 }
 
-/** `GET /api/radio`: the last radio of the user, or null. */
+/** `GET /api/radios/{seed_track_id}`; `GET /api/radio` is the one that plays, else the last one started, or null. */
 export interface Radio {
   /** The track it began with; also the id of the player context. */
   seed_track_id: number;
@@ -416,7 +418,18 @@ export interface Radio {
   /** The suggestions are still being looked for. */
   starting: boolean;
   notice: "youtube_blocked" | "youtube_unavailable" | "no_match" | "no_songs" | null;
+  /** The user does not want to see it among the playlists. */
+  hidden: boolean;
+  /** Always the first song, not one of the entries; null when it was deleted. */
+  seed: Track | null;
+  /** In the order they play, then those that wait. */
   entries: RadioEntry[];
+}
+
+/** `GET /api/radios`: the radios among the playlists, the last one started first. */
+export interface RadioRef {
+  seed_track_id: number;
+  seed: Track;
 }
 
 export interface PlayerContext {
