@@ -7,7 +7,7 @@ import logging
 from collections.abc import Collection
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, field_validator, model_validator
 from sqlalchemy import asc, desc, nulls_last, or_, select
@@ -19,6 +19,7 @@ from homejam.config import Settings
 from homejam.cuts import Cut, set_cut
 from homejam.cutting import cut_track
 from homejam.db import get_db
+from homejam.descriptions import analysis_of, encode_descriptions, set_description
 from homejam.downloader import Downloader, DownloadError
 from homejam.errors import AppError
 from homejam.events import EventBus, track_deleted_event, track_event
@@ -46,7 +47,7 @@ from homejam.models import (
 )
 from homejam.player import PlayerHub
 from homejam.playlists import can_remove_entry
-from homejam.schemas import TrackOut, track_out, track_outs
+from homejam.schemas import ApiModel, TrackOut, track_out, track_outs
 from homejam.security import current_user
 from homejam.sharing import make_private, make_shared
 from homejam.sound import SoundHub
@@ -62,6 +63,8 @@ SearchSort = Literal["added_at", "title", "artist", "album", "duration"]
 # The FTS id filter and the `ids` parameter are both capped at 1000.
 SEARCH_LIMIT = 1000
 MAX_IDS = 1000
+# As much as an analyzer may write.
+MAX_DESCRIPTION = 4000
 # SQLite binds signed 64-bit integers only; larger values would raise OverflowError (500).
 MAX_ID = 2**63 - 1
 STREAM_CACHE_CONTROL = "private, max-age=31536000, immutable"
@@ -76,6 +79,28 @@ class SimilarOut(BaseModel):
     # False: nothing to compare with yet.
     analyzed: bool
     items: list[TrackOut]
+
+
+class AnalysisOut(ApiModel):
+    """See `descriptions.Analysis`."""
+
+    analyzed: bool
+    description: str | None
+    edited: bool
+    original: str | None
+
+
+class DescriptionBody(BaseModel):
+    # Nothing takes the own text back: what the analyzer wrote counts again.
+    description: str | None
+
+    @field_validator("description")
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        stripped = (value or "").replace("\r\n", "\n").strip()
+        if len(stripped) > MAX_DESCRIPTION:
+            raise ValueError(f"must be at most {MAX_DESCRIPTION} characters")
+        return stripped or None
 
 
 class SourceBody(BaseModel):
@@ -271,6 +296,36 @@ def similar_tracks(
         return SimilarOut(analyzed=False, items=[])
     tracks = {t.id: t for t in db.scalars(select(Track).where(Track.id.in_(ids)).options(*_track_options()))}
     return SimilarOut(analyzed=True, items=track_outs(db, [tracks[i] for i in ids if i in tracks], user))
+
+
+@router.get("/{track_id}/analysis", response_model=AnalysisOut)
+def get_track_analysis(
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> AnalysisOut:
+    """What an analyzer found out about the song, and the text a user wrote instead."""
+    return AnalysisOut.model_validate(analysis_of(db, get_visible_track(db, track_id, user.id), user))
+
+
+@router.put("/{track_id}/analysis", response_model=AnalysisOut)
+def set_track_description(
+    body: DescriptionBody,
+    request: Request,
+    background: BackgroundTasks,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> AnalysisOut:
+    track = get_visible_track(db, track_id, user.id)
+    set_description(db, track, user, body.description)
+    state = request.app.state
+    bus: EventBus = state.events
+    bus.publish(track_event(track))
+    background.add_task(
+        encode_descriptions, state.sessionmaker, state.settings, state.sound, state.text_encoder
+    )
+    return AnalysisOut.model_validate(analysis_of(db, track, user))
 
 
 @router.get("/{track_id}", response_model=TrackOut)

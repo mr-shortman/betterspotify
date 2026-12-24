@@ -37,8 +37,9 @@ const CUT = { source_id: "vid00000001", start_ms: 1500, end_ms: 60_000 };
 
 function openCutDialog() {
   fireEvent.click(screen.getByRole("button", { name: "Track options" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Cut" }));
-  return screen.getByRole("dialog", { name: "Cut song" });
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cut" }));
+  return screen.getByRole("dialog", { name: "Edit song" });
 }
 
 function audioOf(dialog: HTMLElement): HTMLAudioElement {
@@ -80,7 +81,7 @@ describe("Cut a track", () => {
     const dialog = openCutDialog();
     const audio = audioOf(dialog);
     expect(audio.getAttribute("src")).toBe("/api/tracks/1/stream?v=vid00000001");
-    const save = screen.getByRole("button", { name: "Cut" }) as HTMLButtonElement;
+    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
 
     audio.currentTime = 1.5;

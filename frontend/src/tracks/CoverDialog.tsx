@@ -5,12 +5,13 @@ import { Check, ImageOff, ImageUp } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import type { Album, CoverChoice, FoundCover, Track } from "../lib/types";
+import type { Album, CoverChoice, FoundCover } from "../lib/types";
 import { Button } from "../ui/Button";
-import { Dialog } from "../ui/Dialog";
+import { Dialog, DialogFooter } from "../ui/Dialog";
 import { Spinner } from "../ui/Spinner";
 import { useToast } from "../ui/Toast";
 import { coverId } from "./coverId";
+import type { EditFormProps } from "./editForm";
 import { useChangeCover, type CoverPick } from "./mutations";
 
 const messages = defineMessages({
@@ -54,17 +55,22 @@ const messages = defineMessages({
   },
 });
 
-interface CoverDialogProps {
-  open: boolean;
-  onClose: () => void;
-  track: Track;
+interface CoverFormProps extends EditFormProps {
   /** For the album the track is on: all of its songs get the cover. */
   album?: Pick<Album, "title" | "cover_youtube_id">;
 }
 
+interface CoverDialogProps extends Omit<CoverFormProps, "onSaved" | "onDirty"> {
+  open: boolean;
+}
+
 export function CoverDialog({ open, ...props }: CoverDialogProps) {
-  // Mounted only while it is open, so that it starts anew.
-  return open ? <OpenCoverDialog {...props} /> : null;
+  const t = useT(messages);
+  return (
+    <Dialog open={open} onClose={props.onClose} title={t("heading")}>
+      <CoverForm {...props} onSaved={props.onClose} />
+    </Dialog>
+  );
 }
 
 /** What tells two picks apart. */
@@ -74,7 +80,7 @@ function keyOf(pick: CoverPick): string {
   return pick.cover_id ?? "none";
 }
 
-function OpenCoverDialog({ onClose, track, album }: Omit<CoverDialogProps, "open">) {
+export function CoverForm({ onClose, onSaved, onDirty, track, album }: CoverFormProps) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const toast = useToast((state) => state.show);
@@ -114,7 +120,7 @@ function OpenCoverDialog({ onClose, track, album }: Omit<CoverDialogProps, "open
       {
         onSuccess: () => {
           toast(t("done", { title: wholeAlbum ? (track.album?.title ?? track.title) : track.title }));
-          onClose();
+          onSaved();
         },
       },
     );
@@ -159,23 +165,10 @@ function OpenCoverDialog({ onClose, track, album }: Omit<CoverDialogProps, "open
 
   // For an album also the cover it shows is a choice: its other songs may have another one.
   const unchanged = keyOf(pick) === (shown ?? "none") && !wholeAlbum;
+  useEffect(() => onDirty?.(!unchanged), [unchanged]);
 
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={t("heading")}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button variant="primary" disabled={unchanged || change.isPending} onClick={save}>
-            {t("save")}
-          </Button>
-        </>
-      }
-    >
+    <>
       <div className="space-y-5">
         {choices.isPending ? (
           <Spinner />
@@ -238,6 +231,14 @@ function OpenCoverDialog({ onClose, track, album }: Omit<CoverDialogProps, "open
         )}
         {change.error && <p className="text-sm text-danger">{errorMessage(change.error, locale)}</p>}
       </div>
-    </Dialog>
+      <DialogFooter>
+        <Button variant="ghost" onClick={onClose}>
+          {t("cancel")}
+        </Button>
+        <Button variant="primary" disabled={unchanged || change.isPending} onClick={save}>
+          {t("save")}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

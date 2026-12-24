@@ -14,7 +14,8 @@ import subprocess
 import sys
 import threading
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 import numpy as np
@@ -50,24 +51,41 @@ class TextEncoder:
         self.command = [sys.executable, "-m", "homejam.text_worker"]
 
     def encode(self, text: str, models: Sequence[SoundModel]) -> dict[str, Vector]:
-        """The text as a vector for each model."""
+        """A search text as a vector for each model."""
         keys = tuple(model.key for model in models)
+        with self._place():
+            return self._encode(text, models, keys)
+
+    def encode_document(self, text: str, model: SoundModel) -> Vector:
+        """A description of a song as a vector, like the analyzer makes it from its own."""
+        with self._place(), self._lock:
+            vector = self._ask({"text": text, "document": True}, [model])[model.key]
+            self._restart_timer()
+            return vector
+
+    @contextmanager
+    def _place(self) -> Iterator[None]:
         if not self._places.acquire(blocking=False):
             raise AppError(503, "sound_search_failed", "Too many searches at once")
         try:
-            return self._encode(text, models, keys)
+            yield
         finally:
             self._places.release()
 
     def _encode(self, text: str, models: Sequence[SoundModel], keys: tuple[str, ...]) -> dict[str, Vector]:
         with self._lock:
             if any((key, text) not in self._known for key in keys):
-                self._ask(text, models, keys)
+                for key, vector in self._ask({"text": text}, models).items():
+                    self._known[key, text] = vector
+                while len(self._known) > REMEMBERED * max(1, len(keys)):
+                    self._known.popitem(last=False)
             self._restart_timer()
             return {key: self._known[key, text] for key in keys}
 
-    def _ask(self, text: str, models: Sequence[SoundModel], keys: tuple[str, ...]) -> None:
-        if self._process is None or self._process.poll() is not None or self._models != keys:
+    def _ask(self, request: dict[str, Any], models: Sequence[SoundModel]) -> dict[str, Vector]:
+        keys = tuple(model.key for model in models)
+        # A description needs only one of the models that a search has loaded.
+        if self._process is None or self._process.poll() is not None or not set(keys) <= set(self._models):
             self._end()
             self._start(models, keys)
         assert self._process is not None
@@ -76,10 +94,11 @@ class TextEncoder:
         watchdog = threading.Timer(ANSWER_TIMEOUT_S, self._process.kill)
         watchdog.start()
         try:
-            self._process.stdin.write(json.dumps({"text": text}) + "\n")
+            self._process.stdin.write(json.dumps(request | {"models": keys}) + "\n")
             self._process.stdin.flush()
             line = self._process.stdout.readline()
             answer: dict[str, str] = json.loads(line)["vectors"]
+            return {key: np.frombuffer(base64.b64decode(answer[key]), dtype="<f4") for key in keys}
         except (OSError, ValueError, KeyError) as exc:
             code = self._process.poll()
             self._end()
@@ -87,10 +106,6 @@ class TextEncoder:
             raise AppError(503, "sound_search_failed", "The sound search does not work right now") from exc
         finally:
             watchdog.cancel()
-        for key in keys:
-            self._known[key, text] = np.frombuffer(base64.b64decode(answer[key]), dtype="<f4")
-        while len(self._known) > REMEMBERED * max(1, len(keys)):
-            self._known.popitem(last=False)
 
     def _start(self, models: Sequence[SoundModel], keys: tuple[str, ...]) -> None:
         config: list[dict[str, Any]] = [

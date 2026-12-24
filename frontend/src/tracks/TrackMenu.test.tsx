@@ -103,7 +103,7 @@ describe("TrackMenu", () => {
       "Add to queue",
       "Add to playlist",
       "Like",
-      "Edit details",
+      "Edit",
       "Go to artist",
       "Go to album",
       "Open on YouTube",
@@ -301,7 +301,7 @@ describe("TrackMenu", () => {
     expect(screen.getByRole("menuitem", { name: "An Warteschlange anhängen" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Zu Playlist hinzufügen" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Gefällt mir" })).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Angaben bearbeiten" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Bearbeiten" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Zum Künstler" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Zum Album" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Auf YouTube öffnen" })).toBeTruthy();
@@ -348,7 +348,7 @@ describe("EditTrackDialog", () => {
     });
     renderWithProviders(<TrackMenu track={track()} />);
     openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Edit details" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("Year"), { target: { value: "1999" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(bodies).toEqual([{ year: 1999 }]));
@@ -365,7 +365,7 @@ describe("EditTrackDialog", () => {
     });
     renderWithProviders(<TrackMenu track={track()} />);
     openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Edit details" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("Album"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(bodies).toEqual([{ album: null }]));
@@ -381,14 +381,14 @@ describe("EditTrackDialog", () => {
     });
     renderWithProviders(<TrackMenu track={track()} />);
     openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Edit details" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("Year"), { target: { value: "1999" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("You are not allowed to do that.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Edit details" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     expect(screen.queryByText("You are not allowed to do that.")).toBeNull();
   });
 });

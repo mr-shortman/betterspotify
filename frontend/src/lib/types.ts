@@ -577,6 +577,16 @@ export interface SoundSearchResult {
   tracks: Track[];
 }
 
+/** What an analyzer found out about a song, and the text a user wrote instead. */
+export interface TrackAnalysis {
+  analyzed: boolean;
+  description: string | null;
+  /** `description` was written by a user. */
+  edited: boolean;
+  /** What the analyzer wrote. */
+  original: string | null;
+}
+
 export interface SimilarTracks {
   analyzed: boolean;
   items: Track[];

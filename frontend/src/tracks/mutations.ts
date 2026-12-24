@@ -1,7 +1,7 @@
 /** TanStack mutations for track actions. Invalidations follow the query keys of AGENTS.md. */
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import type { CutTimes, Playlist, Track } from "../lib/types";
+import type { CutTimes, Playlist, Track, TrackAnalysis } from "../lib/types";
 import { usePlayer } from "../player/store";
 
 export type TrackEditChanges = {
@@ -66,6 +66,20 @@ export function useCutTrack() {
     mutationFn: ({ trackId, cut }: { trackId: number; cut: CutTimes }) =>
       api.put<Track>(`/api/tracks/${trackId}/cut`, { ...cut }),
     onSuccess: (_data, { trackId }) => invalidateTrackCaches(queryClient, trackId),
+  });
+}
+
+/** Null takes the own text back. */
+export function useDescribeTrack() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ trackId, description }: { trackId: number; description: string | null }) =>
+      api.put<TrackAnalysis>(`/api/tracks/${trackId}/analysis`, { description }),
+    onSuccess: (_data, { trackId }) => {
+      void queryClient.invalidateQueries({ queryKey: ["track", trackId] });
+      // Songs that sound similar.
+      void queryClient.invalidateQueries({ queryKey: ["tracks"] });
+    },
   });
 }
 

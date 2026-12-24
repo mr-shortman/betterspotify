@@ -403,6 +403,19 @@ class Fingerprint(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class TrackDescription(Base):
+    """What a user wrote about the sound of a track, instead of the description of a fingerprint
+    (descriptions.py)."""
+
+    __tablename__ = "track_descriptions"
+
+    track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), primary_key=True)
+    text: Mapped[str] = mapped_column(String)
+    # The text as a vector like the one of a fingerprint, and the model it is for; empty until it is computed.
+    model: Mapped[str | None] = mapped_column(String)
+    vector: Mapped[bytes | None] = mapped_column(LargeBinary)
+
+
 class FingerprintFailure(Base):
     __tablename__ = "fingerprint_failures"
 

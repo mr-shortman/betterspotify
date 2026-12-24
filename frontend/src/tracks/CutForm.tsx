@@ -8,14 +8,14 @@ import type { Track } from "../lib/types";
 import { streamUrl } from "../player/queue";
 import { usePlayer } from "../player/store";
 import { Button, IconButton } from "../ui/Button";
-import { Dialog } from "../ui/Dialog";
+import { DialogFooter } from "../ui/Dialog";
 import { useToast } from "../ui/Toast";
 import { CutFields, NO_CUT, isWhole, readCut, type CutText } from "./CutFields";
+import type { EditFormProps } from "./editForm";
 import { useCutTrack } from "./mutations";
 
 const messages = defineMessages({
   en: {
-    heading: "Cut song",
     hint: "Only the part between the two times is played, for everyone. The rest stays on the server, so you can change or undo this at any time.",
     hintPrivate: "Only the part between the two times is played. The rest stays on the server, so you can change or undo this at any time.",
     listen: "Listen",
@@ -25,12 +25,11 @@ const messages = defineMessages({
     endHere: "End here",
     undo: "Undo cut",
     cancel: "Cancel",
-    save: "Cut",
+    save: "Save",
     done: "Song cut: {title}",
     undone: "The whole song is back: {title}",
   },
   de: {
-    heading: "Song schneiden",
     hint: "Gespielt wird nur der Teil zwischen den beiden Zeiten, und zwar bei allen. Der Rest bleibt auf dem Server, du kannst das also jederzeit ändern oder rückgängig machen.",
     hintPrivate: "Gespielt wird nur der Teil zwischen den beiden Zeiten. Der Rest bleibt auf dem Server, du kannst das also jederzeit ändern oder rückgängig machen.",
     listen: "Anhören",
@@ -40,21 +39,15 @@ const messages = defineMessages({
     endHere: "Ende hier",
     undo: "Schnitt aufheben",
     cancel: "Abbrechen",
-    save: "Schneiden",
+    save: "Speichern",
     done: "Song geschnitten: {title}",
     undone: "Wieder der ganze Song: {title}",
   },
 });
 
-interface CutDialogProps {
-  open: boolean;
-  onClose: () => void;
-  track: Track;
-}
-
-export function CutDialog({ open, onClose, track }: CutDialogProps) {
-  // Mounted only while it is open, so that it starts anew and its audio stops with it.
-  return open ? <OpenCutDialog onClose={onClose} track={track} /> : null;
+interface CutFormProps extends EditFormProps {
+  /** False while another section is shown: its audio must not go on out of sight. */
+  active: boolean;
 }
 
 function textOf(track: Track): CutText {
@@ -63,7 +56,7 @@ function textOf(track: Track): CutText {
   return { start: start === 0 ? "" : formatTime(start), end: end === null ? "" : formatTime(end) };
 }
 
-function OpenCutDialog({ onClose, track }: Omit<CutDialogProps, "open">) {
+export function CutForm({ onClose, onSaved, onDirty, track, active }: CutFormProps) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const show = useToast((state) => state.show);
@@ -81,6 +74,14 @@ function OpenCutDialog({ onClose, track }: Omit<CutDialogProps, "open">) {
     const element = audio.current;
     return () => element?.pause();
   }, []);
+
+  useEffect(() => {
+    if (!active) audio.current?.pause();
+  }, [active]);
+
+  const saved = textOf(track);
+  const changed = text.start !== saved.start || text.end !== saved.end;
+  useEffect(() => onDirty?.(changed), [changed]);
 
   function togglePlay() {
     const element = audio.current;
@@ -101,37 +102,14 @@ function OpenCutDialog({ onClose, track }: Omit<CutDialogProps, "open">) {
       {
         onSuccess: (updated) => {
           show(t(updated.cut ? "done" : "undone", { title: track.title }));
-          onClose();
+          onSaved();
         },
       },
     );
   }
 
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={t("heading")}
-      footer={
-        <>
-          {track.cut && (
-            <Button className="mr-auto" disabled={cut.isPending} onClick={() => save({ start_ms: 0, end_ms: null })}>
-              {t("undo")}
-            </Button>
-          )}
-          <Button variant="ghost" onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button
-            variant="primary"
-            disabled={cut.isPending || times === null || (isWhole(times) && !track.cut)}
-            onClick={() => times && save(times)}
-          >
-            {t("save")}
-          </Button>
-        </>
-      }
-    >
+    <>
       <div className="space-y-4">
         <p className="text-sm text-text-muted">{t(track.private ? "hintPrivate" : "hint")}</p>
         <audio
@@ -185,6 +163,23 @@ function OpenCutDialog({ onClose, track }: Omit<CutDialogProps, "open">) {
           </p>
         )}
       </div>
-    </Dialog>
+      <DialogFooter>
+        {track.cut && (
+          <Button className="mr-auto" disabled={cut.isPending} onClick={() => save({ start_ms: 0, end_ms: null })}>
+            {t("undo")}
+          </Button>
+        )}
+        <Button variant="ghost" onClick={onClose}>
+          {t("cancel")}
+        </Button>
+        <Button
+          variant="primary"
+          disabled={cut.isPending || times === null || (isWhole(times) && !track.cut)}
+          onClick={() => times && save(times)}
+        >
+          {t("save")}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }
