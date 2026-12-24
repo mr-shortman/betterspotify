@@ -831,6 +831,16 @@
         }
       }
     },
+    "Everything from this artist is in the library": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles von diesem Künstler ist in der Bibliothek"
+          }
+        }
+      }
+    },
     "Everything is already in the library.": {
       "localizations": {
         "de": {
@@ -1857,6 +1867,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reihenfolge"
+          }
+        }
+      }
+    },
+    "Partly in the library": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teilweise in der Bibliothek"
           }
         }
       }

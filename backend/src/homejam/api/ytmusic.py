@@ -4,7 +4,7 @@ details, and the import of whole albums and artists."""
 from collections.abc import Sequence
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -31,6 +31,7 @@ from homejam.ytmusic_import import (
     import_artist,
     ytmusic_app_error,
 )
+from homejam.ytmusic_library import Imported, ReleaseLookup, imported_releases, remember_releases
 
 router = APIRouter(prefix="/api/ytmusic", tags=["ytmusic"])
 
@@ -73,10 +74,15 @@ class YtmArtistRefOut(ApiModel):
     thumbnail_url: str | None
 
 
+class YtmArtistReleaseOut(YtmReleaseOut):
+    # What the library of the user has of it; None: nothing, or nothing that is known yet.
+    imported: Imported | None
+
+
 class YtmArtistOut(ApiModel):
     channel_id: str
     name: str
-    releases: list[YtmReleaseOut]
+    releases: list[YtmArtistReleaseOut]
     truncated: bool
     max_import_releases: int
 
@@ -181,6 +187,8 @@ def get_ytmusic_album(
         album = client.album(browse_id)
     except YtMusicError as exc:
         raise ytmusic_app_error(exc) from exc
+    remember_releases(db, [album])
+    db.commit()
     return YtmAlbumOut(**_release_out(album.release).model_dump(), tracks=_track_outs(db, user, album.tracks))
 
 
@@ -205,17 +213,31 @@ def import_ytmusic_album(
 @router.get("/artists/{channel_id}", response_model=YtmArtistOut)
 def get_ytmusic_artist(
     channel_id: ChannelId,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
     client: YtMusicClient = Depends(get_ytmusic),
-    _user: User = Depends(current_user),
+    user: User = Depends(current_user),
 ) -> YtmArtistOut:
     try:
         artist = client.artist(channel_id)
     except YtMusicError as exc:
         raise ytmusic_app_error(exc) from exc
+    imported, unknown = imported_releases(db, user.id, artist)
+    if unknown:
+        lookup: ReleaseLookup = request.app.state.release_lookup
+        background.add_task(lookup.run, client, user.id, unknown)
+    # The lookup can take a minute and must not hold a connection of the database for so long.
+    db.close()
     return YtmArtistOut(
         channel_id=artist.channel_id,
         name=artist.name,
-        releases=[_release_out(release) for release in artist.releases],
+        releases=[
+            YtmArtistReleaseOut(
+                **_release_out(release).model_dump(), imported=imported.get(release.browse_id)
+            )
+            for release in artist.releases
+        ],
         truncated=artist.truncated,
         max_import_releases=MAX_IMPORT_RELEASES,
     )

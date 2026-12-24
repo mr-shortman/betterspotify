@@ -503,6 +503,17 @@ class ImportJobItem(Base):
         return self.track.status == "failed" or self.track.youtube_id != self.youtube_id
 
 
+class YtMusicReleaseTracks(Base):
+    """The songs of a release on YouTube Music as they were read last (`ytmusic_library.py`)."""
+
+    __tablename__ = "ytmusic_releases"
+
+    browse_id: Mapped[str] = mapped_column(String, primary_key=True)
+    # [YouTube id or null when it is not available, title, seconds or null]
+    tracks: Mapped[list[Any]] = mapped_column(JSON)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class SpotifyImport(Base):
     __tablename__ = "spotify_imports"
     __table_args__ = (

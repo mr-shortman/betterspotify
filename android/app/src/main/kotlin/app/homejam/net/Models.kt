@@ -237,7 +237,11 @@ data class YtMusicRelease(
     val kind: String = "album",
     val year: Int? = null,
     val thumbnailUrl: String? = null,
-)
+    /** On the page of an artist: whether the library has `all` or `some` of its songs. Older servers do not say it. */
+    val imported: String? = null,
+) {
+    val isImported: Boolean get() = imported == "all"
+}
 
 @Serializable
 data class YtMusicAlbum(
@@ -260,7 +264,15 @@ data class YtMusicArtist(
     val maxImportReleases: Int = 0,
     /** There are more releases than the server lists. */
     val truncated: Boolean = false,
-)
+) {
+    /** What the library does not have completely, albums first. */
+    val missing: List<String>
+        get() = releases.filter { !it.isImported }.sortedBy { listOf("album", "ep", "single").indexOf(it.kind) }.map { it.browseId }
+
+    /** Everything that is missing, as far as one import can take it. */
+    val preselected: Set<String> get() = missing.take(maxImportReleases).toSet()
+    val isComplete: Boolean get() = missing.isEmpty() && releases.isNotEmpty()
+}
 
 @Serializable
 data class YtMusicSearchResult(

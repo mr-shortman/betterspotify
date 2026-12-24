@@ -75,8 +75,8 @@ struct MusicArtistView: View {
     @State private var imported: Set<String>?
 
     var body: some View {
-        Loaded(path: "/api/ytmusic/artists/\(escaped(id))", topics: []) { (artist: YtMusicArtist) in
-            let selected = chosen ?? artist.preselected
+        Loaded(path: "/api/ytmusic/artists/\(escaped(id))", topics: ["library"]) { (artist: YtMusicArtist) in
+            let selected = chosen?.intersection(artist.missing) ?? artist.preselected
             List {
                 head(artist, selected).plainRow()
                 ForEach(artist.groups, id: \.kind) { group in
@@ -98,6 +98,23 @@ struct MusicArtistView: View {
                 Text(artist.name).style(.page).lineLimit(3).accessibilityAddTraits(.isHeader)
                 Text("\(artist.releases.count) releases").style(.second).opacity(0.85)
             }
+            if artist.isComplete {
+                Label("Everything from this artist is in the library", systemImage: "checkmark.circle.fill").style(.title)
+                    .accessibilityIdentifier("artist-complete")
+            } else {
+                importButtons(artist, selected)
+            }
+            if artist.truncated == true {
+                Text("Only the first \(artist.releases.count) releases are shown.").style(.second).opacity(0.85)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.hero, in: .rect(cornerRadius: 24))
+    }
+
+    private func importButtons(_ artist: YtMusicArtist, _ selected: Set<String>) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
             Button {
                 busy = true
                 Task {
@@ -128,36 +145,47 @@ struct MusicArtistView: View {
                     if account.importsPrivate { Text("Only you see and hear private songs.") }
                     Text("Songs of a single that are already on a selected album or EP are skipped.")
                 }
-                if artist.releases.count > artist.maxImportReleases {
+                if artist.missing.count > artist.maxImportReleases {
                     Text("At most \(artist.maxImportReleases) releases can be imported at once.")
                 }
-                if artist.truncated == true { Text("Only the first \(artist.releases.count) releases are shown.") }
             }
             .style(.second)
             .opacity(0.85)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.hero, in: .rect(cornerRadius: 24))
     }
 
     private func row(_ release: YtMusicRelease, _ selected: Set<String>) -> some View {
         let on = selected.contains(release.browseId)
         return HStack(spacing: 4) {
             RouteButton(route: .musicAlbum(release.browseId)) {
-                ResultRow(title: release.title, second: release.year.map(String.init)) { ForeignCover(url: release.thumbnailUrl) }
+                ResultRow(title: release.title, second: details(release)) { ForeignCover(url: release.thumbnailUrl) }
             }
-            Button {
-                chosen = on ? selected.subtracting([release.browseId]) : selected.union([release.browseId])
-            } label: {
-                Image(systemName: on ? "checkmark.circle.fill" : "circle").imageScale(.large)
-                    .foregroundStyle(palette(on ? .accent : .muted))
-                    .frame(width: 44, height: 44).contentShape(.rect)
+            if release.isImported {
+                Image(systemName: "checkmark").foregroundStyle(palette(.accent)).frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
+            } else {
+                Button {
+                    chosen = on ? selected.subtracting([release.browseId]) : selected.union([release.browseId])
+                } label: {
+                    Image(systemName: on ? "checkmark.circle.fill" : "circle").imageScale(.large)
+                        .foregroundStyle(palette(on ? .accent : .muted))
+                        .frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .accessibilityLabel("Select \(release.title)")
+                .accessibilityAddTraits(on ? [.isToggle, .isSelected] : .isToggle)
+                .accessibilityIdentifier("select-\(release.title)")
             }
-            .accessibilityLabel("Select \(release.title)")
-            .accessibilityAddTraits(on ? [.isToggle, .isSelected] : .isToggle)
-            .accessibilityIdentifier("select-\(release.title)")
         }
+    }
+
+    private func details(_ release: YtMusicRelease) -> String {
+        let state: String? =
+            switch release.imported {
+            case "all": String(localized: "In the library")
+            case "some": String(localized: "Partly in the library")
+            default: nil
+            }
+        return [release.year.map(String.init), state].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func groupName(_ kind: String) -> LocalizedStringKey {

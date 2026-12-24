@@ -278,8 +278,11 @@ public struct YtMusicRelease: Codable, Hashable, Identifiable, Sendable {
     public var kind: String
     public var year: Int?
     public var thumbnailUrl: String?
+    /// On the page of an artist: whether the library has `all` or `some` of its songs. Older servers do not say it.
+    public var imported: String?
 
     public var id: String { browseId }
+    public var isImported: Bool { imported == "all" }
 }
 
 public struct YtMusicAlbum: Codable, Hashable, Sendable {
@@ -312,10 +315,12 @@ public struct YtMusicArtist: Codable, Hashable, Sendable {
         ["album", "ep", "single"].map { kind in (kind, releases.filter { $0.kind == kind }) }.filter { !$0.releases.isEmpty }
     }
 
-    /// Everything, as far as one import can take it: albums come first.
-    public var preselected: Set<String> {
-        Set(groups.flatMap(\.releases).prefix(maxImportReleases).map(\.browseId))
-    }
+    /// What the library does not have completely, albums first.
+    public var missing: [String] { groups.flatMap(\.releases).filter { !$0.isImported }.map(\.browseId) }
+    public var isComplete: Bool { missing.isEmpty && !releases.isEmpty }
+
+    /// Everything that is missing, as far as one import can take it.
+    public var preselected: Set<String> { Set(missing.prefix(maxImportReleases)) }
 }
 
 /// The page of the app for a link to an artist or album on YouTube Music.

@@ -292,6 +292,12 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
         maxImportReleases: 2)
     #expect(artist.groups.map(\.kind) == ["album", "single"])
     #expect(artist.preselected == ["a", "b"])
+    var later = artist
+    later.releases[1].imported = "all"
+    later.releases[2].imported = "some"
+    #expect(later.preselected == ["b", "s"] && !later.isComplete)
+    for index in later.releases.indices { later.releases[index].imported = "all" }
+    #expect(later.preselected.isEmpty && later.isComplete)
 }
 
 /// The login and the last session are stored on the device: an update of the app must still read what an older one wrote.

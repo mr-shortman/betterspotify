@@ -331,13 +331,18 @@ final class AppTests: XCTestCase {
         let button = app.buttons["import-artist"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 40), "page of the artist")
         XCTAssertTrue(app.buttons["import-private"].firstMatch.isSelected, "the switch is the same everywhere")
-        XCTAssertTrue(app.buttons["select-Tidewater"].isSelected, "everything is preselected")
+        XCTAssertTrue(app.buttons["select-Lighthouse"].isSelected, "everything is preselected")
         picture("22-music-artist")
-        tap("select-releases")
-        wait("nothing is selected") { !button.isEnabled }
-        tap("select-Undertow")
-        wait("one release is selected") { button.isEnabled }
-        button.tap()
+        // A second try after a failure finds it imported already.
+        if app.buttons["select-Undertow"].exists {
+            tap("select-releases")
+            wait("nothing is selected") { !button.isEnabled }
+            tap("select-Undertow")
+            wait("one release is selected") { button.isEnabled }
+            button.tap()
+        }
+        wait("what is imported cannot be selected") { !self.app.buttons["select-Undertow"].exists }
+        picture("24-artist-partly-imported")
         var found: [[String: Any]] = []
         for _ in 0..<60 where found.first?["status"] as? String != "ready" {
             try await Task.sleep(for: .milliseconds(500))
