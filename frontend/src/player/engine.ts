@@ -86,10 +86,11 @@ export class AudioEngine {
     if (this.preload) this.preload.preload = "auto";
   }
 
-  private failedFlac: string | null = null;
+  /** Songs whose FLAC stream could not be played: they come as AAC until the connection is back. */
+  private readonly failedFlac = new Set<string>();
 
   private url(track: Track): string {
-    const native = track.source_audio?.flac && this.failedFlac !== track.youtube_id &&
+    const native = track.source_audio?.flac && !this.failedFlac.has(track.youtube_id) &&
       Boolean(this.current.canPlayType("audio/flac"));
     return sourceUrl(track, native);
   }
@@ -176,7 +177,7 @@ export class AudioEngine {
         if (url === null) {
           this.current.pause();
           this.needsReload = forbidden;
-        } else if (this.preload?.src.endsWith(url)) {
+        } else if (this.preload?.src.endsWith(url) && !this.preload.error) {
           const oldCurrent = this.current;
           this.current = this.preload;
           this.preload = oldCurrent;
@@ -322,7 +323,7 @@ export class AudioEngine {
     const nextTrack = this.follower();
     if (!nextTrack || !this.preload) return;
     // Not loaded yet: tried again with what is left, and at the end the track simply changes.
-    if (!this.preload.src.endsWith(this.url(nextTrack)) || this.preload.readyState < 3) return;
+    if (!this.preload.src.endsWith(this.url(nextTrack)) || this.preload.error || this.preload.readyState < 3) return;
     this.cancelJoin();
     this.upcomingFade = { ms, gapless, outgoingGainDb: currentTrack(state)?.gain_db ?? null };
     try {
@@ -386,6 +387,7 @@ export class AudioEngine {
   }
 
   private handleOnline(): void {
+    this.failedFlac.clear();
     const state = usePlayer.getState();
     if (!state.isPlaying || state.role !== "local") return;
     if (this.needsReload || this.current.readyState < 3) this.reload();
@@ -496,8 +498,21 @@ export class AudioEngine {
     void checkConnection();
   };
 
+  /** The next track could not be loaded ahead. As FLAC it is loaded again in AAC, anything else gets another
+   * chance when it is its turn: an element with an error would stay silent without telling anybody. */
+  private handlePreloadError(): void {
+    const next = nextPlayable(usePlayer.getState());
+    const track = next === null ? undefined : usePlayer.getState().queue[next];
+    if (!track || !this.preload?.src.includes("/stream.flac?") || !this.preload.src.endsWith(this.url(track))) return;
+    this.failedFlac.add(track.youtube_id);
+    this.preloadRequestedFor = null;
+  }
+
   private handleError = (event: Event): void => {
-    if (event.currentTarget !== this.current) return;
+    if (event.currentTarget !== this.current) {
+      this.handlePreloadError();
+      return;
+    }
     if (usePlayer.getState().role !== "local") {
       this.needsReload = true;
       return;
@@ -506,8 +521,8 @@ export class AudioEngine {
     const trackId = this.lastTrackId;
     const index = state.index;
     const track = currentTrack(state);
-    if (track && this.current.src.includes("/stream.flac?") && this.failedFlac !== track.youtube_id) {
-      this.failedFlac = track.youtube_id;
+    if (track && this.current.src.includes("/stream.flac?") && !this.failedFlac.has(track.youtube_id)) {
+      this.failedFlac.add(track.youtube_id);
       this.reload();
       return;
     }

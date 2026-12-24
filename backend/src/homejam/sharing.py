@@ -100,6 +100,11 @@ def _move(db: Session, settings: Settings, track: Track, private_to: int | None)
         _require_idle(db, twin)
         for name in _AUDIO_FIELDS:
             setattr(twin, name, getattr(track, name))
+    elif twin.source_audio is None and track.source_audio is not None:
+        # Both have the same source, but only the import of `track` kept and measured the original.
+        twin.source_audio = track.source_audio
+        twin.recording_id = twin.recording_id or track.recording_id
+        twin.isrc = twin.isrc or track.isrc
     _hand_over(db, track.id, twin.id)
     catalog.delete_tracks(db, settings, [track])
     db.commit()

@@ -33,13 +33,15 @@ class AudioInfo:
     channels: int | None
 
     def source(self, path: Path) -> SourceAudio:
-        lossless = self.codec in {"flac", "alac", "ape", "tta", "truehd", "mlp"} or self.codec.startswith(
-            ("pcm_s", "pcm_u", "pcm_f")
+        lossless = (
+            self.codec in {"flac", "alac", "ape", "tta", "truehd", "mlp", "wmalossless"}
+            or self.codec.startswith(("pcm_s", "pcm_u", "pcm_f", "dsd_"))
+            or (self.codec == "wavpack" and _is_lossless_wavpack(path))
         )
         # FFmpeg's FLAC encoder can otherwise silently reduce the precision of PCM or downmix it.
         flac = self.codec == "flac" or (
             lossless
-            and not self.codec.startswith("pcm_f")
+            and not self.codec.startswith(("pcm_f", "dsd_"))
             and self.bit_depth in (8, 16, 20, 24)
             and self.channels in (1, 2)
             and self.sample_rate is not None
@@ -97,6 +99,19 @@ _STRIP_METADATA = ("-map_metadata", "-1", "-map_metadata:s:a", "-1", "-map_chapt
 def run_ffmpeg(args: list[str], timeout: float = 900) -> subprocess.CompletedProcess[str]:
     """Run ffmpeg with the standard flags; non-zero exit or timeout raises MediaError."""
     return _run("ffmpeg", ["-hide_banner", "-nostdin", "-y", *args], timeout)
+
+
+def _is_lossless_wavpack(path: Path) -> bool:
+    """ffprobe does not tell the lossy hybrid mode apart, but the header of the first block does. In another
+    container the header is not at the start: then nobody knows, and lossy promises less."""
+    with path.open("rb") as file:
+        header = file.read(32)
+    is_hybrid = 0x8
+    return (
+        len(header) == 32
+        and header.startswith(b"wvpk")
+        and not int.from_bytes(header[24:28], "little") & is_hybrid
+    )
 
 
 def _payload_bitrate(path: Path) -> int | None:

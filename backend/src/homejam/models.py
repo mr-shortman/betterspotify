@@ -224,6 +224,11 @@ class Track(Base):
     album: Mapped[Album | None] = relationship()
     added_by_user: Mapped[User | None] = relationship(foreign_keys=added_by)
 
+    @property
+    def lacks_original(self) -> bool:
+        """An uncut upload from before originals were kept."""
+        return self.uploaded and self.file_path is not None and self.source_audio is None
+
 
 class Playlist(Base):
     __tablename__ = "playlists"
@@ -538,10 +543,15 @@ class ImportJobItem(Base):
     @property
     def unresolved(self) -> bool:
         """Failed, and trying again could still help: the track is not deleted, did not get another source and
-        was not loaded by another job. An own file has another id than the track it should replace."""
+        was not loaded by another job. An own file has another id than the track it should replace, or the
+        same one when it should bring back the original."""
         if self.status != "failed" or self.track is None:
             return False
-        return self.track.status == "failed" or self.track.youtube_id != self.youtube_id
+        return (
+            self.track.status == "failed"
+            or self.track.youtube_id != self.youtube_id
+            or self.track.lacks_original
+        )
 
 
 class YtMusicReleaseTracks(Base):

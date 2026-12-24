@@ -524,12 +524,15 @@ class Worker:
         return db.scalar(other.limit(1)) is not None
 
     def _take_over(self, db: Session, item: ImportJobItem, track: Track) -> None:
-        """The own file of `item` becomes the source of an existing track. Metadata and cover stay."""
+        """The own file of `item` becomes the source of an existing track. Metadata and cover stay, but
+        what identified the old recording does not belong to the new one."""
         if track.private_to is None:
             move_spotify_matches(db, track.youtube_id, item.youtube_id)
         set_cut(track, item.youtube_id, None)
         delete_fingerprints(db)
         track.soundcloud_url = None
+        track.recording_id = None
+        track.isrc = None
         track.uploaded = True
         track.needs_metadata = False
         track.source_title = item.title

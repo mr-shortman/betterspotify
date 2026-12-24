@@ -231,7 +231,8 @@ mastered. Re-encoding a low-quality source cannot recover missing detail.
    the new audio is ready. A private import offers to keep a separate copy of a shared song. Skipping a proposal discards
    only the staged copy.
 
-**Find recording** sends the ISRC or the title and artist to [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API).
+**Find recording** sends the ISRC to [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API), or the title and artist when
+there is no ISRC or MusicBrainz does not know it.
 Check the results and link the appropriate recording. You can remove a link later. The server reads embedded recording IDs
 without a network request. CD lookup is a separate opt-in. Audio stays on the server during identification.
 
@@ -251,6 +252,7 @@ numeric `id`. Set `IMPORT_USER_ID` to that value. New songs are private by defau
   subdirectories, ignores hidden entries and symlinks, and copies stable files up to 1 GiB. Finish large transfers under a
   temporary extension, then rename them into place. Removing a file from this folder leaves the library intact. Unchanged
   files stay skipped across restarts, including after a deletion or a skipped proposal. Touch a file to scan it again.
+  Files without readable audio are named in the server log and skipped until they change.
 - **Audio CDs** — For a native Linux installation, install the optional `cdparanoia`, give the service user read access
   to the drive and set `CD_DEVICE` (for example `/dev/sr0`). Insert an audio CD. A read that skips a sector or ends early
   is rejected and retried on the next scan. Completed tracks are remembered. Set `CD_MUSICBRAINZ=true` to send the disc ID

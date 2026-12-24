@@ -502,7 +502,11 @@ class PlayerCore(
             return
         }
         // Some platform decoders cannot play high resolution or multichannel FLAC. Retry only once.
-        if (broken.flac && !party && !files.has(broken.youtubeId) && useAac.add(broken.youtubeId)) {
+        val canUseAac = broken.flac && !party && !files.has(broken.youtubeId) && broken.youtubeId !in useAac
+        val fallBack = canUseAac && isFlacToBlame(error.errorCode, isReachable)
+        if (entry?.id != broken.id) return
+        if (fallBack) {
+            useAac.add(broken.youtubeId)
             val resume = positionMs
             command {
                 unprepare()

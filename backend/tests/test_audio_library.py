@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from homejam import cds, media, paths
+from homejam import scanner as scanner_module
 from homejam.config import Settings
 from homejam.models import Track
 from homejam.musicbrainz import MusicBrainz
@@ -363,7 +364,8 @@ def test_opus_payload_bitrate_ignores_large_tags(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "codec"), [("file.wav", "pcm_s24le"), ("file.m4a", "alac"), ("file.flac", "flac")]
+    ("name", "codec"),
+    [("file.wav", "pcm_s24le"), ("file.m4a", "alac"), ("file.flac", "flac"), ("file.wv", "wavpack")],
 )
 def test_lossless_stream_preserves_samples(
     name: str, codec: str, admin_client: TestClient, settings: Settings, tmp_path: Path
@@ -440,3 +442,191 @@ def test_shared_and_private_track_keep_original_until_last_deletion(
     assert private.get(f"/api/tracks/{ids[0]}/stream.flac").is_success
     assert private.delete(f"/api/tracks/{ids[0]}").status_code == 204
     assert not original.exists()
+
+
+def forget_original(client: TestClient, settings: Settings, track: Track) -> None:
+    """As if it had been uploaded before originals were kept."""
+    for path in (paths.original_rel_path, paths.flac_rel_path):
+        paths.absolute(settings, path(track.youtube_id)).unlink()
+    with db_session(client) as db:
+        db.get_one(Track, track.id).source_audio = None
+        db.commit()
+
+
+def test_failed_restoration_waits_for_another_try(
+    settings: Settings, admin_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = admin_client
+    file = make_file(tmp_path / "old.flac", title="Legacy", artist="Band")
+    upload(c, file)
+    start_import(c)
+    run_worker(c)
+    track = track_by_title(c, "Legacy")
+    forget_original(c, settings, track)
+    row = upload(c, file)
+    job = start_import(c, replace=[row["id"]])["job"]
+    with monkeypatch.context() as patch:
+        patch.setattr(media, "to_flac", Mock(side_effect=media.MediaError("unreadable")))
+        run_worker(c)
+    assert c.post("/api/import/archive").status_code == 204
+    mine = {entry["id"]: entry for entry in c.get("/api/import/jobs").json()}
+    assert mine[job["id"]]["unresolved"] == 1
+    assert c.get(f"/api/tracks/{track.id}/stream").is_success
+    assert c.post(f"/api/import/jobs/{job['id']}/retry").is_success
+    run_worker(c)
+    assert c.get(f"/api/import/jobs/{job['id']}").json()["unresolved"] == 0
+    assert c.get(f"/api/tracks/{track.id}/stream.flac").content.startswith(b"fLaC")
+
+
+def test_replaced_audio_forgets_the_old_recording(admin_client: TestClient, tmp_path: Path) -> None:
+    c = admin_client
+    old = make_file(
+        tmp_path / "old.flac",
+        title="Song",
+        artist="Band",
+        musicbrainz_trackid=MBID,
+        isrc="USABC2400001",
+    )
+    upload(c, old)
+    start_import(c)
+    run_worker(c)
+    assert track_by_title(c, "Song").recording_id == MBID
+    row = upload(c, make_file(tmp_path / "new.flac", seconds=4, title="Song", artist="Band"))
+    start_import(c, replace=[row["id"]])
+    run_worker(c)
+    track = track_by_title(c, "Song")
+    assert track.youtube_id == row["source_id"]
+    assert track.recording_id is None and track.isrc is None
+
+
+def test_shared_legacy_track_learns_from_the_private_copy(
+    settings: Settings, admin_client: TestClient, tmp_path: Path
+) -> None:
+    c = admin_client
+    file = make_file(tmp_path / "same.flac", title="Twice", artist="Band", musicbrainz_trackid=MBID)
+    upload(c, file)
+    start_import(c)
+    run_worker(c)
+    shared = track_by_title(c, "Twice")
+    forget_original(c, settings, shared)
+    with db_session(c) as db:
+        db.get_one(Track, shared.id).recording_id = None
+        db.commit()
+    row = upload(c, file)
+    body = {"private": True, "keep": [row["id"]]}
+    private_id = c.post("/api/uploads/import", json=body).json()["job"]["items"][0]["track_id"]
+    run_worker(c)
+    assert private_id != shared.id
+    result = c.put(f"/api/tracks/{private_id}/visibility", json={"private": False}).json()
+    assert result["id"] == shared.id and result["recording_id"] == MBID
+    assert result["source_audio"]["lossless"]
+    assert c.get(f"/api/tracks/{shared.id}/stream.flac").content.startswith(b"fLaC")
+
+
+def test_folder_becomes_few_jobs(
+    app: FastAPI,
+    settings: Settings,
+    admin_client: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = admin_client
+    settings.import_folder = tmp_path / "inbox"
+    monkeypatch.setattr(scanner_module, "MAX_JOB_SONGS", 3)
+    for number in range(1, 5):
+        folder = settings.import_folder / f"CD {number % 2}"
+        folder.mkdir(parents=True, exist_ok=True)
+        song = make_file(
+            folder / f"{number}.flac",
+            seconds=number,
+            title=f"Song {number}",
+            artist="Band",
+            album="Album",
+            track=str(number),
+        )
+        os.utime(song, (0, 0))
+    # The same file twice is one song, also within one job.
+    twin = settings.import_folder / "CD 0" / "copy.flac"
+    twin.write_bytes((settings.import_folder / "CD 0" / "2.flac").read_bytes())
+    os.utime(twin, (0, 0))
+    scan = scanner(app, settings, c)
+    scan.scan()
+    jobs = c.get("/api/import/jobs").json()
+    assert len(jobs) == 2 and {job["title"] for job in jobs} == {"Band - Album"}
+    assert sum(job["total"] for job in jobs) == 4
+    assert scan.status.skipped == 0 and list(paths.tmp_dir(settings).iterdir()) == []
+    run_worker(c)
+    assert c.get("/api/quality").json()["counts"] == {"lossless": 4, "all": 4}
+    scan.scan()
+    assert len(c.get("/api/import/jobs").json()) == 2
+
+
+def test_unreadable_file_is_copied_only_once(
+    app: FastAPI,
+    settings: Settings,
+    admin_client: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    c = admin_client
+    folder = tmp_path / "inbox"
+    folder.mkdir()
+    settings.import_folder = folder
+    broken = folder / "broken.wav"
+    broken.write_bytes(b"no audio" * 100)
+    # A name that is no UTF-8 must not keep the others out either.
+    odd = Path(os.fsdecode(os.fsencode(folder) + b"/caf\xe9.flac"))
+    odd.write_bytes(make_file(tmp_path / "fine.flac", title="Fine", artist="Band").read_bytes())
+    for file in (broken, odd):
+        os.utime(file, (0, 0))
+    probe = Mock(side_effect=media.probe_upload)
+    monkeypatch.setattr(media, "probe_upload", probe)
+    scan = scanner(app, settings, c)
+    scan.scan()
+    assert probe.call_count == 2 and "broken.wav" in caplog.text
+    # Also after a restart, and the page goes on to say that something is missing.
+    scan = scanner(app, settings, c)
+    scan.scan()
+    assert probe.call_count == 2 and scan.status.skipped == 1
+    assert list(paths.tmp_dir(settings).iterdir()) == []
+    assert track_by_title(c, "Fine").source_title == "caf\ufffd.flac"
+    make_file(broken, title="Repaired", artist="Band")
+    os.utime(broken, (1, 1))
+    scan.scan()
+    assert scan.status.skipped == 0 and track_by_title(c, "Repaired").status == "pending"
+
+
+def test_wavpack_is_lossless_except_in_hybrid_mode(tmp_path: Path) -> None:
+    file = make_file(tmp_path / "rip.wv")
+    source = media.probe_audio(file).source(file)
+    assert (source.codec, source.lossless, source.flac) == ("wavpack", True, True)
+    data = bytearray(file.read_bytes())
+    data[24] |= 0x8  # the flag of the hybrid mode in the header of the first block
+    file.write_bytes(data)
+    source = media.probe_audio(file).source(file)
+    assert (source.codec, source.lossless, source.flac) == ("wavpack", False, False)
+
+
+@pytest.mark.parametrize("codec", ["wmalossless", "dsd_lsbf_planar"])
+def test_other_lossless_codecs(codec: str, tmp_path: Path) -> None:
+    info = media.AudioInfo(
+        codec=codec,
+        bitrate_kbps=900,
+        duration_s=3,
+        size_bytes=1,
+        sample_rate=44100,
+        bit_depth=16,
+        channels=2,
+    )
+    source = info.source(tmp_path)
+    # FLAC has no DSD, it would have to be converted.
+    assert source.lossless and source.flac == (codec == "wmalossless")
+
+
+def test_recording_search_goes_on_without_the_isrc() -> None:
+    hits = json.dumps({"recordings": [{"id": MBID, "title": "Song"}]}).encode()
+    fetch = Mock(side_effect=[(200, b'{"recordings": []}'), (200, hits)])
+    assert [str(hit.id) for hit in MusicBrainz(fetch).search("Song", "Band", 3, "USABC2400001")] == [MBID]
+    queries = [parse_qs(urlsplit(call.args[1]).query)["query"][0] for call in fetch.call_args_list]
+    assert queries == ["isrc:USABC2400001", 'recording:"Song" AND artist:"Band"']

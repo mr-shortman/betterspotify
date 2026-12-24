@@ -76,11 +76,17 @@ class MusicBrainz:
         finally:
             self._lock.release()
 
+    def _recordings(self, query: str) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = self._get("recording", query=query, limit="10").get("recordings", [])
+        return found
+
     def search(self, title: str, artist: str, duration: int | None, isrc: str | None) -> list[Recording]:
-        query = f"isrc:{isrc}" if isrc else f"recording:{_term(title)} AND artist:{_term(artist)}"
+        """By the ISRC. Without one, or when MusicBrainz does not know it, by title and artist."""
+        by_name = f"recording:{_term(title)} AND artist:{_term(artist)}"
         try:
+            found = self._recordings(f"isrc:{isrc}") if isrc else []
             matches = []
-            for item in self._get("recording", query=query, limit="10").get("recordings", []):
+            for item in found or self._recordings(by_name):
                 releases = item.get("releases") or []
                 matches.append(
                     Recording(

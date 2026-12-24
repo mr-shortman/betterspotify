@@ -74,8 +74,9 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Two playback formats.** `/stream` returns fast-start AAC/m4a for compatibility, offline files, parties and bridges.
   `/stream.flac` enforces the same visibility and range rules and checks the requested version. A separate file contains
   only the audio stream. FFmpeg copies native FLAC packets or losslessly encodes compatible integer samples. Cuts come
-  from the whole FLAC. Local playback prefers downloads, then a supported FLAC stream with an AAC retry. Stream caches
-  distinguish formats, including when both come from the same source id.
+  from the whole FLAC. Local playback prefers downloads, then a supported FLAC stream with an AAC retry. A lost connection
+  must not leave a song in AAC: web and iOS forget failed FLAC streams once it is back, Android only retries in AAC while the
+  server can be reached. Stream caches distinguish formats, including when both come from the same source id.
 - **Artists are merged by normalized name, albums by artist and normalized title.** That is why a single named like an album becomes
   `Title (Single)`.
 - **Guests are no part of an artist.** `A feat. B` becomes the artist A and the title `… (feat. B)` (`metadata.split_guests`), whatever the
@@ -105,12 +106,14 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Server-selected inputs** (`scanner.py`). One polling thread reads a folder and an optional Linux block device for
   one account. File copies use directory descriptors and reject symlinks. `scan_entries` records a path hash and file
   signature or a disc id and track number. Restarting, discarding a proposal or deleting a song leaves that record in place.
+  An unreadable file is recorded as well, otherwise it would be copied again on every scan. What a scan finds in the folder
+  becomes one job for at most 100 songs. Each CD track is a job of its own, so it can be heard while the next one is read.
 - **The existing upload queue handles all files.** Scanner uploads carry the configured privacy choice in `auto_private`.
   Manual batch actions and expiry leave these proposals alone. New audio for an existing song needs a decision. A single
   review rechecks the incoming source, visible match and current audio id under a write lock. Playback files change only
   when processing succeeds. A matching original can restore a legacy upload without replacing its working AAC file.
 - **Metadata only** (`musicbrainz.py`). The worker reads recording tags and ISRC locally. User-triggered searches send
-  the ISRC or title and artist and sort matches by duration. Known different recording IDs prevent a name-only match.
+  the ISRC, then title and artist if that finds nothing, and sort matches by duration. Known different recording IDs prevent a name-only match.
   Disc lookups require explicit server configuration. The server shares a bounded cache and a one-request-per-second
   limit for the [MusicBrainz API](https://musicbrainz.org/doc/MusicBrainz_API).
 - **Audio CDs** (`cds.py`). The table of contents supplies the [disc ID](https://musicbrainz.org/doc/Disc_ID_Calculation).

@@ -47,6 +47,7 @@ class FakeAudio {
   preload = "";
   paused = true;
   ended = false;
+  error: { code: number } | null = null;
   playCalls = 0;
   pauseCalls = 0;
   playResult: () => Promise<void> = () => Promise.resolve();
@@ -137,6 +138,61 @@ describe("AudioEngine", () => {
     usePlayer.getState().playContext([track(2, { source_audio })], 0, ctx);
     expect(audio.src).toContain("/stream?v=vid00000002");
     engine.stop();
+  });
+
+  describe("when the next track cannot be loaded ahead", () => {
+    const source_audio = {
+      codec: "flac", sample_rate: 44100, bit_depth: 16, channels: 2, bitrate_kbps: null,
+      size_bytes: 55555, lossless: true, flac: true,
+    };
+
+    function failAhead(next: Track) {
+      const { audios, engine } = setupEngine();
+      const [first, spare] = audios as [FakeAudio, FakeAudio];
+      usePlayer.getState().playContext([track(1), next], 0, ctx);
+      first.duration = 100;
+      first.currentTime = 90;
+      first.dispatch("timeupdate");
+      spare.error = { code: 4 };
+      spare.dispatch("error");
+      return { first, spare, engine };
+    }
+
+    it("loads it ahead in AAC when the FLAC stream failed", () => {
+      const { first, spare, engine } = failAhead(track(2, { source_audio }));
+      expect(spare.src).toContain("/2/stream.flac?");
+      first.dispatch("timeupdate");
+      expect(spare.src).toContain("/2/stream?");
+      // A new source clears the error, as in a browser.
+      spare.error = null;
+      first.dispatch("ended");
+      expect(usePlayer.getState().index).toBe(1);
+      expect(spare.playCalls).toBe(1);
+      expect(spare.srcHistory).toHaveLength(2);
+      engine.stop();
+    });
+
+    it("loads it again when it is its turn instead of playing the broken element", () => {
+      const { first, spare, engine } = failAhead(track(2));
+      first.dispatch("timeupdate");
+      expect(spare.srcHistory).toHaveLength(1);
+      first.dispatch("ended");
+      expect(first.src).toContain("/2/stream?");
+      expect(first.playCalls).toBe(2);
+      expect(spare.playCalls).toBe(0);
+      engine.stop();
+    });
+
+    it("uses FLAC again once the connection is back", () => {
+      const { first, spare, engine } = failAhead(track(2, { source_audio }));
+      useConnection.setState({ online: false });
+      useConnection.setState({ online: true });
+      spare.error = null;
+      first.dispatch("ended");
+      expect(usePlayer.getState().index).toBe(1);
+      expect([first, spare].some((audio) => audio.src.includes("/2/stream.flac?") && audio.playCalls > 0)).toBe(true);
+      engine.stop();
+    });
   });
 
   it("sets the stream URL and volume when the current track changes", () => {

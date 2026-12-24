@@ -156,7 +156,7 @@ def accept(
         db,
         request.app.state.settings,
         user,
-        only=upload,
+        only=[upload],
         private=body.private,
         replace={upload_id},
         keep={upload_id},

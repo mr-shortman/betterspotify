@@ -171,13 +171,8 @@ def clean_up(db: Session, settings: Settings, created_before: datetime) -> int:
 
 
 def restores_original(track: Track, source_id: str) -> bool:
-    """An uncut upload from before originals were kept. The same file can restore it even after a rename."""
-    return (
-        track.uploaded
-        and track.youtube_id == source_id
-        and track.file_path is not None
-        and track.source_audio is None
-    )
+    """The same file can bring back the original of an old upload, even after a rename."""
+    return track.youtube_id == source_id and track.lacks_original
 
 
 def add_upload(
@@ -250,20 +245,21 @@ def add_upload(
     return upload
 
 
+def _album_order(upload: Upload) -> tuple[str, str, int, str, int]:
+    return (
+        (upload.album_artist or upload.artist).casefold(),
+        (upload.album or "").casefold(),
+        upload.track_number or 0,
+        upload.file_name.casefold(),
+        upload.id,
+    )
+
+
 def waiting_uploads(db: Session, user_id: int, *, automatic: bool = False) -> list[Upload]:
     """In the order of albums, so that new tracks are added in it."""
     group = Upload.auto_private.is_not(None) if automatic else Upload.auto_private.is_(None)
     uploads = db.scalars(select(Upload).where(Upload.user_id == user_id, group)).all()
-    return sorted(
-        uploads,
-        key=lambda upload: (
-            (upload.album_artist or upload.artist).casefold(),
-            (upload.album or "").casefold(),
-            upload.track_number or 0,
-            upload.file_name.casefold(),
-            upload.id,
-        ),
-    )
+    return sorted(uploads, key=_album_order)
 
 
 # --- songs that are already in the library --------------------------------------------------------------
@@ -455,7 +451,7 @@ def import_uploads(
     replace: Collection[int] = (),
     skip: Collection[int] = (),
     keep: Collection[int] = (),
-    only: Upload | None = None,
+    only: Collection[Upload] | None = None,
 ) -> UploadImport:
     """Import what waits for `user`. A file whose song is already in the library is only imported when its id
     is in `replace` (the track gets the file as its audio) and dropped when it is in `skip`; without a
@@ -464,9 +460,12 @@ def import_uploads(
 
     A private import never touches a shared track, because its file would be heard by everybody: instead of
     `replace` there is `keep`, a private track next to the shared one. Commits."""
-    if only is not None and (only.user_id != user.id or (only.auto_private and not private)):
-        raise AppError(403, "forbidden", "Cannot change the owner or share a private import")
-    uploads = [only] if only is not None else waiting_uploads(db, user.id)
+    if only is None:
+        uploads = waiting_uploads(db, user.id)
+    else:
+        if any(upload.user_id != user.id or (upload.auto_private and not private) for upload in only):
+            raise AppError(403, "forbidden", "Cannot change the owner or share a private import")
+        uploads = sorted(only, key=_album_order)
     dropped = [upload for upload in uploads if upload.id in skip]
     uploads = [upload for upload in uploads if upload.id not in skip]
     known = usable_tracks(db, user.id, [upload.source_id for upload in uploads], private)
