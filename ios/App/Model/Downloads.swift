@@ -27,6 +27,10 @@ final class Downloads: NSObject {
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     /// The offline mode is on.
     private(set) var paused: Bool
+    /// Not over mobile data, nor over the hotspot of another phone.
+    private(set) var wifiOnly = UserDefaults.standard.object(forKey: "wifiOnly") as? Bool ?? true
+    /// `Account` watches the network.
+    var hasWifi = true
 
     @ObservationIgnored private var moveAgain = false
     @ObservationIgnored nonisolated private let songs: SongFolders
@@ -49,6 +53,7 @@ final class Downloads: NSObject {
         if saved?.userId != userId { clear() } else { move() }
     }
 
+    var waitsForWifi: Bool { wifiOnly && !hasWifi && !paused }
     var usedBytes: Int { stored.values.reduce(0, +) }
     var missing: Int { plan.missing(stored: Set(stored.keys)).count }
 
@@ -85,6 +90,12 @@ final class Downloads: NSObject {
     func markBroken(_ youtubeId: String) {
         songs.delete(youtubeId)
         stored[youtubeId] = nil
+        reconcile()
+    }
+
+    func setWifiOnly(_ on: Bool) {
+        wifiOnly = on
+        UserDefaults.standard.set(on, forKey: "wifiOnly")
         reconcile()
     }
 
@@ -209,7 +220,9 @@ final class Downloads: NSObject {
             var running: Set<String> = []
             for task in await session.allTasks {
                 let name = task.taskDescription ?? ""
-                if paused || !wanted.contains(name) { task.cancel() } else { running.insert(name) }
+                // A request keeps the networks it was made for.
+                let fits = task.originalRequest?.allowsExpensiveNetworkAccess == !wifiOnly
+                if paused || !wanted.contains(name) || !fits { task.cancel() } else { running.insert(name) }
             }
             guard !paused, reachable else { return }
             for cover in covers where coverFile(cover) == nil {
@@ -225,6 +238,7 @@ final class Downloads: NSObject {
         guard !running.contains(name) else { return }
         var request = URLRequest(url: api.url(path))
         for (header, value) in api.headers { request.setValue(value, forHTTPHeaderField: header) }
+        request.allowsExpensiveNetworkAccess = !wifiOnly
         let task = session.downloadTask(with: request)
         task.taskDescription = name
         task.resume()

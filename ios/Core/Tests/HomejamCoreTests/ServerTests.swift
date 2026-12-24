@@ -501,6 +501,19 @@ struct ServerTests {
         await one.waitUntil("paused at the end") { !one.model.isPlaying }
     }
 
+    @Test func loadsWholeSongs() async throws {
+        let one = Phone("One", token: try await login("likes"))
+        let song = try #require(try await tracks(one).first)
+        let file = try await one.api.song(song)
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(try Data(contentsOf: file) == (try await one.api.send("GET", MediaPath.stream(song))))
+        await #expect(throws: APIError.self) {
+            _ = try await one.api.song(Track(id: 999_999, youtubeId: "x", title: "", artist: song.artist, status: "ready"))
+        }
+        one.api.gate.isClosed = true
+        await #expect(throws: APIError.offlineMode) { _ = try await one.api.song(song) }
+    }
+
     @Test func likesReachTheOtherApp() async throws {
         let token = try await login("likes")
         let one = Phone("One", token: token), two = Phone("Two", token: token)

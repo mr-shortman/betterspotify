@@ -219,6 +219,7 @@ fun DownloadButton(source: OfflineSource) {
             if (done) ui.askToRemoveDownload(source.key) else {
                 ui.askForNotifications()
                 downloads.add(source)
+                if (downloads.waitsForWifi) account.say(R.string.download_waits, source.name)
             }
         },
         ground = Role.RAISED, active = done, enabled = done || (account.connectivity.online && source.tracks.isNotEmpty()),

@@ -72,6 +72,15 @@ class Settings(context: Context) {
             store.edit { putBoolean("offline_mode", value) }
         }
 
+    /** Downloads wait for a network without a data limit. */
+    var wifiOnly: Boolean by mutableStateOf(store.getBoolean("wifi_only", true))
+        private set
+
+    fun changeWifiOnly(on: Boolean) {
+        wifiOnly = on
+        store.edit { putBoolean("wifi_only", on) }
+    }
+
     /** Whom the downloads and the saved session belong to; other than [server] it stays until the next login. */
     var filesServer: String?
         get() = store.getString("files_server", null)

@@ -17,6 +17,7 @@ final class Account {
     let live = LiveData()
     let answers: AnswerCache
     let images: ImageStore
+    @ObservationIgnored let recent: RecentSongs
     let downloads: Downloads
     let party: PartySync
     private let plays: PlayOutbox
@@ -54,6 +55,7 @@ final class Account {
         let downloads = Downloads(api: api, userId: login.user.id, paused: offlineMode)
         self.downloads = downloads
         images = ImageStore(api: api, downloads: downloads)
+        recent = RecentSongs(folder: .cachesDirectory.appending(path: "songs")) { try await api.song($0) }
         let store = SessionFile(userId: login.user.id)
         sync = PlayerSync(
             model: player, transport: api, clientId: api.clientId, connectivity: connectivity, local: store.read(),
@@ -88,8 +90,12 @@ final class Account {
             Task { await self.plays.sendWaiting() }
         }
         player.onChange { [weak self] in self?.playerChanged() }
-        network.pathUpdateHandler = { [weak self] _ in
-            Task { @MainActor in self?.stream.wake(newNetwork: true) }
+        network.pathUpdateHandler = { [weak self] path in
+            let isWifi = path.status == .satisfied && !path.isExpensive
+            Task { @MainActor in
+                self?.downloads.hasWifi = isWifi
+                self?.stream.wake(newNetwork: true)
+            }
         }
         network.start(queue: .main)
         farewell = sayGoodbye()
@@ -107,6 +113,7 @@ final class Account {
         connectivity.stop()
         answers.clear()
         images.clear()
+        recent.clear()
     }
 
     var colorScheme: ColorScheme? {
@@ -274,9 +281,11 @@ final class Account {
 
     private var playsHere: Bool { makesSound && player.isPlaying }
 
-    /// A track for a player: the downloaded file, or the stream with the login.
+    /// A track for a player: the downloaded file, the copy of a song heard before, or the stream with the login. `isLocal`
+    /// says that it is a download.
     func playerItem(_ track: Track) -> (item: AVPlayerItem, isLocal: Bool) {
         if let file = downloads.audioFile(track.youtubeId) { return (AVPlayerItem(url: file), true) }
+        if let file = recent.file(track.youtubeId) { return (AVPlayerItem(url: file), false) }
         let asset = AVURLAsset(
             url: api.url(MediaPath.stream(track)), options: ["AVURLAssetHTTPHeaderFieldsKey": api.headers])
         let item = AVPlayerItem(asset: asset)

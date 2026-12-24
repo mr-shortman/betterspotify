@@ -15,6 +15,9 @@ final class AudioEngine {
         }
     }
 
+    /// With less than this left the next track no longer waits for its file.
+    private static let streamFromMs = 15_000
+
     private unowned let account: Account
     private let player = AVQueuePlayer()
     private let nowPlaying: NowPlaying
@@ -167,6 +170,7 @@ final class AudioEngine {
             player.remove(next.item)
             self.next = nil
         }
+        account.recent.cancel()
         guard model.role == .local, current?.isLocal == false else { return }
         needsReload = true
         update()
@@ -178,6 +182,8 @@ final class AudioEngine {
     }
 
     private func load(_ track: Track) {
+        // Not twice at the same time: from here on it is a stream.
+        account.recent.cancel()
         let slot = makeSlot(track)
         player.removeAllItems()
         next = nil
@@ -259,13 +265,23 @@ final class AudioEngine {
             player.remove(next.item)
             self.next = nil
         }
-        if next == nil, let wanted, let current, player.currentItem === current.item {
+        if wanted == nil { account.recent.cancel() }
+        if next == nil, let wanted, let current, player.currentItem === current.item, isReady(wanted) {
             let slot = makeSlot(wanted)
             player.insert(slot.item, after: current.item)
             next = slot
         }
         // Right after the end of a track the player is still about to go on by itself; it must not be stopped then.
         player.actionAtItemEnd = next == nil && player.currentItem === current?.item ? .pause : .advance
+    }
+
+    /// The following track comes as a file, which stays for the next time (`RecentSongs`). Only when that takes too long,
+    /// or does not work, it comes as a stream.
+    private func isReady(_ track: Track) -> Bool {
+        if account.downloads.audioFile(track.youtubeId) != nil || account.recent.file(track.youtubeId) != nil { return true }
+        if model.durationMs - model.positionMs > Self.streamFromMs && account.recent.fetch(track) { return false }
+        account.recent.cancel()
+        return true
     }
 
     // MARK: - What the player does
@@ -321,12 +337,18 @@ final class AudioEngine {
 
     private func failed(_ item: AVPlayerItem) {
         if item === next?.item {
+            if let next, !next.isLocal { _ = account.recent.remove(next.track.youtubeId) }
             next = nil
             return
         }
         guard item === current?.item, model.role == .local, let slot = current else { return }
         if slot.isLocal {
             account.downloads.markBroken(slot.track.youtubeId)
+            reload()
+            return
+        }
+        // A broken copy: load it again.
+        if account.recent.remove(slot.track.youtubeId) {
             reload()
             return
         }

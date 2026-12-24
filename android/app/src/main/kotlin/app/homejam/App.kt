@@ -16,6 +16,7 @@ import app.homejam.offline.OfflineFiles
 import app.homejam.player.PlayerCore
 import app.homejam.player.ServiceLink
 import app.homejam.player.SessionPlayer
+import app.homejam.player.StreamCache
 import app.homejam.update.AppUpdate
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -46,12 +47,13 @@ class App : Application(), SingletonImageLoader.Factory {
         val places = settings.songPlaces.map { if (it == AppPlace.ID) AppPlace(File(root, "audio")) else FolderPlace(this, it) }
         OfflineFiles(root, places) { settings.songPlaces = it }
     }
-    val downloads: Downloads by lazy { Downloads(this, files, api, scope, ::offlineMode) }
+    val downloads: Downloads by lazy { Downloads(this, files, api, scope, ::offlineMode, settings::wifiOnly) }
+    private val streams: StreamCache by lazy { StreamCache(this) }
     val answers: AnswerCache by lazy { AnswerCache(File(cacheDir, "answers")) }
     val update: AppUpdate by lazy { AppUpdate(this, api, scope) }
     val service: ServiceLink by lazy { ServiceLink(this) }
     val core: PlayerCore by lazy {
-        PlayerCore(this, api, files, scope, ::offlineMode) { account?.connectivity?.check() ?: api.isReachable() }.apply {
+        PlayerCore(this, api, files, streams, scope, ::offlineMode) { account?.connectivity?.check() ?: api.isReachable() }.apply {
             listeners += { if (playing) service.hold() }
         }
     }
@@ -165,6 +167,7 @@ class App : Application(), SingletonImageLoader.Factory {
         core.clear()
         downloads.close()
         answers.clear()
+        scope.launch(Dispatchers.IO) { streams.clear() }
         settings.logOut()
         // Whoever logs in next needs the server.
         settings.offlineMode = false

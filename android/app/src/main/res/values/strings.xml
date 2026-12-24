@@ -295,6 +295,7 @@
     <string name="download">Download</string>
     <string name="downloaded">Downloaded</string>
     <string name="download_started">“%1$s” is being downloaded</string>
+    <string name="download_waits">“%1$s” will be downloaded over Wi-Fi</string>
     <string name="remove_download">Remove the download</string>
     <string name="remove_download_title">Remove the download?</string>
     <string name="remove_download_text">The songs are deleted from this device. They stay on the server.</string>
@@ -306,6 +307,7 @@
     <string name="downloads_space">%1$s used</string>
     <string name="downloads_syncing">downloading</string>
     <string name="downloads_paused">waiting for a connection</string>
+    <string name="downloads_wifi">waiting for Wi-Fi</string>
     <string name="downloads_full">the device is full</string>
     <string name="downloads_moving">moving to the new storage location</string>
     <string name="storage_place">Storage location</string>
@@ -342,6 +344,8 @@
     <string name="offline_mode">Offline mode</string>
     <string name="offline_mode_note">This device uses no internet and only plays what is downloaded on it. Other devices cannot control it meanwhile.</string>
     <string name="offline_mode_on">Offline mode is on</string>
+    <string name="wifi_only">Download only over Wi-Fi</string>
+    <string name="wifi_only_note">Saves your mobile data. Playing songs that are not downloaded still uses it.</string>
     <string name="offline_party_title">Leave the party?</string>
     <string name="offline_party_text">In offline mode this device cannot be part of a party.</string>
     <string name="offline_party_do">Leave and go offline</string>

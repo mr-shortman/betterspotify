@@ -240,6 +240,15 @@ One session per user, one device that makes the sound, all others control it, li
   `fetch` elsewhere has to ask `offlineMode`. The only thing left is the browser itself, which looks for a new `sw.js` when the page loads.
 - **Switching it on says goodbye first** (`PlayerSync.part`): other devices see at once that this one is gone, and what is heard until it is
   switched off counts as the successor of that state. It also leaves a party.
+- **The Android and the iOS app download only over Wi-Fi** unless the user allows more, because one playlist can use up a data plan.
+  What counts is whether the network has a data limit, so a hotspot waits as well. The web app cannot do it: Safari does not tell the kind of
+  the network.
+- **The apps keep what they streamed,** up to 1 GB (`StreamCache.kt`, `RecentSongs.swift`), as browsers do by themselves. It is no download:
+  the system may delete it, and the offline mode does not use it. It holds private songs too, despite their `no-store`, because the folder
+  belongs to the app, and logging out empties it.
+- **On iOS only the next song in the queue is kept,** not one that was tapped: `AVPlayer` does not hand out what it streams. The next song is
+  loaded as a file in the second half of the current one and then played from it. Reading along with a resource loader would put
+  every start of a song at risk.
 - **Without a connection the downloads answer the requests of the pages** (`offline/answers.ts`, `OfflineLibrary.swift`, `OfflineLibrary.kt`), so pages need no
   second way to load. Lists contain only what is here; playlists and albums stay complete, with the missing songs grayed out. One failed request
   is not enough for that: the server must really be gone.

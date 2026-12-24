@@ -155,6 +155,18 @@ public final class API: PlayerTransport, Sendable {
         return data
     }
 
+    /// A whole song in a file, which now belongs to the caller.
+    public func song(_ track: Track) async throws -> URL {
+        if gate.isClosed { throw APIError.offlineMode }
+        let (file, response) = try await session.download(for: request("GET", MediaPath.stream(track)))
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            try? FileManager.default.removeItem(at: file)
+            throw APIError(status: status, code: "unknown_error")
+        }
+        return file
+    }
+
     static func error(status: Int, body: Data) -> APIError {
         struct Body: Decodable {
             struct Inner: Decodable {

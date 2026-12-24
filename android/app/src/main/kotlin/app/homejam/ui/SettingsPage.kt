@@ -104,6 +104,10 @@ fun SettingsPage() {
                 SwitchRow(text(R.string.offline_mode), on, {
                     if (it && account.party.party != null) dialog = SettingsDialog.PARTY else account.setOfflineMode(it)
                 }, note = text(R.string.offline_mode_note), enabled = !account.goesOffline)
+                SwitchRow(text(R.string.wifi_only), account.settings.wifiOnly, {
+                    account.settings.changeWifiOnly(it)
+                    account.downloads.networkChosen()
+                }, note = text(R.string.wifi_only_note))
             }
         }
         item("place") { Group(R.string.storage_place) { StoragePlace(account.downloads) } }
@@ -115,6 +119,7 @@ fun SettingsPage() {
                 val status = when (account.downloads.status) {
                     DownloadStatus.SYNCING -> text(R.string.downloads_syncing)
                     DownloadStatus.PAUSED -> text(R.string.downloads_paused)
+                    DownloadStatus.WIFI -> text(R.string.downloads_wifi)
                     DownloadStatus.FULL -> text(R.string.downloads_full)
                     DownloadStatus.MOVING -> text(R.string.downloads_moving)
                     // `StoragePlace` says it.

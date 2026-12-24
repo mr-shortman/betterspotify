@@ -36,7 +36,9 @@ installed without a paid Apple developer account.
   Closing the app in the app switcher removes it at once, unless iOS had already stopped it. Play on the lock screen connects again.
 - **Without gaps:** the next track waits in the `AVQueuePlayer` from the middle of the current one.
 - **Volume:** belongs to the buttons of the phone (`volume` is `null`); loud tracks are turned down in the app.
-- **Downloads** go on while the app is closed (background `URLSession`). They are stored outside of the iCloud backup.
+- **Downloads** go on while the app is closed (background `URLSession`). They are stored outside of the iCloud backup. They wait for
+  Wi-Fi unless the user allows mobile data.
+- **Heard songs** stay in `Library/Caches/songs` ([architecture.md](architecture.md), section "Offline").
 - **Pages** show the last answer at once. Without a connection they show the downloads (`OfflineLibrary`, a port of
   `frontend/src/offline/answers.ts`, without the search for typos).
 - **Folder for the downloads:** `SongFolders` in the core moves and finds the songs, `FolderChoice` keeps the bookmark and the access.
@@ -96,6 +98,8 @@ The simulator cannot show these:
 - [ ] Music goes on with a locked screen for a whole album; lock screen and headphone buttons work
 - [ ] A call pauses the music and it goes on afterwards; unplugging headphones pauses
 - [ ] Change between Wi-Fi and mobile network while playing
+- [ ] Without Wi-Fi a download waits, says so, and starts by itself in the Wi-Fi
+- [ ] A playlist heard for the second time sends no requests for its songs from the second one on, and there is still no gap between them
 - [ ] Flight mode: a downloaded playlist plays, afterwards the server knows the position
 - [ ] Offline mode: switch it on while a song that is not downloaded plays; the next downloaded one follows, and the plays appear on the
       server after switching it off
