@@ -24,14 +24,16 @@ export interface FakeCaches {
 }
 
 function createCache(): FakeCache {
-  const entries = new Map<string, Response>();
+  // Bytes instead of clones: the two streams of a clone can only be cancelled together, those of a real cache alone.
+  const entries = new Map<string, { bytes: ArrayBuffer; init: ResponseInit }>();
   return {
     async put(request, response) {
-      entries.set(absoluteUrl(request), response.clone());
+      const init = { status: response.status, headers: response.headers };
+      entries.set(absoluteUrl(request), { bytes: await response.arrayBuffer(), init });
     },
     async match(request) {
       const stored = entries.get(absoluteUrl(request));
-      return stored ? stored.clone() : undefined;
+      return stored ? new Response(stored.bytes, stored.init) : undefined;
     },
     async delete(request) {
       return entries.delete(absoluteUrl(request));

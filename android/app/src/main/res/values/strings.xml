@@ -245,6 +245,14 @@
     <string name="downloads_syncing">downloading</string>
     <string name="downloads_paused">waiting for a connection</string>
     <string name="downloads_full">the device is full</string>
+    <string name="downloads_moving">moving to the new storage location</string>
+    <string name="storage_place">Storage location</string>
+    <string name="storage_app">In the app</string>
+    <string name="storage_choose">Choose a folder</string>
+    <string name="storage_use_app">Use the storage of the app</string>
+    <string name="storage_note">Folders on a memory card work too. Your downloads move along when you change it.</string>
+    <string name="storage_unreachable">The folder cannot be reached. Insert the memory card or choose another place.</string>
+    <string name="storage_failed">This folder cannot be used. Choose another one.</string>
     <string name="downloads_clear">Delete all downloads</string>
     <string name="downloads_clear_title">Delete all downloads?</string>
 

@@ -244,6 +244,14 @@
     <string name="downloads_syncing">wird geladen</string>
     <string name="downloads_paused">wartet auf Verbindung</string>
     <string name="downloads_full">das Gerät ist voll</string>
+    <string name="downloads_moving">wird an den neuen Speicherort verschoben</string>
+    <string name="storage_place">Speicherort</string>
+    <string name="storage_app">In der App</string>
+    <string name="storage_choose">Ordner wählen</string>
+    <string name="storage_use_app">Speicher der App verwenden</string>
+    <string name="storage_note">Auch Ordner auf einer Speicherkarte gehen. Wenn du ihn änderst, ziehen deine Downloads mit um.</string>
+    <string name="storage_unreachable">Der Ordner ist nicht erreichbar. Lege die Speicherkarte ein oder wähle einen anderen Ort.</string>
+    <string name="storage_failed">Dieser Ordner lässt sich nicht verwenden. Wähle einen anderen.</string>
     <string name="downloads_clear">Alle Downloads löschen</string>
     <string name="downloads_clear_title">Alle Downloads löschen?</string>
 

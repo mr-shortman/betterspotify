@@ -6,6 +6,7 @@ import { useConnection } from "../lib/connection";
 import { formatBytes } from "../lib/format";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
+import { DownloadPlace } from "./DownloadPlace";
 import { freeSpace, offlineSupported } from "./files";
 import { missingTracks, progressOf, useOffline } from "./store";
 import { clearOffline, disableSource } from "./sync";
@@ -15,6 +16,7 @@ const messages = defineMessages({
     title: "Downloads on this device",
     usedFree: "{used} used, {free} free",
     syncing: "Downloading, {missing} tracks left",
+    moving: "Moving to the new storage location",
     paused: "Paused, no connection",
     pausedMode: "Paused by the offline mode",
     full: "The device is full. Free some space or remove downloads.",
@@ -37,6 +39,7 @@ const messages = defineMessages({
     title: "Downloads auf diesem Gerät",
     usedFree: "{used} belegt, {free} frei",
     syncing: "Wird heruntergeladen, noch {missing} Titel",
+    moving: "Wird an den neuen Speicherort verschoben",
     paused: "Pausiert, keine Verbindung",
     pausedMode: "Pausiert durch den Offlinemodus",
     full: "Das Gerät ist voll. Schaffe Platz oder entferne Downloads.",
@@ -73,6 +76,8 @@ function DownloadsContent() {
   const [removeKey, setRemoveKey] = useState<string | null>(null);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [singlesOpen, setSinglesOpen] = useState(false);
+  const folder = useOffline((state) => state.folder);
+  const access = useOffline((state) => state.access);
   const offlineMode = useConnection((state) => state.offlineMode);
   const lists = sources.filter((source) => source.type !== "track");
   const singles = sources.filter((source) => source.type === "track");
@@ -90,7 +95,8 @@ function DownloadsContent() {
   }, [used]);
 
   const usedLine =
-    free === null
+    // Only the browser says how much room it has.
+    free === null || folder !== null
       ? formatBytes(used)
       : t("usedFree", { used: formatBytes(used), free: formatBytes(free) });
   const missing = missingTracks(sources, available).length;
@@ -100,12 +106,14 @@ function DownloadsContent() {
       <h2>{t("title")}</h2>
       <p className="text-sm text-text-muted">{usedLine}</p>
       {status === "syncing" && <p className="text-sm">{t("syncing", { missing })}</p>}
-      {status === "paused" && <p className="text-sm">{t(offlineMode ? "pausedMode" : "paused")}</p>}
+      {status === "moving" && <p className="text-sm">{t("moving")}</p>}
+      {status === "paused" && access === "ok" && <p className="text-sm">{t(offlineMode ? "pausedMode" : "paused")}</p>}
       {status === "full" && (
         <p className="text-sm text-danger" role="alert">
           {t("full")}
         </p>
       )}
+      <DownloadPlace />
 
       {sources.length === 0 ? (
         <p className="text-sm text-text-muted">{t("empty")}</p>

@@ -12,6 +12,13 @@ final class Downloads: NSObject {
     /// Bytes per YouTube id of everything that is on the device.
     private(set) var stored: [String: Int] = [:]
     private(set) var failed: Set<String> = []
+    /// The folder the songs lie in, nil for the storage of the app.
+    private(set) var folder: String?
+    /// False when the folder was deleted, or is on a drive that is not connected.
+    private(set) var reachable = true
+    private(set) var moving = false
+    /// The new folder has no room for all songs.
+    private(set) var full = false
 
     @ObservationIgnored private let api: API
     @ObservationIgnored private var session: URLSession!
@@ -21,13 +28,15 @@ final class Downloads: NSObject {
     /// The offline mode is on.
     private(set) var paused: Bool
 
-    nonisolated private static let audio = Files.folder("audio")
+    @ObservationIgnored private var moveAgain = false
+    @ObservationIgnored nonisolated private let songs: SongFolders
     nonisolated private static let covers = Files.folder("covers")
     nonisolated private static let planFile = Files.root.appending(path: "downloads.json")
 
     init(api: API, userId: Int, paused: Bool) {
         self.api = api
         self.paused = paused
+        songs = FolderChoice.shared.songs
         let saved = (try? Data(contentsOf: Self.planFile)).flatMap { try? Json.decode(OfflinePlan.self, from: $0) }
         plan = saved?.userId == userId ? saved! : OfflinePlan(userId: userId)
         super.init()
@@ -37,14 +46,14 @@ final class Downloads: NSObject {
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         readFolder()
         // Downloads belong to a user of one server; another one starts empty. Needs the folder, to delete what is in it.
-        if saved?.userId != userId { clear() }
+        if saved?.userId != userId { clear() } else { move() }
     }
 
     var usedBytes: Int { stored.values.reduce(0, +) }
     var missing: Int { plan.missing(stored: Set(stored.keys)).count }
 
     func audioFile(_ youtubeId: String) -> URL? {
-        stored[youtubeId] == nil ? nil : Self.audio.appending(path: "\(youtubeId).m4a")
+        stored[youtubeId] == nil ? nil : songs.file(youtubeId)
     }
 
     func coverFile(_ youtubeId: String) -> URL? {
@@ -73,7 +82,7 @@ final class Downloads: NSObject {
 
     /// The file cannot be played: load it again.
     func markBroken(_ youtubeId: String) {
-        try? FileManager.default.removeItem(at: Self.audio.appending(path: "\(youtubeId).m4a"))
+        songs.delete(youtubeId)
         stored[youtubeId] = nil
         reconcile()
     }
@@ -129,20 +138,66 @@ final class Downloads: NSObject {
     }
 
     private func readFolder() {
-        let files = try? FileManager.default.contentsOfDirectory(at: Self.audio, includingPropertiesForKeys: [.fileSizeKey])
-        stored = Dictionary(
-            uniqueKeysWithValues: (files ?? []).map {
-                ($0.deletingPathExtension().lastPathComponent, (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
-            })
+        folder = FolderChoice.shared.title
+        reachable = songs.isReachable
+        stored = songs.stored()
+    }
+
+    // MARK: Where the songs lie
+
+    /// `url` comes from the picker of the system. False when it cannot be used.
+    func use(folder url: URL) -> Bool {
+        guard (try? FolderChoice.shared.use(url)) != nil else { return false }
+        folderChanged()
+        return true
+    }
+
+    func useApp() {
+        FolderChoice.shared.useApp()
+        folderChanged()
+    }
+
+    /// The settings are open: the drive may be back.
+    func lookAgain() { reconcile() }
+
+    private func folderChanged() {
+        moveAgain = moving
+        full = false
+        readFolder()
+        reconcile()
+    }
+
+    /// The drive was connected or removed.
+    private func checkFolder() {
+        if !songs.isReachable { FolderChoice.shared.apply() }
+        if songs.isReachable != reachable { readFolder() }
+    }
+
+    /// Needs no network. What cannot be moved now is tried again next time.
+    private func move() {
+        guard !moving, songs.hasToMove else { return }
+        moving = true
+        Task {
+            let left = await Task.detached { [songs] in try? songs.move() }.value
+            FolderChoice.shared.forget(left ?? [])
+            moving = false
+            full = left == nil
+            readFolder()
+            guard moveAgain else { return }
+            moveAgain = false
+            move()
+        }
     }
 
     /// Deletes what no list wants any more and asks iOS for what is missing.
     private func reconcile() {
+        checkFolder()
         for id in plan.unwanted(stored: Set(stored.keys)) {
-            try? FileManager.default.removeItem(at: Self.audio.appending(path: "\(id).m4a"))
+            songs.delete(id)
             try? FileManager.default.removeItem(at: Self.covers.appending(path: "\(id).jpg"))
             stored[id] = nil
         }
+        move()
         Task {
             let wanted = Dictionary(plan.wanted.map { ($0.youtubeId, $0) }, uniquingKeysWith: { first, _ in first })
             var running: Set<String> = []
@@ -150,7 +205,7 @@ final class Downloads: NSObject {
                 let name = task.taskDescription ?? ""
                 if paused || wanted[String(name.drop { $0 != ":" }.dropFirst())] == nil { task.cancel() } else { running.insert(name) }
             }
-            guard !paused else { return }
+            guard !paused, reachable else { return }
             for track in plan.missing(stored: Set(stored.keys)) where !failed.contains(track.youtubeId) {
                 if track.hasCover {
                     load("cover:\(track.youtubeId)", MediaPath.cover(track.youtubeId, large: true), running)
@@ -184,10 +239,12 @@ extension Downloads: URLSessionDownloadDelegate {
         var bytes: Int?
         if (downloadTask.response as? HTTPURLResponse)?.statusCode == 200 {
             // The file is gone when this function returns.
-            let target = kind == "audio" ? Self.audio.appending(path: "\(id).m4a") : Self.covers.appending(path: "\(id).jpg")
-            try? FileManager.default.removeItem(at: target)
-            if (try? FileManager.default.moveItem(at: location, to: target)) != nil {
-                bytes = (try? target.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+            if kind == "audio" {
+                bytes = songs.save(location, as: id)
+            } else {
+                let target = Self.covers.appending(path: "\(id).jpg")
+                try? FileManager.default.removeItem(at: target)
+                try? FileManager.default.moveItem(at: location, to: target)
             }
         }
         guard kind == "audio" else { return }

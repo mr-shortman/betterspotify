@@ -2,8 +2,9 @@
 import { create } from "zustand";
 import type { Track } from "../lib/types";
 import type { OfflineSource } from "./files";
+import type { PlaceAccess } from "./places";
 
-export type OfflineStatus = "idle" | "syncing" | "paused" | "full";
+export type OfflineStatus = "idle" | "syncing" | "moving" | "paused" | "full";
 
 export interface OfflineStoreState {
   userId: number | null;
@@ -11,6 +12,9 @@ export interface OfflineStoreState {
   available: ReadonlySet<string>;
   bytes: Record<string, number>;
   status: OfflineStatus;
+  /** The folder the songs lie in, null for the storage of the browser. */
+  folder: string | null;
+  access: PlaceAccess;
   markMissing: (youtubeId: string) => void;
 }
 
@@ -20,6 +24,8 @@ export const useOffline = create<OfflineStoreState>()((set) => ({
   available: new Set<string>(),
   bytes: {},
   status: "idle",
+  folder: null,
+  access: "ok",
   markMissing: (youtubeId) =>
     set((state) => {
       const available = new Set(state.available);

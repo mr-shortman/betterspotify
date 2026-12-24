@@ -121,7 +121,8 @@ With "reduce motion" in the system nothing moves; colors change at once.
     In the player a swipe to the side changes the track, on the cover of the large one and anywhere on the small one: to the left the
     next one, to the right always the one before, never the beginning of the same track.
 11. **Without a connection a page shows what is on the device** and disables what needs the server. The banner says whether the
-   connection is missing or the offline mode is on; only the latter has a button.
+   connection is missing or the offline mode is on; only the latter has a button. A second bar asks for the folder of the downloads
+   when the browser wants a click before it opens it again.
 12. **What happens out of sight says so:** queueing and adding to a playlist show a short message above the player, at the top edge while
    a dialog is open.
 13. **Every app starts with the same two steps:** the address of the server, which has to answer before it goes on, then the login. The

@@ -44,6 +44,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Party: `party/sync.ts` | `PartySync.swift` and `PartySync.kt` |
 | Event stream: `events/stream.ts`, `events/topics.ts` | `ServerStream.swift`, `ServerStream.kt` |
 | Offline: `offline/answers.ts`, `player/playOutbox.ts` | `OfflineLibrary` and `PlayOutbox` in Swift and Kotlin |
+| Place of the downloads: `offline/places.ts` | `SongPlace.kt` with `OfflineFiles.kt`, `SongFolders.swift`; in `pwaCaching.ts` the reading of its database |
 | Format of the downloads: `OfflineSource` in `offline/files.ts` | nothing: `OfflinePlan.kt` keeps the old one on purpose |
 | Colors: `index.css` | `Oklch.swift`, `ui/Theme.kt` |
 | Crossfade: `player/crossfade.ts` | `Crossfade.kt`, for parties `PartyHub._plan` and `PartyTimeline.gains` (iOS) |

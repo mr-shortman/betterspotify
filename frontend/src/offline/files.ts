@@ -1,9 +1,9 @@
-/** Offline downloads in Cache Storage. */
+/** Offline downloads: covers and lists in Cache Storage, the songs where `places.ts` says. */
 import { ApiError } from "../lib/api";
 import type { Album, Playlist, Track } from "../lib/types";
 import { trackUrl } from "../player/queue";
+import { deleteSong, deleteSongs, saveSong } from "./places";
 
-export const AUDIO_CACHE = "bs-offline-audio";
 export const COVERS_CACHE = "bs-covers";
 export const META_CACHE = "bs-offline-meta";
 export const STATE_PATH = "/offline/state.json";
@@ -32,10 +32,6 @@ export interface OfflineState {
   bytes: Record<string, number>;
 }
 
-export function offlineAudioUrl(youtubeId: string): string {
-  return `/offline/audio/${youtubeId}.m4a`;
-}
-
 export function offlineSupported(): boolean {
   return (
     "caches" in globalThis &&
@@ -47,34 +43,6 @@ export function offlineSupported(): boolean {
 
 function hasCaches(): boolean {
   return "caches" in globalThis && globalThis.caches != null;
-}
-
-function audioIdFromKey(url: string): string | null {
-  let pathname: string;
-  try {
-    pathname = new URL(url, globalThis.location?.href ?? "http://localhost/").pathname;
-  } catch {
-    pathname = url;
-  }
-  const match = /^\/offline\/audio\/(.+)\.m4a$/.exec(pathname);
-  if (!match?.[1]) return null;
-  try {
-    return decodeURIComponent(match[1]);
-  } catch {
-    return match[1];
-  }
-}
-
-export async function storedIds(): Promise<Set<string>> {
-  if (!hasCaches()) return new Set();
-  const cache = await caches.open(AUDIO_CACHE);
-  const keys = await cache.keys();
-  const ids = new Set<string>();
-  for (const key of keys) {
-    const id = audioIdFromKey(key.url);
-    if (id !== null) ids.add(id);
-  }
-  return ids;
 }
 
 function coverUrl(youtubeId: string, size: 120 | 600): string {
@@ -130,16 +98,7 @@ export async function saveTrack(track: Track, signal?: AbortSignal): Promise<num
   const parsed = header === null ? 0 : Number.parseInt(header, 10);
   const size = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 
-  const audioCache = await caches.open(AUDIO_CACHE);
-  await audioCache.put(
-    offlineAudioUrl(track.youtube_id),
-    new Response(response.body, {
-      headers: {
-        "Content-Type": "audio/mp4",
-        "Content-Length": String(size),
-      },
-    }),
-  );
+  await saveSong(track.youtube_id, response.body, size);
 
   if (track.has_cover) {
     await saveCover(coverUrl(track.youtube_id, 120), signal);
@@ -150,8 +109,7 @@ export async function saveTrack(track: Track, signal?: AbortSignal): Promise<num
 
 export async function deleteTrack(youtubeId: string): Promise<void> {
   if (!hasCaches()) return;
-  const cache = await caches.open(AUDIO_CACHE);
-  await cache.delete(offlineAudioUrl(youtubeId));
+  await deleteSong(youtubeId);
 }
 
 export async function readState(): Promise<OfflineState | null> {
@@ -194,7 +152,7 @@ export async function writeState(state: OfflineState): Promise<void> {
   );
 }
 
-/** Free space in bytes, null when nobody knows. */
+/** Free space of the browser in bytes, null when nobody knows. */
 export async function freeSpace(): Promise<number | null> {
   try {
     if (typeof navigator.storage?.estimate !== "function") return null;
@@ -208,6 +166,6 @@ export async function freeSpace(): Promise<number | null> {
 export async function clearFiles(): Promise<void> {
   if (!hasCaches()) return;
   await caches.delete(COVERS_CACHE);
-  await caches.delete(AUDIO_CACHE);
+  await deleteSongs();
   await caches.delete(META_CACHE);
 }
