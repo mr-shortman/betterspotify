@@ -1,5 +1,6 @@
 """Admin API: stats, yt-dlp update and cookies.txt."""
 
+import asyncio
 import os
 import shutil
 import tempfile
@@ -25,6 +26,7 @@ from homejam.models import (
     utcnow,
 )
 from homejam.security import LoginFirstRoute, require_admin
+from homejam.worker import Worker
 from homejam.ytdlp_admin import RestartController, UpgradeResult, upgrade_ytdlp
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], route_class=LoginFirstRoute)
@@ -250,6 +252,8 @@ async def upload_cookies(
     _write_atomic(settings.cookies_path, data)
     set_server_state(db, "cookies_uploaded_at", utcnow().isoformat())
     db.commit()
+    worker: Worker = request.app.state.worker
+    await asyncio.to_thread(worker.release_brake)
 
 
 @router.delete("/cookies", status_code=204)

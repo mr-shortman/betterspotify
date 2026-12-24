@@ -150,9 +150,17 @@ All of these are unofficial and change without notice.
 - **yt-dlp** ships with the matching Deno solver from `yt-dlp[default]` in the lockfile. A provider change can require a
   prompt lockfile update and image rebuild. Runtime installation of new code is disabled by default. Only writable installs
   outside Docker can opt into `YTDLP_UPDATES`. In that mode the worker finishes active items before a supervisor restarts it.
-- **Download pace:** YouTube allows guests about 300 videos per hour, therefore the pause between download starts. After a rest
+- **YouTube is asked as an Apple Vision Pro first** (the `visionos` client of yt-dlp). Its answers work without the JavaScript challenge,
+  which takes Deno five to seven seconds per song on a Raspberry Pi, while the audio takes less than one. YouTube may close this way at
+  any time, as it did with `android_vr`. So the default clients load what fails there, and after three such songs in a row they load
+  everything for six hours. Blocks, private videos and network errors are the same for every client, so there is no second try.
+- **Download pace:** YouTube allows guests about 300 videos or 1000 requests per hour, therefore the pause between download starts. The
+  fast client needs two requests per song, the default clients three, so with them the pause is half as long again. After a rest
   three start at once, and the pauses are made up for afterwards: a radio needs its first songs soon. Single songs go before
   playlists, albums and artists. Only network and unknown errors are retried.
+- **When YouTube blocks the server, all its downloads wait** (`Brake` in `worker.py`): 15 minutes, then 30, then an hour each time. Then a
+  single download shows whether it is over. Every request during a block could make it longer. SoundCloud and own files go on, new
+  cookies end the wait. A song that is blocked five times fails, because it may be this video alone.
 - **The YouTube search** goes through yt-dlp as well (`ytsearch`).
 - **YouTube Music** is read like by its anonymous web client. All users share the IP of the server, so all requests share one limit.
   After a block nothing is requested for minutes instead of retrying: retries make the block longer.

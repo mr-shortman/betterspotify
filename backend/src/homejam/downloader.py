@@ -29,6 +29,7 @@ DOWNLOAD_ERROR_CODES: tuple[str, ...] = (
     "members_only",
     "live_stream",
     "bot_detected",
+    "youtube_rate_limited",
     "network_error",
     "processing_failed",
     "too_large",
@@ -36,12 +37,25 @@ DOWNLOAD_ERROR_CODES: tuple[str, ...] = (
     "unknown_error",
 )
 TRANSIENT_CODES = frozenset({"network_error", "unknown_error"})
+# YouTube wants nothing more from this server for a while, whatever the video.
+BLOCK_CODES = frozenset({"bot_detected", "youtube_rate_limited"})
 
 _IMAGE_EXTENSIONS = ("jpg", "jpeg", "webp", "png")
 _AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio/best"
 MAX_DOWNLOAD_BYTES = 1024**3
 # So many downloads start without a pause after a rest, so that a radio soon has a few songs.
 DOWNLOAD_BURST = 3
+# This client gets addresses that work without the JavaScript challenge, which takes Deno many seconds on a
+# small server, and it needs two requests per video instead of three. YouTube may close it any time, therefore
+# the default clients of yt-dlp take over what it cannot load.
+_FAST_CLIENT = {"youtube": {"player_client": ["visionos"], "skip": ["hls", "dash"]}}
+_DEFAULT_CLIENTS_COST = 1.5
+# Errors that other clients may not have. All others are the same for every client, or a block, which another
+# try would only make longer.
+_CLIENT_CODES = frozenset({"video_unavailable", "unknown_error"})
+# After so many videos in a row that only the default clients could load, the fast one gets a rest.
+FAST_CLIENT_FAILURES = 3
+FAST_CLIENT_REST_S = 6 * 3600.0
 _SOUNDCLOUD_ID = re.compile(r"[0-9]{1,20}")
 _UNAVAILABLE_TITLES = frozenset({"[Private video]", "[Deleted video]"})
 _UNAVAILABLE_AVAILABILITY = frozenset({"private", "premium_only", "subscriber_only", "needs_auth"})
@@ -55,6 +69,10 @@ _ERROR_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("confirm your age", "age-restricted", "age restricted", "inappropriate for some users"),
     ),
     ("bot_detected", ("not a bot", "confirm you\u2019re not a bot")),
+    (
+        "youtube_rate_limited",
+        ("rate-limited by youtube", "content isn't available, try again later", "http error 429"),
+    ),
     ("members_only", ("members-only", "members only", "join this channel")),
     (
         "geo_blocked",
@@ -294,14 +312,51 @@ class DownloadPacer:
         # When the next start has its turn.
         self._next_turn = 0.0
 
-    def wait(self) -> None:
-        """Reserve the next free start and sleep until then. The lock is not held while sleeping."""
+    def wait(self, cost: float = 1.0) -> None:
+        """Reserve the next free start and sleep until then. The lock is not held while sleeping. A start
+        with a higher `cost` makes the pause after it longer."""
         with self._lock:
             now = self._clock()
             start = max(now, self._next_turn - self._ahead_s)
-            self._next_turn = max(now, self._next_turn) + self._pause_s * random.uniform(1.0, 1.5)
+            self._reserve(now, cost)
         if start > now:
             self._sleep(start - now)
+
+    def charge(self, cost: float) -> None:
+        """What a start needed on top: the next ones wait longer."""
+        with self._lock:
+            self._reserve(self._clock(), cost)
+
+    def _reserve(self, now: float, cost: float) -> None:
+        self._next_turn = max(now, self._next_turn) + cost * self._pause_s * random.uniform(1.0, 1.5)
+
+
+class FastClientHealth:
+    """Whether the fast client is worth a try. Thread-safe."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._failures = 0
+        self._rests_until: float | None = None
+
+    def usable(self) -> bool:
+        with self._lock:
+            return self._rests_until is None or self._clock() >= self._rests_until
+
+    def worked(self) -> None:
+        with self._lock:
+            self._failures = 0
+            self._rests_until = None
+
+    def failed(self) -> None:
+        """It could not load a video that the default clients got. After a rest one failure is enough."""
+        with self._lock:
+            self._failures += 1
+            if self._failures < FAST_CLIENT_FAILURES:
+                return
+            self._rests_until = self._clock() + FAST_CLIENT_REST_S
+        logger.warning("The fast YouTube client fails, the default clients load everything for some hours")
 
 
 class YtDlpDownloader:
@@ -312,6 +367,7 @@ class YtDlpDownloader:
         self._music = music if music is not None else WebYtMusicClient()
         self._pacer = DownloadPacer(settings.download_pause_s, burst=DOWNLOAD_BURST)
         self._search_pacer = DownloadPacer(settings.search_pause_s)
+        self._fast_client = FastClientHealth()
 
     def build_options(
         self,
@@ -338,6 +394,8 @@ class YtDlpDownloader:
             "remote_components": [],
             "socket_timeout": 30,
             "max_filesize": MAX_DOWNLOAD_BYTES,
+            # `media.to_m4a` writes a new container anyway.
+            "fixup": "never",
         }
         if flat_playlist_limit is not None:
             options["extract_flat"] = "in_playlist"
@@ -359,7 +417,7 @@ class YtDlpDownloader:
         if not VIDEO_ID_RE.fullmatch(video_id):
             raise DownloadError("video_unavailable", "Invalid YouTube video id")
         url = f"https://www.youtube.com/watch?v={video_id}"
-        info = self._extract(url, self.build_options())
+        info = self._extract_video(url, self.build_options())
         if _is_live(info):
             raise DownloadError("live_stream", f"Video {video_id} is live or an upcoming premiere")
         if info.get("id", video_id) != video_id:
@@ -432,9 +490,11 @@ class YtDlpDownloader:
         self, url: str, fallback_id: str, work_dir: Path, progress: ProgressCallback
     ) -> DownloadResult:
         work_dir.mkdir(parents=True, exist_ok=True)
-        self._pacer.wait()
+        self._pacer.wait(_DEFAULT_CLIENTS_COST if fallback_id and not self._use_fast_client() else 1.0)
         progress(0.0)  # the import may have been cancelled during the pause
-        info = self._extract(url, self.build_options(work_dir=work_dir, progress=progress), download=True)
+        options = self.build_options(work_dir=work_dir, progress=progress)
+        extract = self._extract_video if fallback_id else self._extract
+        info = extract(url, options, download=True)
         video_id = str(info.get("id") or fallback_id)
         if (fallback_id and video_id != fallback_id) or (
             not fallback_id and not _SOUNDCLOUD_ID.fullmatch(video_id)
@@ -448,6 +508,36 @@ class YtDlpDownloader:
             thumbnail_path=_find_thumbnail(video_id, work_dir),
             info=_video_info(video_id, info),
         )
+
+    def _use_fast_client(self) -> bool:
+        """Not with the cookies of an account, which this client does not support."""
+        if not self._fast_client.usable():
+            return False
+        try:
+            return "LOGIN_INFO" not in self._settings.cookies_path.read_text(
+                encoding="utf-8", errors="replace"
+            )
+        except OSError:
+            return True
+
+    def _extract_video(self, url: str, options: dict[str, Any], *, download: bool = False) -> dict[str, Any]:
+        """A YouTube video with the fast client, or else with the default clients."""
+        if not self._use_fast_client():
+            return self._extract(url, options, download=download)
+        try:
+            info = self._extract(url, {**options, "extractor_args": _FAST_CLIENT}, download=download)
+        except DownloadError as exc:
+            if exc.code not in _CLIENT_CODES:
+                raise
+        else:
+            self._fast_client.worked()
+            return info
+        self._pacer.charge(_DEFAULT_CLIENTS_COST)
+        info = self._extract(url, options, download=download)
+        # Live streams have only what the fast client skips.
+        if not _is_live(info):
+            self._fast_client.failed()
+        return info
 
     def _extract(self, url: str, options: dict[str, Any], *, download: bool = False) -> dict[str, Any]:
         try:

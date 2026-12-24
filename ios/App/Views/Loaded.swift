@@ -110,6 +110,7 @@ func errorText(_ error: Error) -> String {
     case "members_only": String(localized: "The video is for channel members only.")
     case "live_stream": String(localized: "Live streams are not supported.")
     case "bot_detected": String(localized: "YouTube blocked the download (bot check).")
+    case "youtube_rate_limited": String(localized: "YouTube is limiting the downloads of the server right now.")
     case "network_error": String(localized: "Network problem while downloading.")
     case "processing_failed": String(localized: "The audio could not be processed.")
     case "ytmusic_unavailable": String(localized: "YouTube Music could not be reached. Try again later.")

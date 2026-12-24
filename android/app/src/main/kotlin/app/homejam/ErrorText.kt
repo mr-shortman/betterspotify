@@ -48,6 +48,7 @@ private fun errorId(code: String): Int = when (code) {
     "members_only" -> R.string.error_members_only
     "live_stream" -> R.string.error_live_stream
     "bot_detected" -> R.string.error_bot_detected
+    "youtube_rate_limited" -> R.string.error_youtube_rate_limited
     "network_error" -> R.string.error_network_error
     "processing_failed" -> R.string.error_processing_failed
     "cancelled" -> R.string.error_cancelled
