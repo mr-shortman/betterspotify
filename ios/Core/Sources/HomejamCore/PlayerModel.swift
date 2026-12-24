@@ -108,15 +108,16 @@ public final class PlayerModel {
         changed()
     }
 
-    func setLiked(_ trackId: Int, _ liked: Bool) {
+    /// Writes a like, or that a song of the radio stays, to a track that is in the queue.
+    func updateTrack(_ trackId: Int, _ change: (inout Track) -> Void) {
         func update(_ list: [Track]) -> [Track] {
             list.map { track in
                 var track = track
-                if track.id == trackId { track.liked = liked }
+                if track.id == trackId { change(&track) }
                 return track
             }
         }
-        guard queue.contains(where: { $0.id == trackId && $0.liked != liked }) else { return }
+        guard queue.contains(where: { $0.id == trackId }), update(queue) != queue else { return }
         queue = update(queue)
         originalQueue = originalQueue.map(update)
     }

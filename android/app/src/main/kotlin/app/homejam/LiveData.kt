@@ -29,7 +29,7 @@ class LiveData(private val scope: CoroutineScope) {
     fun bump(topic: String) = bump(listOf(topic))
 
     companion object {
-        val ALL = setOf("library", "playlists", "likes", "history", "me", "devices", "jobs")
+        val ALL = setOf("library", "playlists", "likes", "history", "me", "devices", "jobs", "radio")
         private const val PAUSE_MS = 500L
     }
 }

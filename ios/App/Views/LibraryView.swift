@@ -140,7 +140,8 @@ struct ListHead<Picture: View, Actions: View>: View {
     let title: String
     var second: LocalizedStringKey?
     var note = ""
-    let tracks: [Track]
+    /// nil: how many there are says nothing.
+    let tracks: [Track]?
     @ViewBuilder let picture: Picture
     @ViewBuilder let actions: Actions
     @Environment(\.palette) private var palette
@@ -153,12 +154,14 @@ struct ListHead<Picture: View, Actions: View>: View {
                     Text(title).font(.custom("Instrument Sans", size: 24, relativeTo: .title).weight(.semibold))
                         .tracking(-0.5).lineLimit(3).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
                     if let second { Text(second).style(.second).opacity(0.85) }
-                    Text("\(tracks.count) tracks").style(.second).opacity(0.85)
-                    Text(verbatim: longDuration(seconds: tracks.reduce(0) { $0 + ($1.durationS ?? 0) })).style(.second).opacity(0.85)
+                    if let tracks {
+                        Text("\(tracks.count) tracks").style(.second).opacity(0.85)
+                        Text(verbatim: longDuration(seconds: tracks.reduce(0) { $0 + ($1.durationS ?? 0) })).style(.second).opacity(0.85)
+                    }
                 }
             }
             if !note.isEmpty { Text(note).style(.second).opacity(0.85) }
-            HStack(spacing: 10) { actions }.disabled(tracks.isEmpty)
+            HStack(spacing: 10) { actions }.disabled(tracks?.isEmpty == true)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

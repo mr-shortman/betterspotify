@@ -323,7 +323,10 @@ final class Account {
             if let request = read(Request.self) { Task { await sync.acceptTransfer(request.transferId) } }
         case "changed":
             guard let change = read(ChangedEvent.self) else { return }
-            if change.topic == "likes", let id = change.trackId, let liked = change.liked { setLiked(id, liked) }
+            if change.topic == "likes", let id = change.trackId, let liked = change.liked {
+                setLiked(id, liked)
+                if liked { setKept(id) }
+            }
             if change.topic == "me" { Task { await loadMe() } }
             if change.topic == "likes" || change.topic == "playlists" { downloads.refresh() }
             if change.topic == "library" { downloads.refreshSoon() }
@@ -437,7 +440,52 @@ final class Account {
         setLiked(track.id, liked)
         attempt {
             try await self.api.run(liked ? "PUT" : "DELETE", "/api/likes/\(track.id)")
+            if liked { self.setKept(track.id) }
         } undo: { self.setLiked(track.id, !liked) }
+    }
+
+    // MARK: Radio
+
+    /// The server does not know the new radio yet.
+    private(set) var startsRadio = false
+    /// Newer than what the loaded lists say, like `likes`.
+    private var kept: Set<Int> = []
+
+    /// A radio loaded the song: it is in no list and disappears unless the user keeps it. A like keeps it as well.
+    func isBorrowed(_ track: Track) -> Bool { track.temporary == true && !kept.contains(track.id) && !isLiked(track) }
+
+    /// The title of a private file would have to go to YouTube, and a party plays no private songs, which the ones of a
+    /// radio are.
+    func canStartRadio(_ track: Track) -> Bool {
+        connectivity.online && player.role != .party && track.isReady && !(track.uploaded == true && track.isPrivate)
+    }
+
+    /// Plays the song at once; the server adds the songs that follow.
+    func startRadio(_ track: Track) {
+        struct Body: Encodable { var trackId: Int }
+        sync.startRadio(track)
+        startsRadio = true
+        attempt {
+            defer { self.startsRadio = false }
+            self.answers[Radio.path] = try await self.api.send(
+                "POST", Radio.path, body: try Json.encode(Body(trackId: track.id)))
+            self.live.bump(["radio"])
+        }
+    }
+
+    private func setKept(_ id: Int) {
+        kept.insert(id)
+        sync.setKept(id)
+    }
+
+    func keep(_ track: Track) {
+        kept.insert(track.id)
+        attempt {
+            try await self.api.run("POST", "/api/tracks/\(track.id)/keep")
+            self.setKept(track.id)
+            self.toast = Toast(text: String(localized: "“\(track.title)” stays in your library"))
+            self.live.bump(["radio", "library"])
+        } undo: { self.kept.remove(track.id) }
     }
 
     // MARK: Requests
@@ -490,7 +538,7 @@ struct Toast: Equatable {
 /// Counts the changes of every topic, so that views load again.
 @MainActor @Observable
 final class LiveData {
-    static let all: Set<String> = ["library", "playlists", "likes", "history", "me", "devices", "jobs"]
+    static let all: Set<String> = ["library", "playlists", "likes", "history", "me", "devices", "jobs", "radio"]
 
     private(set) var counts: [String: Int] = [:]
     @ObservationIgnored private var waiting: Set<String> = []

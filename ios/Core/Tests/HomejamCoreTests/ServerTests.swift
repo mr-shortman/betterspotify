@@ -96,8 +96,10 @@ private final class Phone {
         }
     }
 
-    func waitUntil(_ what: Comment, line: SourceLocation = #_sourceLocation, _ done: () -> Bool) async {
-        for _ in 0..<60 where !done() { try? await Task.sleep(for: .milliseconds(50)) }
+    func waitUntil(
+        _ what: Comment, tries: Int = 60, line: SourceLocation = #_sourceLocation, _ done: () -> Bool
+    ) async {
+        for _ in 0..<tries where !done() { try? await Task.sleep(for: .milliseconds(50)) }
         #expect(done(), what, sourceLocation: line)
     }
 }
@@ -237,6 +239,44 @@ struct ServerTests {
         one.sync.clearUpcoming()
         one.sync.setRepeat(.off)
         await two.waitUntil("cleared") { two.model.upcoming.isEmpty && two.model.repeatMode == .off }
+    }
+
+    /// The same steps as `Account.startRadio`.
+    @Test func aRadioGoesOnWithSongsOfTheServer() async throws {
+        struct Start: Encodable { var trackId: Int }
+        let phone = Phone("Radio", token: try await login("radio"))
+        try await phone.startActive()
+        defer { phone.stop() }
+        let songs = try await tracks(phone)
+        phone.sync.playContext(songs, at: 1, context: PlayerContext(type: "tracks"))
+        phone.sync.addToQueue([songs[5]])
+        await phone.waitUntil("plays") { phone.sync.active }
+        phone.sync.setPosition(ms: 9000)
+        phone.sync.startRadio(songs[1])
+        #expect(phone.model.queue.map(\.id) == [songs[1].id, songs[5].id], "the queued song stays, the rest of the list goes")
+        #expect(phone.model.positionMs == 9000 && phone.model.isPlaying, "the song goes on")
+        let started: Radio = try await phone.api.post(Radio.path, Start(trackId: songs[1].id))
+        #expect(started.seedTrackId == songs[1].id)
+
+        // The server looks every two seconds, and a download of the demo takes one.
+        await phone.waitUntil("the first song of the radio", tries: 400) { phone.model.queue.count > 2 }
+        let song = try #require(phone.model.queue.dropFirst(2).first)
+        #expect(song.temporary == true && song.isPrivate && song.isReady && phone.model.isPlaying)
+        #expect(phone.model.context == PlayerContext(type: PlayerContext.radio, id: songs[1].id))
+        let last: Radio? = try await phone.api.get(Radio.path)
+        let radio = try #require(last)
+        #expect(!radio.starting && radio.notice == nil)
+        #expect(radio.entries.first { $0.track?.id == song.id }?.new == true)
+        #expect(radio.entries.contains { $0.track == nil }, "some are only announced")
+
+        let kept: Track = try await phone.api.post("/api/tracks/\(song.id)/keep", [String: String]())
+        #expect(kept.temporary == false)
+        phone.sync.setKept(song.id)
+        #expect(phone.model.queue.first { $0.id == song.id }?.temporary == false)
+        await phone.waitUntil("the page hears of it") { phone.topics.contains("radio") }
+        try await phone.api.run("DELETE", "/api/radio/feedback")
+        phone.sync.pause()
+        await phone.waitUntil("paused") { !phone.model.isPlaying }
     }
 
     @Test func tapBeforeTheSessionIsKnown() async throws {

@@ -164,7 +164,7 @@ fun PlaylistPage(id: Long) = Loaded<PlaylistDetail>("/api/playlists/$id", "playl
             TrackRow(
                 entry.track, if (movable) Modifier.reorderable(this, reorder, entry.track.id) else Modifier.animateItem(),
                 remove = if (entry.canRemove) ({ remove(entry.track.id) }) else null,
-                handle = if (!movable) null else ({
+                trailing = if (!movable) null else ({
                     Glyph(
                         Icons.GripVertical, Role.MUTED, Modifier.grip(reorder, entry.track.id).padding(12.dp), 20.dp,
                         text(R.string.move),

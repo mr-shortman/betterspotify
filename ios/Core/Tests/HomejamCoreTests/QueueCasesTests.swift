@@ -79,6 +79,9 @@ func queueCase(_ item: QueueCase) {
     case "play_context": rules.playContext(&state, tracks: added, index: command.index ?? 0, context: PlayerContext())
     case "play_next": rules.playNext(&state, tracks: added)
     case "add_to_queue": rules.addToQueue(&state, tracks: added)
+    case "start_radio":
+        rules.startRadio(&state, track: added[0])
+        #expect(state.context == PlayerContext(type: "radio", id: added[0].id))
     case "shuffle": rules.setShuffle(&state, command.on ?? false)
     case "repeat": state.repeat = command.mode ?? .off
     case "remove": rules.remove(&state, at: command.index ?? -1)

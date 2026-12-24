@@ -243,6 +243,7 @@ private fun Pages(nav: NavHostController) = NavHost(
     composable<Route.Album> { AlbumPage(it.toRoute<Route.Album>().id) }
     composable<Route.Artist> { ArtistPage(it.toRoute<Route.Artist>().id) }
     composable<Route.Similar> { SimilarPage(it.toRoute<Route.Similar>().id) }
+    composable<Route.Radio> { RadioPage() }
     composable<Route.MusicAlbum> { MusicAlbumPage(it.toRoute<Route.MusicAlbum>().id) }
     composable<Route.MusicArtist> { MusicArtistPage(it.toRoute<Route.MusicArtist>().id) }
     composable<Route.Imports> { ImportsPage() }

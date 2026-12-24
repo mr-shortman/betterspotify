@@ -167,6 +167,30 @@
     <string name="delete_text">“%1$s” is deleted from the server, also from all playlists.</string>
     <string name="edit_note">The changes count for everyone.</string>
 
+    <!-- Radio -->
+    <string name="radio">Radio</string>
+    <string name="radio_of">Radio: %1$s</string>
+    <string name="go_to_radio">Go to radio</string>
+    <string name="radio_none">No radio yet</string>
+    <string name="radio_none_note">Choose “Go to radio” in the menu of a song.</string>
+    <string name="radio_starting">Looking for songs that fit…</string>
+    <string name="radio_note">New songs disappear after two days unless you keep them.</string>
+    <string name="radio_new">New</string>
+    <string name="radio_skipped">Skipped</string>
+    <string name="radio_keep">Keep</string>
+    <string name="radio_is_kept">Kept</string>
+    <string name="radio_kept">“%1$s” stays in your library</string>
+    <string name="radio_youtube_blocked">YouTube is limiting the server right now. Until that is over, the radio plays songs of the library.</string>
+    <string name="radio_youtube_unavailable">YouTube Music does not answer right now. Until it does, the radio plays songs of the library.</string>
+    <string name="radio_no_match">YouTube Music does not have this song, so it knows nothing that fits.</string>
+    <string name="radio_no_songs">There is nothing new that fits right now.</string>
+    <string name="radio_memory">Memory of the radio</string>
+    <string name="radio_memory_note">The server remembers which songs of the radio you heard, skipped or kept, so that they do not come again for two weeks. Nobody else can see that, not even admins.</string>
+    <string name="radio_forget">Delete the memory</string>
+    <string name="radio_forget_title">Delete the memory of the radio?</string>
+    <string name="radio_forget_text">Songs you heard or skipped lately can then come again. Songs you kept stay in the library.</string>
+    <string name="radio_forgotten">The radio has forgotten everything.</string>
+
     <!-- Player -->
     <string name="play">Play</string>
     <string name="pause">Pause</string>
@@ -465,6 +489,8 @@
     <string name="error_invalid_image">This image cannot be used. Please choose another one.</string>
     <string name="error_cover_not_found">Cover not found.</string>
     <string name="error_cover_download_failed">The cover could not be loaded. Please choose another one.</string>
+    <string name="error_radio_in_party">There is no radio in a party.</string>
+    <string name="error_radio_private_file">There is no radio for private files, because their titles are not sent to YouTube.</string>
     <string name="error_too_large">The file is too large.</string>
     <string name="error_storage_full">The server has no space left.</string>
 </resources>

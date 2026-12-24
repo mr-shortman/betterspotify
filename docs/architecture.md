@@ -299,7 +299,8 @@ shows it.
   and they are deleted when they are done.
 - **A song that is kept while the library has the same one stays private.** Joining the two would exchange the track that is playing.
 - **In lists `in_library` instead of `visible_to`:** a borrowed song may be played, liked and opened, but nobody has it.
-- The iOS and the Android app play and control a radio, but cannot start one or show its page yet. Liking a song keeps it there as well.
+- **All apps begin a radio the same way** (`startRadio` in `store.ts`, `QueueRules.kt` and `QueueRules.swift`, cases in
+  `queue-cases.json`): the song goes on when it plays already, and what the user queued stays. The server has no copy of this rule.
 
 ## 7. Bridge (`bridge/`)
 

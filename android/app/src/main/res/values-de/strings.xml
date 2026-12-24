@@ -166,6 +166,30 @@
     <string name="delete_text">„%1$s“ wird vom Server gelöscht, auch aus allen Playlists.</string>
     <string name="edit_note">Die Änderungen gelten für alle.</string>
 
+    <!-- Radio -->
+    <string name="radio">Radio</string>
+    <string name="radio_of">Radio: %1$s</string>
+    <string name="go_to_radio">Zum Radio</string>
+    <string name="radio_none">Noch kein Radio</string>
+    <string name="radio_none_note">Wähle „Zum Radio“ im Menü eines Titels.</string>
+    <string name="radio_starting">Suche passende Titel…</string>
+    <string name="radio_note">Neue Titel verschwinden nach zwei Tagen, wenn du sie nicht behältst.</string>
+    <string name="radio_new">Neu</string>
+    <string name="radio_skipped">Übersprungen</string>
+    <string name="radio_keep">Behalten</string>
+    <string name="radio_is_kept">Behalten</string>
+    <string name="radio_kept">„%1$s“ bleibt in deiner Bibliothek</string>
+    <string name="radio_youtube_blocked">YouTube bremst den Server gerade aus. Solange spielt das Radio Titel aus der Bibliothek.</string>
+    <string name="radio_youtube_unavailable">YouTube Music antwortet gerade nicht. Solange spielt das Radio Titel aus der Bibliothek.</string>
+    <string name="radio_no_match">Diesen Titel hat YouTube Music nicht, deshalb kennt es auch nichts, was dazu passt.</string>
+    <string name="radio_no_songs">Gerade gibt es nichts Neues, was passt.</string>
+    <string name="radio_memory">Gedächtnis des Radios</string>
+    <string name="radio_memory_note">Der Server merkt sich, welche Titel des Radios du gehört, übersprungen oder behalten hast, damit sie zwei Wochen lang nicht noch einmal kommen. Das sieht sonst niemand, auch kein Admin.</string>
+    <string name="radio_forget">Gedächtnis löschen</string>
+    <string name="radio_forget_title">Gedächtnis des Radios löschen?</string>
+    <string name="radio_forget_text">Titel, die du kürzlich gehört oder übersprungen hast, können dann wieder kommen. Behaltene Titel bleiben in der Bibliothek.</string>
+    <string name="radio_forgotten">Das Radio hat alles vergessen.</string>
+
     <!-- Player -->
     <string name="play">Abspielen</string>
     <string name="pause">Pause</string>
@@ -464,6 +488,8 @@
     <string name="error_invalid_image">Dieses Bild geht nicht. Bitte wähle ein anderes.</string>
     <string name="error_cover_not_found">Cover nicht gefunden.</string>
     <string name="error_cover_download_failed">Das Cover konnte nicht geladen werden. Bitte wähle ein anderes.</string>
+    <string name="error_radio_in_party">In einer Party gibt es kein Radio.</string>
+    <string name="error_radio_private_file">Für private Dateien gibt es kein Radio, weil ihr Titel nicht an YouTube geht.</string>
     <string name="error_too_large">Die Datei ist zu groß.</string>
     <string name="error_storage_full">Auf dem Server ist kein Platz mehr.</string>
 </resources>

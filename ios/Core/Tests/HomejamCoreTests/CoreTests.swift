@@ -3,6 +3,11 @@ import Testing
 
 @testable import HomejamCore
 
+/// Before the first radio the server answers with null.
+@Test func readsNoRadio() throws {
+    #expect(try Json.decode(Radio?.self, from: Data("null".utf8)) == nil)
+}
+
 @Test func parsesEventsInAnyPieces() {
     let text = "id: likes:3\nevent: changed\ndata: {\"topic\":\"likes\"}\n\n: ping\r\n\r\nevent: ping\r\ndata: {}\r\n\r\ndata: a\ndata: ü\n\n"
     for size in 1...7 {

@@ -75,6 +75,8 @@ private fun errorId(code: String): Int = when (code) {
     "invalid_image" -> R.string.error_invalid_image
     "cover_not_found" -> R.string.error_cover_not_found
     "cover_download_failed" -> R.string.error_cover_download_failed
+    "radio_in_party" -> R.string.error_radio_in_party
+    "radio_private_file" -> R.string.error_radio_private_file
     "too_large" -> R.string.error_too_large
     "storage_full" -> R.string.error_storage_full
     else -> R.string.error_unknown

@@ -3,6 +3,10 @@ package app.homejam.net
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
 
@@ -71,6 +75,8 @@ data class Track(
     val uploaded: Boolean = false,
     val cut: TrackCut? = null,
     val private: Boolean = false,
+    /** Loaded by the radio; it disappears unless the user keeps it. */
+    val temporary: Boolean = false,
     val canDelete: Boolean = false,
     val canMakePrivate: Boolean = false,
 ) {
@@ -211,6 +217,52 @@ data class HomeData(
 ) {
     val isEmpty: Boolean
         get() = recentlyPlayed.isEmpty() && recentlyAdded.isEmpty() && playlists.isEmpty() && rediscover.isEmpty()
+}
+
+// --- radio -------------------------------------------------------------------------------------------------
+
+@Serializable
+data class RadioEntry(
+    val youtubeId: String,
+    val title: String,
+    val artists: List<String> = emptyList(),
+    val thumbnailUrl: String? = null,
+    /** `waiting`, `loading` or `ready`. */
+    val state: String = "waiting",
+    /** Not in the library when it was suggested. */
+    val new: Boolean = false,
+    /** `heard`, `skipped` or null. */
+    val result: String? = null,
+    /** As soon as the song can be played. */
+    val track: Track? = null,
+)
+
+@Serializable
+data class Radio(
+    /** The track it began with; also the id of the player context. */
+    val seedTrackId: Long,
+    val title: String,
+    val artist: String = "",
+    /** The suggestions are still being looked for. */
+    val starting: Boolean = false,
+    /** `youtube_blocked`, `youtube_unavailable`, `no_match`, `no_songs` or null. */
+    val notice: String? = null,
+    val entries: List<RadioEntry> = emptyList(),
+)
+
+/** The answer to `GET /api/radio`. In a class of its own because it can be null, which for a page means "not loaded yet". */
+@Serializable(LastRadio.Serializer::class)
+data class LastRadio(val radio: Radio?) {
+    object Serializer : KSerializer<LastRadio> {
+        private val inner = Radio.serializer().nullable
+        override val descriptor: SerialDescriptor = SerialDescriptor("app.homejam.net.LastRadio", inner.descriptor)
+        override fun serialize(encoder: Encoder, value: LastRadio) = encoder.encodeSerializableValue(inner, value.radio)
+        override fun deserialize(decoder: Decoder) = LastRadio(decoder.decodeSerializableValue(inner))
+    }
+
+    companion object {
+        const val PATH = "/api/radio"
+    }
 }
 
 // --- search and imports ------------------------------------------------------------------------------------
@@ -383,7 +435,12 @@ enum class Repeat {
 }
 
 @Serializable
-data class PlayerContext(val type: String? = null, val id: Long? = null)
+data class PlayerContext(val type: String? = null, val id: Long? = null) {
+    companion object {
+        /** The id is the one of the track it began with. */
+        const val RADIO = "radio"
+    }
+}
 
 @Serializable
 data class Target(

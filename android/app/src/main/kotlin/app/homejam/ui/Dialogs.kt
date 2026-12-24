@@ -107,6 +107,9 @@ private fun ColumnScope.TrackMenuItems(menu: TrackMenu) {
     }
     MenuLine()
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+        // Loaded by the radio: it may be gone in two days, so there is nothing to download or to share yet.
+        val borrowed = account.isBorrowed(track)
+        if (borrowed) MenuItem(Icons.BookmarkPlus, text(R.string.radio_keep), then { account.keep(track) }, online)
         MenuItem(Icons.CornerDownRight, text(R.string.track_next), then { account.playNext(track) }, playable)
         MenuItem(Icons.ListEnd, text(R.string.track_queue), then { account.addToQueue(listOf(track)) }, playable)
         val liked = account.isLiked(track)
@@ -118,7 +121,7 @@ private fun ColumnScope.TrackMenuItems(menu: TrackMenu) {
         val source = OfflineSource.track(track.id)
         if (account.downloads.plan?.contains(source) == true) {
             MenuItem(Icons.CircleX, text(R.string.remove_download), then { account.downloads.remove(source) })
-        } else {
+        } else if (!borrowed) {
             MenuItem(
                 Icons.ArrowDownToLine, text(R.string.download),
                 then {
@@ -132,15 +135,19 @@ private fun ColumnScope.TrackMenuItems(menu: TrackMenu) {
         menu.remove?.let { MenuItem(Icons.ListX, text(R.string.remove_from_playlist), then(it), online) }
         MenuLine()
         MenuItem(Icons.User, text(R.string.go_to_artist), { ui.open(Route.Artist(track.artist.id)) })
-        track.album?.let { MenuItem(Icons.Disc3, text(R.string.go_to_album), { ui.open(Route.Album(it.id)) }) }
+        track.album?.takeIf { !borrowed }?.let { MenuItem(Icons.Disc3, text(R.string.go_to_album), { ui.open(Route.Album(it.id)) }) }
+        MenuItem(Icons.Radio, text(R.string.go_to_radio), {
+            account.startRadio(track)
+            ui.open(Route.Radio)
+        }, account.canStartRadio(track))
         MenuItem(Icons.AudioLines, text(R.string.similar), { ui.open(Route.Similar(track.id)) }, online && track.isReady)
         MenuLine()
         MenuItem(Icons.Pencil, text(R.string.edit_details), then { ui.edits = track }, online)
         MenuItem(Icons.Image, text(R.string.change_cover), then { ui.changesCover = CoverChange(track) }, online)
         if (Ringtones.supported) MenuItem(Icons.BellRing, text(R.string.ringtone_set), then { ui.ringtoneOf = track }, playable)
-        if (track.private) {
+        if (track.private && !borrowed) {
             MenuItem(Icons.Users, text(R.string.share_with_all), then { ui.shares = track }, online)
-        } else if (track.canMakePrivate) {
+        } else if (track.canMakePrivate && !borrowed) {
             MenuItem(Icons.Lock, text(R.string.make_private), then { setPrivate(account, track, true) }, online)
         }
         track.sourceUrl?.let { url ->

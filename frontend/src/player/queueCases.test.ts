@@ -40,6 +40,8 @@ function run({ command }: Case, tracks: (ids: number[]) => Track[]): void {
       return player.playNext(added);
     case "add_to_queue":
       return player.addToQueue(added);
+    case "start_radio":
+      return player.startRadio(added[0] as Track);
     case "shuffle":
       return player.toggleShuffle();
     case "repeat":

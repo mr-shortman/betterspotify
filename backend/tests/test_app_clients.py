@@ -13,9 +13,14 @@ from tests.helpers import create_user, db_session
 from tests.player_helpers import Browser, Player, drain, make_tracks, set_status
 
 Factory = Callable[..., TestClient]
-CASES: list[dict[str, Any]] = json.loads(
-    (Path(__file__).parents[2] / "shared" / "queue-cases.json").read_text(encoding="utf-8")
-)
+CASES: list[dict[str, Any]] = [
+    case
+    for case in json.loads(
+        (Path(__file__).parents[2] / "shared" / "queue-cases.json").read_text(encoding="utf-8")
+    )
+    # Only the apps begin a radio; the server goes on with it (`extend_context`).
+    if case["command"]["type"] != "start_radio"
+]
 
 
 def code(response: Any) -> str:

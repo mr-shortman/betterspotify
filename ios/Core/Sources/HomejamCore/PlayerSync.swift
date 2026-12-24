@@ -266,6 +266,12 @@ public final class PlayerSync {
         record { $1.playContext(&$0, tracks: tracks, index: index, context: context) }
     }
 
+    /// The songs that follow have to be asked for in a second request, see `Account.startRadio`. A party has no radio.
+    public func startRadio(_ track: Track) {
+        if held { return }
+        record { $1.startRadio(&$0, track: track) }
+    }
+
     public func playNext(_ tracks: [Track]) {
         if let party { return party.add(tracks, atFront: true) }
         record { $1.playNext(&$0, tracks: tracks) }
@@ -526,7 +532,12 @@ public final class PlayerSync {
     }
 
     public func setLiked(_ trackId: Int, _ liked: Bool) {
-        model.setLiked(trackId, liked)
+        model.updateTrack(trackId) { $0.liked = liked }
+    }
+
+    /// A song of the radio stays in the library.
+    public func setKept(_ trackId: Int) {
+        model.updateTrack(trackId) { $0.temporary = false }
     }
 
     /// Tell the server where the sound is. The answer repairs events that were missed.

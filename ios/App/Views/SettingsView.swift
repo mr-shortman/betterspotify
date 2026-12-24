@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var asksServer = false
     @State private var asksClear = false
     @State private var asksParty = false
+    @State private var asksRadio = false
 
     var body: some View {
         @Bindable var account = account
@@ -39,6 +40,27 @@ struct SettingsView: View {
                 Text("Playback")
             } footer: {
                 Text("Loud tracks are turned down.").foregroundStyle(palette(.muted))
+            }
+            .listRowBackground(palette(.raised))
+            Section {
+                Button("Delete the memory of the radio", role: .destructive) { asksRadio = true }
+                    .disabled(!account.connectivity.online)
+                    .accessibilityIdentifier("forget-radio")
+                    .confirmationDialog("Delete the memory of the radio?", isPresented: $asksRadio, titleVisibility: .visible) {
+                        Button("Delete", role: .destructive) {
+                            account.attempt(success: "The radio has forgotten everything.") {
+                                try await account.api.run("DELETE", "/api/radio/feedback")
+                                account.live.bump(["radio"])
+                            }
+                        }
+                    } message: {
+                        Text("Songs you heard or skipped lately can then come again. Songs you kept stay in the library.")
+                    }
+            } header: {
+                Text("Radio")
+            } footer: {
+                Text("The server remembers which songs of the radio you heard, skipped or kept, so that they do not come again for two weeks. Nobody else can see that, not even admins.")
+                    .foregroundStyle(palette(.muted))
             }
             .listRowBackground(palette(.raised))
             Section {

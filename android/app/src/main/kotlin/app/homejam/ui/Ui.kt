@@ -46,6 +46,9 @@ sealed interface Route {
     data class Similar(val id: Long) : Route
 
     @Serializable
+    data object Radio : Route
+
+    @Serializable
     data class MusicAlbum(val id: String) : Route
 
     @Serializable
