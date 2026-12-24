@@ -6,6 +6,7 @@ when it is about what the user has: songs a radio loaded for them can be played,
 they are kept (`temporary.py`)."""
 
 from collections.abc import Iterable, Iterator, Sequence
+from typing import cast
 
 from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.orm import Session
@@ -76,8 +77,7 @@ def remember_radio_song(
     """What a user did with a song of the radio. A song that was kept stays that."""
     row = db.get(RadioFeedback, (user_id, youtube_id))
     if row is None:
-        if seed_id is None and (radio := db.get(Radio, user_id)) is not None:
-            seed_id = radio.state["seed"]["youtube_id"]
+        seed_id = seed_id or _radio_with(db, user_id, youtube_id)
         row = RadioFeedback(user_id=user_id, youtube_id=youtube_id, seed_id=seed_id, played_ms=0)
         row.result = result
         db.add(row)
@@ -87,6 +87,15 @@ def remember_radio_song(
         row.seed_id = seed_id
     row.played_ms = max(row.played_ms, played_ms)
     row.updated_at = utcnow()
+
+
+def _radio_with(db: Session, user_id: int, youtube_id: str) -> str | None:
+    """The video of the radio that suggested the song, the last one if there are several."""
+    radios = select(Radio.state).where(Radio.user_id == user_id).order_by(Radio.updated_at.desc())
+    for state in db.scalars(radios):
+        if any(entry["youtube_id"] == youtube_id for entry in state["entries"]):
+            return cast(str | None, state["seed"]["youtube_id"])
+    return None
 
 
 def _chunks(youtube_ids: Iterable[str]) -> Iterator[list[str]]:

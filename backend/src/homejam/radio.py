@@ -1,4 +1,5 @@
-"""The radio of every user: a song, and then music that fits.
+"""The radios of every user: a song, and then music that fits. Of several radios only the one that plays goes
+on.
 
 YouTube Music suggests the songs, `radio_rules` picks from them, and the worker loads a few in advance. What
 is ready goes to the end of the context of the player session, as long as that context is the radio. The
@@ -69,6 +70,8 @@ RETRY_S = 60.0
 PAUSE_S = 600.0
 # The songs of a radio that runs for days.
 MAX_ENTRIES = 300
+# Radios of one user; a new one more takes the place of a hidden one or of the oldest.
+MAX_RADIOS = 10
 _BLOCK_CODES = frozenset({"bot_detected"})
 
 Notice = Literal["youtube_blocked", "youtube_unavailable", "no_match", "no_songs"]
@@ -102,6 +105,9 @@ class RadioState(BaseModel):
     # The first suggestions are there, or there are none.
     started: bool = False
     notice: Notice | None = None
+    started_at: datetime = datetime.min
+    # The user does not want to see it among the playlists.
+    hidden: bool = False
 
 
 @dataclass
@@ -135,7 +141,18 @@ class RadioOut(ApiModel):
     # The suggestions are still being looked for.
     starting: bool
     notice: Notice | None
+    hidden: bool
+    # Always the first song, not one of the entries; null when it was deleted.
+    seed: TrackOut | None
+    # In the order they play, then those that wait.
     entries: list[RadioEntryOut]
+
+
+class RadioRefOut(ApiModel):
+    """A radio in the list among the playlists."""
+
+    seed_track_id: int
+    seed: TrackOut
 
 
 class SimilarSongs(Protocol):
@@ -167,7 +184,8 @@ class RadioHub:
         self._downloader = downloader
         self._sound = sound
         self._wake_worker = wake_worker
-        self.radios: dict[int, RunningRadio] = {}
+        # Per user and track it began with, the last one started at the end.
+        self.radios: dict[int, dict[int, RunningRadio]] = {}
         self.clock: Callable[[], float] = time.monotonic
         self.now: Callable[[], datetime] = utcnow
         player.radio = self
@@ -176,8 +194,10 @@ class RadioHub:
 
     def load(self) -> None:
         with self._lock, self._session_factory() as db:
-            for row in db.scalars(select(Radio)):
-                self.radios[row.user_id] = RunningRadio(row.user_id, RadioState.model_validate(row.state))
+            rows = db.execute(select(Radio.user_id, Radio.state)).all()
+            radios = [RunningRadio(user_id, RadioState.model_validate(state)) for user_id, state in rows]
+            for radio in sorted(radios, key=lambda radio: radio.state.started_at):
+                self.radios.setdefault(radio.user_id, {})[radio.state.seed.track_id] = radio
 
     async def run(self) -> None:
         while True:
@@ -186,7 +206,9 @@ class RadioHub:
                 await asyncio.to_thread(self.tick)
 
     def tick(self) -> None:
-        for radio in list(self.radios.values()):
+        with self._lock:
+            radios = [radio for mine in self.radios.values() for radio in mine.values()]
+        for radio in radios:
             if self._is_idle(radio):
                 continue
             try:
@@ -195,7 +217,7 @@ class RadioHub:
                 logger.exception("The radio of user %s failed", radio.user_id)
 
     def _is_idle(self, radio: RunningRadio) -> bool:
-        """The last radio of somebody who hears something else: nothing to do, also not in the database."""
+        """A radio of somebody who hears something else: nothing to do, also not in the database."""
         session = self._player.sessions.get(radio.user_id)
         loading = any(entry.state == "loading" for entry in radio.state.entries)
         return radio.state.started and not loading and (session is None or not _is_current(radio, session))
@@ -203,7 +225,7 @@ class RadioHub:
     def _tick(self, radio: RunningRadio) -> None:
         state = radio.state
         with self._lock, self._session_factory() as db:
-            if self.radios.get(radio.user_id) is not radio:
+            if not self._exists(radio):
                 return
             if any(entry.state == "loading" for entry in state.entries) and self._take_loaded(db, radio):
                 self._save(db, radio)
@@ -215,14 +237,25 @@ class RadioHub:
         if wanted and self.clock() >= radio.ask_after:
             self._find_songs(radio)
         with self._lock, self._session_factory() as db:
-            if self.radios.get(radio.user_id) is radio:
+            if self._exists(radio):
                 self._go_on(db, radio, self._player.session(db, radio.user_id))
+
+    def _exists(self, radio: RunningRadio) -> bool:
+        """It was neither started again nor dropped meanwhile."""
+        return self.radios.get(radio.user_id, {}).get(radio.state.seed.track_id) is radio
+
+    def _playing(self, user_id: int) -> RunningRadio | None:
+        """The radio the queue of the user is from."""
+        session = self._player.sessions.get(user_id)
+        if session is None:
+            return None
+        return next((r for r in self.radios.get(user_id, {}).values() if _is_current(r, session)), None)
 
     # --- what users do ------------------------------------------------------------------------------------
 
     def start(self, db: Session, user: User, track: Track) -> None:
-        """A new radio for the user; the old one ends. The app plays the song itself, with the context
-        `radio` and the id of the track."""
+        """A new radio for the user, instead of an earlier one of the track. The app plays the song itself,
+        with the context `radio` and the id of the track."""
         if track.status != "ready":
             raise AppError(409, "track_not_ready", "Track is not ready")
         if track.uploaded and track.private_to is not None:
@@ -243,33 +276,83 @@ class RadioHub:
         with self._lock, self._session_factory() as own:
             if self._player.party.of_user(user.id) is not None:
                 raise AppError(409, "radio_in_party", "There is no radio in a party")
-            old = self.radios.get(user.id)
-            if old is not None:
-                self._forget_queued(own, old)
-            radio = RunningRadio(user.id, RadioState(seed=seed))
-            self.radios[user.id] = radio
+            mine = self.radios.setdefault(user.id, {})
+            others = list(mine.values())
+            mine.pop(track.id, None)
+            for other in others:
+                self._forget_queued(own, other)
+            radio = RunningRadio(user.id, RadioState(seed=seed, started_at=self.now()))
+            mine[track.id] = radio
+            self._drop_oldest(own, radio)
             self._save(own, radio)
             own.commit()
 
-    def view(self, db: Session, user: User) -> RadioOut | None:
+    def _drop_oldest(self, db: Session, new: RunningRadio) -> None:
+        mine = self.radios[new.user_id]
+        playing = self._playing(new.user_id)
+        old = [radio for radio in mine.values() if radio is not new and radio is not playing]
+        old.sort(key=lambda radio: not radio.state.hidden)
+        for radio in old[: max(0, len(mine) - MAX_RADIOS)]:
+            del mine[radio.state.seed.track_id]
+            db.execute(
+                delete(Radio).where(
+                    Radio.user_id == radio.user_id, Radio.seed_track_id == radio.state.seed.track_id
+                )
+            )
+
+    def list_radios(self, db: Session, user: User) -> list[RadioRefOut]:
+        """What stands among the playlists, the last one started first."""
         with self._lock:
-            radio = self.radios.get(user.id)
-            if radio is None:
-                return None
-            state = radio.state.model_copy(deep=True)
-        ids = {entry.track_id for entry in state.entries if entry.track_id is not None}
+            mine = self.radios.get(user.id, {})
+            ids = [track_id for track_id, radio in reversed(mine.items()) if not radio.state.hidden]
+        tracks = self._tracks(db, user, ids)
+        return [
+            RadioRefOut(seed_track_id=track_id, seed=tracks[track_id])
+            for track_id in ids
+            if track_id in tracks
+        ]
+
+    def set_hidden(self, db: Session, user: User, seed_track_id: int, hidden: bool) -> None:
+        """Only the list changes: a radio that plays goes on."""
+        with self._lock:
+            radio = self._get(user.id, seed_track_id)
+            radio.state.hidden = hidden
+            self._save(db, radio)
+            db.commit()
+
+    def _get(self, user_id: int, seed_track_id: int) -> RunningRadio:
+        radio = self.radios.get(user_id, {}).get(seed_track_id)
+        if radio is None:
+            raise AppError(404, "radio_not_found", "Radio not found")
+        return radio
+
+    def _tracks(self, db: Session, user: User, ids: Iterable[int]) -> dict[int, TrackOut]:
         rows = db.scalars(
             select(Track)
             .where(Track.id.in_(ids), Track.status == "ready", visible_to(user.id))
             .options(selectinload(Track.artist), selectinload(Track.album), selectinload(Track.added_by_user))
         )
-        tracks = {track.id: track for track in track_outs(db, list(rows), user)}
+        return {track.id: track for track in track_outs(db, list(rows), user)}
+
+    def view_last(self, db: Session, user: User) -> RadioOut | None:
+        """The radio that plays, or else the last one started."""
+        with self._lock:
+            radio = self._playing(user.id) or next(reversed(self.radios.get(user.id, {}).values()), None)
+        return self.view(db, user, radio.state.seed.track_id) if radio is not None else None
+
+    def view(self, db: Session, user: User, seed_track_id: int) -> RadioOut:
+        with self._lock:
+            state = self._get(user.id, seed_track_id).state.model_copy(deep=True)
+        ids = {entry.track_id for entry in state.entries if entry.track_id is not None}
+        tracks = self._tracks(db, user, ids | {seed_track_id})
         return RadioOut(
-            seed_track_id=state.seed.track_id,
+            seed_track_id=seed_track_id,
             title=state.seed.title,
             artist=state.seed.artist,
             starting=not state.started,
             notice=state.notice,
+            hidden=state.hidden,
+            seed=tracks.get(seed_track_id),
             entries=[
                 RadioEntryOut(
                     youtube_id=entry.youtube_id,
@@ -291,8 +374,7 @@ class RadioHub:
     def forget_feedback(self, db: Session, user_id: int) -> None:
         with self._lock:
             db.execute(delete(RadioFeedback).where(RadioFeedback.user_id == user_id))
-            radio = self.radios.get(user_id)
-            if radio is not None:
+            for radio in self.radios.get(user_id, {}).values():
                 for entry in radio.state.entries:
                     entry.result = None
                 self._save(db, radio)
@@ -320,8 +402,8 @@ class RadioHub:
     ) -> None:
         """Skipped is only what was not heard before. How long a song that counted was heard is known at its
         end."""
-        radio = self.radios.get(user_id)
-        if radio is None or not _is_current(radio, self._player.session(db, user_id)):
+        radio = self._playing(user_id)
+        if radio is None:
             return
         entry = next(
             (entry for entry in radio.state.entries if entry.queued and entry.track_id == track_id), None
@@ -392,7 +474,7 @@ class RadioHub:
             wait_s = RETRY_S
 
         with self._lock, self._session_factory() as db:
-            if self.radios.get(user_id) is not radio:
+            if not self._exists(radio):
                 return
             current = radio.state
             current.seed.youtube_id = seed.youtube_id
@@ -492,6 +574,9 @@ class RadioHub:
         """Hand over what is ready and load what comes next, as long as the user listens."""
         if not _is_current(radio, session):
             return
+        if self._take_from_queue(radio, session):
+            self._save(db, radio)
+            db.commit()
         entries = radio.state.entries
         upcoming = len(session.queue) - session.index - 1
         can_load = _is_listening(radio, session) and self.clock() >= radio.load_after
@@ -523,12 +608,26 @@ class RadioHub:
             radio.load_after = self.clock() + RETRY_S
         if not step.append and not loading:
             return
+        _sort_as_played(radio.state, step.append)
         self._save(db, radio)
         db.commit()
         if loading:
             self._wake_worker()
         if new_ids:
             self._player.extend_context(db, session, new_ids)
+
+    def _take_from_queue(self, radio: RunningRadio, session: PlayerSession) -> bool:
+        """An app that goes on with a radio puts what is there into the queue itself."""
+        by_track = {
+            entry.track_id: entry
+            for entry in radio.state.entries
+            if entry.track_id is not None and entry.state in ("waiting", "ready") and not entry.queued
+        }
+        found = [by_track[track_id] for track_id in dict.fromkeys(session.queue) if track_id in by_track]
+        for entry in found:
+            entry.state, entry.queued = "ready", True
+        _sort_as_played(radio.state, found)
+        return bool(found)
 
     def _last_artist(self, db: Session, radio: RunningRadio, session: PlayerSession) -> str | None:
         if not session.queue:
@@ -656,11 +755,11 @@ class RadioHub:
 
     def _unused(self, db: Session, user_id: int, before: datetime | None = None) -> list[Track]:
         """The temporary tracks that may go, the oldest first: not what is in the queue, what the radio plays
-        next, what is loading, liked or in a playlist."""
+        next, what a radio began with, what is loading, liked or in a playlist."""
         session = self._player.session(db, user_id)
-        needed = {*session.queue, *(session.original_queue or [])}
-        radio = self.radios.get(user_id)
-        if radio is not None and _is_current(radio, session):
+        needed = {*session.queue, *(session.original_queue or []), *self.radios.get(user_id, {})}
+        radio = self._playing(user_id)
+        if radio is not None:
             needed |= {entry.track_id for entry in radio.state.entries if not entry.queued and entry.track_id}
         statement = (
             select(Track)
@@ -693,7 +792,18 @@ class RadioHub:
         return len(old) == too_many
 
     def _delete(self, db: Session, tracks: Sequence[Track]) -> None:
-        self._delete_jobs(db, [track.id for track in tracks])
+        ids = [track.id for track in tracks]
+        self._delete_jobs(db, ids)
+        # SQLite gives the id to another song some day, and that must not show up in an old radio.
+        for user_id in {track.private_to for track in tracks if track.private_to is not None}:
+            for radio in self.radios.get(user_id, {}).values():
+                gone = [entry for entry in radio.state.entries if entry.track_id in ids]
+                for entry in gone:
+                    entry.track_id = None
+                    if not entry.queued:
+                        entry.state, entry.known = "waiting", False
+                if gone:
+                    self._save(db, radio)
         catalog.delete_tracks(db, self._settings, tracks)
         db.flush()
 
@@ -702,7 +812,7 @@ class RadioHub:
         db.execute(delete(ImportJob).where(ImportJob.url == RADIO_JOB_URL, ImportJob.id.in_(jobs)))
 
     def _forget_queued(self, db: Session, radio: RunningRadio) -> None:
-        """The radio ends: what the worker has not begun yet is not loaded any more."""
+        """Another radio begins: what the worker has not begun yet is not loaded any more."""
         ids = [entry.track_id for entry in radio.state.entries if entry.state == "loading"]
         tracks = db.scalars(
             select(Track).where(
@@ -714,9 +824,10 @@ class RadioHub:
 
     def _save(self, db: Session, radio: RunningRadio) -> None:
         state = radio.state.model_dump(mode="json")
-        row = db.get(Radio, radio.user_id)
+        key = (radio.user_id, radio.state.seed.track_id)
+        row = db.get(Radio, key)
         if row is None:
-            db.add(Radio(user_id=radio.user_id, state=state, updated_at=utcnow()))
+            db.add(Radio(user_id=key[0], seed_track_id=key[1], state=state, updated_at=utcnow()))
         else:
             row.state = state
             row.updated_at = utcnow()
@@ -728,6 +839,16 @@ def _is_makeshift(state: RadioState, entries: Sequence[RadioEntry]) -> bool:
     return state.notice in ("youtube_blocked", "youtube_unavailable") and not any(
         entry.state == "waiting" and entry.track_id is None for entry in entries
     )
+
+
+def _sort_as_played(state: RadioState, added: Sequence[RadioEntry]) -> None:
+    """The songs just handed over stand after those before them and before all that wait: a song that is there
+    already may overtake the others."""
+    new = [entry for entry in added if entry.queued]
+    news = {id(entry) for entry in new}
+    old = [entry for entry in state.entries if id(entry) not in news]
+    played = [entry for entry in old if entry.queued]
+    state.entries = [*played, *new, *(entry for entry in old if not entry.queued)]
 
 
 def _is_current(radio: RunningRadio, session: PlayerSession) -> bool:

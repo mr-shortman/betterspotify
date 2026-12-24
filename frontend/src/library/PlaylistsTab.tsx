@@ -11,6 +11,8 @@ import { PlaylistCard } from "../playlists/PlaylistCard";
 import { DownloadedChip } from "../offline/DownloadedChip";
 import { useOffline } from "../offline/store";
 import { useDownloadedFilter } from "../offline/useDownloadedFilter";
+import { useListedRadios } from "../radio/actions";
+import { RadioCard } from "../radio/RadioItems";
 import { CoverLink } from "../ui/CoverCard";
 import { Spinner } from "../ui/Spinner";
 import { ListTools } from "./ListTools";
@@ -58,7 +60,7 @@ function sortPlaylists(playlists: Playlist[], { by, order }: SortChoice<Playlist
   });
 }
 
-/** Library "Playlists" tab: liked songs, own and followed playlists, and those others share. */
+/** Library "Playlists" tab: liked songs, radios, own and followed playlists, and those others share. */
 export function PlaylistsTab() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
@@ -76,15 +78,21 @@ export function PlaylistsTab() {
     queryKey: ["playlists", "discover"],
     queryFn: () => api.get<Playlist[]>("/api/playlists?scope=discover"),
   });
+  const radios = useListedRadios();
 
   const isDownloaded = (key: string) => sources.some((source) => source.key === key);
   // All sections together, so that a typo match in one does not stand next to an exact match in another.
-  const names = [t("liked"), ...[...(library.data ?? []), ...(discover.data ?? [])].map((playlist) => playlist.name)];
+  const names = [
+    t("liked"),
+    ...radios.map(({ seed }) => seed.title),
+    ...[...(library.data ?? []), ...(discover.data ?? [])].map((playlist) => playlist.name),
+  ];
   const matching = new Set(filterByText(names, filter, (name) => [name]));
   const libraryPlaylists = sortPlaylists(library.data ?? [], sort).filter(
     (playlist) => matching.has(playlist.name) && (!onlyDownloaded || isDownloaded(`playlist:${playlist.id}`)),
   );
   const showLiked = matching.has(t("liked")) && (!onlyDownloaded || isDownloaded("liked"));
+  const shownRadios = onlyDownloaded ? [] : radios.filter(({ seed }) => matching.has(seed.title));
   const discoverPlaylists = sortPlaylists(discover.data ?? [], sort).filter((playlist) => matching.has(playlist.name));
   const hasDiscover = !onlyDownloaded && (discover.data?.length ?? 0) > 0;
 
@@ -107,10 +115,10 @@ export function PlaylistsTab() {
 
       {library.isPending && <Spinner />}
       {library.isError && <p className="text-sm text-danger">{errorMessage(library.error, locale)}</p>}
-      {library.data && libraryPlaylists.length === 0 && (filter === "" || !showLiked) && (
+      {library.data && libraryPlaylists.length === 0 && (filter === "" || !(showLiked || shownRadios.length > 0)) && (
         <p className="text-text-muted">{t(filter !== "" ? "noMatches" : onlyDownloaded ? "noDownloads" : "empty")}</p>
       )}
-      {library.data && (showLiked || libraryPlaylists.length > 0) && (
+      {library.data && (showLiked || shownRadios.length > 0 || libraryPlaylists.length > 0) && (
         <div className="cover-grid">
           {showLiked && (
             <CoverLink
@@ -124,6 +132,9 @@ export function PlaylistsTab() {
               subtitle={t("likedHint")}
             />
           )}
+          {shownRadios.map((radio) => (
+            <RadioCard key={radio.seed_track_id} radio={radio} />
+          ))}
           {libraryPlaylists.map((playlist) => (
             <PlaylistCard key={playlist.id} playlist={playlist} />
           ))}

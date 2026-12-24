@@ -76,6 +76,8 @@ class User(Base):
     crossfade_s: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     # What imports do when nobody says whether they are private.
     import_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    # The radios of the user stand among the playlists.
+    show_radios: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
     # Whether analyzers of others get the private songs as well (sound.py).
     analyze_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
@@ -304,11 +306,13 @@ class Party(Base):
 
 
 class Radio(Base):
-    """Copy of the radio of a user (`radio.py` holds the real one), so that it survives a restart."""
+    """Copy of a radio of a user (`radio.py` holds the real one), so that it survives a restart."""
 
     __tablename__ = "radios"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    # Not a foreign key: a radio that plays goes on when its first song is deleted.
+    seed_track_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     state: Mapped[dict[str, Any]] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 

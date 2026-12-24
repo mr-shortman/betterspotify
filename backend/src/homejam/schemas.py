@@ -41,6 +41,7 @@ class MeOut(UserOut):
     normalize_volume: bool
     crossfade_s: int
     import_private: bool
+    show_radios: bool
     analyze_private: bool
 
 

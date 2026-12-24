@@ -1,16 +1,16 @@
-"""The radio of the user (`radio.py`)."""
+"""The radios of the user (`radio.py`)."""
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Path, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from homejam.db import get_db
 from homejam.models import User
-from homejam.radio import RadioHub, RadioOut
+from homejam.radio import RadioHub, RadioOut, RadioRefOut
 from homejam.security import current_user
 from homejam.visibility import get_visible_track
 
-router = APIRouter(prefix="/api/radio", tags=["radio"])
+router = APIRouter(prefix="/api", tags=["radio"])
 MAX_ID = 2**63 - 1
 
 
@@ -18,33 +18,68 @@ class RadioIn(BaseModel):
     track_id: int = Field(ge=0, le=MAX_ID)
 
 
+class RadioPatch(BaseModel):
+    hidden: bool
+
+
 def get_radio_hub(request: Request) -> RadioHub:
     hub: RadioHub = request.app.state.radio
     return hub
 
 
-@router.get("", response_model=RadioOut | None)
+@router.get("/radio", response_model=RadioOut | None)
 def get_radio(
     db: Session = Depends(get_db), user: User = Depends(current_user), hub: RadioHub = Depends(get_radio_hub)
 ) -> RadioOut | None:
-    """The last radio of the user, whether it plays or not."""
-    return hub.view(db, user)
+    """The radio that plays, or else the last one the user started."""
+    return hub.view_last(db, user)
 
 
-@router.post("", response_model=RadioOut)
+@router.get("/radios", response_model=list[RadioRefOut])
+def list_radios(
+    db: Session = Depends(get_db), user: User = Depends(current_user), hub: RadioHub = Depends(get_radio_hub)
+) -> list[RadioRefOut]:
+    """The radios that stand among the playlists, without the hidden ones."""
+    return hub.list_radios(db, user)
+
+
+@router.get("/radios/{seed_track_id}", response_model=RadioOut)
+def get_one_radio(
+    seed_track_id: int = Path(ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+    hub: RadioHub = Depends(get_radio_hub),
+) -> RadioOut:
+    return hub.view(db, user, seed_track_id)
+
+
+@router.patch("/radios/{seed_track_id}", response_model=RadioOut)
+def patch_radio(
+    body: RadioPatch,
+    seed_track_id: int = Path(ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+    hub: RadioHub = Depends(get_radio_hub),
+) -> RadioOut:
+    """Hide a radio from the list, or show it there again."""
+    hub.set_hidden(db, user, seed_track_id, body.hidden)
+    return hub.view(db, user, seed_track_id)
+
+
+@router.post("/radio", response_model=RadioOut)
 def start_radio(
     body: RadioIn,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
     hub: RadioHub = Depends(get_radio_hub),
-) -> RadioOut | None:
+) -> RadioOut:
     """Look for songs that fit the track. The app plays the track itself with the context `radio`; the server
     adds the songs to that context as soon as they can be played."""
     hub.start(db, user, get_visible_track(db, body.track_id, user.id))
-    return hub.view(db, user)
+    return hub.view(db, user, body.track_id)
 
 
-@router.delete("/feedback", status_code=204)
+@router.delete("/radio/feedback", status_code=204)
 def delete_feedback(
     db: Session = Depends(get_db), user: User = Depends(current_user), hub: RadioHub = Depends(get_radio_hub)
 ) -> None:

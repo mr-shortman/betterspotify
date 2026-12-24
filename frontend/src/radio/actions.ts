@@ -1,11 +1,12 @@
-/** Starting a radio, going on with it and keeping its songs. */
+/** Starting a radio, going on with it, hiding it and keeping its songs. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { useConnection } from "../lib/connection";
-import type { Radio, Track } from "../lib/types";
+import { useMe } from "../auth/useMe";
+import type { Radio, RadioRef, Track } from "../lib/types";
 import { usePlayer } from "../player/store";
 import { invalidateTrackCaches } from "../tracks/mutations";
 import { useToast } from "../ui/Toast";
@@ -15,9 +16,74 @@ const messages = defineMessages({
   de: { kept: "„{title}“ bleibt in deiner Bibliothek" },
 });
 
-/** The last radio of the user, whether it plays or not. */
-export function useRadio(enabled = true) {
-  return useQuery({ queryKey: ["radio"], queryFn: () => api.get<Radio | null>("/api/radio"), enabled });
+/** The radio that began with a track; without an id the one that plays, or else the last one started. */
+export function useRadio(id: number | null, enabled = true) {
+  return useQuery({
+    queryKey: ["radio", id ?? "last"],
+    queryFn: () => api.get<Radio | null>(id === null ? "/api/radio" : `/api/radios/${id}`),
+    enabled,
+  });
+}
+
+/** The radios that stand among the playlists. They need the server, so there are none without a connection. */
+export function useListedRadios(): RadioRef[] {
+  const wanted = useMe().data?.show_radios === true;
+  const online = useConnection((state) => state.online);
+  const radios = useQuery({
+    queryKey: ["radio", "list"],
+    queryFn: () => api.get<RadioRef[]>("/api/radios"),
+    enabled: wanted && online,
+  });
+  return wanted && online ? (radios.data ?? []) : [];
+}
+
+/** Hides a radio from the playlists or shows it there again; whether it plays does not matter. */
+export function useHideRadio() {
+  const locale = useLocale((state) => state.locale);
+  const toast = useToast((state) => state.show);
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, hidden }: { id: number; hidden: boolean }) => api.patch<Radio>(`/api/radios/${id}`, { hidden }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["radio"] }),
+    onError: (error) => toast(errorMessage(error, locale)),
+  });
+}
+
+/**
+ * Plays a song of the radio. The queue always begins with the song of the radio, followed by what the server already
+ * handed over; the server adds the rest.
+ */
+export function playRadioTrack(radio: Radio, track: Track): void {
+  const { queue, context, playFromQueue, playContext } = usePlayer.getState();
+  const active = context.type === "radio" && context.id === radio.seed_track_id;
+  const position = active ? queue.findIndex(({ id }) => id === track.id) : -1;
+  if (position >= 0) {
+    playFromQueue(position);
+    return;
+  }
+  const tracks = playable(radio, track);
+  playContext(tracks, tracks.indexOf(track), { type: "radio", id: radio.seed_track_id });
+}
+
+/** Goes on after what was heard already, or begins with the song of the radio. */
+export function resumeRadio(radio: Radio): void {
+  const left = radio.entries.filter(({ track, result }) => track !== null && result === null);
+  const next = (left.find(({ state }) => state === "ready") ?? left[0])?.track;
+  const begun = radio.entries.some(({ result }) => result !== null);
+  if (begun && next) {
+    playRadioTrack(radio, next);
+    return;
+  }
+  const tracks = playable(radio);
+  // All of them were heard: only the first song, so that new ones follow it.
+  usePlayer.getState().playContext(begun ? tracks.slice(0, 1) : tracks, 0, { type: "radio", id: radio.seed_track_id });
+}
+
+function playable({ seed, entries }: Radio, also?: Track): Track[] {
+  const handedOver = entries.flatMap(({ state, track }) =>
+    track !== null && (state === "ready" || track === also) ? [track] : [],
+  );
+  return seed ? [seed, ...handedOver] : handedOver;
 }
 
 /** Whether the queue is the one of this radio. */
@@ -45,14 +111,31 @@ export function useStartRadio(): (track: Track) => void {
   const toast = useToast((state) => state.show);
   const start = useMutation({
     mutationFn: (track: Track) => api.post<Radio>("/api/radio", { track_id: track.id }),
-    onSuccess: (radio) => queryClient.setQueryData(["radio"], radio),
-    onError: (error) => toast(errorMessage(error, locale)),
+    onSuccess: (radio) => {
+      queryClient.setQueryData(["radio", radio.seed_track_id], radio);
+      void queryClient.invalidateQueries({ queryKey: ["radio", "list"] });
+    },
+    onError: (error, track) => {
+      void queryClient.resetQueries({ queryKey: ["radio", track.id] });
+      toast(errorMessage(error, locale));
+    },
   });
   return (track) => {
     // First: a browser only starts the sound inside the tap.
     usePlayer.getState().startRadio(track);
+    // The page does not wait for the server, which does not know the radio yet.
+    queryClient.setQueryData<Radio>(["radio", track.id], {
+      seed_track_id: track.id,
+      title: track.title,
+      artist: track.artist.name,
+      starting: true,
+      notice: null,
+      hidden: false,
+      seed: track,
+      entries: [],
+    });
     start.mutate(track);
-    void navigate("/radio");
+    void navigate(`/radio/${track.id}`);
   };
 }
 
