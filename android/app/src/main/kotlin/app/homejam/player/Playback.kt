@@ -1,5 +1,6 @@
 package app.homejam.player
 
+import androidx.media3.common.PlaybackException
 import app.homejam.net.Track
 
 /** One track of the queue, with what the player needs of it. */
@@ -13,6 +14,7 @@ data class Entry(
     val gainDb: Double? = null,
     val coverId: String? = null,
     val ready: Boolean = true,
+    val flac: Boolean = false,
 )
 
 fun Track.toEntry() = Entry(
@@ -25,6 +27,7 @@ fun Track.toEntry() = Entry(
     gainDb = gainDb,
     coverId = cover,
     ready = isReady,
+    flac = sourceAudio?.flac == true,
 )
 
 enum class Interruption {
@@ -56,4 +59,12 @@ interface PlayerEvents {
     /** A downloaded file is gone or broken; it plays from the server instead. */
     fun onMissing(youtubeId: String)
     fun onPlay(play: Play)
+}
+
+/** Whether a song may work in AAC when its FLAC stream failed. Without a connection it would not, and the song would stay
+ * in AAC after a tunnel. */
+suspend fun isFlacToBlame(errorCode: Int, isReachable: suspend () -> Boolean): Boolean {
+    val isNetwork = errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+        errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+    return !isNetwork || isReachable()
 }

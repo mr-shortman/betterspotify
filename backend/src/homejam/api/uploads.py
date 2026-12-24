@@ -22,7 +22,7 @@ from homejam.events import publish_changed
 from homejam.importer import JobDetailOut, job_detail_out
 from homejam.models import Track, Upload, User
 from homejam.ratelimit import too_many_attempts
-from homejam.schemas import ApiModel, UtcDateTime
+from homejam.schemas import ApiModel, SourceAudio, UtcDateTime
 from homejam.security import MAX_LIST_BYTES, LoginFirstRoute, current_session, current_user
 from homejam.uploads import (
     MAX_FILE_BYTES,
@@ -42,6 +42,11 @@ MAX_DECISIONS = 10_000
 
 class ExistingSongOut(BaseModel):
     id: int
+    youtube_id: str
+    source_audio: SourceAudio | None
+    stream_codec: str | None
+    stream_bitrate_kbps: int | None
+    recording_id: str | None
     title: str
     artist: str
     album: str | None
@@ -52,6 +57,10 @@ class ExistingSongOut(BaseModel):
 
 class UploadOut(ApiModel):
     id: int
+    source_id: str
+    source_audio: SourceAudio | None
+    recording_id: str | None
+    auto_private: bool | None
     file_name: str
     file_size: int
     title: str
@@ -84,6 +93,11 @@ def _settings(request: Request) -> Settings:
 def _existing_out(track: Track) -> ExistingSongOut:
     return ExistingSongOut(
         id=track.id,
+        youtube_id=track.youtube_id,
+        source_audio=SourceAudio.model_validate(track.source_audio) if track.source_audio else None,
+        stream_codec=track.codec,
+        stream_bitrate_kbps=track.bitrate,
+        recording_id=track.recording_id,
         title=track.title,
         artist=track.artist.name,
         album=track.album.title if track.album is not None else None,
@@ -187,8 +201,10 @@ async def upload_file(
 
 
 @router.get("", response_model=list[UploadOut])
-def list_uploads(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[UploadOut]:
-    return _upload_outs(db, user.id, waiting_uploads(db, user.id))
+def list_uploads(
+    automatic: bool = False, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> list[UploadOut]:
+    return _upload_outs(db, user.id, waiting_uploads(db, user.id, automatic=automatic))
 
 
 def _own_upload(

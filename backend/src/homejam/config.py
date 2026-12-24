@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     max_parallel_downloads: int = 2
     # Uploaded own files converted at the same time, besides the downloads.
     max_parallel_uploads: int = 2
+    # Operator-controlled local inputs. Never accept filesystem paths from a client.
+    import_folder: Path | None = None
+    import_user_id: int | None = Field(default=None, gt=0)
+    import_private: bool = True
+    import_scan_seconds: int = Field(default=60, ge=5)
+    cd_device: Path | None = None
+    cd_musicbrainz: bool = False
     # Leave space for the database and backups when taking in new files.
     min_free_space_mb: int = Field(default=512, ge=0)
     # Minimum seconds between two download starts on average, 0 = no pause (YouTube rate limit).

@@ -1,6 +1,6 @@
 /** Downloads (`/import`): add links, then what needs the user, what is loading and what is done. */
 import { useEffect, useRef, useState } from "react";
-import { Archive, FileMusic, Plus } from "lucide-react";
+import { AudioLines, Archive, FileMusic, Plus } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -14,10 +14,12 @@ import { SpotifyImportRow } from "./SpotifyImportRow";
 import { isActive, needsAttention, useMyJobs, useSpotifyImports } from "./useImportActivity";
 import { useArchiveDone } from "./useJobActions";
 import { useLinkImport } from "./useLinkImport";
-import { useUploads } from "./useUploads";
+import { usePendingUpgrades, useUploads } from "./useUploads";
 
 const messages = defineMessages({
   en: {
+    quality: "Audio quality",
+    compare: "Automatic imports to review · {count}",
     title: "Downloads",
     add: "Add",
     linksLabel: "Links",
@@ -35,6 +37,8 @@ const messages = defineMessages({
     review: "Review",
   },
   de: {
+    quality: "Audioqualität",
+    compare: "Automatische Importe zum Prüfen · {count}",
     title: "Downloads",
     add: "Hinzufügen",
     linksLabel: "Links",
@@ -119,6 +123,7 @@ export function ImportPage() {
   const spotifyQuery = useSpotifyImports();
   const uploads = useUploads().data?.length ?? 0;
   const archiveDone = useArchiveDone();
+  const proposals = usePendingUpgrades().data ?? 0;
 
   const jobs = newestFirst(jobsQuery.data ?? []);
   // Once imported, the download job stands for it.
@@ -129,9 +134,9 @@ export function ImportPage() {
   const active = jobs.filter(isActive);
   const done = jobs.filter((job) => !isActive(job) && !needsAttention(job));
   const groups = [
-    { key: "attention", uploads, spotify: review, jobs: failed },
-    { key: "active", uploads: 0, spotify: searching, jobs: active },
-    { key: "done", uploads: 0, spotify: [], jobs: done },
+    { key: "attention", uploads, proposals, spotify: review, jobs: failed },
+    { key: "active", uploads: 0, proposals: 0, spotify: searching, jobs: active },
+    { key: "done", uploads: 0, proposals: 0, spotify: [], jobs: done },
   ] as const;
   const pending = jobsQuery.isPending || spotifyQuery.isPending;
 
@@ -140,6 +145,10 @@ export function ImportPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1>{t("title")}</h1>
         <div className="flex gap-2">
+          <Link to="/import/quality" className="chip">
+            <AudioLines size={18} aria-hidden="true" />
+            <span className="max-sm:sr-only">{t("quality")}</span>
+          </Link>
           <Link to="/import/archive" className="chip">
             <Archive size={18} aria-hidden="true" />
             <span className="max-sm:sr-only">{t("archive")}</span>
@@ -162,12 +171,12 @@ export function ImportPage() {
             </p>
           ),
       )}
-      {!pending && !formOpen && jobs.length + spotify.length + uploads === 0 && (
+      {!pending && !formOpen && jobs.length + spotify.length + uploads + proposals === 0 && (
         <p className="text-text-muted">{t("empty")}</p>
       )}
       {groups.map(
         (group) =>
-          group.uploads + group.spotify.length + group.jobs.length > 0 && (
+          group.proposals + group.uploads + group.spotify.length + group.jobs.length > 0 && (
             <section key={group.key} className="space-y-3">
               <div className="flex min-h-9 items-center justify-between gap-3">
                 <h2>{t(group.key)}</h2>
@@ -182,6 +191,16 @@ export function ImportPage() {
                 <p role="alert" className="text-sm text-danger">
                   {errorMessage(archiveDone.error, locale)}
                 </p>
+              )}
+              {group.proposals > 0 && (
+                <div className="card flex items-center gap-3">
+                  <AudioLines size={20} aria-hidden="true" className="shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">{t("quality")}</p>
+                    <p className="text-sm text-text-muted">{t("compare", { count: group.proposals })}</p>
+                  </div>
+                  <Link to="/import/quality" className="chip bg-accent! font-semibold text-on-accent!">{t("review")}</Link>
+                </div>
               )}
               {group.uploads > 0 && <UploadsRow count={group.uploads} />}
               {group.spotify.map((item) => (

@@ -6,6 +6,7 @@ import { BookmarkPlus, ChevronDown, Heart, ListMusic, Radio } from "lucide-react
 import { Link, useLocation } from "react-router";
 import { defineMessages, useT } from "../i18n";
 import type { Track } from "../lib/types";
+import { AudioQuality } from "../tracks/AudioQuality";
 import { Cover } from "../tracks/Cover";
 import { coverId } from "../tracks/coverId";
 import { useCanStartRadio, useKeepTrack, useStartRadio } from "../radio/actions";
@@ -224,6 +225,7 @@ function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
                 >
                   {track.artist.name}
                 </Link>
+                <AudioQuality audio={track} compact />
                 <WaitingHint />
               </div>
               {track.temporary === true && <KeepButton track={track} />}

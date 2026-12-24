@@ -51,7 +51,7 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **What somebody skips in a radio is only for them,** also hidden from admins, and can be deleted in the settings.
 - **Not wanted:** video, splitting mixes by chapters, subscriptions, Subsonic API.
 - **Ideas for later:** crossfade of the own music on iOS and on speakers, speakers without gaps, likes and playlist changes without a
-  connection, desktop app for macOS, lyrics (LRCLIB), MusicBrainz, statistics per user.
+  connection, desktop app for macOS, lyrics (LRCLIB), statistics per user.
 
 ## 2. Server
 
@@ -66,8 +66,17 @@ why. Names, fields and limits are in the code; when this document and the code d
   and the bridges ask with the `youtube_id` of the track and get what it shows now; `?original=true` asks for the picture with exactly
   this id.
 - **Covers of YouTube Music are loaded by the server,** but only from the hosts of Google that keep them: the address comes from a client.
-- **AAC in m4a everywhere**, because Safari on iOS does not play Opus/WebM reliably. `+faststart` makes seeking fast there.
-- **Audio files are not backed up**, only the database. Own files are stored only as AAC; the original is gone after the conversion.
+- **Originals stay on the server** (`originals.py`). The worker preserves the input under the whole source id with the
+  `.original` extension. Only the server can access it because its tags, attachments or additional streams may be private.
+  The server measures codec, sample rate, precision, channels and stream bitrate before conversion. If the bitrate is
+  missing, FFmpeg counts the bytes of audio packets without artwork and tags. An old AAC
+  copy is insufficient to infer any of those values. Database backups exclude all audio files.
+- **Two playback formats.** `/stream` returns fast-start AAC/m4a for compatibility, offline files, parties and bridges.
+  `/stream.flac` enforces the same visibility and range rules and checks the requested version. A separate file contains
+  only the audio stream. FFmpeg copies native FLAC packets or losslessly encodes compatible integer samples. Cuts come
+  from the whole FLAC. Local playback prefers downloads, then a supported FLAC stream with an AAC retry. A lost connection
+  must not leave a song in AAC: web and iOS forget failed FLAC streams once it is back, Android only retries in AAC while the
+  server can be reached. Stream caches distinguish formats, including when both come from the same source id.
 - **Artists are merged by normalized name, albums by artist and normalized title.** That is why a single named like an album becomes
   `Title (Single)`.
 - **Guests are no part of an artist.** `A feat. B` becomes the artist A and the title `… (feat. B)` (`metadata.split_guests`), whatever the
@@ -91,6 +100,25 @@ why. Names, fields and limits are in the code; when this document and the code d
 
 - **Access logs omit queries, party links, invites and session IDs.** Provider URLs can carry signatures, so the server removes
   URLs from log messages and exception text. The initial setup code is deliberately visible to the operator.
+
+### Local imports and recording identification
+
+- **Server-selected inputs** (`scanner.py`). One polling thread reads a folder and an optional Linux block device for
+  one account. File copies use directory descriptors and reject symlinks. `scan_entries` records a path hash and file
+  signature or a disc id and track number. Restarting, discarding a proposal or deleting a song leaves that record in place.
+  An unreadable file is recorded as well, otherwise it would be copied again on every scan. What a scan finds in the folder
+  becomes one job for at most 100 songs. Each CD track is a job of its own, so it can be heard while the next one is read.
+- **The existing upload queue handles all files.** Scanner uploads carry the configured privacy choice in `auto_private`.
+  Manual batch actions and expiry leave these proposals alone. New audio for an existing song needs a decision. A single
+  review rechecks the incoming source, visible match and current audio id under a write lock. Playback files change only
+  when processing succeeds. A matching original can restore a legacy upload without replacing its working AAC file.
+- **Metadata only** (`musicbrainz.py`). The worker reads recording tags and ISRC locally. User-triggered searches send
+  the ISRC, then title and artist if that finds nothing, and sort matches by duration. Known different recording IDs prevent a name-only match.
+  Disc lookups require explicit server configuration. The server shares a bounded cache and a one-request-per-second
+  limit for the [MusicBrainz API](https://musicbrainz.org/doc/MusicBrainz_API).
+- **Audio CDs** (`cds.py`). The table of contents supplies the [disc ID](https://musicbrainz.org/doc/Disc_ID_Calculation).
+  `cdparanoia -X` stops on skipped sectors. Before accepting a track the scanner verifies its PCM format, sample count
+  and the current disc id. The tagged FLAC is the original for this import. Completed tracks survive an interrupted read.
 
 ### Logins and tokens
 
@@ -255,8 +283,8 @@ One session per user, one device that makes the sound, all others control it, li
 - **The apps keep what they streamed,** up to 1 GB (`StreamCache.kt`, `RecentSongs.swift`), as browsers do by themselves. It is no download:
   the system may delete it, and the offline mode does not use it. It holds private songs too, despite their `no-store`, because the folder
   belongs to the app, and logging out empties it.
-- **On iOS only the next song in the queue is kept,** not one that was tapped: `AVPlayer` does not hand out what it streams. The next song is
-  loaded as a file in the second half of the current one and then played from it. Reading along with a resource loader would put
+- **On iOS the cache keeps only the next AAC song in the queue.** `AVPlayer` does not hand out what it streams. The next
+  AAC song is loaded as a file in the second half of the current one and then played from it. FLAC streams use the native player directly. Reading along with a resource loader would put
   every start of a song at risk.
 - **Without a connection the downloads answer the requests of the pages** (`offline/answers.ts`, `OfflineLibrary.swift`, `OfflineLibrary.kt`), so pages need no
   second way to load. Lists contain only what is here; playlists and albums stay complete, with the missing songs grayed out. One failed request

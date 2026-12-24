@@ -20,6 +20,7 @@ import app.homejam.net.PlayerSession
 import app.homejam.net.Playlist
 import app.homejam.net.Radio
 import app.homejam.net.ServerStream
+import app.homejam.net.SourceAudio
 import app.homejam.net.StreamEvent
 import app.homejam.net.SyncEvent
 import app.homejam.net.Track
@@ -360,6 +361,8 @@ class Account(private val app: App, me: Me) {
     private data class TrackStatus(
         val id: Long = 0,
         val status: String = "",
+        val youtubeId: String? = null,
+        val sourceAudio: SourceAudio? = null,
         /** Null is no cover; an older server says nothing about it. */
         val coverId: String? = UNKNOWN,
         val coverColor: CoverColor? = null,
@@ -416,8 +419,16 @@ class Account(private val app: App, me: Me) {
                 val track = ServerStream.read<TrackStatus>(event)
                 if (track?.status in setOf("ready", "deleted")) downloads.refreshSoon()
                 if (track?.status == "ready" && track.coverId != UNKNOWN) {
+                    val before = player.queue
                     player.updateTrack(track.id) {
-                        it.copy(coverId = track.coverId, hasCover = track.coverId != null, coverColor = track.coverColor)
+                        it.copy(
+                            coverId = track.coverId, hasCover = track.coverId != null, coverColor = track.coverColor,
+                            youtubeId = track.youtubeId ?: it.youtubeId,
+                            sourceAudio = if (track.youtubeId != null) track.sourceAudio else it.sourceAudio,
+                        )
+                    }
+                    if (before !== player.queue && player.role == PlayerRole.LOCAL && app.core.entries.isNotEmpty()) {
+                        engine.update()
                     }
                 }
                 live.bump("library")

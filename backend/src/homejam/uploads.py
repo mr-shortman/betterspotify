@@ -9,6 +9,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -110,6 +111,18 @@ def read_metadata(tags: Mapping[str, str], file_name: str) -> FileMetadata:
 # --- files ----------------------------------------------------------------------------------------------
 
 
+def recording_tags(tags: Mapping[str, str]) -> tuple[str | None, str | None]:
+    """Picard's MUSICBRAINZ_TRACKID identifies the recording, not the track of a release."""
+    tags = {key.lower().replace(" ", "").replace("_", ""): value for key, value in tags.items()}
+    mbid = tags.get("musicbrainzrecordingid") or tags.get("musicbrainztrackid", "")
+    try:
+        recording = str(UUID(mbid.strip()))
+    except ValueError:
+        recording = None
+    isrc = (tags.get("isrc") or tags.get("tsrc", "")).upper().replace("-", "").strip()
+    return recording, isrc if re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}", isrc) else None
+
+
 def source_id_of(digest: bytes) -> str:
     """The id of a file, in the form of a YouTube id because covers, bridges and apps expect one."""
     return urlsafe_b64encode(digest).decode()[:11]
@@ -141,7 +154,9 @@ def delete_unneeded(db: Session, settings: Settings, source_ids: Iterable[str]) 
 def clean_up(db: Session, settings: Settings, created_before: datetime) -> int:
     """Forget uploads that nobody imported and delete files that belong to nothing; returns the number of
     forgotten uploads. Commits."""
-    old = db.scalars(select(Upload).where(Upload.created_at < created_before)).all()
+    old = db.scalars(
+        select(Upload).where(Upload.created_at < created_before, Upload.auto_private.is_(None))
+    ).all()
     for upload in old:
         db.delete(upload)
     db.commit()
@@ -155,7 +170,20 @@ def clean_up(db: Session, settings: Settings, created_before: datetime) -> int:
 # --- uploads --------------------------------------------------------------------------------------------
 
 
-def add_upload(db: Session, settings: Settings, user_id: int, file: Path, file_name: str) -> Upload:
+def restores_original(track: Track, source_id: str) -> bool:
+    """The same file can bring back the original of an old upload, even after a rename."""
+    return track.youtube_id == source_id and track.lacks_original
+
+
+def add_upload(
+    db: Session,
+    settings: Settings,
+    user_id: int,
+    file: Path,
+    file_name: str,
+    *,
+    auto_private: bool | None = None,
+) -> Upload:
     """Take over the received `file`. A file that already waits is not added twice. Commits."""
     try:
         info = media.probe_upload(file)
@@ -171,7 +199,7 @@ def add_upload(db: Session, settings: Settings, user_id: int, file: Path, file_n
         )
         .limit(1)
     )
-    if track is not None:
+    if track is not None and not (track.status == "ready" and restores_original(track, source_id)):
         raise AppError(
             409, "already_in_library", "This file is already in the library", {"other_id": track.id}
         )
@@ -182,12 +210,19 @@ def add_upload(db: Session, settings: Settings, user_id: int, file: Path, file_n
     file.replace(target)
     waiting = db.scalar(select(Upload).where(Upload.user_id == user_id, Upload.source_id == source_id))
     if waiting is not None:
+        if auto_private is None and waiting.auto_private is not None:
+            raise AppError(409, "awaiting_review", "The file is waiting under Audio quality")
         return waiting
     metadata = read_metadata(info.tags, file_name)
+    recording_id, isrc = recording_tags(info.tags)
     upload = Upload(
         user_id=user_id,
         source_id=source_id,
         file_name=file_name,
+        recording_id=recording_id,
+        isrc=isrc,
+        source_audio=info.audio.source(target).model_dump(),
+        auto_private=auto_private,
         file_size=size,
         title=metadata.title,
         artist=metadata.artist,
@@ -210,19 +245,21 @@ def add_upload(db: Session, settings: Settings, user_id: int, file: Path, file_n
     return upload
 
 
-def waiting_uploads(db: Session, user_id: int) -> list[Upload]:
-    """In the order of albums, so that new tracks are added in it."""
-    uploads = db.scalars(select(Upload).where(Upload.user_id == user_id)).all()
-    return sorted(
-        uploads,
-        key=lambda upload: (
-            (upload.album_artist or upload.artist).casefold(),
-            (upload.album or "").casefold(),
-            upload.track_number or 0,
-            upload.file_name.casefold(),
-            upload.id,
-        ),
+def _album_order(upload: Upload) -> tuple[str, str, int, str, int]:
+    return (
+        (upload.album_artist or upload.artist).casefold(),
+        (upload.album or "").casefold(),
+        upload.track_number or 0,
+        upload.file_name.casefold(),
+        upload.id,
     )
+
+
+def waiting_uploads(db: Session, user_id: int, *, automatic: bool = False) -> list[Upload]:
+    """In the order of albums, so that new tracks are added in it."""
+    group = Upload.auto_private.is_not(None) if automatic else Upload.auto_private.is_(None)
+    uploads = db.scalars(select(Upload).where(Upload.user_id == user_id, group)).all()
+    return sorted(uploads, key=_album_order)
 
 
 # --- songs that are already in the library --------------------------------------------------------------
@@ -255,20 +292,35 @@ class LibrarySongs:
 
     def __init__(self, db: Session, user_id: int, uploads: Sequence[Upload | Song]) -> None:
         self._tracks: dict[tuple[str, str], list[Track]] = {}
+        self._recordings: dict[str, list[Track]] = {}
+        self._restore: dict[str, Track] = {}
         if not uploads:
             return
         wanted = {key for upload in uploads for key in _artist_keys(upload.artist)}
         artists = db.execute(select(Artist.id, Artist.name)).all()
         ids = [artist_id for artist_id, name in artists if _artist_keys(name) & wanted]
-        query = select(Track).where(Track.artist_id.in_(ids), in_library(user_id))
+        recordings = {item.recording_id for item in uploads if isinstance(item, Upload) and item.recording_id}
+        sources = {item.source_id for item in uploads if isinstance(item, Upload)}
+        query = select(Track).where(
+            or_(Track.artist_id.in_(ids), Track.recording_id.in_(recordings), Track.youtube_id.in_(sources)),
+            in_library(user_id),
+        )
         for track in db.scalars(query.options(selectinload(Track.artist))):
             self.add(track)
 
     def add(self, track: Track) -> None:
+        if restores_original(track, track.youtube_id) and (
+            track.private_to is not None or track.youtube_id not in self._restore
+        ):
+            self._restore[track.youtube_id] = track
+        if track.recording_id:
+            self._recordings.setdefault(track.recording_id, []).append(track)
         for artist in _artist_keys(track.artist.name):
             self._tracks.setdefault((_title_key(track.title), artist), []).append(track)
 
     def find(self, upload: Upload | Song) -> Track | None:
+        if isinstance(upload, Upload) and upload.source_id in self._restore:
+            return self._restore[upload.source_id]
         title = _title_key(upload.title)
 
         def difference(track: Track) -> int:
@@ -280,11 +332,19 @@ class LibrarySongs:
             for track in self._tracks.get((title, artist), ())
             if track.youtube_id != upload.source_id and difference(track) <= SAME_SONG_TOLERANCE_S
         }
+        if isinstance(upload, Upload) and upload.recording_id:
+            found = {key: t for key, t in found.items() if not t.recording_id}
+            for t in self._recordings.get(upload.recording_id, []):
+                if t.youtube_id != upload.source_id and difference(t) <= SAME_SONG_TOLERANCE_S:
+                    found[t.id] = t
         # One without audio only counts when there is nothing better, and the user's own copy comes first.
         return min(
             found.values(),
             key=lambda track: (
                 track.status == "failed",
+                isinstance(upload, Upload)
+                and bool(upload.recording_id)
+                and track.recording_id != upload.recording_id,
                 track.private_to is None,
                 difference(track),
                 track.id,
@@ -352,6 +412,8 @@ def _new_track(db: Session, user: User, upload: Upload, private: bool) -> Track:
     track = Track(
         youtube_id=upload.source_id,
         uploaded=True,
+        recording_id=upload.recording_id,
+        isrc=upload.isrc,
         title=title_with_guests(upload.title, upload.artist),
         artist=artist,
         album=album,
@@ -389,6 +451,7 @@ def import_uploads(
     replace: Collection[int] = (),
     skip: Collection[int] = (),
     keep: Collection[int] = (),
+    only: Collection[Upload] | None = None,
 ) -> UploadImport:
     """Import what waits for `user`. A file whose song is already in the library is only imported when its id
     is in `replace` (the track gets the file as its audio) and dropped when it is in `skip`; without a
@@ -397,7 +460,12 @@ def import_uploads(
 
     A private import never touches a shared track, because its file would be heard by everybody: instead of
     `replace` there is `keep`, a private track next to the shared one. Commits."""
-    uploads = waiting_uploads(db, user.id)
+    if only is None:
+        uploads = waiting_uploads(db, user.id)
+    else:
+        if any(upload.user_id != user.id or (upload.auto_private and not private) for upload in only):
+            raise AppError(403, "forbidden", "Cannot change the owner or share a private import")
+        uploads = sorted(only, key=_album_order)
     dropped = [upload for upload in uploads if upload.id in skip]
     uploads = [upload for upload in uploads if upload.id not in skip]
     known = usable_tracks(db, user.id, [upload.source_id for upload in uploads], private)
@@ -409,7 +477,7 @@ def import_uploads(
     for upload in uploads:
         status = "queued"
         track = known.get(upload.source_id)
-        if track is not None:
+        if track is not None and not restores_original(track, upload.source_id):
             # Another user imported the same file meanwhile, or its first import failed.
             if track.status == "failed":
                 detach_items(db, track)

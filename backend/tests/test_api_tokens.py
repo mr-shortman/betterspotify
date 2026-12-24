@@ -214,7 +214,7 @@ def test_upgrade_from_0002_preserves_data(tmp_path: Path) -> None:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         columns = {row[1] for row in connection.execute(text("PRAGMA table_info(api_tokens)"))}
         indexes = {row[1] for row in connection.execute(text("PRAGMA index_list(api_tokens)"))}
-    assert version == "0026"
+    assert version == "0027"
     assert columns == {"id", "user_id", "name", "token_hash", "created_at", "last_used_at"}
     assert "ix_api_tokens_user_id" in indexes
     engine.dispose()

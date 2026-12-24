@@ -122,6 +122,15 @@ public final class PlayerModel {
         originalQueue = originalQueue.map(update)
     }
 
+    public func updateSource(_ trackId: Int, youtubeId: String, audio: SourceAudio?) {
+        guard queue.contains(where: { $0.id == trackId && ($0.youtubeId != youtubeId || $0.sourceAudio != audio) }) else { return }
+        updateTrack(trackId) {
+            $0.youtubeId = youtubeId
+            $0.sourceAudio = audio
+        }
+        changed()
+    }
+
     public func dismissNotice() {
         notice = nil
     }

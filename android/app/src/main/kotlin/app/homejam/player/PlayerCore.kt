@@ -114,6 +114,7 @@ class PlayerCore(
 
     /** The song whose copy in [streams] was given up last. */
     private var loadedAgain: String? = null
+    private val useAac = mutableSetOf<String>()
     var waiting = false
         private set
     private var errors = 0
@@ -169,11 +170,14 @@ class PlayerCore(
         normalize = wanted.normalize
         crossfadeMs = wanted.crossfadeMs
         if (party && !wanted.party) setSpeed(1f)
+        // The same song can be playing when joining or leaving a party. Its stream format changes.
+        val formatChanged = party != wanted.party && entries.any { it.flac }
         party = wanted.party
         applyRepeat(wanted.repeat)
-        val queue = wanted.queue
+        val queue = wanted.queue ?: entries.takeIf { formatChanged }
         if (queue != null) {
-            replaceQueue(queue, wanted.index, wanted.positionMs)
+            if (formatChanged) unprepare()
+            replaceQueue(queue, wanted.index, wanted.positionMs, formatChanged)
         } else if (wanted.index != index && wanted.index in entries.indices) {
             enter(wanted.index, wanted.positionMs ?: 0)
         } else if (wanted.positionMs != null) {
@@ -198,6 +202,7 @@ class PlayerCore(
         entries = emptyList()
         exo.stop()
         exo.clearMediaItems()
+        useAac.clear()
         counter.start(null, 0)
     }
 
@@ -219,7 +224,7 @@ class PlayerCore(
 
     // --- parts of commands ---------------------------------------------------------------------------
 
-    private fun replaceQueue(next: List<Entry>, index: Int, positionMs: Long?) {
+    private fun replaceQueue(next: List<Entry>, index: Int, positionMs: Long?, formatChanged: Boolean) {
         val target = next.getOrNull(index)
         if (target == null) {
             endFade()
@@ -229,7 +234,7 @@ class PlayerCore(
             return
         }
         val at = exo.currentMediaItemIndex
-        if (entry?.id == target.id) {
+        if (entry?.id == target.id && !formatChanged) {
             // Leave the current item alone, so that the music does not stop.
             val before = next.subList(0, index)
             val after = next.subList(index + 1, next.size)
@@ -245,8 +250,9 @@ class PlayerCore(
             if (positionMs != null) moveTo(positionMs)
             return
         }
+        val resume = positionMs ?: if (entry?.id == target.id) this.positionMs else 0
         entries = next
-        exo.setMediaItems(next.map(::mediaItem), index, positionMs ?: 0)
+        exo.setMediaItems(next.map(::mediaItem), index, resume)
         begin()
     }
 
@@ -393,7 +399,10 @@ class PlayerCore(
 
     private fun mediaItem(entry: Entry): MediaItem = MediaItem.Builder()
         .setMediaId(entry.id.toString())
-        .setUri("$SCHEME://track/${entry.id}?v=${Uri.encode(entry.youtubeId)}")
+        .setUri(
+            "$SCHEME://track/${entry.id}?v=${Uri.encode(entry.youtubeId)}" +
+                if (entry.flac && !party && entry.youtubeId !in useAac) "&flac=1" else "",
+        )
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(entry.title)
@@ -414,7 +423,8 @@ class PlayerCore(
         // ExoPlayer does not try again after this one.
         if (offlineMode()) throw FileNotFoundException("Not downloaded: $youtubeId")
         val id = spec.uri.lastPathSegment?.toLongOrNull() ?: throw FileNotFoundException("No track")
-        return spec.withUri(api.url(MediaPath.stream(id, youtubeId)).toUri())
+        val flac = spec.uri.getQueryParameter("flac") == "1"
+        return spec.withUri(api.url(MediaPath.stream(id, youtubeId, flac)).toUri())
     }
 
     // --- what happens by itself ------------------------------------------------------------------------
@@ -489,6 +499,20 @@ class PlayerCore(
             files.delete(broken.youtubeId)
             events.onMissing(broken.youtubeId)
             exo.prepare()
+            return
+        }
+        // Some platform decoders cannot play high resolution or multichannel FLAC. Retry only once.
+        val canUseAac = broken.flac && !party && !files.has(broken.youtubeId) && broken.youtubeId !in useAac
+        val fallBack = canUseAac && isFlacToBlame(error.errorCode, isReachable)
+        if (entry?.id != broken.id) return
+        if (fallBack) {
+            useAac.add(broken.youtubeId)
+            val resume = positionMs
+            command {
+                unprepare()
+                exo.setMediaItems(entries.map(::mediaItem), index, resume)
+                exo.prepare()
+            }
             return
         }
         // A broken copy would fail every time. Only once: the file on the server may be the broken one.

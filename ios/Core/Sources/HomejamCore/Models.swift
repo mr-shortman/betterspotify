@@ -45,9 +45,33 @@ public struct CoverColor: Codable, Hashable, Sendable {
     }
 }
 
+public struct SourceAudio: Codable, Hashable, Sendable {
+    public var codec: String
+    public var sampleRate: Int?
+    public var bitrateKbps: Int?
+    public var channels: Int?
+    public var bitDepth: Int?
+    public var sizeBytes: Int
+    public var lossless: Bool
+    public var flac: Bool
+
+    public var format: String {
+        var parts = [codec.uppercased()]
+        if let bitDepth { parts.append("\(bitDepth) bit") }
+        if let sampleRate { parts.append("\(sampleRate) Hz") }
+        if !lossless, let bitrateKbps { parts.append("\(bitrateKbps) kbps") }
+        return parts.joined(separator: " · ")
+    }
+}
+
 public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var id: Int
     public var youtubeId: String
+    public var sourceAudio: SourceAudio?
+    public var streamCodec: String?
+    public var streamBitrateKbps: Int?
+    public var recordingId: String?
+    public var isrc: String?
     public var title: String
     public var artist: ArtistRef
     public var album: AlbumRef?

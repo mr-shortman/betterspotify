@@ -9,6 +9,7 @@ final class AudioEngine {
         let item: AVPlayerItem
         let track: Track
         let isLocal: Bool
+        let lossless: Bool
 
         func matches(_ track: Track) -> Bool {
             self.track.id == track.id && self.track.youtubeId == track.youtubeId
@@ -32,6 +33,7 @@ final class AudioEngine {
     private var advancing = false
     private var needsReload = false
     private var errors = 0
+    private var failedFlac = Set<String>()
     private var interrupted = false
     private var wasRemote = false
     private var updating = false
@@ -176,9 +178,14 @@ final class AudioEngine {
         update()
     }
 
+    private func prefersFlac(_ track: Track) -> Bool {
+        track.sourceAudio?.flac == true && !failedFlac.contains(track.youtubeId)
+    }
+
     private func makeSlot(_ track: Track) -> Slot {
-        let (item, isLocal) = account.playerItem(track)
-        return Slot(item: item, track: track, isLocal: isLocal)
+        let lossless = prefersFlac(track)
+        let (item, isLocal) = account.playerItem(track, lossless: lossless)
+        return Slot(item: item, track: track, isLocal: isLocal, lossless: lossless && !isLocal)
     }
 
     private func load(_ track: Track) {
@@ -278,6 +285,11 @@ final class AudioEngine {
     /// The following track comes as a file, which stays for the next time (`RecentSongs`). Only when that takes too long,
     /// or does not work, it comes as a stream.
     private func isReady(_ track: Track) -> Bool {
+        // RecentSongs caches only the AAC representation.
+        if prefersFlac(track) {
+            account.recent.cancel()
+            return true
+        }
         if account.downloads.audioFile(track.youtubeId) != nil || account.recent.file(track.youtubeId) != nil { return true }
         if model.durationMs - model.positionMs > Self.streamFromMs && account.recent.fetch(track) { return false }
         account.recent.cancel()
@@ -336,12 +348,19 @@ final class AudioEngine {
     }
 
     private func failed(_ item: AVPlayerItem) {
-        if item === next?.item {
-            if let next, !next.isLocal { _ = account.recent.remove(next.track.youtubeId) }
-            next = nil
+        if let next, item === next.item {
+            if next.lossless { failedFlac.insert(next.track.youtubeId) }
+            else if !next.isLocal { _ = account.recent.remove(next.track.youtubeId) }
+            player.remove(item)
+            self.next = nil
             return
         }
         guard item === current?.item, model.role == .local, let slot = current else { return }
+        if slot.lossless {
+            failedFlac.insert(slot.track.youtubeId)
+            reload()
+            return
+        }
         if slot.isLocal {
             account.downloads.markBroken(slot.track.youtubeId)
             reload()
@@ -380,6 +399,7 @@ final class AudioEngine {
     }
 
     func connectionIsBack() {
+        failedFlac.removeAll()
         guard model.role == .local, model.isPlaying, needsReload || model.waitingForNetwork else { return }
         sync.setWaiting(false)
         reload()

@@ -38,7 +38,7 @@ from homejam.jobs import JobChanges, archive_done, cancel_job, delete_jobs, is_a
 from homejam.models import RADIO_JOB_URL, ImportJob, ImportJobItem, Playlist, Track, User, utcnow
 from homejam.player import PlayerHub
 from homejam.security import current_user
-from homejam.uploads import UPLOAD_JOB_URL
+from homejam.uploads import UPLOAD_JOB_URL, restores_original
 from homejam.worker import Worker
 
 router = APIRouter(prefix="/api/import", tags=["import"])
@@ -265,7 +265,9 @@ def retry_import_job(
         if track is None:
             continue  # the track was deleted: the item stays failed
         # A track that an own file should take over is not failed itself: it still has its old audio.
-        replacement = job.url == UPLOAD_JOB_URL and item.youtube_id != track.youtube_id
+        replacement = job.url == UPLOAD_JOB_URL and (
+            item.youtube_id != track.youtube_id or restores_original(track, item.youtube_id)
+        )
         if track.status == "failed" or replacement:
             if track.status == "failed":
                 track.status = "pending"

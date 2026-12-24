@@ -105,6 +105,9 @@ private fun ColumnScope.TrackMenuItems(menu: TrackMenu) {
     ResultRow(track.title, listOfNotNull(track.artist.name, track.album?.title).joinToString(" · "), Modifier.padding(horizontal = 8.dp)) {
         Cover(track, it)
     }
+    track.sourceAudio?.let { audio ->
+        Label(text(R.string.source_audio, audio.format), Modifier.padding(horizontal = 16.dp), Type.small, Role.MUTED)
+    }
     MenuLine()
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
         // Loaded by the radio: it may be gone in two days, so there is nothing to download or to share yet.

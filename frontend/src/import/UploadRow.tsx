@@ -5,6 +5,7 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { formatDuration } from "../lib/format";
 import type { Upload } from "../lib/types";
+import { AudioQuality } from "../tracks/AudioQuality";
 import { EditDetailsDialog } from "../tracks/EditDetailsDialog";
 import { IconButton } from "../ui/Button";
 import { Chips } from "../ui/Chips";
@@ -64,6 +65,7 @@ export function UploadRow({ upload, take = "replace", decision, onDecide }: Uplo
           <p className="truncate text-sm text-text-muted">
             {[upload.artist, upload.album].filter(Boolean).join(" · ")}
           </p>
+          {upload.source_audio && <AudioQuality audio={upload} />}
         </div>
         <span className="px-2 text-sm text-text-muted tabular-nums">{formatDuration(upload.duration_s)}</span>
         <IconButton label={t("edit", { title })} size="sm" onClick={() => setEditOpen(true)}>
@@ -84,6 +86,7 @@ export function UploadRow({ upload, take = "replace", decision, onDecide }: Uplo
             {t("inLibrary", { song: describe(existing) })}
             {existing.uploaded && ` (${t("ownFile")})`}
           </p>
+          <AudioQuality audio={existing} />
           <Chips<Decision | "">
             label={t("decision", { title })}
             value={decision ?? ""}

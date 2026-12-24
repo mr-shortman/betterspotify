@@ -51,7 +51,14 @@ from homejam.schemas import ApiModel, TrackOut, track_out, track_outs
 from homejam.security import current_user
 from homejam.sharing import make_private, make_shared
 from homejam.sound import SoundHub
-from homejam.visibility import get_visible_track, in_library, keep_track, visible_to
+from homejam.uploads import UPLOAD_JOB_URL
+from homejam.visibility import (
+    get_visible_track,
+    get_visible_track_for_any,
+    in_library,
+    keep_track,
+    visible_to,
+)
 from homejam.worker import Worker
 from homejam.youtube_url import UrlError, YoutubeRef, parse_youtube_url
 
@@ -368,15 +375,30 @@ def list_track_playlists(
 
 
 def stream_response(
-    db: Session, settings: Settings, track_id: int, user_ids: Collection[int], version: str | None = None
+    db: Session,
+    settings: Settings,
+    track_id: int,
+    user_ids: Collection[int],
+    version: str | None = None,
+    *,
+    flac: bool = False,
 ) -> FileResponse:
     """A ready track that one of the users sees, with HTTP range support; Starlette's FileResponse parses
     `Range`. With the id of the whole audio as `version` a cut track is played uncut."""
-    track = db.get(Track, track_id)
-    if track is None or not (track.private_to is None or track.private_to in user_ids):
-        raise AppError(404, "track_not_found", "Track not found")
+    track = get_visible_track_for_any(db, track_id, user_ids)
     if track.status != "ready":
-        raise AppError(409, "track_not_ready", "Track is not ready for streaming")
+        # A file upgrade keeps the existing version available until the new audio is complete.
+        replacing = (
+            select(ImportJobItem.id)
+            .join(ImportJob)
+            .where(
+                ImportJobItem.track_id == track.id,
+                ImportJobItem.status.in_(("downloading", "processing")),
+                ImportJob.url == UPLOAD_JOB_URL,
+            )
+        )
+        if track.file_path is None or db.scalar(replacing.limit(1)) is None:
+            raise AppError(409, "track_not_ready", "Track is not ready for streaming")
     if track.file_path is None:
         logger.error("Track %s is ready but has no file path", track_id)
         raise AppError(404, "track_not_found", "Track file not found")
@@ -384,11 +406,30 @@ def stream_response(
     file_path = paths.absolute(
         settings, paths.audio_rel_path(version) if whole and version else track.file_path
     )
+    if flac:
+        if (
+            not track.source_audio
+            or not track.source_audio["flac"]
+            or (version and version != track.youtube_id)
+        ):
+            raise AppError(404, "track_not_found", "No lossless stream for this version")
+        file_path = paths.absolute(settings, paths.flac_rel_path(track.youtube_id))
     if not file_path.is_file():
         logger.error("Track %s file is missing: %s", track_id, file_path)
         raise AppError(404, "track_not_found", "Track file not found")
     cache = "private, no-store" if track.private_to is not None else STREAM_CACHE_CONTROL
-    return send_file(db, file_path, "audio/mp4", cache)
+    return send_file(db, file_path, "audio/flac" if flac else "audio/mp4", cache)
+
+
+@router.get("/{track_id}/stream.flac")
+def stream_flac(
+    request: Request,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    v: str | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> FileResponse:
+    return stream_response(db, _settings(request), track_id, (user.id,), v, flac=True)
 
 
 @router.get("/{track_id}/stream")
@@ -528,6 +569,9 @@ def replace_track_source(
     track.status = "pending"
     track.file_path = None
     track.file_size = None
+    track.source_audio = None
+    track.recording_id = None
+    track.isrc = None
     track.codec = None
     track.bitrate = None
     track.loudness_lufs = None

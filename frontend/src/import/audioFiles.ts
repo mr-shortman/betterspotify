@@ -1,7 +1,7 @@
 /** Which files of a selection or a drop are music. */
 
 const EXTENSIONS = [
-  "mp3", "m4a", "m4b", "mp4", "aac", "flac", "ogg", "oga", "opus", "wav", "aif", "aiff", "wma", "ape", "wv",
+  "mp3", "m4a", "m4b", "mp4", "aac", "alac", "flac", "ogg", "oga", "opus", "wav", "aif", "aiff", "wma", "ape", "wv",
   "mpc", "tta", "dsf", "caf", "mka", "webm",
 ];
 

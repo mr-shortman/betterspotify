@@ -106,6 +106,10 @@ def test_worker_transcodes_flac_source_to_aac(admin_client: TestClient, settings
         assert track is not None
         assert track.status == "ready"
         assert track.codec == "aac"
+        assert track.source_audio and track.source_audio["codec"] == "flac"
+        assert track.source_audio["flac"]
+        assert (audio_path.with_suffix(".original")).read_bytes().startswith(b"fLaC")
+        assert audio_path.with_suffix(".flac").is_file()
 
 
 def test_worker_leaves_space_for_the_database(admin_client: TestClient, settings: Settings) -> None:

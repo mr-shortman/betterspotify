@@ -2,7 +2,11 @@ package app.homejam
 
 import app.homejam.net.Api
 import app.homejam.net.ApiException
+import app.homejam.net.ApiJson
+import app.homejam.net.MediaPath
 import app.homejam.net.StreamEvent
+import app.homejam.net.Track
+import app.homejam.player.toEntry
 import app.homejam.net.await
 import app.homejam.net.originOf
 import kotlinx.coroutines.flow.toList
@@ -22,6 +26,18 @@ class ApiTest {
     private val server = MockWebServer()
     private val other = MockWebServer()
     private lateinit var api: Api
+
+    @Test
+    fun losslessSourceUsesASeparateStream() {
+        val song = ApiJson.decodeFromString<Track>(
+            """{"id":7,"youtube_id":"version","title":"Test","artist":{"id":1,"name":"A"},
+                "source_audio":{"codec":"flac","size_bytes":999,"sample_rate":44100,"flac":true,"lossless":true}}""",
+        )
+        assertEquals(44100, song.sourceAudio?.sampleRate)
+        assertEquals("/api/tracks/7/stream.flac?v=version", MediaPath.stream(7, song.youtubeId, song.toEntry().flac))
+        assertEquals("/api/tracks/7/stream?v=version", MediaPath.stream(7, song.youtubeId))
+        assertFalse(song.copy(sourceAudio = null).toEntry().flac)
+    }
 
     @Before
     fun start() {

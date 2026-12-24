@@ -5,7 +5,7 @@ Every query that shows, counts, plays or compares tracks for a user has to use `
 when it is about what the user has: songs a radio loaded for them can be played, but are in no list until
 they are kept (`temporary.py`)."""
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from typing import cast
 
 from sqlalchemy import ColumnElement, and_, or_, select
@@ -32,8 +32,13 @@ def is_visible(track: Track, user_id: int) -> bool:
 
 
 def get_visible_track(db: Session, track_id: int, user_id: int) -> Track:
+    return get_visible_track_for_any(db, track_id, (user_id,))
+
+
+def get_visible_track_for_any(db: Session, track_id: int, user_ids: Collection[int]) -> Track:
+    """A stream belongs to one user or to the users playing on a bridge."""
     track = db.get(Track, track_id)
-    if track is None or not is_visible(track, user_id):
+    if track is None or (track.private_to is not None and track.private_to not in user_ids):
         raise AppError(404, "track_not_found", "Track not found")
     return track
 

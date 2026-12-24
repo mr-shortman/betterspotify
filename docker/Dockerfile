@@ -21,8 +21,10 @@ ENV DATA_DIR=/data \
     UV_PYTHON=/usr/local/bin/python3.12 \
     UV_PYTHON_DOWNLOADS=never
 
+ARG WITH_CD=false
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+    && if [ "$WITH_CD" = true ]; then apt-get install -y --no-install-recommends cdparanoia; fi \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=denoland/deno:bin-2.9.8 /deno /usr/local/bin/deno

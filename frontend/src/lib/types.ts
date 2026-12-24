@@ -63,7 +63,54 @@ export interface TrackCut {
 /** What a cut is asked for with; from 0 without an end is everything. */
 export type CutTimes = Pick<TrackCut, "start_ms" | "end_ms">;
 
-export interface Track {
+/** Measured before conversion. Older tracks only have information on the compatibility stream. */
+export interface SourceAudio {
+  codec: string;
+  bitrate_kbps: number | null;
+  sample_rate: number | null;
+  bit_depth: number | null;
+  channels: number | null;
+  size_bytes: number;
+  lossless: boolean;
+  flac: boolean;
+}
+
+export interface AudioDetails {
+  source_audio?: SourceAudio | null;
+  stream_codec?: string | null;
+  stream_bitrate_kbps?: number | null;
+  recording_id?: string | null;
+}
+
+export interface Recording {
+  id: string;
+  title: string;
+  artist: string;
+  album: string | null;
+  duration_ms: number | null;
+  disambiguation: string | null;
+}
+
+export interface ScanStatus {
+  folder: boolean;
+  drive: boolean;
+  private: boolean;
+  scanning: boolean;
+  last_scan: string | null;
+  skipped: number;
+  disc: "idle" | "reading" | "done" | "error";
+  track: number;
+  total: number;
+}
+
+export interface QualityPageData {
+  counts: Record<string, number>;
+  tracks: Track[];
+  scanner: ScanStatus | null;
+}
+
+export interface Track extends AudioDetails {
+  isrc?: string | null;
   id: number;
   youtube_id: string;
   soundcloud_url: string | null;
@@ -240,6 +287,10 @@ export interface JobDetail extends Job {
 
 /** An own music file that waits for its import. */
 export interface Upload {
+  source_id?: string;
+  auto_private?: boolean | null;
+  source_audio?: SourceAudio | null;
+  recording_id?: string | null;
   id: number;
   file_name: string;
   file_size: number;
@@ -250,7 +301,8 @@ export interface Upload {
   duration_s: number;
   created_at: string;
   /** The song as the library already has it. */
-  existing_track: {
+  existing_track: (AudioDetails & {
+    youtube_id?: string;
     id: number;
     title: string;
     artist: string;
@@ -258,7 +310,7 @@ export interface Upload {
     duration_s: number | null;
     uploaded: boolean;
     private: boolean;
-  } | null;
+  }) | null;
 }
 
 export interface UploadImportResult {
@@ -862,7 +914,7 @@ export type ChangedEvent = { by: string | null } & (
 );
 
 /** `cover_id` and `cover_color` are missing when the track is deleted. */
-export interface TrackEvent extends Partial<Pick<Track, "cover_id" | "cover_color">> {
+export interface TrackEvent extends Partial<Pick<Track, "cover_id" | "cover_color" | "source_audio">> {
   id: number;
   youtube_id: string;
   status: TrackStatus | "deleted";

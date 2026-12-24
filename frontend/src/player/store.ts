@@ -71,7 +71,7 @@ export interface PlayerStore extends PlayerStoreState {
   playFromQueue: (index: number) => void;
   removeTrackEverywhere: (trackId: number) => void;
   /** Another audio or another cover, as far as they are given. */
-  updateSource: (trackId: number, youtubeId: string, cover?: Partial<Pick<Track, "cover_id" | "cover_color">>) => void;
+  updateSource: (trackId: number, youtubeId: string, cover?: Partial<Pick<Track, "cover_id" | "cover_color" | "source_audio">>) => void;
   /** The queue holds copies of the tracks, so a like has to be written into them. */
   updateLiked: (trackId: number, liked: boolean) => void;
   /** A song of the radio stays in the library. */
@@ -408,10 +408,13 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       let changed = false;
       const next = list.map((track) => {
         const sameCover = id === undefined || (coverId(track) === id && track.cover_color?.hue === color?.hue);
-        if (track.id !== trackId || (track.youtube_id === youtubeId && sameCover)) return track;
+        const sameSource = track.youtube_id === youtubeId;
+        const source = sameSource ? (cover.source_audio ?? track.source_audio) : cover.source_audio;
+        if (track.id !== trackId || (sameSource && sameCover && track.source_audio?.flac === source?.flac)) return track;
         changed = true;
-        if (id === undefined) return { ...track, youtube_id: youtubeId };
-        return { ...track, youtube_id: youtubeId, cover_id: id, has_cover: id !== null, cover_color: color };
+        const updated = { ...track, youtube_id: youtubeId, source_audio: source };
+        if (id === undefined) return updated;
+        return { ...updated, cover_id: id, has_cover: id !== null, cover_color: color };
       });
       return changed ? next : list;
     }

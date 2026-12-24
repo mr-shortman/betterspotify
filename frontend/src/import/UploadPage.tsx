@@ -1,7 +1,7 @@
 /** Own music (`/import/files`): choose files, check what was read from them, import. */
 import { useRef, useState } from "react";
 import { FileMusic, FolderOpen, Trash2 } from "lucide-react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { isTouchDevice } from "../lib/platform";
@@ -29,6 +29,7 @@ const SHOWN_SONGS = 200;
 const messages = defineMessages({
   en: {
     title: "Own music",
+    quality: "Audio quality",
     hint: "MP3, FLAC, M4A, OGG, WAV and more, up to 1 GB per file. Everyone on this server can hear imported songs, except private ones.",
     dropHint: "You can also drop files and folders anywhere in the app.",
     chooseFiles: "Choose files",
@@ -55,6 +56,7 @@ const messages = defineMessages({
   },
   de: {
     title: "Eigene Musik",
+    quality: "Audioqualität",
     hint: "MP3, FLAC, M4A, OGG, WAV und mehr, bis 1 GB pro Datei. Importierte Songs können alle auf diesem Server hören, private nur du.",
     dropHint: "Du kannst Dateien und Ordner auch irgendwo in der App ablegen.",
     chooseFiles: "Dateien wählen",
@@ -141,7 +143,10 @@ export function UploadPage() {
 
   return (
     <div className="page max-w-3xl">
-      <h1>{t("title")}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1>{t("title")}</h1>
+        <Link className="chip" to="/import/quality">{t("quality")}</Link>
+      </div>
 
       <section className="space-y-3">
         <p className="text-text-muted">

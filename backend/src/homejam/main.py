@@ -30,11 +30,13 @@ from homejam.middleware import (
     origin_of,
 )
 from homejam.migrate import upgrade_to_head
+from homejam.musicbrainz import MusicBrainz
 from homejam.old_name import adopt_old_data
 from homejam.party import measured_ms
 from homejam.player import PlayerHub
 from homejam.radio import RadioHub
 from homejam.ratelimit import ACCOUNT_LIMIT, ACCOUNT_WINDOW_S, RateLimiter
+from homejam.scanner import Scanner
 from homejam.scheduler import Scheduler
 from homejam.setup_code import SetupCode
 from homejam.sound import SoundHub
@@ -109,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             directory.mkdir(parents=True, exist_ok=True)
         worker_task: asyncio.Task[None] | None = None
         matcher_task: asyncio.Task[None] | None = None
+        scanner_task: asyncio.Task[None] | None = None
         scheduler_task: asyncio.Task[None] | None = None
         player_task: asyncio.Task[None] | None = None
         party_task: asyncio.Task[None] | None = None
@@ -117,11 +120,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             worker: Worker = app.state.worker
             worker_task = asyncio.create_task(worker.run())
             matcher_task = asyncio.create_task(app.state.matcher.run())
+            scanner_task = asyncio.create_task(app.state.scanner.run())
             scheduler_task = asyncio.create_task(app.state.scheduler.run())
             player_task = asyncio.create_task(app.state.player.run())
             party_task = asyncio.create_task(app.state.player.party.run())
             radio_task = asyncio.create_task(app.state.radio.run())
         yield
+        if scanner_task is not None:
+            scanner_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await scanner_task
         if worker_task is not None:
             worker_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -202,6 +210,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         downloader=lambda: app.state.downloader,
         sound=app.state.sound,
         wake_worker=lambda: app.state.worker.wake(),
+    )
+    app.state.musicbrainz = MusicBrainz()
+    app.state.scanner = Scanner(
+        settings, app.state.sessionmaker, app.state.events, app.state.worker, app.state.musicbrainz
     )
     app.state.scheduler = Scheduler(app.state)
 

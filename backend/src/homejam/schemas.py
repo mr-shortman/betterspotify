@@ -83,7 +83,23 @@ class TrackCutOut(ApiModel):
     end_ms: int | None
 
 
+class SourceAudio(ApiModel):
+    codec: str
+    bitrate_kbps: int | None
+    sample_rate: int | None
+    bit_depth: int | None
+    channels: int | None
+    size_bytes: int
+    lossless: bool
+    flac: bool
+
+
 class TrackOut(ApiModel):
+    source_audio: SourceAudio | None = None
+    stream_codec: str | None = None
+    stream_bitrate_kbps: int | None = None
+    recording_id: str | None = None
+    isrc: str | None = None
     id: int
     youtube_id: str
     soundcloud_url: str | None
@@ -154,6 +170,11 @@ def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
         youtube_id=track.youtube_id,
         soundcloud_url=track.soundcloud_url,
         uploaded=track.uploaded,
+        source_audio=SourceAudio.model_validate(track.source_audio) if track.source_audio else None,
+        stream_codec=track.codec,
+        stream_bitrate_kbps=track.bitrate,
+        recording_id=track.recording_id,
+        isrc=track.isrc,
         private=track.private_to is not None,
         temporary=track.temporary_until is not None,
         cut=_cut_out(track),

@@ -1,11 +1,16 @@
 package app.homejam
 
+import androidx.media3.common.PlaybackException
 import app.homejam.player.Crossfade
 import app.homejam.player.Play
 import app.homejam.player.PlayCounter
+import app.homejam.player.isFlacToBlame
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 fun shared(name: String): String = File("../../shared/$name").readText()
@@ -29,6 +34,26 @@ class CrossfadeTest {
             val (outgoing, incoming) = Crossfade.gains(progress)
             assertEquals(1.0, outgoing * outgoing + incoming * incoming, 1e-9)
         }
+    }
+}
+
+class FlacTest {
+    @Test
+    fun `a lost connection says nothing against the FLAC stream`() = runBlocking {
+        val lost = listOf(
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        )
+        for (code in lost) {
+            assertFalse(isFlacToBlame(code) { false })
+            assertTrue(isFlacToBlame(code) { true })
+        }
+    }
+
+    @Test
+    fun `a song that cannot be decoded is played in AAC without asking for the server`() = runBlocking {
+        assertTrue(isFlacToBlame(PlaybackException.ERROR_CODE_DECODING_FAILED) { error("not needed") })
+        assertTrue(isFlacToBlame(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) { error("not needed") })
     }
 }
 

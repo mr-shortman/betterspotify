@@ -70,7 +70,10 @@ fun escaped(value: String): String = URLEncoder.encode(value, "UTF-8").replace("
 /** Paths of files that belong to a track. */
 object MediaPath {
     /** `v` changes with the source of the track, so an old copy is never used. */
-    fun stream(trackId: Long, youtubeId: String) = "/api/tracks/$trackId/stream?v=${escaped(youtubeId)}"
+    fun stream(trackId: Long, youtubeId: String, lossless: Boolean = false): String {
+        val path = if (lossless) "stream.flac" else "stream"
+        return "/api/tracks/$trackId/$path?v=${escaped(youtubeId)}"
+    }
 
     fun cover(coverId: String, size: Int) = "/api/covers/${escaped(coverId)}?size=$size"
 

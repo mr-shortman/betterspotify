@@ -169,6 +169,7 @@ class Track(Base):
         Index("ix_tracks_album_id", "album_id"),
         Index("ix_tracks_soundcloud_url", "soundcloud_url"),
         Index("ix_tracks_source_id", "source_id"),
+        Index("ix_tracks_recording_id", "recording_id"),
         Index("ix_tracks_cover_id", "cover_id"),
         Index("ix_tracks_temporary_until", "temporary_until"),
         # Once in the shared library and once per user: nobody notices what others have in private.
@@ -195,6 +196,9 @@ class Track(Base):
     error: Mapped[str | None] = mapped_column(String)
     file_path: Mapped[str | None] = mapped_column(String)
     file_size: Mapped[int | None] = mapped_column(Integer)
+    source_audio: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    recording_id: Mapped[str | None] = mapped_column(String)
+    isrc: Mapped[str | None] = mapped_column(String)
     codec: Mapped[str | None] = mapped_column(String)
     bitrate: Mapped[int | None] = mapped_column(Integer)
     loudness_lufs: Mapped[float | None] = mapped_column(Float)
@@ -219,6 +223,11 @@ class Track(Base):
     artist: Mapped[Artist] = relationship()
     album: Mapped[Album | None] = relationship()
     added_by_user: Mapped[User | None] = relationship(foreign_keys=added_by)
+
+    @property
+    def lacks_original(self) -> bool:
+        """An uncut upload from before originals were kept."""
+        return self.uploaded and self.file_path is not None and self.source_audio is None
 
 
 class Playlist(Base):
@@ -424,6 +433,16 @@ class FingerprintFailure(Base):
     count: Mapped[int] = mapped_column(Integer)
 
 
+class ScanEntry(Base):
+    """Last version accepted from a local path or CD slot. Deleting a song does not re-import it."""
+
+    __tablename__ = "scan_entries"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    signature: Mapped[str] = mapped_column(String)
+
+
 class Upload(Base):
     """An own music file that waits for its import."""
 
@@ -433,6 +452,11 @@ class Upload(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     source_id: Mapped[str] = mapped_column(String)
+    source_audio: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    recording_id: Mapped[str | None] = mapped_column(String)
+    isrc: Mapped[str | None] = mapped_column(String)
+    # None for uploads from a client. A private automatic import may never change shared audio.
+    auto_private: Mapped[bool | None] = mapped_column(Boolean)
     file_name: Mapped[str] = mapped_column(String)
     file_size: Mapped[int] = mapped_column(Integer)
     title: Mapped[str] = mapped_column(String)
@@ -519,10 +543,15 @@ class ImportJobItem(Base):
     @property
     def unresolved(self) -> bool:
         """Failed, and trying again could still help: the track is not deleted, did not get another source and
-        was not loaded by another job. An own file has another id than the track it should replace."""
+        was not loaded by another job. An own file has another id than the track it should replace, or the
+        same one when it should bring back the original."""
         if self.status != "failed" or self.track is None:
             return False
-        return self.track.status == "failed" or self.track.youtube_id != self.youtube_id
+        return (
+            self.track.status == "failed"
+            or self.track.youtube_id != self.youtube_id
+            or self.track.lacks_original
+        )
 
 
 class YtMusicReleaseTracks(Base):

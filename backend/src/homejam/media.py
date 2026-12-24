@@ -8,6 +8,9 @@ import secrets
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from homejam.schemas import SourceAudio
 
 # The line of the summary that ebur128 prints at the end.
 _INTEGRATED_LOUDNESS = re.compile(r"^\s*I:\s+(-?(?:[0-9.]+|inf)) LUFS", re.MULTILINE)
@@ -25,6 +28,35 @@ class AudioInfo:
     bitrate_kbps: int | None
     duration_s: int
     size_bytes: int
+    sample_rate: int | None
+    bit_depth: int | None
+    channels: int | None
+
+    def source(self, path: Path) -> SourceAudio:
+        lossless = (
+            self.codec in {"flac", "alac", "ape", "tta", "truehd", "mlp", "wmalossless"}
+            or self.codec.startswith(("pcm_s", "pcm_u", "pcm_f", "dsd_"))
+            or (self.codec == "wavpack" and _is_lossless_wavpack(path))
+        )
+        # FFmpeg's FLAC encoder can otherwise silently reduce the precision of PCM or downmix it.
+        flac = self.codec == "flac" or (
+            lossless
+            and not self.codec.startswith(("pcm_f", "dsd_"))
+            and self.bit_depth in (8, 16, 20, 24)
+            and self.channels in (1, 2)
+            and self.sample_rate is not None
+            and self.sample_rate <= 192000
+        )
+        return SourceAudio(
+            codec=self.codec,
+            bitrate_kbps=self.bitrate_kbps or _payload_bitrate(path),
+            sample_rate=self.sample_rate,
+            bit_depth=self.bit_depth,
+            channels=self.channels,
+            size_bytes=self.size_bytes,
+            lossless=lossless,
+            flac=flac,
+        )
 
 
 def _tail(text: str, count: int = 20) -> str:
@@ -69,6 +101,73 @@ def run_ffmpeg(args: list[str], timeout: float = 900) -> subprocess.CompletedPro
     return _run("ffmpeg", ["-hide_banner", "-nostdin", "-y", *args], timeout)
 
 
+def _is_lossless_wavpack(path: Path) -> bool:
+    """ffprobe does not tell the lossy hybrid mode apart, but the header of the first block does. In another
+    container the header is not at the start: then nobody knows, and lossy promises less."""
+    with path.open("rb") as file:
+        header = file.read(32)
+    is_hybrid = 0x8
+    return (
+        len(header) == 32
+        and header.startswith(b"wvpk")
+        and not int.from_bytes(header[24:28], "little") & is_hybrid
+    )
+
+
+def _payload_bitrate(path: Path) -> int | None:
+    """Opus and FLAC often have no stream bitrate. Count only audio packets, excluding artwork and tags.
+    A stream copy to the null device needs no decoding, temporary file or per-packet output in memory."""
+    try:
+        result = run_ffmpeg(
+            [
+                "-v",
+                "error",
+                *_AUDIO_INPUT,
+                "-i",
+                str(path),
+                "-map",
+                "0:a:0",
+                "-c:a",
+                "copy",
+                "-nostats",
+                "-progress",
+                "pipe:1",
+                "-f",
+                "data",
+                os.devnull,
+            ],
+            timeout=120,
+        )
+        report = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+        size = int(report["total_size"])
+        micros = int(report["out_time_us"])
+        return max(1, round(8000 * size / micros)) if size > 0 and micros > 0 else None
+    except (MediaError, KeyError, ValueError):
+        return None
+
+
+_AUDIO_FIELDS = "codec_name,bit_rate,sample_rate,bits_per_raw_sample,bits_per_sample,channels"
+
+
+def _measure(stream: dict[str, Any], duration: float, size: int) -> AudioInfo:
+    def number(key: str) -> int | None:
+        value = str(stream.get(key, ""))
+        return int(value) if value.isdecimal() and int(value) > 0 else None
+
+    if not stream.get("codec_name"):
+        raise MediaError("No audio codec reported")
+    bitrate = number("bit_rate")
+    return AudioInfo(
+        codec=stream["codec_name"],
+        duration_s=round(duration),
+        size_bytes=size,
+        bitrate_kbps=round(bitrate / 1000) if bitrate else None,
+        sample_rate=number("sample_rate"),
+        channels=number("channels"),
+        bit_depth=number("bits_per_raw_sample") or number("bits_per_sample"),
+    )
+
+
 def probe_audio(path: Path) -> AudioInfo:
     """Read codec, bitrate, duration and size of the first audio stream in `path`."""
     proc = _run(
@@ -80,7 +179,7 @@ def probe_audio(path: Path) -> AudioInfo:
             "-select_streams",
             "a:0",
             "-show_entries",
-            "stream=codec_name,bit_rate:format=duration,size",
+            f"stream={_AUDIO_FIELDS}:format=duration,size",
             "-of",
             "json",
             str(path),
@@ -94,23 +193,10 @@ def probe_audio(path: Path) -> AudioInfo:
     streams = data.get("streams") or []
     if not streams:
         raise MediaError(f"ffprobe found no audio stream in {path}")
-    stream = streams[0]
-    codec = stream.get("codec_name")
-    if not codec:
-        raise MediaError(f"ffprobe did not report a codec for {path}")
     duration = data.get("format", {}).get("duration")
     if duration is None:
         raise MediaError(f"ffprobe did not report a duration for {path}")
-    bit_rate = stream.get("bit_rate") or data.get("format", {}).get("bit_rate")
-    size = data.get("format", {}).get("size")
-    if size is None:
-        size = path.stat().st_size
-    return AudioInfo(
-        codec=codec,
-        bitrate_kbps=round(int(bit_rate) / 1000) if bit_rate else None,
-        duration_s=round(float(duration)),
-        size_bytes=int(size),
-    )
+    return _measure(streams[0], float(duration), path.stat().st_size)
 
 
 @dataclass(frozen=True)
@@ -118,6 +204,7 @@ class UploadInfo:
     duration_s: int
     tags: dict[str, str]
     cover_stream: int | None
+    audio: AudioInfo
 
 
 def probe_upload(path: Path) -> UploadInfo:
@@ -132,7 +219,8 @@ def probe_upload(path: Path) -> UploadInfo:
             "-format_whitelist",
             UPLOAD_FORMATS,
             "-show_entries",
-            "stream=index,codec_type:stream_disposition=attached_pic:stream_tags:format=duration:format_tags",
+            f"stream=index,codec_type,{_AUDIO_FIELDS}:stream_disposition=attached_pic:"
+            "stream_tags:format=duration:format_tags",
             "-of",
             "json",
             str(path),
@@ -161,6 +249,7 @@ def probe_upload(path: Path) -> UploadInfo:
         duration_s=round(duration),
         tags={name.lower(): value for name, value in tags.items()},
         cover_stream=cover,
+        audio=_measure(audio, duration, path.stat().st_size),
     )
 
 
@@ -215,6 +304,40 @@ def to_m4a(src: Path, dest: Path, bitrate_kbps: int = 160) -> None:
         part.unlink(missing_ok=True)
         raise
     os.replace(part, dest)
+
+
+def to_flac(
+    src: Path,
+    dest: Path,
+    *,
+    copy: bool = False,
+    start_ms: int = 0,
+    end_ms: int | None = None,
+) -> None:
+    """Make a seekable FLAC without tags, pictures, chapters or other streams. Cuts decode losslessly."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(f"{dest.name}.{secrets.token_hex(4)}.part")
+    try:
+        run_ffmpeg(
+            [
+                *_AUDIO_INPUT,
+                "-i",
+                str(src),
+                *(["-ss", f"{start_ms / 1000:.3f}"] if start_ms else []),
+                *(["-t", f"{(end_ms - start_ms) / 1000:.3f}"] if end_ms is not None else []),
+                "-map",
+                "0:a:0",
+                *_STRIP_METADATA,
+                "-c:a",
+                "copy" if copy else "flac",
+                "-f",
+                "flac",
+                str(part),
+            ]
+        )
+        os.replace(part, dest)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def duration_ms(path: Path) -> int:
