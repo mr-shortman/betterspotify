@@ -55,7 +55,13 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var liked: Bool
     /// Missing in what older versions of the app stored.
     public var addedAt: String?
+    public var uploaded: Bool?
+    public var `private`: Bool?
+    /// Loaded by the radio; it disappears unless the user keeps it. Older servers know no radio.
+    public var temporary: Bool?
 
+    /// Only this user sees and hears it.
+    public var isPrivate: Bool { `private` == true }
     public var isReady: Bool { status == "ready" }
     public var durationMs: Int { (durationS ?? 0) * 1000 }
 
@@ -320,6 +326,40 @@ public struct HomeData: Codable, Hashable, Sendable {
     }
 }
 
+// MARK: - Radio
+
+/// `GET /api/radio`: the last radio of the user, or null.
+public struct Radio: Codable, Hashable, Sendable {
+    public static let path = "/api/radio"
+
+    /// The track it began with; also the id of the player context.
+    public var seedTrackId: Int
+    public var title: String
+    public var artist: String
+    /// The suggestions are still being looked for.
+    public var starting: Bool
+    /// `youtube_blocked`, `youtube_unavailable`, `no_match` or `no_songs`.
+    public var notice: String?
+    public var entries: [RadioEntry]
+}
+
+public struct RadioEntry: Codable, Hashable, Identifiable, Sendable {
+    public var youtubeId: String
+    public var title: String
+    public var artists: [String]
+    public var thumbnailUrl: String?
+    /// `waiting`, `loading` or `ready`.
+    public var state: String
+    /// Not in the library when it was suggested.
+    public var new: Bool
+    /// `heard` or `skipped`.
+    public var result: String?
+    /// As soon as the song can be played.
+    public var track: Track?
+
+    public var id: String { youtubeId }
+}
+
 // MARK: - Player
 
 public enum RepeatMode: String, Codable, CaseIterable, Sendable {
@@ -327,6 +367,9 @@ public enum RepeatMode: String, Codable, CaseIterable, Sendable {
 }
 
 public struct PlayerContext: Codable, Hashable, Sendable {
+    /// The type of the context of a radio; its id is the one of the track it began with.
+    public static let radio = "radio"
+
     public var type: String?
     public var id: Int?
 

@@ -163,7 +163,14 @@ struct PlayerView: View {
             .accessibilityLabel("Close")
             .accessibilityIdentifier("close-player")
             Spacer()
-            PlaceLine(fallback: player.current?.album?.title ?? "").style(.second).lineLimit(1)
+            Group {
+                if player.context.type == PlayerContext.radio && player.role != .party {
+                    RadioLine()
+                } else {
+                    PlaceLine(fallback: player.current?.album?.title ?? "")
+                }
+            }
+            .style(.second).lineLimit(1)
             Spacer()
             if let track = player.current {
                 Menu {
@@ -194,6 +201,7 @@ struct PlayerView: View {
             }
             .lineLimit(1)
             Spacer(minLength: 0)
+            if account.isBorrowed(track) { KeepButton(track: track).font(.title2) }
             Button { account.toggleLike(track) } label: {
                 Image(systemName: account.isLiked(track) ? "heart.fill" : "heart")
                     .font(.title2)
@@ -279,6 +287,18 @@ struct PlayerView: View {
             Spacer()
             if account.makesSound {
                 RoutePicker(color: UIColor(palette(.text)), active: UIColor(palette(.accent))).frame(width: 44, height: 44)
+            }
+            if let track = player.current {
+                Button {
+                    account.startRadio(track)
+                    navigator.open(.radio)
+                } label: {
+                    Image(systemName: radioSymbol).font(.title3).frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .disabled(!account.canStartRadio(track))
+                .opacity(account.canStartRadio(track) ? 1 : 0.4)
+                .accessibilityLabel("Go to radio")
+                .accessibilityIdentifier("start-radio")
             }
             Button { sheet = .queue } label: {
                 Image(systemName: "list.bullet").font(.title3).frame(width: 44, height: 44).contentShape(.rect)

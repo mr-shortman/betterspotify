@@ -13,6 +13,7 @@ import app.homejam.net.ApiJson
 import app.homejam.net.ChangedEvent
 import app.homejam.net.Connectivity
 import app.homejam.net.KnownVersions
+import app.homejam.net.LastRadio
 import app.homejam.net.Me
 import app.homejam.net.PartyView
 import app.homejam.net.PlayerSession
@@ -391,7 +392,10 @@ class Account(private val app: App, me: Me) {
                 val change = ServerStream.read<ChangedEvent>(event) ?: return
                 when (change.topic) {
                     "likes" -> {
-                        if (change.trackId != null && change.liked != null) setLiked(change.trackId, change.liked)
+                        if (change.trackId != null && change.liked != null) {
+                            setLiked(change.trackId, change.liked)
+                            if (change.liked) setKept(change.trackId)
+                        }
                         downloads.refresh()
                     }
                     "me" -> scope.launch { loadMe() }
@@ -446,6 +450,7 @@ class Account(private val app: App, me: Me) {
         setLiked(track.id, liked)
         attempt(undo = { setLiked(track.id, !liked) }) {
             api.send(if (liked) "PUT" else "DELETE", "/api/likes/${track.id}")
+            if (liked) setKept(track.id)
         }
     }
 
@@ -458,6 +463,56 @@ class Account(private val app: App, me: Me) {
     fun playNext(track: Track) {
         sync.playNext(listOf(track))
         if (player.role != PlayerRole.PARTY) say(R.string.queue_next, track.title)
+    }
+
+    // --- radio ---------------------------------------------------------------------------------------------
+
+    /** The server does not know the new radio yet. */
+    var startsRadio by mutableStateOf(false)
+        private set
+
+    /** Newer than what the loaded lists say, like [likes]. */
+    private var kept by mutableStateOf(emptySet<Long>())
+
+    /** A radio loaded the song: it is in no list and disappears unless the user keeps it. A like keeps it as well. */
+    fun isBorrowed(track: Track): Boolean = track.temporary && track.id !in kept && !isLiked(track)
+
+    /**
+     * The title of a private file would have to go to YouTube, and a party plays no private songs, which the ones of a radio
+     * are.
+     */
+    fun canStartRadio(track: Track): Boolean =
+        connectivity.online && player.role != PlayerRole.PARTY && track.isReady && !(track.uploaded && track.private)
+
+    /** Plays the song at once; the server adds the songs that follow. */
+    fun startRadio(track: Track) {
+        sync.startRadio(track)
+        startsRadio = true
+        attempt {
+            try {
+                val radio = api.send("POST", LastRadio.PATH, buildJsonObject { put("track_id", track.id) })
+                answers.values.remove(LastRadio.PATH)
+                answers.write(LastRadio.PATH, radio)
+            } finally {
+                startsRadio = false
+            }
+            live.bump("radio")
+        }
+    }
+
+    private fun setKept(id: Long) {
+        kept = kept + id
+        player.updateTrack(id) { it.copy(temporary = false) }
+    }
+
+    fun keep(track: Track) {
+        kept = kept + track.id
+        attempt(undo = { kept = kept - track.id }) {
+            api.send("POST", "/api/tracks/${track.id}/keep")
+            setKept(track.id)
+            say(R.string.radio_kept, track.title)
+            live.bump(listOf("radio", "library"))
+        }
     }
 
     // --- requests ------------------------------------------------------------------------------------------

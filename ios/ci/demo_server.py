@@ -31,7 +31,15 @@ from homejam.cover_color import set_cover_color
 from homejam.main import create_app
 from homejam.models import Like, PlayHistory, Playlist, PlaylistTrack, Track, utcnow
 from homejam.ratelimit import RateLimiter
-from homejam.ytmusic import YtmAlbum, YtmArtist, YtmRelease, YtmSearchResult, YtmTrack
+from homejam.ytmusic import (
+    YtmAlbum,
+    YtmArtist,
+    YtmRadioPage,
+    YtmRadioSong,
+    YtmRelease,
+    YtmSearchResult,
+    YtmTrack,
+)
 
 # artist, album, year, two colors of the cover, tracks
 ALBUMS = [
@@ -152,7 +160,18 @@ def seed(app: FastAPI) -> None:
         user = create_user(db, "demo", "demodemo", role="admin")
         other = create_user(db, "robin", "demodemo")
         # One each for the tests of ios/Core, which run at the same time.
-        for name in ("control", "offline", "mode", "likes", "tap", "sleep", "host", "friend", "swipe"):
+        for name in (
+            "control",
+            "offline",
+            "mode",
+            "likes",
+            "tap",
+            "sleep",
+            "host",
+            "friend",
+            "swipe",
+            "radio",
+        ):
             create_user(db, name, "demodemo")
         tracks: list[Track] = []
         for album in ALBUMS:
@@ -221,6 +240,38 @@ class DemoMusic:
         for number, title in enumerate(["Tidewater", "Salt", "Moorings"])
     )
 
+    # What a radio finds, whatever it begins with.
+    fitting = tuple(
+        YtmTrack(
+            youtube_id=f"radio{number:06d}",
+            title=title,
+            artists=(artist,),
+            album=None,
+            duration_s=180 + number,
+            thumbnail_url=None,
+        )
+        for number, (artist, title) in enumerate(
+            [
+                ("Juno Marsh", "Lighthouse"),
+                ("Paper Atlas", "Meridian"),
+                ("Velvet Comet", "Long Exposure"),
+                ("Ines Varga", "Salt Flats"),
+                ("Juno Marsh", "Undertow"),
+                ("North Arcade", "Afterglow"),
+                ("Paper Atlas", "Cartography"),
+                ("Ines Varga", "Dust and Honey"),
+                ("Velvet Comet", "Perihelion"),
+                ("North Arcade", "Quarter Past Two"),
+            ]
+        )
+    )
+
+    def radio(self, video_id: str) -> YtmRadioPage:
+        return YtmRadioPage(tuple(YtmRadioSong(song, is_video=False) for song in self.fitting), next=None)
+
+    def radio_page(self, position: tuple[str, str | None]) -> YtmRadioPage:
+        return YtmRadioPage((), next=None)
+
     def search(self, query: str) -> YtmSearchResult:
         return YtmSearchResult(songs=self.songs, albums=(self.release,), artists=())
 
@@ -274,9 +325,9 @@ def main() -> None:
     app.state.login_limiter = RateLimiter(limit=10_000)
     app.state.ytmusic = DemoMusic()
     app.state.downloader = FakeDownloader(delay_s=1)
-    for song in DemoMusic.songs:
+    for song in DemoMusic.songs + DemoMusic.fitting:
         app.state.downloader.videos[song.youtube_id] = fake_video(
-            song.youtube_id, f"Mira Falk - {song.title}", "Mira Falk"
+            song.youtube_id, f"{song.artists[0]} - {song.title}", song.artists[0]
         )
     original = app.router.lifespan_context
 
@@ -284,7 +335,8 @@ def main() -> None:
     async def lifespan(target: FastAPI) -> AsyncIterator[None]:
         async with original(target):
             await asyncio.to_thread(seed, target)
-            tasks = [asyncio.create_task(app.state.worker.run()), asyncio.create_task(app.state.player.run())]
+            runs = (app.state.worker.run(), app.state.player.run(), app.state.radio.run())
+            tasks = [asyncio.create_task(run) for run in runs]
             print("ready", flush=True)
             yield
             for task in tasks:

@@ -50,8 +50,10 @@ fun TrackRow(
     number: Int? = null,
     /** Only for tracks of a playlist. */
     remove: (() -> Unit)? = null,
-    /** To move it in its list. */
-    handle: (@Composable () -> Unit)? = null,
+    /** Before the name of the artist. */
+    mark: (@Composable () -> Unit)? = null,
+    /** Instead of the duration, for example to move it in its list. */
+    trailing: (@Composable () -> Unit)? = null,
     play: () -> Unit,
 ) {
     val account = LocalAccount.current
@@ -92,7 +94,8 @@ fun TrackRow(
                 Label(track.title, style = Type.title, role = if (current) Role.ACCENT else Role.TEXT, lines = 1)
                 Row(Modifier, Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
                     if (here) Glyph(Icons.CircleArrowDown, Role.ACCENT, size = 14.dp, label = text(R.string.downloaded))
-                    if (track.private) Glyph(Icons.Lock, Role.MUTED, size = 13.dp, label = text(R.string.track_private))
+                    if (track.private && !account.isBorrowed(track)) Glyph(Icons.Lock, Role.MUTED, size = 13.dp, label = text(R.string.track_private))
+                    mark?.invoke()
                     val second = when {
                         track.isReady -> track.artist.name
                         track.status == "failed" -> text(R.string.track_failed)
@@ -102,8 +105,8 @@ fun TrackRow(
                 }
             }
             if (liked) Glyph(Icons.HeartFilled, Role.ACCENT, size = 15.dp, label = text(R.string.liked))
-            if (track.durationS != null && handle == null) Label(duration(track.durationMs), style = Type.second.tabular, role = Role.MUTED)
-            handle?.invoke()
+            if (track.durationS != null && trailing == null) Label(duration(track.durationMs), style = Type.second.tabular, role = Role.MUTED)
+            trailing?.invoke()
             IconButton(Icons.EllipsisVertical, text(R.string.more), menu, size = 44.dp, glyph = 20.dp, role = Role.MUTED)
         }
     }
@@ -141,7 +144,8 @@ private val STILL = listOf(0.4f, 0.7f, 0.5f)
 @Composable
 fun ListHead(
     title: String,
-    tracks: List<Track>,
+    /** null: how many there are says nothing. */
+    tracks: List<Track>?,
     modifier: Modifier = Modifier,
     kind: String? = null,
     second: (@Composable () -> Unit)? = null,
@@ -155,8 +159,10 @@ fun ListHead(
             if (kind != null) Label(kind, Modifier.alpha(0.85f), Type.second, lines = 1)
             Heading(title, style = Type.large, lines = 3)
             second?.invoke()
-            val songs = plural(R.plurals.tracks, tracks.size)
-            Label("$songs · ${longDuration(tracks.sumOf { it.durationS ?: 0 })}", Modifier.alpha(0.85f), Type.second)
+            if (tracks != null) {
+                val songs = plural(R.plurals.tracks, tracks.size)
+                Label("$songs · ${longDuration(tracks.sumOf { it.durationS ?: 0 })}", Modifier.alpha(0.85f), Type.second)
+            }
         }
     }
     if (note.isNotEmpty()) Label(note, Modifier.alpha(0.85f), Type.second, lines = 4)

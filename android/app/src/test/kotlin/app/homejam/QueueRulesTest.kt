@@ -76,6 +76,7 @@ class QueueRulesTest {
             "play_context" -> rules.playContext(start, added, command.index, PlayerContext())
             "play_next" -> rules.playNext(start, added)
             "add_to_queue" -> rules.addToQueue(start, added)
+            "start_radio" -> rules.startRadio(start, added.single()).also { assertEquals(PlayerContext("radio", added.single().id), it.context) }
             "shuffle" -> rules.setShuffle(start, command.on)
             "repeat" -> start.copy(repeat = command.mode)
             "remove" -> rules.remove(start, command.index)

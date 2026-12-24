@@ -79,7 +79,7 @@ jobs:
         include:
           - {name: pages, mac: macos-26, tests: test1Login test4Search test5SettingsInGermanAndLight test7PlaylistTools}
           - {name: playlists, mac: macos-26-intel, tests: test7PlaylistTools}
-          - {name: music, mac: macos-26, tests: test2Playing test3Library test6Party}
+          - {name: music, mac: macos-26, tests: test2Playing test3Library test6Party test8Radio}
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7

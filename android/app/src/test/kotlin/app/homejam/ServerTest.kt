@@ -10,6 +10,7 @@ import app.homejam.net.Device
 import app.homejam.net.HomeData
 import app.homejam.net.Job
 import app.homejam.net.JobDetail
+import app.homejam.net.LastRadio
 import app.homejam.net.Login
 import app.homejam.net.Me
 import app.homejam.net.OfflineModeException
@@ -140,8 +141,8 @@ class ServerTest {
         override fun onLoggedOut() = Unit
         override fun onTrouble() = Unit
 
-        suspend fun waitUntil(what: String, done: () -> Boolean) {
-            repeat(80) {
+        suspend fun waitUntil(what: String, tries: Int = 80, done: () -> Boolean) {
+            repeat(tries) {
                 if (done()) return
                 delay(50)
             }
@@ -237,6 +238,41 @@ class ServerTest {
         two.waitUntil("cleared") { two.model.queue.size == two.model.index + 1 && two.model.repeat == Repeat.OFF }
         one.stop()
         two.stop()
+    }
+
+    /** The same steps as `Account.startRadio`. */
+    @Test
+    fun `a radio goes on with songs of the server`() = runBlocking {
+        val phone = Phone(this, login("radio"))
+        phone.startActive()
+        assertEquals(null, phone.api.get<LastRadio>(LastRadio.PATH).radio)
+        val songs = tracks(phone)
+        phone.sync.playContext(songs, 1, PlayerContext("tracks"))
+        phone.sync.addToQueue(listOf(songs[5]))
+        phone.waitUntil("plays") { phone.sync.active }
+        phone.sync.setPosition(9000, 40_000)
+        phone.sync.startRadio(songs[1])
+        assertEquals("the queued song stays, the rest of the list goes", listOf(songs[1].id, songs[5].id), phone.queueIds)
+        assertTrue("the song goes on", phone.model.positionMs == 9000L && phone.model.isPlaying)
+        val body = buildJsonObject { put("track_id", songs[1].id) }
+        assertEquals(songs[1].id, phone.api.request<LastRadio>("POST", LastRadio.PATH, body).radio?.seedTrackId)
+
+        // The server looks every two seconds, and a download of the demo takes one.
+        phone.waitUntil("the first song of the radio", tries = 400) { phone.model.queue.size > 2 }
+        val song = phone.model.queue[2]
+        assertTrue(song.temporary && song.private && song.isReady && phone.model.isPlaying)
+        assertEquals(PlayerContext(PlayerContext.RADIO, songs[1].id), phone.model.context)
+        val radio = phone.api.get<LastRadio>(LastRadio.PATH).radio!!
+        assertTrue(!radio.starting && radio.notice == null)
+        assertTrue(radio.entries.first { it.track?.id == song.id }.new)
+        assertTrue("some are only announced", radio.entries.any { it.track == null })
+
+        assertFalse(phone.api.request<Track>("POST", "/api/tracks/${song.id}/keep").temporary)
+        phone.waitUntil("the page hears of it") { "radio" in phone.topics }
+        phone.api.send("DELETE", "/api/radio/feedback")
+        phone.sync.pause()
+        phone.waitUntil("paused") { !phone.model.isPlaying }
+        phone.stop()
     }
 
     @Test

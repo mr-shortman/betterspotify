@@ -94,6 +94,22 @@ public struct QueueRules {
         state.context = context
     }
 
+    /// The radio of a track begins with the track; when it plays already it goes on where it is. The server adds the songs
+    /// that follow. What the user queued stays.
+    public func startRadio(_ state: inout PlayState, track: Track) {
+        let isCurrent = state.current?.id == track.id
+        let entries = state.entries
+        let end = min(state.queuedEnd, entries.count)
+        state.set(Self.context([track]) + entries[min(state.index + 1, end)..<end], index: 0)
+        state.originalQueue = nil
+        state.context = PlayerContext(type: PlayerContext.radio, id: track.id)
+        state.isPlaying = true
+        state.shuffle = false
+        // Otherwise the first song would never end.
+        state.repeat = .off
+        if !isCurrent { restart(&state) }
+    }
+
     public func playNext(_ state: inout PlayState, tracks: [Track]) {
         enqueue(&state, tracks, at: state.index + 1)
     }

@@ -280,6 +280,11 @@ class PlayerSync(
         record { state, rules -> rules.playContext(state, tracks, index, context) }
     }
 
+    /** The songs that follow have to be asked for in a second request, see `Account.startRadio`. A party has no radio. */
+    fun startRadio(track: Track) {
+        if (!held) record { state, rules -> rules.startRadio(state, track) }
+    }
+
     fun playNext(tracks: List<Track>) {
         party?.let { return it.add(tracks, atFront = true) }
         record { state, rules -> rules.playNext(state, tracks) }

@@ -31,7 +31,7 @@ fun LazyListScope.tracks(account: Account, tracks: List<Track>, context: PlayerC
     }
 
 @Composable
-private fun ArtistLink(artist: ArtistRef, year: Int?) {
+fun ArtistLink(artist: ArtistRef, year: Int? = null) {
     val ui = LocalUi.current
     val text = listOfNotNull(artist.name, year?.toString()).joinToString(" · ")
     Label(text, Modifier.clip(Shapes.small).tap { ui.open(Route.Artist(artist.id)) }.padding(vertical = 2.dp), Type.second)
@@ -125,7 +125,7 @@ fun SimilarPage(id: Long) = Loaded<SimilarTracks>("/api/tracks/$id/similar", "li
         if (track != null) {
             item("head") {
                 ListHead(
-                    track.title, similar.items, kind = text(R.string.similar_to), second = { ArtistLink(track.artist, null) },
+                    track.title, similar.items, kind = text(R.string.similar_to), second = { ArtistLink(track.artist) },
                     picture = { Cover(track, it, large = true, shape = Shapes.card) },
                 ) { PlayButtons(similar.items, context) }
             }

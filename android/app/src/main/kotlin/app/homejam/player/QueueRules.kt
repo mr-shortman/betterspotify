@@ -80,6 +80,22 @@ class QueueRules(
         return begin(state, all, if (start < 0 && queued.isNotEmpty()) 0 else start).copy(context = context)
     }
 
+    /**
+     * The radio of a track begins with the track; when it plays already it goes on where it is. The server adds the songs that
+     * follow. What the user queued stays.
+     */
+    fun startRadio(state: PlayState, track: Track): PlayState {
+        val items = state.items
+        val end = minOf(state.queuedEnd, items.size)
+        val queued = items.subList(minOf(state.index + 1, end), end)
+        val next = state.with(context(listOf(track)) + queued, 0).copy(
+            originalQueue = null, context = PlayerContext(PlayerContext.RADIO, track.id), isPlaying = true, shuffle = false,
+            // Otherwise the first song would never end.
+            repeat = Repeat.OFF,
+        )
+        return if (state.current?.id == track.id) next else restart(next)
+    }
+
     fun playNext(state: PlayState, tracks: List<Track>) = enqueue(state, tracks, state.index + 1)
 
     /** After what is already queued, before the context goes on. */

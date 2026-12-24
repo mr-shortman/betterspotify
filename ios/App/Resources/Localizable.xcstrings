@@ -421,6 +421,16 @@
         }
       }
     },
+    "Choose “Go to radio” in the menu of a track.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle „Zum Radio“ im Menü eines Titels."
+          }
+        }
+      }
+    },
     "Clear": {
       "localizations": {
         "de": {
@@ -551,6 +561,16 @@
         }
       }
     },
+    "Delete": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Löschen"
+          }
+        }
+      }
+    },
     "Delete all downloads": {
       "localizations": {
         "de": {
@@ -577,6 +597,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Playlist löschen"
+          }
+        }
+      }
+    },
+    "Delete the memory of the radio": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gedächtnis des Radios löschen"
+          }
+        }
+      }
+    },
+    "Delete the memory of the radio?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gedächtnis des Radios löschen?"
           }
         }
       }
@@ -841,6 +881,16 @@
         }
       }
     },
+    "Go to radio": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Radio"
+          }
+        }
+      }
+    },
     "Graphite": {
       "localizations": {
         "de": {
@@ -1071,6 +1121,26 @@
         }
       }
     },
+    "Keep": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behalten"
+          }
+        }
+      }
+    },
+    "Kept": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behalten"
+          }
+        }
+      }
+    },
     "Last changed": {
       "localizations": {
         "de": {
@@ -1271,6 +1341,16 @@
         }
       }
     },
+    "Looking for songs that fit…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suche passende Titel …"
+          }
+        }
+      }
+    },
     "Loud tracks are turned down.": {
       "localizations": {
         "de": {
@@ -1391,6 +1471,16 @@
         }
       }
     },
+    "New": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neu"
+          }
+        }
+      }
+    },
     "New link": {
       "localizations": {
         "de": {
@@ -1407,6 +1497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Neue Playlist"
+          }
+        }
+      }
+    },
+    "New songs disappear after two days unless you keep them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Titel verschwinden nach zwei Tagen, wenn du sie nicht behältst."
           }
         }
       }
@@ -1477,6 +1577,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Noch keine Importe"
+          }
+        }
+      }
+    },
+    "No radio yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch kein Radio"
           }
         }
       }
@@ -1881,6 +1991,26 @@
         }
       }
     },
+    "Radio": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Radio"
+          }
+        }
+      }
+    },
+    "Radio: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Radio: %@"
+          }
+        }
+      }
+    },
     "Recently added": {
       "localizations": {
         "de": {
@@ -2147,6 +2277,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Etwas ist schiefgelaufen."
+          }
+        }
+      }
+    },
+    "Songs you heard or skipped lately can then come again. Songs you kept stay in the library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titel, die du kürzlich gehört oder übersprungen hast, können dann wieder kommen. Behaltene Titel bleiben in der Bibliothek."
           }
         }
       }
@@ -2441,6 +2581,26 @@
         }
       }
     },
+    "The radio has forgotten everything.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Radio hat alles vergessen."
+          }
+        }
+      }
+    },
+    "The server remembers which songs of the radio you heard, skipped or kept, so that they do not come again for two weeks. Nobody else can see that, not even admins.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server merkt sich, welche Titel des Radios du gehört, übersprungen oder behalten hast, damit sie zwei Wochen lang nicht noch einmal kommen. Das sieht sonst niemand, auch kein Admin."
+          }
+        }
+      }
+    },
     "The sound could not start. Tap play again.": {
       "localizations": {
         "de": {
@@ -2541,12 +2701,42 @@
         }
       }
     },
+    "There is no radio for private files, because their titles are not sent to YouTube.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für private Dateien gibt es kein Radio, weil ihr Titel nicht an YouTube geht."
+          }
+        }
+      }
+    },
+    "There is no radio in a party.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In einer Party gibt es kein Radio."
+          }
+        }
+      }
+    },
     "There is nobody else on this server yet.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Auf diesem Server gibt es noch niemand anderen."
+          }
+        }
+      }
+    },
+    "There is nothing new that fits right now.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerade gibt es nichts Neues, was passt."
           }
         }
       }
@@ -2637,6 +2827,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dieser Server ist dafür zu alt."
+          }
+        }
+      }
+    },
+    "This track is not ready yet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Titel ist noch nicht bereit."
           }
         }
       }
@@ -2891,6 +3091,26 @@
         }
       }
     },
+    "YouTube Music does not answer right now. Until it does, the radio plays songs of the library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube Music antwortet gerade nicht. Solange spielt das Radio Titel aus der Bibliothek."
+          }
+        }
+      }
+    },
+    "YouTube Music does not have this song, so it knows nothing that fits.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diesen Titel hat YouTube Music nicht, deshalb kennt es auch nichts, was dazu passt."
+          }
+        }
+      }
+    },
     "YouTube Music does not know this album or artist.": {
       "localizations": {
         "de": {
@@ -2907,6 +3127,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "YouTube hat den Download blockiert (Bot-Prüfung)."
+          }
+        }
+      }
+    },
+    "YouTube is limiting the server right now. Until that is over, the radio plays songs of the library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube bremst den Server gerade aus. Solange spielt das Radio Titel aus der Bibliothek."
           }
         }
       }
@@ -2947,6 +3177,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "„%@“ ist in der Party-Warteschlange"
+          }
+        }
+      }
+    },
+    "“%@” stays in your library": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ bleibt in deiner Bibliothek"
           }
         }
       }

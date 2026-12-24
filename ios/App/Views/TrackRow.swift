@@ -8,6 +8,8 @@ struct TrackRow: View {
     var showsCover = true
     /// Only for tracks of a playlist.
     var remove: (() -> Void)?
+    /// Only on the page of the radio.
+    var entry: RadioEntry?
     let play: () -> Void
 
     @Environment(Account.self) private var account
@@ -47,6 +49,7 @@ struct TrackRow: View {
                                 Image(systemName: "arrow.down.circle.fill").imageScale(.small)
                                     .accessibilityLabel("Downloaded")
                             }
+                            if let entry { labels(of: entry) }
                             track.isReady ? Text(verbatim: track.artist.name) : Text(statusText)
                         }
                         .style(.second)
@@ -62,6 +65,14 @@ struct TrackRow: View {
             if account.isLiked(track) {
                 Image(systemName: "heart.fill").imageScale(.small).foregroundStyle(palette(.accent))
                     .accessibilityLabel("Liked")
+            }
+            if entry?.new == true {
+                if account.isBorrowed(track) {
+                    KeepButton(track: track)
+                } else {
+                    Image(systemName: "checkmark").foregroundStyle(palette(.muted)).frame(width: 44, height: 44)
+                        .accessibilityLabel("Kept")
+                }
             }
             Menu { menu } label: {
                 Image(systemName: "ellipsis").frame(width: 36, height: 44).contentShape(.rect)
@@ -82,6 +93,18 @@ struct TrackRow: View {
 
     private var statusText: LocalizedStringKey {
         track.status == "failed" ? "Could not be downloaded" : "Is being downloaded"
+    }
+
+    @ViewBuilder private func labels(of entry: RadioEntry) -> some View {
+        if entry.new && account.isBorrowed(track) {
+            Text("New").style(.small).foregroundStyle(palette(.text))
+                .padding(.horizontal, 7).padding(.vertical, 1)
+                .background(palette(.hover), in: .capsule)
+        }
+        if entry.result == "skipped" {
+            Text("Skipped")
+            Text(verbatim: "·")
+        }
     }
 
     private var mark: some View {
@@ -113,7 +136,13 @@ struct TrackMenu: View {
     @Environment(Downloads.self) private var downloads
     @Environment(Navigator.self) private var navigator
 
+    /// Loaded by the radio: it may be gone in two days, so there is nothing to download yet.
+    private var isBorrowed: Bool { account.isBorrowed(track) }
+
     var body: some View {
+        if isBorrowed {
+            Button("Keep", systemImage: "bookmark") { account.keep(track) }.disabled(!account.connectivity.online)
+        }
         Group {
             Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
                 account.sync.playNext([track])
@@ -135,16 +164,21 @@ struct TrackMenu: View {
         }
         Divider()
         Button("Go to artist", systemImage: "person") { navigator.open(.artist(track.artist.id)) }
-        if let album = track.album {
+        if let album = track.album, !isBorrowed {
             Button("Go to album", systemImage: "square.stack") { navigator.open(.album(album.id)) }
         }
+        Button("Go to radio", systemImage: radioSymbol) {
+            account.startRadio(track)
+            navigator.open(.radio)
+        }
+        .disabled(!account.canStartRadio(track))
     }
 
     @ViewBuilder private var download: some View {
         let source = OfflineSource(track: track)
         if downloads.plan.contains(source.id) {
             Button("Remove the download", systemImage: "xmark.circle") { downloads.set(source, on: false) }
-        } else {
+        } else if !isBorrowed {
             Button("Download", systemImage: "arrow.down.circle") {
                 downloads.set(source, on: true)
                 account.toast = Toast(text: String(localized: "Is being downloaded"))

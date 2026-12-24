@@ -342,6 +342,32 @@ final class AppTests: XCTestCase {
         wait("the own player is back") { self.app.buttons["devices"].label.contains("This device") }
     }
 
+    func test8Radio() async throws {
+        launch()
+        logIn()
+        tap("Glass Harbor", timeout: 40)
+        tap("mini-player")
+        wait("player") { self.app.staticTexts["player-title"].exists }
+        tap("start-radio")
+        XCTAssertTrue(app.navigationBars["Radio"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["play-radio"].waitForExistence(timeout: 20))
+        let context = try await session()["context"] as? [String: Any]
+        XCTAssertEqual(context?["type"] as? String, "radio")
+        // The first song was loaded, and it stays when somebody wants that.
+        let keep = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'keep-'"))
+        XCTAssertTrue(keep.firstMatch.waitForExistence(timeout: 40), "a new song")
+        sleep(3)
+        picture("21-radio")
+        // More songs may arrive meanwhile, so this one is looked for by its name.
+        let id = keep.firstMatch.identifier
+        app.buttons[id].tap()
+        wait("kept") { !self.app.buttons[id].exists }
+        tap("mini-player")
+        tap("open-radio")
+        XCTAssertTrue(app.navigationBars["Radio"].waitForExistence(timeout: 20), "the way from the player")
+        tap("mini-toggle")
+    }
+
     func test5SettingsInGermanAndLight() async throws {
         try await setTheme("light")
         launch(["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"])

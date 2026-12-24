@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.homejam.Account
 import app.homejam.R
+import app.homejam.net.PlayerContext
 import app.homejam.net.Repeat
 import app.homejam.net.Track
 import app.homejam.player.PlayerRole
@@ -472,7 +473,14 @@ private fun Head(track: Track) {
     val ui = LocalUi.current
     Row(Modifier.fillMaxWidth().height(56.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         IconButton(Icons.ChevronDown, text(R.string.close), { ui.player.collapse() }, glyph = 26.dp)
-        Box(Modifier.weight(1f)) { PlaceLine(track.album?.title.orEmpty(), Type.second, TextAlign.Center) }
+        val player = LocalAccount.current.player
+        Box(Modifier.weight(1f)) {
+            if (player.context.type == PlayerContext.RADIO && player.role != PlayerRole.PARTY) {
+                RadioLine()
+            } else {
+                PlaceLine(track.album?.title.orEmpty(), Type.second, TextAlign.Center)
+            }
+        }
         IconButton(Icons.EllipsisVertical, text(R.string.more), { ui.menu = TrackMenu(track) })
     }
 }
@@ -492,6 +500,7 @@ private fun Title(track: Track) {
                 )
             }
         }
+        if (account.isBorrowed(track)) KeepButton(track, large = true)
         val liked = account.isLiked(track)
         val pop = remember { Animatable(1f) }
         LaunchedEffect(liked) {
@@ -617,6 +626,12 @@ private fun Foot() {
                 Glyph(icon, role, size = 20.dp)
                 Label(name, style = Type.second, role = role, lines = 1)
             }
+        }
+        player.current?.let { track ->
+            IconButton(Icons.Radio, text(R.string.go_to_radio), {
+                account.startRadio(track)
+                ui.open(Route.Radio)
+            }, enabled = account.canStartRadio(track))
         }
         IconButton(Icons.ListMusic, text(R.string.queue), { ui.panel = Panel.QUEUE })
     }

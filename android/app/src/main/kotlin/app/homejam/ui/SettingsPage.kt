@@ -39,7 +39,7 @@ import app.homejam.offline.OfflineSource
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.put
 
-private enum class SettingsDialog { LOG_OUT, SERVER, CLEAR, PARTY }
+private enum class SettingsDialog { LOG_OUT, SERVER, CLEAR, PARTY, RADIO }
 
 private val COLOR_NAMES = mapOf(
     "cover" to R.string.color_cover, "ocean" to R.string.color_ocean, "honey" to R.string.color_honey, "coral" to R.string.color_coral,
@@ -80,6 +80,14 @@ fun SettingsPage() {
                 CrossfadeSetting(me.crossfadeS, text(R.string.crossfade_note), { seconds ->
                     account.change(me.copy(crossfadeS = seconds)) { put("crossfade_s", seconds) }
                 }, enabled = online)
+            }
+        }
+        item("radio") {
+            Group(R.string.radio_memory) {
+                Label(text(R.string.radio_memory_note), style = Type.second, role = Role.MUTED)
+                QuietButton(
+                    text(R.string.radio_forget), { dialog = SettingsDialog.RADIO }, Modifier.fillMaxWidth(), Icons.Trash2, online, danger = true,
+                )
             }
         }
         item("offline") {
@@ -145,6 +153,15 @@ fun SettingsPage() {
         ) { account.downloads.removeAll() }
         SettingsDialog.PARTY -> Confirm(text(R.string.offline_party_title), text(R.string.offline_party_text), text(R.string.offline_party_do), close) {
             account.setOfflineMode(true)
+        }
+        SettingsDialog.RADIO -> Confirm(
+            text(R.string.radio_forget_title), text(R.string.radio_forget_text), text(R.string.delete), close, danger = true,
+        ) {
+            account.attempt {
+                account.api.send("DELETE", "/api/radio/feedback")
+                account.say(R.string.radio_forgotten)
+                account.live.bump("radio")
+            }
         }
         null -> Unit
     }
