@@ -3,11 +3,14 @@ info, measure loudness and make square JPEG covers. ffmpeg only, no audio librar
 
 import json
 import os
+import re
 import secrets
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+# The line of the summary that ebur128 prints at the end.
+_INTEGRATED_LOUDNESS = re.compile(r"^\s*I:\s+(-?(?:[0-9.]+|inf)) LUFS", re.MULTILINE)
 # Maximum size of one ffmpeg allocation, in bytes.
 MAX_ALLOCATION = ("-max_alloc", "268435456")
 
@@ -264,28 +267,13 @@ def cut_audio(src: Path, dest: Path, start_ms: int, end_ms: int | None) -> None:
 
 
 def measure_loudness(path: Path) -> float:
-    """Integrated loudness (EBU R128, `input_i`) of `path` in LUFS; pure silence is -70.0."""
-    proc = run_ffmpeg(
-        [*_AUDIO_INPUT, "-i", str(path), "-af", "loudnorm=I=-14:print_format=json", "-f", "null", "-"]
-    )
-    stderr = proc.stderr
-    start = stderr.rfind("{")
-    end = stderr.rfind("}")
-    if start < 0 or end <= start:
-        raise MediaError(f"loudnorm did not print JSON for {path}\n{_tail(stderr)}")
-    try:
-        data = json.loads(stderr[start : end + 1])
-    except json.JSONDecodeError as exc:
-        raise MediaError(f"loudnorm JSON for {path} is malformed\n{_tail(stderr)}") from exc
-    value = data.get("input_i")
-    if value is None:
-        raise MediaError(f"loudnorm output for {path} has no input_i\n{_tail(stderr)}")
-    if value == "-inf":
-        return -70.0
-    try:
-        return float(value)
-    except ValueError as exc:
-        raise MediaError(f"loudnorm input_i for {path} is not a number: {value}") from exc
+    """Integrated loudness (EBU R128) of `path` in LUFS; pure silence is -70.0. Not with `loudnorm`: it gives
+    the same value, but takes about a minute per song on a Raspberry Pi instead of seconds."""
+    proc = run_ffmpeg([*_AUDIO_INPUT, "-i", str(path), "-af", "ebur128=framelog=quiet", "-f", "null", "-"])
+    values = _INTEGRATED_LOUDNESS.findall(proc.stderr)
+    if not values:
+        raise MediaError(f"ebur128 printed no loudness for {path}\n{_tail(proc.stderr)}")
+    return max(float(values[-1]), -70.0)
 
 
 def gain_for(lufs: float, target: float = -14.0) -> float:

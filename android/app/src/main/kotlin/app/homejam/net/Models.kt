@@ -245,10 +245,16 @@ data class Radio(
     val artist: String = "",
     /** The suggestions are still being looked for. */
     val starting: Boolean = false,
+    /** So are the ones the user asked for with "More songs". */
+    val extending: Boolean = false,
+    /** So many songs, the first one included, are not in the library. Null: the server cannot keep or extend a whole radio yet. */
+    val unkept: Int? = null,
     /** `youtube_blocked`, `youtube_unavailable`, `no_match`, `no_songs` or null. */
     val notice: String? = null,
     val entries: List<RadioEntry> = emptyList(),
-)
+) {
+    val path get() = "/api/radios/$seedTrackId"
+}
 
 /** The answer to `GET /api/radio`. In a class of its own because it can be null, which for a page means "not loaded yet". */
 @Serializable(LastRadio.Serializer::class)

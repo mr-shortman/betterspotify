@@ -417,6 +417,10 @@ export interface Radio {
   artist: string;
   /** The suggestions are still being looked for. */
   starting: boolean;
+  /** So are the ones the user asked for with "More songs". */
+  extending: boolean;
+  /** So many songs, the first one included, are not in the library of the user. */
+  unkept: number;
   notice: "youtube_blocked" | "youtube_unavailable" | "no_match" | "no_songs" | null;
   /** The user does not want to see it among the playlists. */
   hidden: boolean;

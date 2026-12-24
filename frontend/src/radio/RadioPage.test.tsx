@@ -57,6 +57,8 @@ function radio(overrides: Partial<Radio> = {}): Radio {
     title: "Song 1",
     artist: "Artist 1",
     starting: false,
+    extending: false,
+    unkept: 3,
     notice: null,
     entries: [
       entry(2, { state: "ready", track: temporary }),
@@ -130,6 +132,69 @@ describe("RadioPage", () => {
     expect(await screen.findByText("Kept")).toBeTruthy();
     expect(screen.getByText("“Song 2” stays in your library")).toBeTruthy();
     expect(currentTrack(usePlayer.getState())?.temporary).toBe(false);
+  });
+
+  it("keeps all songs at once", async () => {
+    let kept = false;
+    const after = () =>
+      radio({
+        unkept: 0,
+        entries: [entry(2, { state: "ready", track: { ...temporary, temporary: false } }), entry(4, { state: "loading" })],
+      });
+    show(radio(), {
+      "GET /api/radio": () => (kept ? after() : radio()),
+      "POST /api/radios/1/keep": () => {
+        kept = true;
+        return after();
+      },
+    });
+    act(() => usePlayer.setState({ queue: [temporary], index: 0 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep all" }));
+    expect(await screen.findByText("All songs stay in your library. 1 still have to be downloaded.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Keep all" })).toBeNull());
+    expect(currentTrack(usePlayer.getState())?.temporary).toBe(false);
+  });
+
+  it("gets more songs, and says when there are none", async () => {
+    let value = radio();
+    const { queryClient } = show(null, {
+      "GET /api/radio": () => value,
+      "POST /api/radios/1/extend": () => (value = radio({ ...value, extending: true })),
+    });
+    const button = () => screen.getByRole<HTMLButtonElement>("button", { name: /More songs/ });
+    const arrived = async (next: Radio) => {
+      value = next;
+      await act(() => queryClient.invalidateQueries({ queryKey: ["radio"] }));
+    };
+    await screen.findByRole("button", { name: "More songs" });
+    fireEvent.click(button());
+    await waitFor(() => expect(value.extending).toBe(true));
+    expect(button().disabled).toBe(true);
+    await arrived(radio({ entries: [...radio().entries, entry(6)] }));
+    await waitFor(() => expect(button().disabled).toBe(false));
+    expect(screen.getByText("Song 6")).toBeTruthy();
+
+    fireEvent.click(button());
+    await waitFor(() => expect(value.extending).toBe(true));
+    await arrived({ ...value, extending: false, notice: "no_songs" });
+    // At the top and next to the button.
+    await waitFor(() => expect(screen.getAllByText(/nothing new that fits/)).toHaveLength(2));
+  });
+
+  it("becomes a playlist", async () => {
+    const bodies: unknown[] = [];
+    show(radio(), {
+      "POST /api/radios/1/playlist": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return { id: 7 };
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Make a playlist" }));
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Radio: Song 1");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Evening " } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(bodies).toEqual([{ name: "Evening" }]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("goes on with a radio that does not play any more", async () => {

@@ -469,6 +469,25 @@ def test_pacer_spaces_out_starts() -> None:
     assert len(sleeps) == 2
 
 
+def test_a_burst_of_the_pacer_is_made_up_for() -> None:
+    now = 100.0
+    sleeps: list[float] = []
+    pacer = DownloadPacer(10, burst=3, clock=lambda: now, sleep=sleeps.append)
+    for _ in range(3):
+        pacer.wait()
+    assert sleeps == []
+    for _ in range(20):
+        pacer.wait()
+    # The start number 23 has its turn after 22 pauses, and may come two of the longest ones earlier.
+    assert sleeps == sorted(sleeps)
+    assert 22 * 10 - 30 <= sleeps[-1] <= 22 * 15 - 30
+    now = 1000.0
+    sleeps.clear()
+    for _ in range(3):
+        pacer.wait()
+    assert sleeps == []
+
+
 def test_pacer_without_pause_never_sleeps() -> None:
     sleeps: list[float] = []
     pacer = DownloadPacer(0, clock=lambda: 100.0, sleep=sleeps.append)

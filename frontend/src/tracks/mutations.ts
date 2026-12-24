@@ -12,10 +12,10 @@ export type TrackEditChanges = {
 };
 
 /** Caches that embed track data: lists, detail, likes, playlist entries, album/artist tracks, search, home. */
-export function invalidateTrackCaches(queryClient: QueryClient, trackId: number): void {
+export function invalidateTrackCaches(queryClient: QueryClient, trackId?: number): void {
   const keys = [
     ["tracks"],
-    ["track", trackId],
+    trackId === undefined ? ["track"] : ["track", trackId],
     ["likes"],
     ["playlist"],
     ["album"],

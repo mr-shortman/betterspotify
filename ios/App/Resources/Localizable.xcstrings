@@ -371,6 +371,36 @@
         }
       }
     },
+    "All songs of the radio stay in your library, also the skipped ones. What is still missing is downloaded. The radio itself stays as it is.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Titel des Radios bleiben in deiner Bibliothek, auch die übersprungenen. Was noch fehlt, wird heruntergeladen. Das Radio selbst bleibt, wie es ist."
+          }
+        }
+      }
+    },
+    "All songs stay in your library": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Titel bleiben in deiner Bibliothek"
+          }
+        }
+      }
+    },
+    "All songs stay in your library. Still to be downloaded: %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Titel bleiben in deiner Bibliothek. Noch herunterzuladen: %lld"
+          }
+        }
+      }
+    },
     "Already in “%@”": {
       "localizations": {
         "de": {
@@ -597,6 +627,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Konnte nicht geladen werden"
+          }
+        }
+      }
+    },
+    "Create": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erstellen"
           }
         }
       }
@@ -1291,6 +1331,16 @@
         }
       }
     },
+    "Keep all": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle behalten"
+          }
+        }
+      }
+    },
     "Kept": {
       "localizations": {
         "de": {
@@ -1521,6 +1571,26 @@
         }
       }
     },
+    "Make a playlist": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zur Playlist machen"
+          }
+        }
+      }
+    },
+    "Many songs of this radio are still waiting. Hear some of them before you add more.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In diesem Radio warten noch sehr viele Titel. Hör erst ein paar davon, bevor du mehr holst."
+          }
+        }
+      }
+    },
     "Merge": {
       "localizations": {
         "de": {
@@ -1567,6 +1637,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mehr"
+          }
+        }
+      }
+    },
+    "More songs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehr Titel"
           }
         }
       }

@@ -2,6 +2,8 @@ package app.homejam.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,18 +12,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.homejam.R
+import app.homejam.errorText
 import app.homejam.net.LastRadio
 import app.homejam.net.PlayerContext
 import app.homejam.net.Radio
 import app.homejam.net.RadioEntry
 import app.homejam.net.Track
 import app.homejam.player.PlayerRole
+import java.io.IOException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /** The radio: the song it began with, what plays, what is still loading, and what the user wants to keep. */
 @Composable
@@ -86,6 +98,7 @@ private fun RadioView(radio: Radio) {
                 }
             }
         }
+        if (radio.unkept != null) item("all") { AllSongs(radio, radio.unkept) }
         noticeText(radio.notice)?.let { notice ->
             item("notice") {
                 Label(
@@ -105,6 +118,95 @@ private fun RadioView(radio: Radio) {
         }
         items(radio.entries.distinctBy(RadioEntry::youtubeId), RadioEntry::youtubeId) { entry ->
             EntryRow(entry, Modifier.animateItem()) { play(it) }
+        }
+        if (radio.unkept != null && !radio.starting) item("more") { MoreSongs(radio) }
+    }
+}
+
+/** What counts for the whole radio: keeping its songs and making a playlist of them. */
+@Composable
+private fun AllSongs(radio: Radio, unkept: Int) {
+    val account = LocalAccount.current
+    val online = account.connectivity.online
+    var keeping by remember { mutableStateOf<Job?>(null) }
+    var makesPlaylist by remember { mutableStateOf(false) }
+    FlowRow(
+        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (unkept > 0) {
+            QuietButton(
+                text(R.string.radio_keep_all), { if (keeping?.isActive != true) keeping = account.keepRadio(radio) },
+                icon = Icons.BookmarkPlus, enabled = online,
+            )
+        }
+        if (radio.entries.isNotEmpty()) {
+            QuietButton(text(R.string.radio_playlist), { makesPlaylist = true }, icon = Icons.ListMusic, enabled = online)
+        }
+    }
+    if (makesPlaylist) RadioPlaylist(radio) { makesPlaylist = false }
+}
+
+@Composable
+private fun RadioPlaylist(radio: Radio, onClose: () -> Unit) {
+    val account = LocalAccount.current
+    val ui = LocalUi.current
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val suggested = text(R.string.radio_of, radio.title).take(100)
+    var name by remember { mutableStateOf(suggested) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    FormSheet(
+        text(R.string.radio_playlist), onClose,
+        {
+            busy = true
+            scope.launch {
+                try {
+                    val made = account.makePlaylist(radio, name.trim())
+                    onClose()
+                    ui.open(Route.Playlist(made.id))
+                } catch (e: IOException) {
+                    error = context.errorText(e)
+                } finally {
+                    busy = false
+                }
+            }
+        },
+        busy, name.isNotBlank(), error, text(R.string.radio_playlist_do),
+    ) {
+        Label(text(R.string.radio_playlist_note), role = Role.MUTED)
+        Field(name, { name = it }, text(R.string.name))
+    }
+}
+
+/** Makes the radio longer, as often as the user likes. */
+@Composable
+private fun MoreSongs(radio: Radio) {
+    val account = LocalAccount.current
+    var songsBefore by remember { mutableStateOf<Int?>(null) }
+    var asking by remember { mutableStateOf<Job?>(null) }
+    Column(
+        Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,
+    ) {
+        if (radio.extending) {
+            Box(Modifier.heightIn(min = 46.dp), Alignment.Center) { Spinner() }
+        } else {
+            QuietButton(
+                text(R.string.radio_more),
+                {
+                    if (asking?.isActive != true) {
+                        songsBefore = radio.entries.size
+                        asking = account.extendRadio(radio)
+                    }
+                },
+                icon = Icons.Plus, enabled = account.connectivity.online,
+            )
+            // The notice at the top may be far away from the button.
+            val notice = noticeText(radio.notice)
+            if (notice != null && songsBefore == radio.entries.size) {
+                Label(text(notice), style = Type.second, role = Role.MUTED, align = TextAlign.Center)
+            }
         }
     }
 }

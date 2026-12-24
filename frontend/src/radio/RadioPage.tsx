@@ -1,5 +1,6 @@
 /** A radio (`/radio/:id`, without an id the last one): the song it began with, what plays, what is still loading, and what the user wants to keep. */
-import { BookmarkPlus, Check, Eye, EyeOff, Pause, Play, Radio as RadioIcon } from "lucide-react";
+import { useState } from "react";
+import { BookmarkPlus, Check, Eye, EyeOff, ListMusic, Pause, Play, Plus, Radio as RadioIcon } from "lucide-react";
 import { useParams } from "react-router";
 import { ArtistLink } from "../artists/ArtistLink";
 import { useMe } from "../auth/useMe";
@@ -18,11 +19,14 @@ import { Thumbnail } from "../ytmusic/Thumbnail";
 import {
   playRadioTrack,
   resumeRadio,
+  useExtendRadio,
   useHideRadio,
   useIsRadioPlaying,
+  useKeepRadio,
   useKeepTrack,
   useRadio,
 } from "./actions";
+import { RadioPlaylistDialog } from "./RadioPlaylistDialog";
 
 const messages = defineMessages({
   en: {
@@ -37,6 +41,9 @@ const messages = defineMessages({
     keep: "Keep",
     kept: "Kept",
     skipped: "Skipped",
+    keepAll: "Keep all",
+    makePlaylist: "Make a playlist",
+    more: "More songs",
     hide: "Hide from playlists",
     show: "Show in playlists",
     youtube_blocked: "YouTube is limiting the server right now. Until that is over, the radio plays songs of the library.",
@@ -56,6 +63,9 @@ const messages = defineMessages({
     keep: "Behalten",
     kept: "Behalten",
     skipped: "Übersprungen",
+    keepAll: "Alle behalten",
+    makePlaylist: "Zur Playlist machen",
+    more: "Mehr Songs",
     hide: "Bei Playlists ausblenden",
     show: "Bei Playlists anzeigen",
     youtube_blocked: "YouTube bremst den Server gerade aus. Solange spielt das Radio Songs aus der Bibliothek.",
@@ -86,6 +96,8 @@ function RadioView({ radio }: { radio: Radio }) {
   const listed = useMe().data?.show_radios === true;
   const online = useConnection((state) => state.online);
   const hide = useHideRadio();
+  const keep = useKeepRadio();
+  const [makesPlaylist, setMakesPlaylist] = useState(false);
   const active = useIsRadioPlaying(radio);
   const isPlaying = usePlayer((state) => state.isPlaying);
   const party = usePlayer((state) => state.role === "party");
@@ -125,6 +137,18 @@ function RadioView({ radio }: { radio: Radio }) {
                 {t(playing ? "pause" : "play")}
               </Button>
             )}
+            {radio.unkept > 0 && (
+              <Button disabled={!online || keep.isPending} onClick={() => keep.mutate(radio)}>
+                <BookmarkPlus size={18} aria-hidden="true" />
+                {t("keepAll")}
+              </Button>
+            )}
+            {radio.entries.length > 0 && (
+              <Button disabled={!online} onClick={() => setMakesPlaylist(true)}>
+                <ListMusic size={18} aria-hidden="true" />
+                {t("makePlaylist")}
+              </Button>
+            )}
             {listed && (
               <Button
                 disabled={!online || hide.isPending}
@@ -158,7 +182,40 @@ function RadioView({ radio }: { radio: Radio }) {
           {t("starting")}
         </p>
       )}
+      {!radio.starting && <MoreSongs radio={radio} />}
+      {makesPlaylist && <RadioPlaylistDialog radio={radio} onClose={() => setMakesPlaylist(false)} />}
     </>
+  );
+}
+
+/** Makes the radio longer, as often as the user likes. */
+function MoreSongs({ radio }: { radio: Radio }) {
+  const t = useT(messages);
+  const online = useConnection((state) => state.online);
+  const extend = useExtendRadio();
+  const [songsBefore, setSongsBefore] = useState<number | null>(null);
+  const looking = radio.extending || extend.isPending;
+  // The notice at the top may be far away from the button.
+  const foundNothing = !looking && radio.notice !== null && songsBefore === radio.entries.length;
+
+  return (
+    <div className="flex flex-col items-center gap-3">
+      <Button
+        disabled={!online || looking}
+        onClick={() => {
+          setSongsBefore(radio.entries.length);
+          extend.mutate(radio);
+        }}
+      >
+        {looking ? <Spinner className="size-4" /> : <Plus size={18} aria-hidden="true" />}
+        {t("more")}
+      </Button>
+      {foundNothing && radio.notice && (
+        <p className="max-w-2xl text-center text-sm text-text-muted" role="status">
+          {t(radio.notice)}
+        </p>
+      )}
+    </div>
   );
 }
 

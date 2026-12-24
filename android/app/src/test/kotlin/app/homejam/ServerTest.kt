@@ -20,6 +20,7 @@ import app.homejam.net.PlayerContext
 import app.homejam.net.PlayerSession
 import app.homejam.net.Playlist
 import app.homejam.net.PlaylistDetail
+import app.homejam.net.Radio
 import app.homejam.net.Repeat
 import app.homejam.net.SearchResult
 import app.homejam.net.ServerStream
@@ -271,6 +272,22 @@ class ServerTest {
 
         assertFalse(phone.api.request<Track>("POST", "/api/tracks/${song.id}/keep").temporary)
         phone.waitUntil("the page hears of it") { "radio" in phone.topics }
+
+        // More songs, and then all of them.
+        assertTrue(phone.api.request<Radio>("POST", "${radio.path}/extend").extending)
+        var longer = radio
+        repeat(50) {
+            if (longer.entries.size > radio.entries.size && !longer.extending) return@repeat
+            delay(200)
+            longer = phone.api.get(radio.path)
+        }
+        assertEquals("a whole round", radio.entries.size + 25, longer.entries.size)
+        assertTrue("the ones before stay", radio.entries.all { old -> longer.entries.any { it.youtubeId == old.youtubeId } })
+        assertTrue(longer.unkept!! > 0)
+        val made: Playlist = phone.api.request("POST", "${radio.path}/playlist", buildJsonObject { put("name", "Evening") })
+        assertEquals("the first song as well", longer.entries.size + 1, made.trackCount)
+        assertEquals(0, phone.api.request<Radio>("POST", "${radio.path}/keep").unkept)
+        phone.api.send("DELETE", "/api/playlists/${made.id}")
         phone.api.send("DELETE", "/api/radio/feedback")
         phone.sync.pause()
         phone.waitUntil("paused") { !phone.model.isPlaying }

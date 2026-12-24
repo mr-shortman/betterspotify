@@ -111,6 +111,7 @@ export const errorMessages = defineMessages({
     device_not_supported: "This device cannot play along in a party.",
     radio_in_party: "There is no radio in a party.",
     radio_not_found: "This radio does not exist any more. Choose “Go to radio” in the menu of its song to start it again.",
+    radio_full: "Many songs of this radio are still waiting. Hear some of them before you add more.",
     radio_private_file: "There is no radio for private files, because their titles are not sent to YouTube.",
   },
   de: {
@@ -220,6 +221,7 @@ export const errorMessages = defineMessages({
     device_not_supported: "Dieses Gerät kann in einer Party nicht mitspielen.",
     radio_in_party: "In einer Party gibt es kein Radio.",
     radio_not_found: "Dieses Radio gibt es nicht mehr. Wähle „Zum Radio“ im Menü seines Songs, um es neu zu starten.",
+    radio_full: "In diesem Radio warten noch sehr viele Songs. Hör erst ein paar davon, bevor du mehr holst.",
     radio_private_file: "Für private Dateien gibt es kein Radio, weil ihr Titel nicht an YouTube geht.",
   },
 });

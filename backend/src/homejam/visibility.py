@@ -54,15 +54,15 @@ def wants_private(user: User, private: bool | None) -> bool:
 
 def keep_track(db: Session, track: Track, private: bool) -> bool:
     """A song of the radio becomes a normal track of the library, shared or private like an import; False
-    when it already is one. It stays private while the library has the same source: joining the two would
-    stop the music. The caller commits."""
+    when it already is one. It may still be loading. It stays private while the library has the same source:
+    joining the two would stop the music. The caller commits."""
     user_id = track.private_to
     if track.temporary_until is None or user_id is None:
         return False
     track.temporary_until = None
     track.added_at = utcnow()
     remember_radio_song(db, user_id, track.youtube_id, "kept")
-    if not private and track.status == "ready":
+    if not private and track.status != "failed":
         shared = select(Track.id).where(Track.youtube_id == track.youtube_id, Track.private_to.is_(None))
         if db.scalar(shared.limit(1)) is None:
             track.private_to = None

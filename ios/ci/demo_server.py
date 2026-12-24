@@ -280,11 +280,29 @@ class DemoMusic:
         )
     )
 
+    # For whoever wants more of it.
+    more = tuple(
+        YtmTrack(
+            youtube_id=f"radio{number:06d}",
+            title=f"{('Night', 'Morning', 'Harbor', 'Winter')[number % 4]} signal {number}",
+            artists=(f"Station {number}",),
+            album=None,
+            duration_s=150 + number,
+            thumbnail_url=None,
+        )
+        for number in range(100, 160)
+    )
+
     def radio(self, video_id: str) -> YtmRadioPage:
-        return YtmRadioPage(tuple(YtmRadioSong(song, is_video=False) for song in self.fitting), next=None)
+        return self._page(self.fitting, 0)
 
     def radio_page(self, position: tuple[str, str | None]) -> YtmRadioPage:
-        return YtmRadioPage((), next=None)
+        start = int(position[0])
+        return self._page(self.more[start : start + 20], start + 20)
+
+    def _page(self, songs: tuple[YtmTrack, ...], following: int) -> YtmRadioPage:
+        more = (str(following), None) if following < len(self.more) else None
+        return YtmRadioPage(tuple(YtmRadioSong(song, is_video=False) for song in songs), next=more)
 
     def search(self, query: str) -> YtmSearchResult:
         artist = YtmArtistRef(channel_id=self.channel_id, name="Mira Falk", thumbnail_url=None)
@@ -344,7 +362,8 @@ def main() -> None:
     app.state.login_limiter = RateLimiter(limit=10_000)
     app.state.ytmusic = DemoMusic()
     app.state.downloader = FakeDownloader(delay_s=1)
-    for song in (*(track for album in DemoMusic.albums for track in album.tracks), *DemoMusic.fitting):
+    albums = (track for album in DemoMusic.albums for track in album.tracks)
+    for song in (*albums, *DemoMusic.fitting, *DemoMusic.more):
         app.state.downloader.videos[song.youtube_id] = fake_video(
             song.youtube_id, f"{song.artists[0]} - {song.title}", song.artists[0]
         )

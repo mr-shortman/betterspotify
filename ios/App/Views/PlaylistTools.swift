@@ -110,6 +110,38 @@ struct ForkPlaylist: View {
     }
 }
 
+/// Makes a playlist of a radio, with all of its songs.
+struct RadioPlaylist: View {
+    let radio: Radio
+    let done: (Playlist) -> Void
+    @Environment(\.palette) private var palette
+    @State private var name: String
+
+    init(radio: Radio, done: @escaping (Playlist) -> Void) {
+        self.radio = radio
+        self.done = done
+        _name = State(initialValue: String("Radio: \(radio.title)".prefix(100)))
+    }
+
+    var body: some View {
+        ToolSheet(title: "Make a playlist", action: "Create", ready: !trimmed(name).isEmpty) { account in
+            struct Body: Encodable { var name: String }
+            let made: Playlist = try await account.api.post("\(radio.ownPath)/playlist", Body(name: trimmed(name)))
+            account.setKept(radio)
+            account.live.bump(["radio", "library"])
+            return { done(made) }
+        } content: {
+            Section {
+                TextField("Name", text: $name).accessibilityIdentifier("radio-playlist-name")
+            } footer: {
+                Text("All songs of the radio stay in your library, also the skipped ones. What is still missing is downloaded. The radio itself stays as it is.")
+                    .foregroundStyle(palette(.muted))
+            }
+            .listRowBackground(palette(.raised))
+        }
+    }
+}
+
 /// Joins a playlist with others of the library, in a new playlist or in this one. The others stay as they are.
 struct MergePlaylists: View {
     let list: PlaylistDetail

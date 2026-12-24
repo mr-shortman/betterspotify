@@ -180,6 +180,13 @@
     <string name="radio_keep">Keep</string>
     <string name="radio_is_kept">Kept</string>
     <string name="radio_kept">“%1$s” stays in your library</string>
+    <string name="radio_keep_all">Keep all</string>
+    <string name="radio_kept_all">All songs stay in your library</string>
+    <string name="radio_kept_all_loading">All songs stay in your library. Still to be downloaded: %1$d</string>
+    <string name="radio_playlist">Make a playlist</string>
+    <string name="radio_playlist_do">Create</string>
+    <string name="radio_playlist_note">All songs of the radio stay in your library, also the skipped ones. What is still missing is downloaded. The radio itself stays as it is.</string>
+    <string name="radio_more">More songs</string>
     <string name="radio_youtube_blocked">YouTube is limiting the server right now. Until that is over, the radio plays songs of the library.</string>
     <string name="radio_youtube_unavailable">YouTube Music does not answer right now. Until it does, the radio plays songs of the library.</string>
     <string name="radio_no_match">YouTube Music does not have this song, so it knows nothing that fits.</string>
@@ -502,6 +509,7 @@
     <string name="error_cover_not_found">Cover not found.</string>
     <string name="error_cover_download_failed">The cover could not be loaded. Please choose another one.</string>
     <string name="error_radio_in_party">There is no radio in a party.</string>
+    <string name="error_radio_full">Many songs of this radio are still waiting. Hear some of them before you add more.</string>
     <string name="error_radio_private_file">There is no radio for private files, because their titles are not sent to YouTube.</string>
     <string name="error_too_large">The file is too large.</string>
     <string name="error_storage_full">The server has no space left.</string>

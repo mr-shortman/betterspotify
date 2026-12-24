@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     max_parallel_uploads: int = 2
     # Leave space for the database and backups when taking in new files.
     min_free_space_mb: int = Field(default=512, ge=0)
-    # Minimum seconds between two download starts, 0 = no pause (YouTube rate limit).
+    # Minimum seconds between two download starts on average, 0 = no pause (YouTube rate limit).
     download_pause_s: float = 10
     # Minimum seconds between two YouTube Music searches of the Spotify matcher, 0 = no pause.
     search_pause_s: float = 3
