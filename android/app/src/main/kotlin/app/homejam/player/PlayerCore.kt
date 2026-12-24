@@ -394,7 +394,7 @@ class PlayerCore(
                 .setArtist(entry.artist)
                 .setAlbumTitle(entry.album)
                 .setDurationMs(entry.durationMs.takeIf { it > 0 })
-                .setArtworkUri(if (entry.hasCover) "$SCHEME://cover/${Uri.encode(entry.youtubeId)}".toUri() else null)
+                .setArtworkUri(entry.coverId?.let { "$SCHEME://cover/${Uri.encode(it)}".toUri() })
                 .build(),
         )
         .build()

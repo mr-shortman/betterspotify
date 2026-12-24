@@ -18,6 +18,7 @@ import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useT } from "../i18n";
 import { restrictToVerticalAxis } from "../lib/dndModifiers";
 import { Cover } from "../tracks/Cover";
+import { coverId } from "../tracks/coverId";
 import { IconButton } from "../ui/Button";
 import { useContextLabel } from "./contextLabel";
 import { usePanels } from "./panelStore";
@@ -102,7 +103,7 @@ function SortableQueueRow({
       className={`flex items-center rounded-2xl py-1 pl-2 hover:bg-surface-raised ${isDragging ? "relative z-10 bg-surface-raised opacity-80" : ""}`}
     >
       <div className="relative flex min-w-0 flex-1 items-center gap-3">
-        <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-11 shrink-0" />
+        <Cover id={coverId(track)} size={120} className="size-11 shrink-0" />
         <div className="min-w-0 flex-1">
           <button
             type="button"
@@ -223,8 +224,7 @@ export function QueuePanel() {
           <h3 className="px-2 py-1 text-sm text-text-muted">{t("nowPlaying")}</h3>
           <div className="flex items-center gap-3 px-2 py-1">
             <Cover
-              youtubeId={current.youtube_id}
-              hasCover={current.has_cover}
+              id={coverId(current)}
               size={120}
               className="size-11 shrink-0"
             />

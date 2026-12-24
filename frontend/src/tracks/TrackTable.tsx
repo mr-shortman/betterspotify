@@ -22,6 +22,7 @@ import { usePlayer } from "../player/store";
 import { trackStatusLabel } from "../import/statusLabels";
 import { useLikeTrack } from "./mutations";
 import { Cover } from "./Cover";
+import { coverId } from "./coverId";
 import { PrivateMark } from "./PrivateMark";
 import { TrackMenu } from "./TrackMenu";
 import { useSwipeToQueue } from "./useSwipeToQueue";
@@ -250,7 +251,7 @@ function TrackRow({
       </td>
       <td className="relative w-14 py-1 pr-1 md:pl-2">
         {dragHandle === undefined && <SwipeMark />}
-        <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-11.5 max-w-none" />
+        <Cover id={coverId(track)} size={120} className="size-11.5 max-w-none" />
       </td>
       <td className="w-full max-w-0 py-1 pr-2 pl-2 md:w-3/5">
         <div className={`truncate font-semibold ${isCurrent ? "text-accent" : ""}`}>{track.title}</div>

@@ -38,7 +38,7 @@ from homejam.ratelimit import ACCOUNT_LIMIT, ACCOUNT_WINDOW_S, RateLimiter
 from homejam.scheduler import Scheduler
 from homejam.setup_code import SetupCode
 from homejam.sound import SoundHub
-from homejam.spotify import WebPlayerSpotifyClient
+from homejam.spotify import WebPlayerSpotifyClient, urllib_fetch
 from homejam.spotify_matcher import SpotifyMatcher
 from homejam.text_encoder import TextEncoder
 from homejam.worker import Worker
@@ -172,6 +172,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sound = SoundHub(settings)
     app.state.text_encoder = TextEncoder(settings)
     app.state.ytmusic = WebYtMusicClient()
+    app.state.fetch_picture = urllib_fetch
     app.state.downloader = YtDlpDownloader(settings, app.state.ytmusic)
     app.state.spotify_client = WebPlayerSpotifyClient(settings)
     app.state.preview_cache = PreviewCache()

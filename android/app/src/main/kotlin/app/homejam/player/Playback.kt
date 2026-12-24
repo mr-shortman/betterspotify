@@ -11,7 +11,7 @@ data class Entry(
     val album: String? = null,
     val durationMs: Long = 0,
     val gainDb: Double? = null,
-    val hasCover: Boolean = false,
+    val coverId: String? = null,
     val ready: Boolean = true,
 )
 
@@ -23,7 +23,7 @@ fun Track.toEntry() = Entry(
     album = album?.title,
     durationMs = durationMs,
     gainDb = gainDb,
-    hasCover = hasCover,
+    coverId = cover,
     ready = isReady,
 )
 

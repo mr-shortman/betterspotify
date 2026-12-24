@@ -5,8 +5,7 @@ from sqlalchemy.orm import Session
 
 from homejam import catalog, media, paths
 from homejam.config import Settings
-from homejam.cover_color import set_cover_color
-from homejam.cuts import Cut, checked_cut, copy_covers, cut_id, set_cut
+from homejam.cuts import Cut, checked_cut, cut_id, set_cut
 from homejam.errors import AppError
 from homejam.importer import detach_items, move_spotify_matches
 from homejam.models import ImportJobItem, Track
@@ -60,9 +59,6 @@ def cut_track(db: Session, settings: Settings, track: Track, cut: Cut) -> None:
         if is_new:
             audio.unlink(missing_ok=True)
         raise AppError(409, "track_busy", "Track was changed meanwhile")
-    covers = [paths.absolute(settings, paths.cover_rel_path(new_id, size)) for size in paths.COVER_SIZES]
-    has_covers = is_shared and all(cover.is_file() for cover in covers)
-    track.has_cover = has_covers or (track.has_cover and copy_covers(settings, old_id, new_id))
     detach_items(db, track)
     if track.private_to is None:
         move_spotify_matches(db, old_id, new_id)
@@ -75,7 +71,6 @@ def cut_track(db: Session, settings: Settings, track: Track, cut: Cut) -> None:
     track.duration_s = info.duration_s
     track.loudness_lufs = loudness
     track.gain_db = media.gain_for(loudness)
-    set_cover_color(settings, track)
     catalog.delete_fingerprints(db)
     db.commit()
     for file in set(old_files) - set(catalog.own_files(db, settings, [track])):

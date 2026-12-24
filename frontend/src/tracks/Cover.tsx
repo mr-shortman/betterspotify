@@ -2,21 +2,21 @@ import { useEffect, useState } from "react";
 import { Music } from "lucide-react";
 
 interface CoverProps {
-  youtubeId: string;
-  hasCover: boolean;
+  /** `coverId(track)` or the `cover_youtube_id` of an album. */
+  id: string | null;
   size: 120 | 600;
   className?: string;
 }
 
-export function Cover({ youtubeId, hasCover, size, className = "" }: CoverProps) {
+export function Cover({ id, size, className = "" }: CoverProps) {
   const [failed, setFailed] = useState(false);
   const shape = className.includes("rounded") ? className : `rounded-xl ${className}`;
 
   useEffect(() => {
     setFailed(false);
-  }, [youtubeId, hasCover]);
+  }, [id]);
 
-  if (!hasCover || failed) {
+  if (id === null || failed) {
     return (
       <div
         className={`flex items-center justify-center bg-surface-hover text-text-muted ${shape}`}
@@ -29,7 +29,7 @@ export function Cover({ youtubeId, hasCover, size, className = "" }: CoverProps)
 
   return (
     <img
-      src={`/api/covers/${youtubeId}?size=${size}`}
+      src={`/api/covers/${id}?size=${size}`}
       alt=""
       loading="lazy"
       className={`object-cover ${shape}`}

@@ -48,7 +48,7 @@ final class NowPlaying {
         ]
         if let album = track.album { info[MPMediaItemPropertyAlbumTitle] = album.title }
         if model.durationMs > 0 { info[MPMediaItemPropertyPlaybackDuration] = Double(model.durationMs) / 1000 }
-        if let artwork, artworkFor == track.youtubeId { info[MPMediaItemPropertyArtwork] = artwork }
+        if let artwork, artworkFor == track.cover { info[MPMediaItemPropertyArtwork] = artwork }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = model.isPlaying ? .playing : .paused
     }
@@ -59,12 +59,12 @@ final class NowPlaying {
     }
 
     private func loadArtwork(_ track: Track) {
-        guard artworkFor != track.youtubeId else { return }
-        artworkFor = track.youtubeId
+        guard artworkFor != track.cover else { return }
+        artworkFor = track.cover
         artwork = nil
-        guard track.hasCover else { return }
+        guard let cover = track.cover else { return }
         Task {
-            guard let image = await account.images.cover(track.youtubeId, large: true), artworkFor == track.youtubeId
+            guard let image = await account.images.cover(cover, large: true), artworkFor == cover
             else { return }
             artwork = Self.artwork(image)
             update()

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { useConnection } from "../lib/connection";
 import type { PlayerContext, PlayerNoticeCode, RepeatMode, Target, Track } from "../lib/types";
 import { firstPlayable, isPlayable, nextPlayable, previousPlayable } from "../offline/playable";
+import { coverId } from "../tracks/coverId";
 import {
   beginAgain,
   contextOnly,
@@ -69,7 +70,8 @@ export interface PlayerStore extends PlayerStoreState {
   /** Jumps to a track that is already in the queue. */
   playFromQueue: (index: number) => void;
   removeTrackEverywhere: (trackId: number) => void;
-  updateSource: (trackId: number, youtubeId: string) => void;
+  /** Another audio or another cover, as far as they are given. */
+  updateSource: (trackId: number, youtubeId: string, cover?: Partial<Pick<Track, "cover_id" | "cover_color">>) => void;
   /** The queue holds copies of the tracks, so a like has to be written into them. */
   updateLiked: (trackId: number, liked: boolean) => void;
   /** A song of the radio stays in the library. */
@@ -399,14 +401,17 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     });
   },
 
-  updateSource: (trackId, youtubeId) => {
+  updateSource: (trackId, youtubeId, cover = {}) => {
     const state = get();
+    const { cover_id: id, cover_color: color = null } = cover;
     function update<T extends Track>(list: T[]): T[] {
       let changed = false;
       const next = list.map((track) => {
-        if (track.id !== trackId || track.youtube_id === youtubeId) return track;
+        const sameCover = id === undefined || (coverId(track) === id && track.cover_color?.hue === color?.hue);
+        if (track.id !== trackId || (track.youtube_id === youtubeId && sameCover)) return track;
         changed = true;
-        return { ...track, youtube_id: youtubeId };
+        if (id === undefined) return { ...track, youtube_id: youtubeId };
+        return { ...track, youtube_id: youtubeId, cover_id: id, has_cover: id !== null, cover_color: color };
       });
       return changed ? next : list;
     }

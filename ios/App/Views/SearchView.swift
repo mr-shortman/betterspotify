@@ -76,7 +76,7 @@ private struct LibraryResults: View {
         ForEach(result.albums.prefix(3)) { album in
             RouteButton(route: .album(album.id)) {
                 ResultRow(title: album.title, second: "\(kindName("album")) · \(album.artist.name)") {
-                    Cover(youtubeId: album.coverYoutubeId)
+                    Cover(coverId: album.coverYoutubeId)
                 }
             }
             .plainRow()

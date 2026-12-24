@@ -31,6 +31,9 @@ why. Names, fields and limits are in the code; when this document and the code d
   Matches of Spotify imports come only from YouTube Music, SoundCloud tracks only from a pasted link. Mix lists (`list=RD…`) count as the
   single video, because they are endless and personal.
 - **Cutting a track changes it for everybody**, like its metadata, but never loses anything: the whole audio stays on the server.
+- **Everybody may change the cover of a song they see,** like its details, and it changes for all. The picture that came with the audio
+  stays on the server, so it can always be taken back. An album has no cover of its own: it shows the one of its first song, and changing
+  it changes all of its songs.
 - **The search by sound needs a second computer, once per song.** The server is small, the models are not. An analyzer listens to the songs
   and brings what it found; searching works without it. Nobody else is involved: neither audio nor search texts leave the
   computers of the owner.
@@ -57,6 +60,12 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Files are sent without a database connection** (`files.send_file`). A player reads a song as slowly as it plays, and there are only
   15 connections: a few open streams would stop everything, also the imports.
 - **Jobs are in the database.** After a restart `downloading` and `processing` items are queued again.
+- **A cover has an id of its own** (`Track.cover_id`, `track_covers.py`): the `youtube_id` for the picture that came with the audio, a
+  hash of the content for an uploaded or loaded one. So a new picture is a new address, and no cache, download or player shows the old
+  one. Tracks share a picture by having the same id; a file goes when no track shows it and none came with it. Apps from before 2026-12-24
+  and the bridges ask with the `youtube_id` of the track and get what it shows now; `?original=true` asks for the picture with exactly
+  this id.
+- **Covers of YouTube Music are loaded by the server,** but only from the hosts of Google that keep them: the address comes from a client.
 - **AAC in m4a everywhere**, because Safari on iOS does not play Opus/WebM reliably. `+faststart` makes seeking fast there.
 - **Audio files are not backed up**, only the database. Own files are stored only as AAC; the original is gone after the conversion.
 - **Artists are merged by normalized name, albums by artist and normalized title.** That is why a single named like an album becomes
@@ -343,6 +352,14 @@ the browser for them.
   the newest version again right before it loads: the file may have changed since the hint appeared. From Android 12 on the system
   usually installs without a question, but not always, so its question has to work as well.
 
+### Ringtone
+
+- **A ringtone is a file of its own** in `Ringtones/Homejam` of the phone (`ringtone/Ringtones.kt`), so it rings without the server and
+  can also be picked for a single contact. The app never deletes one, because it cannot know who still uses it.
+- **Only from Android 10 on:** before that an app needs access to all files of the user to put one there. Changing the ringtone needs a
+  permission that only a page of the system settings gives; the app goes on by itself when the user comes back from there.
+- The part is cut on the phone by copying the packets of the audio, so it also works with a download and without a connection.
+
 ### Changing the server
 
 Settings → Account in every app. Android and iOS delete their downloads and the last session once another server is connected, because ids
@@ -387,5 +404,6 @@ one: it cannot check it first (the page may talk only to its own server), and an
   between Wi-Fi and mobile data.
 - Parties: two real devices in one room, Bluetooth, an iPhone as a speaker, a phone with the screen locked, speakers of a bridge.
 - Search by sound: time and memory on the real server, a library of thousands of songs, the analyzer in Docker with a graphics card.
+- Android: a song as the ringtone, also on phones whose maker changed the settings, and its preview while music plays.
 - Radio: two hours without a break on the real server, also with a locked phone, and whether YouTube puts up with it.
 - Windows: the desktop app ran only in Wine. Tray, media keys, sound, shutdown and an update while the app runs are open.

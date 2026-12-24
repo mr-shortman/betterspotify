@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.homejam.Account
 import app.homejam.R
+import app.homejam.net.Album
 import app.homejam.net.Track
 import kotlinx.serialization.Serializable
 
@@ -62,6 +63,9 @@ sealed interface Route {
 
 class TrackMenu(val track: Track, val remove: (() -> Unit)? = null)
 
+/** Whose cover the user changes: of one song, or with [album] of all its songs. */
+class CoverChange(val track: Track, val album: Album? = null)
+
 /** What comes from the bottom edge above everything else. */
 enum class Panel { QUEUE, DEVICES }
 
@@ -83,6 +87,8 @@ class Ui(
     var edits by mutableStateOf<Track?>(null)
     var shares by mutableStateOf<Track?>(null)
     var deletes by mutableStateOf<Track?>(null)
+    var changesCover by mutableStateOf<CoverChange?>(null)
+    var ringtoneOf by mutableStateOf<Track?>(null)
     var removesDownload by mutableStateOf<String?>(null)
         private set
 

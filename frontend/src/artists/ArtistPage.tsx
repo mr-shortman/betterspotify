@@ -13,6 +13,7 @@ import { PlayActions } from "../player/PlayActions";
 import { currentTrack, usePlayer } from "../player/store";
 import { searchPath } from "../search/SearchField";
 import { Cover } from "../tracks/Cover";
+import { coverId } from "../tracks/coverId";
 import { IconButton } from "../ui/Button";
 import { DetailHeader } from "../ui/DetailHeader";
 import { Menu, type MenuItem } from "../ui/Menu";
@@ -123,9 +124,9 @@ export function ArtistPage() {
   const releases = byYear(detail.albums);
   const albums = releases.filter((album) => album.track_count > 1);
   const singles = releases.filter((album) => album.track_count <= 1);
-  const coverId =
+  const shownCover =
     [...albums, ...singles].find((album) => album.cover_youtube_id !== null)?.cover_youtube_id ??
-    tracks.find((track) => track.has_cover)?.youtube_id ??
+    tracks.map(coverId).find((id) => id !== null) ??
     null;
 
   function albumSubtitle(album: Album): string {
@@ -147,12 +148,12 @@ export function ArtistPage() {
       <DetailHeader
         round
         cover={
-          coverId === null ? (
+          shownCover === null ? (
             <div className="flex h-full w-full items-center justify-center bg-surface-hover" aria-hidden="true">
               <User size={72} />
             </div>
           ) : (
-            <Cover youtubeId={coverId} hasCover size={600} className="h-full w-full rounded-none" />
+            <Cover id={shownCover} size={600} className="h-full w-full rounded-none" />
           )
         }
         kind={t("artistLabel")}

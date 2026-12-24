@@ -23,7 +23,7 @@ public struct OfflineLibrary {
             albums.append(
                 AlbumDetail(
                     id: album.id, title: album.title, year: nil, artist: first.artist,
-                    coverYoutubeId: tracks.first(where: \.hasCover)?.youtubeId, tracks: tracks,
+                    coverYoutubeId: tracks.lazy.compactMap(\.cover).first, tracks: tracks,
                     durationS: tracks.reduce(0) { $0 + ($1.durationS ?? 0) }))
         }
         return albums.sorted { before($0.title, $1.title) }

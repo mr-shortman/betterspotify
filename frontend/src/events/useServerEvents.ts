@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../lib/api";
 import { takeCachedAnswer } from "../lib/cachedAnswers";
 import { setReachable, useConnection } from "../lib/connection";
-import type { ChangedEvent, PartyView, PlayerSession, ServerEvent, SyncEvent } from "../lib/types";
+import type { ChangedEvent, PartyView, PlayerSession, ServerEvent, SyncEvent, TrackEvent } from "../lib/types";
 import { useOffline } from "../offline/store";
 import { syncAfterLibraryChange, syncOffline } from "../offline/sync";
 import { partySync } from "../party/sync";
@@ -57,9 +57,9 @@ export function useServerEvents(query = "", loggedIn = true) {
       else if (topics.includes("library")) syncAfterLibraryChange();
     }
 
-    function onTrack(track: { id: number; status: string; youtube_id: string }) {
+    function onTrack(track: TrackEvent) {
       if (track.status === "deleted") usePlayer.getState().removeTrackEverywhere(track.id);
-      else if (track.status === "ready") usePlayer.getState().updateSource(track.id, track.youtube_id);
+      else if (track.status === "ready") usePlayer.getState().updateSource(track.id, track.youtube_id, track);
       else return;
       syncAfterLibraryChange();
     }
@@ -88,7 +88,7 @@ export function useServerEvents(query = "", loggedIn = true) {
           void playerSync.acceptTransfer((data as { transfer_id: string }).transfer_id);
           return;
         case "track":
-          onTrack(data as { id: number; status: string; youtube_id: string });
+          onTrack(data as TrackEvent);
           break;
         case "changed": {
           const { topic } = data as ChangedEvent;

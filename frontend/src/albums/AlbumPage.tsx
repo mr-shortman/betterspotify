@@ -1,10 +1,12 @@
 /** Album page: cover, info and the track list without the album column. */
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
-import { Search } from "lucide-react";
+import { Image, Search } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
+import { useConnection } from "../lib/connection";
 import { formatDuration } from "../lib/format";
 import type { AlbumDetail, Track } from "../lib/types";
 import { DownloadButton } from "../offline/DownloadButton";
@@ -13,6 +15,7 @@ import { currentTrack, usePlayer } from "../player/store";
 import { searchPath } from "../search/SearchField";
 import { DetailHeader } from "../ui/DetailHeader";
 import { Cover } from "../tracks/Cover";
+import { CoverDialog } from "../tracks/CoverDialog";
 import { Spinner } from "../ui/Spinner";
 import { TrackTable } from "../tracks/TrackTable";
 import { FavoriteButton } from "./FavoriteButton";
@@ -21,6 +24,7 @@ const messages = defineMessages({
   en: {
     albumLabel: "Album",
     trackCount: "{count} tracks",
+    changeCover: "Change cover",
     findMore: "More of it on YouTube Music",
     noTracks: "No tracks.",
     backToLibrary: "Back to library",
@@ -28,6 +32,7 @@ const messages = defineMessages({
   de: {
     albumLabel: "Album",
     trackCount: "{count} Titel",
+    changeCover: "Cover ändern",
     findMore: "Mehr davon auf YouTube Music",
     noTracks: "Keine Titel.",
     backToLibrary: "Zurück zur Bibliothek",
@@ -41,6 +46,9 @@ export function AlbumPage() {
   const locale = useLocale((state) => state.locale);
   const playContext = usePlayer((state) => state.playContext);
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
+
+  const online = useConnection((state) => state.online);
+  const [coverOpen, setCoverOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ["album", albumId],
@@ -77,8 +85,7 @@ export function AlbumPage() {
       <DetailHeader
         cover={
           <Cover
-            youtubeId={detail.cover_youtube_id ?? ""}
-            hasCover={detail.cover_youtube_id !== null}
+            id={detail.cover_youtube_id}
             size={600}
             className="h-full w-full rounded-none"
           />
@@ -94,6 +101,12 @@ export function AlbumPage() {
               <Search size={18} aria-hidden="true" />
               {t("findMore")}
             </Link>
+            {tracks[0] && (
+              <button type="button" className="chip" disabled={!online} onClick={() => setCoverOpen(true)}>
+                <Image size={18} aria-hidden="true" />
+                {t("changeCover")}
+              </button>
+            )}
           </>
         }
       >
@@ -105,6 +118,9 @@ export function AlbumPage() {
           {t("trackCount", { count: detail.track_count })} · {formatDuration(detail.duration_s)}
         </p>
       </DetailHeader>
+      {tracks[0] && (
+        <CoverDialog open={coverOpen} onClose={() => setCoverOpen(false)} track={tracks[0]} album={detail} />
+      )}
 
       {tracks.length === 0 ? (
         <p className="text-sm text-text-muted">{t("noTracks")}</p>

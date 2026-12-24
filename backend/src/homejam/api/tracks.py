@@ -459,10 +459,15 @@ def replace_track_source(
     detach_items(db, track)
 
     settings = _settings(request)
-    for file in catalog.own_files(db, settings, [track]):
-        file.unlink(missing_ok=True)
-
+    old_files = catalog.own_files(db, settings, [track])
+    if track.cover_id in (track.youtube_id, track.source_id):
+        # It gets the one of the new source. A chosen cover stays.
+        track.cover_id = None
+        track.cover_hue = None
+        track.cover_saturation = None
     set_cut(track, video_id, None)
+    for file in set(old_files) - set(catalog.own_files(db, settings, [track])):
+        file.unlink(missing_ok=True)
     track.soundcloud_url = None
     track.uploaded = False
     track.status = "pending"
@@ -474,9 +479,6 @@ def replace_track_source(
     track.gain_db = None
     track.error_code = None
     track.error = None
-    track.has_cover = False
-    track.cover_hue = None
-    track.cover_saturation = None
     track.duration_s = info.duration_s
     track.source_title = info.title
     track.source_channel = info.channel

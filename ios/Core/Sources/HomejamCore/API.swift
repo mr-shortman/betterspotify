@@ -215,7 +215,7 @@ public enum MediaPath {
         "/api/tracks/\(track.id)/stream?v=\(escaped(track.youtubeId))"
     }
 
-    public static func cover(_ youtubeId: String, large: Bool) -> String {
-        "/api/covers/\(escaped(youtubeId))?size=\(large ? 600 : 120)"
+    public static func cover(_ coverId: String, large: Bool) -> String {
+        "/api/covers/\(escaped(coverId))?size=\(large ? 600 : 120)"
     }
 }

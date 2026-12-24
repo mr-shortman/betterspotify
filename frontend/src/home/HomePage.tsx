@@ -13,6 +13,7 @@ import { currentTrack, usePlayer } from "../player/store";
 import { PlaylistCover } from "../playlists/PlaylistCover";
 import { usePlaylistMenu } from "../playlists/PlaylistMenu";
 import { Cover } from "../tracks/Cover";
+import { coverId } from "../tracks/coverId";
 import { Button } from "../ui/Button";
 import { Logo } from "../ui/Logo";
 import { Row } from "../ui/Row";
@@ -84,8 +85,7 @@ function Hero({ track }: { track: Track }) {
   return (
     <section className="hero hidden items-center gap-6 rounded-3xl p-5.5 md:flex">
       <Cover
-        youtubeId={track.youtube_id}
-        hasCover={track.has_cover}
+        id={coverId(track)}
         size={600}
         className="size-40 shrink-0 rounded-2xl lg:size-44"
       />

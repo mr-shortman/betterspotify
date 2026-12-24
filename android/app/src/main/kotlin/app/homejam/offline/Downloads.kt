@@ -134,8 +134,9 @@ class Downloads(
                 try {
                     files.writeState(ApiJson.encodeToString(next))
                     val wanted = next.wanted
-                    files.writeWanted(wanted.map { Download(it.id, it.youtubeId, it.hasCover) })
+                    files.writeWanted(wanted.map { Download(it.id, it.youtubeId, it.cover) })
                     for (id in files.stored().keys - wanted.map(Track::youtubeId).toSet()) files.delete(id)
+                    files.deleteCoversExcept(wanted.mapNotNull(Track::cover).toSet())
                     true
                 } catch (_: IOException) {
                     false
@@ -261,17 +262,18 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
     override suspend fun doWork(): Result {
         // `Downloads.resume` starts it again.
         if (app.offlineMode) return Result.success()
-        val skipped = mutableSetOf<String>()
+        // Each one once: what failed is tried again another time.
+        val done = mutableSetOf<String>()
         while (true) {
             val missing = files.missing()
-            val next = missing.firstOrNull { it.youtubeId !in skipped } ?: break
+            val next = missing.firstOrNull { done.add(it.youtubeId) } ?: break
             app.downloads.report(DownloadStatus.SYNCING)
             show(files.readWanted().size - missing.size, files.readWanted().size)
             try {
                 load(next)
                 app.downloads.saved(next.youtubeId)
             } catch (_: ApiException) {
-                skipped += next.youtubeId
+                // The server does not have it.
             } catch (e: IOException) {
                 if (isFull(e)) {
                     app.downloads.report(DownloadStatus.FULL)
@@ -282,7 +284,6 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
                     app.downloads.report(DownloadStatus.PAUSED)
                     return Result.retry()
                 }
-                skipped += next.youtubeId
             }
         }
         app.downloads.report(DownloadStatus.IDLE)
@@ -290,14 +291,16 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
     }
 
     private suspend fun load(track: Download) {
-        fetch(MediaPath.stream(track.id, track.youtubeId)) { write ->
-            files.saveAudio(track.youtubeId, write)
+        if (!files.has(track.youtubeId)) {
+            fetch(MediaPath.stream(track.id, track.youtubeId)) { write ->
+                files.saveAudio(track.youtubeId, write)
+            }
         }
-        if (!track.hasCover) return
-        for (size in OfflineFiles.COVER_SIZES) {
+        val coverId = track.coverId ?: return
+        for (size in files.missingCovers(track)) {
             try {
-                fetch(MediaPath.cover(track.youtubeId, size)) { write ->
-                    files.saveCover(track.youtubeId, size, write)
+                fetch(MediaPath.cover(coverId, size)) { write ->
+                    files.saveCover(coverId, size, write)
                 }
             } catch (e: IOException) {
                 // Covers are optional, unless there is no room for them.

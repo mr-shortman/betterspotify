@@ -6,6 +6,7 @@ import { resetPlayer, usePlayer } from "../player/store";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { useToast } from "../ui/Toast";
 import { Cover } from "./Cover";
+import { coverId } from "./coverId";
 import { TrackTable } from "./TrackTable";
 
 function track(overrides: Partial<Track> = {}): Track {
@@ -42,9 +43,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Cover", () => {
-  it("renders a placeholder instead of an image when hasCover is false", () => {
+  it("renders a placeholder instead of an image without a cover", () => {
     const { container } = renderWithProviders(
-      <Cover youtubeId="vid00000001" hasCover={false} size={120} className="h-10 w-10" />,
+      <Cover id={null} size={120} className="h-10 w-10" />,
     );
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("svg")).toBeTruthy();
@@ -52,10 +53,18 @@ describe("Cover", () => {
 
   it("loads the cover URL when available", () => {
     const { container } = renderWithProviders(
-      <Cover youtubeId="vid00000001" hasCover size={600} />,
+      <Cover id="vid00000001" size={600} />,
     );
     const img = container.querySelector("img");
     expect(img?.getAttribute("src")).toBe("/api/covers/vid00000001?size=600");
+  });
+
+  it("knows the cover of a track that a device stored before covers had an id", () => {
+    const old = { youtube_id: "vid00000001" };
+    expect(coverId({ ...old, has_cover: true })).toBe("vid00000001");
+    expect(coverId({ ...old, has_cover: false })).toBeNull();
+    expect(coverId({ ...old, has_cover: true, cover_id: "chosen00001" })).toBe("chosen00001");
+    expect(coverId({ ...old, has_cover: false, cover_id: null })).toBeNull();
   });
 });
 

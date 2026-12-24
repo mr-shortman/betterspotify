@@ -18,14 +18,18 @@ class OfflineFilesTest {
     val folder = TemporaryFolder()
 
     private val files by lazy { OfflineFiles(folder.root) }
-    private val one = Download(1, "vid00000001", true)
-    private val two = Download(2, "vid00000002", false)
+    private val one = Download(1, "vid00000001", "cover000001")
+    private val two = Download(2, "vid00000002")
 
     @Test
     fun `keeps complete files and finds them again`() {
         files.writeWanted(listOf(one, two))
         assertTrue(files.saveAudio(one.youtubeId) { it.writeText("music") })
         assertEquals(mapOf(one.youtubeId to 5L), files.stored())
+        // Its cover is still missing.
+        assertEquals(listOf(one, two), files.missing())
+        assertEquals(listOf(120, 600), files.missingCovers(one))
+        for (size in OfflineFiles.COVER_SIZES) files.saveCover("cover000001", size) { it.writeText("cover") }
         assertEquals(listOf(two), files.missing())
         assertEquals("music", OfflineFiles(folder.root).audio(one.youtubeId)?.readText())
     }
@@ -55,15 +59,17 @@ class OfflineFilesTest {
     }
 
     @Test
-    fun `deletes tracks with their covers and everything`() {
+    fun `deletes tracks, covers that nobody needs and everything`() {
         files.writeWanted(listOf(one, two))
         files.writeState("{}")
         for (track in listOf(one, two)) files.saveAudio(track.youtubeId) { it.writeText("music") }
-        files.saveCover(one.youtubeId, 120) { it.writeText("cover") }
-        assertEquals("cover", files.cover(one.youtubeId, 120)?.readText())
+        for (id in listOf("cover000001", "_old_cover_")) files.saveCover(id, 120) { it.writeText("cover") }
         files.delete(one.youtubeId)
         assertNull(files.audio(one.youtubeId))
-        assertNull(files.cover(one.youtubeId, 120))
+        // Another track may show the same one.
+        files.deleteCoversExcept(setOf("cover000001"))
+        assertEquals("cover", files.cover("cover000001", 120)?.readText())
+        assertNull(files.cover("_old_cover_", 120))
         files.clear()
         assertNull(files.readState())
         assertTrue(files.stored().isEmpty())
@@ -72,7 +78,7 @@ class OfflineFilesTest {
 
     @Test
     fun `accepts no paths as ids`() {
-        files.writeWanted(listOf(Download(1, "../../settings", false), one))
+        files.writeWanted(listOf(Download(1, "../../settings"), one))
         assertEquals(listOf(one), files.readWanted())
         assertNull(files.cover("../state", 120))
         assertThrows(IllegalArgumentException::class.java) { files.saveAudio("../x") {} }

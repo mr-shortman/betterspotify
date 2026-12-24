@@ -18,6 +18,7 @@ import type {
 import { filterByText } from "../lib/text";
 import type { OfflineSource } from "./files";
 import { useOffline, waitForOffline } from "./store";
+import { coverId } from "../tracks/coverId";
 
 /** As in `pwaCaching.ts`. */
 const API_CACHE = "bs-api";
@@ -111,7 +112,7 @@ export class DownloadedLibrary {
         year: tracks.find((track) => track.year !== null)?.year ?? null,
         artist: first.artist,
         track_count: tracks.length,
-        cover_youtube_id: tracks.find((track) => track.has_cover)?.youtube_id ?? null,
+        cover_youtube_id: tracks.map(coverId).find((id) => id !== null) ?? null,
         favorite: false,
         tracks,
         duration_s: seconds(tracks),

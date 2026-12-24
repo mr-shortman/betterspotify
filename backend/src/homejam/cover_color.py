@@ -107,12 +107,12 @@ def set_cover_color(settings: Settings, track: Track) -> None:
     """Measure the cover of `track`, if it has one; a failure is only logged."""
     track.cover_hue = None
     track.cover_saturation = None
-    if not track.has_cover:
+    if track.cover_id is None:
         return
     try:
-        color = measure_cover(paths.absolute(settings, paths.cover_rel_path(track.youtube_id, 120)))
+        color = measure_cover(paths.absolute(settings, paths.cover_rel_path(track.cover_id, 120)))
     except MediaError:
-        logger.warning("No color for the cover of %s", track.youtube_id, exc_info=True)
+        logger.warning("No color for the cover %s", track.cover_id, exc_info=True)
         return
     track.cover_hue = color.hue
     track.cover_saturation = color.saturation
@@ -121,7 +121,7 @@ def set_cover_color(settings: Settings, track: Track) -> None:
 def fill_missing_colors(session_factory: sessionmaker[Session], settings: Settings) -> int:
     """Measure all covers without a color: those from before migration 0011. Returns how many got one."""
     with session_factory() as db:
-        ids = list(db.scalars(select(Track.id).where(Track.has_cover.is_(True), Track.cover_hue.is_(None))))
+        ids = list(db.scalars(select(Track.id).where(Track.cover_id.is_not(None), Track.cover_hue.is_(None))))
     filled = 0
     for track_id in ids:
         with session_factory() as db:

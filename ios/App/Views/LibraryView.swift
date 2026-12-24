@@ -199,7 +199,7 @@ struct AlbumView: View {
                     title: album.title, second: "\(album.artist.name)\(album.year.map { " · \(String($0))" } ?? "")",
                     tracks: album.tracks
                 ) {
-                    Cover(youtubeId: album.coverYoutubeId, large: true, radius: 16)
+                    Cover(coverId: album.coverYoutubeId, large: true, radius: 16)
                 } actions: {
                     PlayButtons(tracks: album.tracks, context: context)
                     DownloadButton(source: OfflineSource(album))
@@ -224,7 +224,7 @@ struct ArtistView: View {
             TrackList(tracks: artist.tracks, context: context) {
                 VStack(alignment: .leading, spacing: 20) {
                     ListHead(title: artist.name, tracks: artist.tracks) {
-                        Cover(youtubeId: artist.tracks.first(where: \.hasCover)?.youtubeId, large: true, radius: 62)
+                        Cover(coverId: artist.tracks.lazy.compactMap(\.cover).first, large: true, radius: 62)
                     } actions: {
                         PlayButtons(tracks: artist.tracks, context: context)
                     }
@@ -235,7 +235,7 @@ struct ArtistView: View {
                                 ForEach(artist.albums) { album in
                                     RouteButton(route: .album(album.id)) {
                                         Tile(title: album.title, second: album.year.map(String.init)) {
-                                            Cover(youtubeId: album.coverYoutubeId, large: true, radius: 16)
+                                            Cover(coverId: album.coverYoutubeId, large: true, radius: 16)
                                         }
                                     }
                                 }
@@ -293,7 +293,7 @@ struct AlbumsView: View {
                     ForEach(albums) { album in
                         RouteButton(route: .album(album.id)) {
                             Tile(title: album.title, second: album.artist.name, width: nil) {
-                                Cover(youtubeId: album.coverYoutubeId, large: true, radius: 16)
+                                Cover(coverId: album.coverYoutubeId, large: true, radius: 16)
                             }
                         }
                     }

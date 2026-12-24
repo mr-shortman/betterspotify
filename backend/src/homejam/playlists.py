@@ -198,6 +198,7 @@ class PlaylistOut(ApiModel):
     owner: UserRefOut
     track_count: int
     duration_s: int
+    # Cover ids (`Track.cover_id`); the name is older than those.
     cover_youtube_ids: list[str]
     has_custom_cover: bool
     followed: bool
@@ -236,8 +237,7 @@ def playlist_outs(db: Session, playlists: Sequence[Playlist], user: User) -> lis
     rows = db.execute(
         select(
             PlaylistTrack.playlist_id,
-            Track.youtube_id,
-            Track.has_cover,
+            Track.cover_id,
             Track.status,
             Track.duration_s,
         )
@@ -248,12 +248,12 @@ def playlist_outs(db: Session, playlists: Sequence[Playlist], user: User) -> lis
     counts: dict[int, int] = {playlist_id: 0 for playlist_id in ids}
     durations: dict[int, int] = {playlist_id: 0 for playlist_id in ids}
     covers: dict[int, list[str]] = {playlist_id: [] for playlist_id in ids}
-    for playlist_id, youtube_id, has_cover, status, duration_s in rows:
+    for playlist_id, cover_id, status, duration_s in rows:
         counts[playlist_id] += 1
         if status == "ready" and duration_s is not None:
             durations[playlist_id] += duration_s
-        if has_cover and len(covers[playlist_id]) < 4 and youtube_id not in covers[playlist_id]:
-            covers[playlist_id].append(youtube_id)
+        if cover_id is not None and len(covers[playlist_id]) < 4 and cover_id not in covers[playlist_id]:
+            covers[playlist_id].append(cover_id)
     return [
         PlaylistOut(
             id=playlist.id,

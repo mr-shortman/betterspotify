@@ -8,6 +8,7 @@ import {
   Disc3,
   ExternalLink,
   Heart,
+  Image,
   ListEnd,
   ListPlus,
   Lock,
@@ -39,6 +40,8 @@ import { ConfirmDialog } from "../ui/Dialog";
 import { ContextMenu, Menu, type MenuItem } from "../ui/Menu";
 import { useToast } from "../ui/Toast";
 import { Cover } from "./Cover";
+import { CoverDialog } from "./CoverDialog";
+import { coverId } from "./coverId";
 import { AddToPlaylistDialog } from "./AddToPlaylistDialog";
 import { EditTrackDialog } from "./EditTrackDialog";
 import { CutDialog } from "./CutDialog";
@@ -59,6 +62,7 @@ const messages = defineMessages({
     downloadRemoved: "“{title}” is no longer kept on this device.",
     stillDownloaded: "“{title}” stays on this device, because a downloaded playlist or album has it.",
     editDetails: "Edit details",
+    changeCover: "Change cover",
     replaceSource: "Replace source",
     cut: "Cut",
     goToArtist: "Go to artist",
@@ -93,6 +97,7 @@ const messages = defineMessages({
     downloadRemoved: "„{title}“ bleibt nicht mehr auf diesem Gerät.",
     stillDownloaded: "„{title}“ bleibt auf diesem Gerät, weil eine heruntergeladene Playlist oder ein Album den Titel hat.",
     editDetails: "Angaben bearbeiten",
+    changeCover: "Cover ändern",
     replaceSource: "Quelle ersetzen",
     cut: "Schneiden",
     goToArtist: "Zum Künstler",
@@ -136,6 +141,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   const [shareOpen, setShareOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [coverOpen, setCoverOpen] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
   const [cutOpen, setCutOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -257,6 +263,12 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       disabled: !online,
     },
     {
+      label: t("changeCover"),
+      icon: <Image size={16} aria-hidden="true" />,
+      onSelect: () => setCoverOpen(true),
+      disabled: !online,
+    },
+    {
       label: t("replaceSource"),
       icon: <Replace size={16} aria-hidden="true" />,
       onSelect: () => setReplaceOpen(true),
@@ -313,7 +325,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
 
   const header = (
     <div className="flex items-center gap-3">
-      <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-12 shrink-0" />
+      <Cover id={coverId(track)} size={120} className="size-12 shrink-0" />
       <div className="min-w-0">
         <div className="truncate font-semibold">{track.title}</div>
         <div className="truncate text-sm text-text-muted">
@@ -366,6 +378,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       )}
       <AddToPlaylistDialog open={addOpen} onClose={() => setAddOpen(false)} track={track} />
       <EditTrackDialog open={editOpen} onClose={() => setEditOpen(false)} track={track} />
+      <CoverDialog open={coverOpen} onClose={() => setCoverOpen(false)} track={track} />
       <ReplaceSourceDialog open={replaceOpen} onClose={() => setReplaceOpen(false)} track={track} />
       <CutDialog open={cutOpen} onClose={() => setCutOpen(false)} track={track} />
       <ConfirmDialog

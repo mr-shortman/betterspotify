@@ -35,6 +35,7 @@ import app.homejam.net.Track
 import app.homejam.net.TrackPlaylist
 import app.homejam.net.request
 import app.homejam.offline.OfflineSource
+import app.homejam.ringtone.Ringtones
 import java.io.IOException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
@@ -57,6 +58,8 @@ fun Dialogs() {
     ui.menu?.let { menu -> Sheet({ ui.menu = null }) { TrackMenuItems(menu) } }
     ui.playlistsOf?.let { track -> PlaylistsOfTrack(track) { ui.playlistsOf = null } }
     ui.edits?.let { track -> EditTrack(track) { ui.edits = null } }
+    ui.changesCover?.let { change -> ChangeCover(change) { ui.changesCover = null } }
+    ui.ringtoneOf?.let { track -> RingtoneSheet(track) { ui.ringtoneOf = null } }
     ui.shares?.let { track ->
         Confirm(text(R.string.share_title), text(R.string.share_text, track.title), text(R.string.share), { ui.shares = null }) {
             setPrivate(account, track, false)
@@ -133,6 +136,8 @@ private fun ColumnScope.TrackMenuItems(menu: TrackMenu) {
         MenuItem(Icons.AudioLines, text(R.string.similar), { ui.open(Route.Similar(track.id)) }, online && track.isReady)
         MenuLine()
         MenuItem(Icons.Pencil, text(R.string.edit_details), then { ui.edits = track }, online)
+        MenuItem(Icons.Image, text(R.string.change_cover), then { ui.changesCover = CoverChange(track) }, online)
+        if (Ringtones.supported) MenuItem(Icons.BellRing, text(R.string.ringtone_set), then { ui.ringtoneOf = track }, playable)
         if (track.private) {
             MenuItem(Icons.Users, text(R.string.share_with_all), then { ui.shares = track }, online)
         } else if (track.canMakePrivate) {

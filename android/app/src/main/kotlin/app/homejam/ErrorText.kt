@@ -72,6 +72,9 @@ private fun errorId(code: String): Int = when (code) {
     "party_full" -> R.string.error_party_full
     "no_party_speaker" -> R.string.error_no_party_speaker
     "device_not_supported" -> R.string.error_device_not_supported
+    "invalid_image" -> R.string.error_invalid_image
+    "cover_not_found" -> R.string.error_cover_not_found
+    "cover_download_failed" -> R.string.error_cover_download_failed
     "too_large" -> R.string.error_too_large
     "storage_full" -> R.string.error_storage_full
     else -> R.string.error_unknown

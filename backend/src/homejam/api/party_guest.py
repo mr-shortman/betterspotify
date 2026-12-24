@@ -51,7 +51,7 @@ class GuestTrackOut(BaseModel):
     youtube_id: str
     title: str
     artist: str
-    has_cover: bool
+    cover_id: str | None
     duration_s: int | None
 
 
@@ -110,7 +110,7 @@ def _tracks(db: Session, track_ids: set[int]) -> dict[int, GuestTrackOut]:
             youtube_id=track.youtube_id,
             title=track.title,
             artist=track.artist.name,
-            has_cover=track.has_cover,
+            cover_id=track.cover_id,
             duration_s=track.duration_s,
         )
         for track in db.scalars(statement)
@@ -235,9 +235,9 @@ def remove(
     return _view(db, party, token)
 
 
-@router.get("/covers/{youtube_id}")
+@router.get("/covers/{cover_id}")
 def cover(
-    youtube_id: str,
+    cover_id: str,
     request: Request,
     size: int = 120,
     db: Session = Depends(get_db),
@@ -245,4 +245,4 @@ def cover(
     party: PartyHub = Depends(get_party),
 ) -> FileResponse:
     party.guest_view(token)
-    return cover_response(db, request.app.state.settings, youtube_id, size, ())
+    return cover_response(db, request.app.state.settings, cover_id, size, ())

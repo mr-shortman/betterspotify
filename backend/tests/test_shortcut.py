@@ -91,7 +91,8 @@ def test_shortcut_import_creates_job_publishes_events_and_wakes_worker(
     assert job_events[0].data["id"] == job_ref
     assert job_events[0].data["status"] == "queued"
     assert len(track_events) == 1
-    assert track_events[0].data == {"id": track_id, "youtube_id": VIDEO_ID, "status": "pending"}
+    no_cover = {"cover_id": None, "cover_color": None}
+    assert track_events[0].data == {"id": track_id, "youtube_id": VIDEO_ID, "status": "pending", **no_cover}
     assert worker.woken == 1
 
 

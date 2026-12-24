@@ -76,7 +76,7 @@ def test_worker_marks_track_ready(admin_client: TestClient, settings: Settings) 
         assert track.duration_s == 3
         assert track.loudness_lufs is not None
         assert track.gain_db is not None
-        assert track.has_cover is True
+        assert track.cover_id == track.youtube_id
         assert track.cover_hue is not None
         assert track.cover_saturation is not None
         assert track.error_code is None
@@ -153,7 +153,7 @@ def test_worker_without_thumbnail_is_ready_without_cover(admin_client: TestClien
         track = db.scalar(select(Track).where(Track.youtube_id == VIDEO_ID))
         assert track is not None
         assert track.status == "ready"
-        assert track.has_cover is False
+        assert track.cover_id is None
 
 
 def test_worker_limits_parallel_downloads(admin_client: TestClient) -> None:

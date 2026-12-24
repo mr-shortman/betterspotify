@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import shutil
-import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Path, Request, UploadFile
@@ -20,6 +19,7 @@ from homejam.events import publish_changed
 from homejam.files import send_file
 from homejam.media import MediaError, square_jpeg
 from homejam.models import Playlist, PlaylistFollow, User, utcnow
+from homejam.pictures import MAX_PICTURE_BYTES, picture_file, read_picture
 from homejam.playlists import (
     PlaylistDetailOut,
     PlaylistOut,
@@ -44,12 +44,6 @@ Visibility = Literal["private", "shared", "collaborative"]
 PlaylistName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 PlaylistId = Annotated[int, Field(ge=0, le=MAX_ID)]
 
-# 5 MB covers; one byte more means the upload is too large.
-MAX_COVER_BYTES = 5 * 1024 * 1024
-JPEG_MAGIC = b"\xff\xd8\xff"
-PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-WEBP_MAGIC = b"RIFF"
-
 
 def _settings(request: Request) -> Settings:
     settings: Settings = request.app.state.settings
@@ -60,24 +54,6 @@ def publish_playlist(request: Request, playlist: Playlist, was_public: bool = Fa
     """Everybody who may see the playlist, or could until now, hears that it changed."""
     public = was_public or playlist.visibility != "private"
     publish_changed(request, "playlists", None if public else playlist.owner_id, playlist_id=playlist.id)
-
-
-def _is_supported_image(data: bytes) -> bool:
-    """Magic bytes only; the declared content type and file name are never trusted."""
-    if data.startswith(JPEG_MAGIC) or data.startswith(PNG_MAGIC):
-        return True
-    return len(data) >= 12 and data.startswith(WEBP_MAGIC) and data[8:12] == b"WEBP"
-
-
-async def _read_cover(file: UploadFile) -> bytes:
-    chunks: list[bytes] = []
-    total = 0
-    while chunk := await file.read(64 * 1024):
-        chunks.append(chunk)
-        total += len(chunk)
-        if total > MAX_COVER_BYTES:
-            raise AppError(413, "too_large", "Cover image must be at most 5 MB")
-    return b"".join(chunks)
 
 
 class PlaylistCreate(BaseModel):
@@ -323,7 +299,7 @@ def get_playlist_cover(
     return send_file(db, file_path, "image/jpeg", cache)
 
 
-@router.put("/{playlist_id}/cover", response_model=PlaylistOut, max_body_size=2 * MAX_COVER_BYTES)
+@router.put("/{playlist_id}/cover", response_model=PlaylistOut, max_body_size=2 * MAX_PICTURE_BYTES)
 async def upload_playlist_cover(
     request: Request,
     playlist_id: int = Path(..., ge=0, le=MAX_ID),
@@ -333,21 +309,14 @@ async def upload_playlist_cover(
 ) -> PlaylistOut:
     playlist = get_visible_playlist(db, playlist_id, user)
     require_owner(playlist, user)
-    data = await _read_cover(file)
-    if not _is_supported_image(data):
-        raise AppError(400, "invalid_image", "Cover must be a JPEG, PNG or WebP image")
+    data = await read_picture(file)
     settings = _settings(request)
-    tmp_dir = paths.tmp_dir(settings)
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    tmp_path = tmp_dir / f"upload_{uuid.uuid4().hex}"
-    tmp_path.write_bytes(data)
     dest = paths.absolute(settings, paths.playlist_cover_rel_path(playlist.id))
     try:
-        square_jpeg(tmp_path, dest, 600)
+        with picture_file(settings, data) as picture:
+            square_jpeg(picture, dest, 600)
     except MediaError as exc:
         raise AppError(400, "invalid_image", "Cover image could not be processed") from exc
-    finally:
-        tmp_path.unlink(missing_ok=True)
     playlist.cover_path = paths.playlist_cover_rel_path(playlist.id)
     touch(playlist)
     db.commit()

@@ -12,6 +12,7 @@ import app.homejam.net.AliveAnswer
 import app.homejam.net.ApiJson
 import app.homejam.net.ChangedEvent
 import app.homejam.net.Connectivity
+import app.homejam.net.CoverColor
 import app.homejam.net.KnownVersions
 import app.homejam.net.Me
 import app.homejam.net.PartyView
@@ -354,7 +355,13 @@ class Account(private val app: App, me: Me) {
     private data class Transfer(val transferId: String)
 
     @Serializable
-    private data class TrackStatus(val status: String = "")
+    private data class TrackStatus(
+        val id: Long = 0,
+        val status: String = "",
+        /** Null is no cover; an older server says nothing about it. */
+        val coverId: String? = UNKNOWN,
+        val coverColor: CoverColor? = null,
+    )
 
     private inner class Handlers : ServerStream.Handlers {
         override fun onEvent(event: StreamEvent) = receive(event)
@@ -401,7 +408,13 @@ class Account(private val app: App, me: Me) {
                 live.bump(change.topic)
             }
             "track" -> {
-                if (ServerStream.read<TrackStatus>(event)?.status in setOf("ready", "deleted")) downloads.refreshSoon()
+                val track = ServerStream.read<TrackStatus>(event)
+                if (track?.status in setOf("ready", "deleted")) downloads.refreshSoon()
+                if (track?.status == "ready" && track.coverId != UNKNOWN) {
+                    player.updateTrack(track.id) {
+                        it.copy(coverId = track.coverId, hasCover = track.coverId != null, coverColor = track.coverColor)
+                    }
+                }
                 live.bump("library")
             }
             "job", "job_item" -> live.bump("jobs")
@@ -545,6 +558,7 @@ class Account(private val app: App, me: Me) {
 
     companion object {
         const val FIRST_PAUSE_MS = 2000L
+        private const val UNKNOWN = "?"
         const val MAX_PAUSE_MS = 30_000L
         private const val TABLET_DP = 600
         private const val SLEEP_MS = 8000L

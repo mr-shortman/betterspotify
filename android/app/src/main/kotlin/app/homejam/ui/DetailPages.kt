@@ -63,6 +63,7 @@ fun LikedPage() = Loaded<List<Track>>("/api/likes", "likes", "library") { loaded
 @Composable
 fun AlbumPage(id: Long) = Loaded<AlbumDetail>("/api/albums/$id", "library", "likes") { album ->
     val account = LocalAccount.current
+    val ui = LocalUi.current
     val context = PlayerContext("album", id)
     ListPage(album.title) {
         item("head") {
@@ -82,6 +83,12 @@ fun AlbumPage(id: Long) = Loaded<AlbumDetail>("/api/albums/$id", "library", "lik
                     },
                     ground = Role.RAISED, enabled = account.connectivity.online, role = if (album.favorite) Role.ACCENT else Role.TEXT,
                 )
+                album.tracks.firstOrNull()?.let { track ->
+                    IconButton(
+                        Icons.Image, text(R.string.change_cover), { ui.changesCover = CoverChange(track, album.album) },
+                        ground = Role.RAISED, enabled = account.connectivity.online,
+                    )
+                }
             }
         }
         tracks(account, album.tracks, context, numbered = true)
@@ -95,7 +102,7 @@ fun ArtistPage(id: Long) = Loaded<ArtistDetail>("/api/artists/$id", "library", "
     ListPage(artist.name) {
         item("head") {
             ListHead(artist.name, artist.tracks, kind = text(R.string.artist), picture = {
-                Cover(artist.tracks.firstOrNull(Track::hasCover), it, large = true, shape = Shapes.round)
+                Cover(artist.tracks.firstOrNull { track -> track.cover != null }, it, large = true, shape = Shapes.round)
             }) { PlayButtons(artist.tracks, context) }
         }
         albumRow(R.string.albums, artist.albums, false)

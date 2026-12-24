@@ -79,7 +79,7 @@ def create_track(
             paths.absolute(settings, paths.cover_rel_path(youtube_id, 120)),
         )
         source.unlink(missing_ok=True)
-        track.has_cover = True
+        track.cover_id = youtube_id
     catalog.reindex_tracks(db, [track.id])
     db.commit()
     return track

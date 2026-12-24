@@ -132,16 +132,28 @@ def is_source_shared(db: Session, youtube_id: str, except_ids: Collection[int]) 
     return db.scalar(statement.limit(1)) is not None
 
 
+def _is_cover_needed(db: Session, cover_id: str, except_ids: Collection[int]) -> bool:
+    """Whether another track shows this cover, or could because it came with its audio (`track_covers.py`)."""
+    statement = select(Track.id).where(
+        or_(Track.cover_id == cover_id, Track.youtube_id == cover_id, Track.source_id == cover_id),
+        Track.id.not_in(except_ids),
+    )
+    return db.scalar(statement.limit(1)) is not None
+
+
 def own_files(db: Session, settings: Settings, tracks: Sequence[Track]) -> list[Path]:
     """The audio and cover files that nobody needs without these tracks. The whole audio of a cut track can
     also belong to the uncut track and to other cuts."""
     ids = {track.id for track in tracks}
     files: list[str] = []
+    covers = {id for track in tracks for id in (track.youtube_id, track.source_id, track.cover_id) if id}
+    for cover_id in covers:
+        if not _is_cover_needed(db, cover_id, ids):
+            files += [paths.cover_rel_path(cover_id, size) for size in paths.COVER_SIZES]
     for track in tracks:
-        if not is_source_shared(db, track.youtube_id, ids):
-            files += [paths.cover_rel_path(track.youtube_id, size) for size in paths.COVER_SIZES]
-            if track.source_id is not None and track.file_path is not None:
-                files.append(track.file_path)
+        is_own_cut = track.source_id is not None and not is_source_shared(db, track.youtube_id, ids)
+        if is_own_cut and track.file_path is not None:
+            files.append(track.file_path)
         whole = track.source_id or track.youtube_id
         others = select(Track.id).where(
             or_(Track.youtube_id == whole, Track.source_id == whole), Track.id.not_in(ids)

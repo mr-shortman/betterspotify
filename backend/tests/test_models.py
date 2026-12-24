@@ -341,9 +341,9 @@ def test_database_defaults(client: TestClient) -> None:
             {"artist_id": artist_id},
         )
         track_defaults = session.execute(
-            text("SELECT has_cover, needs_metadata FROM tracks WHERE youtube_id = 'y'")
+            text("SELECT cover_id, needs_metadata FROM tracks WHERE youtube_id = 'y'")
         ).one()
-        assert tuple(track_defaults) == (0, 0)
+        assert tuple(track_defaults) == (None, 0)
 
         session.execute(
             text(
@@ -418,7 +418,7 @@ def test_startup_creates_spotify_schema(client: TestClient) -> None:
     with app_for(client).state.engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         columns = {row[1] for row in connection.execute(text("PRAGMA table_info(playlists)"))}
-    assert version == "0022"
+    assert version == "0023"
     assert "source_spotify_playlist_id" in columns
 
 
@@ -495,7 +495,7 @@ def test_upgrade_from_0001_preserves_data(tmp_path: Any) -> None:
             is None
         )
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0022"
+    assert version == "0023"
     engine.dispose()
 
 
