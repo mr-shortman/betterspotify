@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from homejam import sound
 from homejam.config import Settings
 from homejam.logging_setup import WithoutQuery
-from homejam.models import Analyzer, Fingerprint, FingerprintFailure, Track, User
+from homejam.models import Analyzer, Fingerprint, FingerprintFailure, Track, TrackDescription, User
 from homejam.sound import LEASE_S, MODELS, SoundModel
 from homejam.text_encoder import MAX_WAITING
 from tests.helpers import create_track, db_session
@@ -33,11 +33,14 @@ import base64, json, os, sys
 import numpy as np
 models = json.loads(sys.argv[1])
 for line in sys.stdin:
-    text = json.loads(line)["text"]
+    request = json.loads(line)
+    text = request["text"]
     if text == "crash" or os.environ.get("ORT_DISABLE_TELEMETRY") != "1":
         sys.exit(3)
     answer = {}
     for model in models:
+        if model["key"] not in request["models"]:
+            continue
         vector = np.zeros(SIZES[model["key"]], "<f4")
         vector[int(text.split()[0])] = 1
         answer[model["key"]] = base64.b64encode(vector.tobytes()).decode()
@@ -423,6 +426,128 @@ def test_deleted_songs_take_their_fingerprints_along(
     # Bob still has the same audio.
     assert admin_client.delete(f"/api/tracks/{ids[0]}").status_code == 204
     assert stored(admin_client) == 1
+
+
+# --- descriptions ---------------------------------------------------------------------------------------
+
+
+def analysis(client: TestClient, track_id: int) -> dict[str, Any]:
+    response = client.get(f"/api/tracks/{track_id}/analysis")
+    assert response.status_code == 200, response.text
+    return cast(dict[str, Any], response.json())
+
+
+def describe(client: TestClient, track_id: int, text: str | None) -> dict[str, Any]:
+    response = client.put(f"/api/tracks/{track_id}/analysis", json={"description": text})
+    assert response.status_code == 200, response.text
+    assert response.json() == analysis(client, track_id)
+    return cast(dict[str, Any], response.json())
+
+
+def own_vectors(client: TestClient) -> list[bool]:
+    with db_session(client) as db:
+        return [row.vector is not None for row in db.scalars(select(TrackDescription))]
+
+
+def test_a_description_can_be_read_and_changed(
+    admin_client: TestClient, analyzer: FakeAnalyzer, bob: TestClient, settings: Settings
+) -> None:
+    track_id = songs(admin_client, settings, 1)[0]
+    nothing = {"analyzed": False, "description": None, "edited": False, "original": None}
+    assert analysis(bob, track_id) == nothing
+    analyzer.store(IDS[0], 1)
+    assert analysis(bob, track_id) == nothing | {"analyzed": True}
+    assert analyzer.result(IDS[0], 1, model=WORDS, description="Genre: Pop").status_code == 204
+    original = {"analyzed": True, "description": "Genre: Pop", "edited": False, "original": "Genre: Pop"}
+    assert analysis(bob, track_id) == original
+
+    # Everybody who sees the song can change it, and a late result of the analyzer does not undo that.
+    edited = original | {"description": "Genre: Rock\nMood: Calm", "edited": True}
+    assert describe(bob, track_id, "  Genre: Rock\r\nMood: Calm\n") == edited
+    assert analyzer.result(IDS[0], 1, model=WORDS, description="Genre: Pop").status_code == 204
+    assert analysis(admin_client, track_id) == edited
+
+    for back in (None, "  ", "Genre: Pop"):
+        describe(bob, track_id, "Something else")
+        assert describe(bob, track_id, back) == original
+    too_long = bob.put(f"/api/tracks/{track_id}/analysis", json={"description": "x" * 4001})
+    assert too_long.status_code == 422
+
+
+def test_a_changed_description_counts_in_searches(
+    admin_client: TestClient, analyzer: FakeAnalyzer, settings: Settings
+) -> None:
+    ids = songs(admin_client, settings, 4)
+    analyzer.bring_text_half(WORDS)
+    for index, audio_id in enumerate(IDS[:3]):
+        analyzer.store(audio_id, *np.eye(3)[index].tolist(), model=WORDS)
+    assert search(admin_client, "2")[0] == ids[2]
+    describe(admin_client, ids[0], "2 again")
+    assert set(search(admin_client, "2")[:2]) == {ids[0], ids[2]}
+    similar = admin_client.get(f"/api/tracks/{ids[0]}/similar").json()["items"]
+    assert similar[0]["id"] == ids[2]
+    # Also a song that no analyzer described.
+    describe(admin_client, ids[3], "0")
+    assert search(admin_client, "0")[0] == ids[3]
+    describe(admin_client, ids[0], None)
+    assert set(search(admin_client, "0")[:2]) == {ids[0], ids[3]}
+
+
+def test_a_description_waits_until_it_can_be_compared(
+    admin_client: TestClient, analyzer: FakeAnalyzer, settings: Settings
+) -> None:
+    ids = songs(admin_client, settings, 2)
+    describe(admin_client, ids[0], "0")
+    analyzer.bring_text_half()
+    analyzer.store(IDS[0], 1)
+    analyzer.store(IDS[1], 0, 1, model=WORDS)
+    search(admin_client, "0")
+    assert own_vectors(admin_client) == [False]
+    analyzer.bring_text_half(WORDS)
+    search(admin_client, "0")
+    assert own_vectors(admin_client) == [True]
+    # Another text needs another vector, and an error only delays it.
+    describe(admin_client, ids[0], "crash")
+    assert own_vectors(admin_client) == [False]
+
+
+def test_descriptions_of_private_songs_stay_private(
+    admin_client: TestClient, analyzer: FakeAnalyzer, bob: TestClient, settings: Settings
+) -> None:
+    secret = private_song(bob, settings)
+    theirs = private_song(admin_client, settings)
+    url = f"/api/tracks/{secret}/analysis"
+    assert code(admin_client.get(url)) == (404, "track_not_found")
+    assert code(admin_client.put(url, json={"description": "x"})) == (404, "track_not_found")
+    # The same audio of somebody else: neither the text nor that it was analyzed.
+    analyzer.store("private0001", 1, model=WORDS)
+    describe(admin_client, theirs, "Mine")
+    assert analysis(bob, secret) == {
+        "analyzed": False,
+        "description": None,
+        "edited": False,
+        "original": None,
+    }
+    allow(bob)
+    assert analysis(bob, secret)["analyzed"] is True
+    assert analysis(bob, secret)["description"] is None
+
+
+def test_a_description_goes_along_when_tracks_become_one(
+    admin_client: TestClient, bob: TestClient, settings: Settings
+) -> None:
+    shared = songs(admin_client, settings, 1)[0]
+    secret = private_song(bob, settings, IDS[0])
+    describe(bob, secret, "Mine")
+    share = {"private": False}
+    assert bob.put(f"/api/tracks/{secret}/visibility", json=share).json()["id"] == shared
+    assert analysis(admin_client, shared)["description"] == "Mine"
+    secret = private_song(bob, settings, IDS[0])
+    describe(bob, secret, "Another")
+    bob.put(f"/api/tracks/{secret}/visibility", json=share)
+    assert analysis(admin_client, shared)["description"] == "Mine"
+    assert admin_client.delete(f"/api/tracks/{shared}").status_code == 204
+    assert own_vectors(admin_client) == []
 
 
 # --- searching ------------------------------------------------------------------------------------------

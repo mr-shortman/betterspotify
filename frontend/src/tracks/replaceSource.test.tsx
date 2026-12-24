@@ -33,14 +33,14 @@ function track(overrides: Partial<Track> = {}): Track {
   };
 }
 
-function openMenu() {
+function openEdit() {
   fireEvent.click(screen.getByRole("button", { name: "Track options" }));
-  return screen.getByRole("menu");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
 }
 
 function openReplaceDialog() {
-  openMenu();
-  fireEvent.click(screen.getByRole("menuitem", { name: "Replace source" }));
+  openEdit();
+  fireEvent.click(screen.getByRole("button", { name: "Source" }));
   return screen.getByRole("dialog");
 }
 
@@ -56,33 +56,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Replace source menu item", () => {
-  it("is shown for a ready track and disabled while downloading or processing", () => {
-    renderWithProviders(<TrackMenu track={track({ status: "ready" })} />);
-    openMenu();
-    const item = screen.getByRole("menuitem", { name: "Replace source" }) as HTMLButtonElement;
-    expect(item.disabled).toBe(false);
-    expect(screen.getByRole("menuitem", { name: "Edit details" })).toBeTruthy();
+describe("Source section", () => {
+  const sourceDisabled = () => screen.getByRole<HTMLButtonElement>("button", { name: "Source" }).disabled;
 
-    cleanup();
-    renderWithProviders(<TrackMenu track={track({ status: "downloading" })} />);
-    openMenu();
-    expect((screen.getByRole("menuitem", { name: "Replace source" }) as HTMLButtonElement).disabled).toBe(true);
-
-    cleanup();
-    renderWithProviders(<TrackMenu track={track({ status: "processing" })} />);
-    openMenu();
-    expect((screen.getByRole("menuitem", { name: "Replace source" }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it("is available for non-admin users without delete rights", () => {
-    renderWithProviders(<TrackMenu track={track({ can_delete: false, added_by: null })} />);
-    openMenu();
-    expect((screen.getByRole("menuitem", { name: "Replace source" }) as HTMLButtonElement).disabled).toBe(false);
+  it("can be opened by everybody, but not while the track is downloading or processing", () => {
+    for (const [status, disabled] of [
+      ["ready", false],
+      ["failed", false],
+      ["downloading", true],
+      ["processing", true],
+    ] as const) {
+      renderWithProviders(<TrackMenu track={track({ status })} />);
+      openEdit();
+      expect(sourceDisabled()).toBe(disabled);
+      cleanup();
+    }
   });
 });
 
-describe("ReplaceSourceDialog", () => {
+describe("SourceForm", () => {
   it("links the current video on YouTube", () => {
     renderWithProviders(<TrackMenu track={track()} />);
     openReplaceDialog();
@@ -180,8 +172,9 @@ describe("ReplaceSourceDialog", () => {
     useLocale.setState({ locale: "de" });
     renderWithProviders(<TrackMenu track={track()} />);
     fireEvent.click(screen.getByRole("button", { name: "Titel-Optionen" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Quelle ersetzen" }));
-    expect(screen.getByRole("dialog", { name: "Quelle ersetzen" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Bearbeiten" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quelle" }));
+    expect(screen.getByRole("dialog", { name: "Song bearbeiten" })).toBeTruthy();
     expect(
       screen.getByText(
         "Füge einen YouTube-Link zum richtigen Video ein. Die Tonspur wird neu geladen; Titel, Likes und Playlists bleiben.",

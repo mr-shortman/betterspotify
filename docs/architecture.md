@@ -432,7 +432,12 @@ one: it cannot check it first (the page may talk only to its own server), and an
   comes too late. Whoever starts it somewhere else has to do the same.
 - **A model is a key with a version.** After a change the old fingerprints stay in use until the new model knows the same songs and has its text
   half. Vectors of different models are never compared.
-- The description of a song is stored but not shown: it is sometimes wrong. It takes hours to make, so another text model could use it again.
+- **Everybody who sees a song can read its description and write another one** ("Edit" → "Analysis", `descriptions.py`), because the one of the
+  analyzer is sometimes wrong. A text of a user counts until it is taken back, also after a new analysis. It belongs to the track and not to
+  the audio like a fingerprint: somebody else may have the same audio in private.
+- **The server turns the text of a user into a vector itself,** in the background after the change, with the half for search texts. While that is
+  missing the text waits, and the next search by sound tries again. The descriptions only count once an analyzer has described a song.
+- The description of the analyzer is kept because it takes hours to make: another text model could use it again.
 - The code of MOSS-Music is copied into the analyzer from its repository. The copy next to its weights computes something else.
 - The iOS app does not have it yet.
 

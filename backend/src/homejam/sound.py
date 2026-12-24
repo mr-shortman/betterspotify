@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,6 +29,7 @@ from homejam.models import (
     Fingerprint,
     FingerprintFailure,
     Track,
+    TrackDescription,
     User,
     get_server_state,
     set_server_state,
@@ -171,17 +172,33 @@ class Vectors:
         row = self.row_of.get(audio_id)
         return None if row is None else self.matrix[row]
 
-    def scores(self, target: Vector, audio_ids: Sequence[str]) -> Vector:
+    def scores(
+        self, target: Vector, audio_ids: Sequence[str], own: Mapping[int, Vector] | None = None
+    ) -> Vector:
         """How well each audio fits compared with the others, as standard score; NaN without fingerprint.
+        `own` has the vectors that count instead of the fingerprint, by position in `audio_ids`.
         Only the given audio counts, so the scores tell nothing about songs the user must not know."""
         rows = np.array([self.row_of.get(audio_id, -1) for audio_id in audio_ids], dtype=np.int64)
-        known = rows >= 0
         result = np.full(len(audio_ids), np.nan, dtype=np.float32)
+        result[rows >= 0] = self.matrix[rows[rows >= 0]] @ target
+        for index, vector in (own or {}).items():
+            result[index] = vector @ target
+        known = ~np.isnan(result)
         if known.any():
-            values = self.matrix[rows[known]] @ target
+            values = result[known]
             spread = float(values.std())
             result[known] = (values - values.mean()) / spread if spread > 1e-6 else 0
         return result
+
+
+def described_by_users(db: Session, key: str) -> dict[int, Vector]:
+    """The vectors of the descriptions users wrote, by track."""
+    rows = db.execute(
+        select(TrackDescription.track_id, TrackDescription.vector).where(
+            TrackDescription.model == key, TrackDescription.vector.is_not(None)
+        )
+    )
+    return {row.track_id: np.frombuffer(row.vector, dtype="<f4") for row in rows}
 
 
 def combine(scores: Sequence[Vector]) -> Vector:
@@ -357,11 +374,12 @@ class SoundHub:
         # The same audio can be there twice, shared and private.
         track_of = {row.youtube_id: row.id for row in reversed(rows)}
         audio_ids = list(track_of)
-        scores = [
-            vectors.scores(targets[vectors.model.key], audio_ids)
-            for vectors in self.vectors(db)
-            if vectors.model.key in targets
-        ]
+        scores = []
+        for vectors in self.vectors(db):
+            if vectors.model.key in targets:
+                by_track = described_by_users(db, vectors.model.key)
+                own = {i: by_track[id_] for i, id_ in enumerate(track_of.values()) if id_ in by_track}
+                scores.append(vectors.scores(targets[vectors.model.key], audio_ids, own))
         if not scores or not audio_ids:
             return []
         combined = combine(scores)
@@ -379,7 +397,9 @@ class SoundHub:
         are left out."""
         targets = {}
         for vectors in self.vectors(db):
-            vector = vectors.get(track.youtube_id)
+            vector = described_by_users(db, vectors.model.key).get(track.id)
+            if vector is None:
+                vector = vectors.get(track.youtube_id)
             if vector is not None:
                 targets[vectors.model.key] = vector
         if not targets:

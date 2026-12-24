@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from homejam import catalog
 from homejam.config import Settings
 from homejam.db import get_db
+from homejam.descriptions import encode_descriptions, model_to_encode
 from homejam.fuzzy import FuzzyQuery, closest
 from homejam.models import Album, Artist, Playlist, Track, User
 from homejam.playlists import PlaylistOut, playlist_outs
@@ -215,6 +216,7 @@ def search(
 @router.get("/sound", response_model=SoundSearchOut)
 def search_sound(
     request: Request,
+    background: BackgroundTasks,
     q: str = Query("", max_length=300),
     limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     db: Session = Depends(get_db),
@@ -238,4 +240,6 @@ def search_sound(
     # Loading the models takes seconds; gives the database connection back for that time.
     db.commit()
     targets = encoder.encode(text, models)
+    if model_to_encode(db, settings, hub) is not None:
+        background.add_task(encode_descriptions, request.app.state.sessionmaker, settings, hub, encoder)
     return SoundSearchOut(status="ready", tracks=ranked_outs(db, hub.rank(db, user.id, targets, limit), user))

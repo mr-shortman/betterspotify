@@ -1,7 +1,7 @@
 """Changing who sees a track: a private one becomes shared, a shared one private."""
 
 from sqlalchemy import or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from homejam import catalog
 from homejam.config import Settings
@@ -14,6 +14,7 @@ from homejam.models import (
     Playlist,
     PlaylistTrack,
     Track,
+    TrackDescription,
     User,
 )
 
@@ -103,15 +104,18 @@ def _move(db: Session, settings: Settings, track: Track, private_to: int | None)
 
 
 def _hand_over(db: Session, source_id: int, target_id: int) -> None:
-    """Likes, playlists, plays and imports of one track go to another one. Where both are, the target stays
-    and the entry of the source goes with it."""
+    """Likes, playlists, plays, imports and the own description of one track go to another one. Where both
+    are, the target stays and the entry of the source goes with it."""
     liked = select(Like.user_id).where(Like.track_id == target_id)
     listed = select(PlaylistTrack.playlist_id).where(PlaylistTrack.track_id == target_id)
+    other = aliased(TrackDescription)
+    described = select(other.track_id).where(other.track_id == target_id).exists()
     for statement in (
         update(Like).where(Like.track_id == source_id, Like.user_id.not_in(liked)),
         update(PlaylistTrack).where(
             PlaylistTrack.track_id == source_id, PlaylistTrack.playlist_id.not_in(listed)
         ),
+        update(TrackDescription).where(TrackDescription.track_id == source_id, ~described),
         update(PlayHistory).where(PlayHistory.track_id == source_id),
         update(ImportJobItem).where(ImportJobItem.track_id == source_id),
     ):

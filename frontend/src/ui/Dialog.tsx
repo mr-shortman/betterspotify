@@ -18,9 +18,16 @@ export interface DialogProps {
   title: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** Keeps the head in place when the content changes its height, for a dialog with sections. */
+  fixedTop?: boolean;
 }
 
-export function Dialog({ open, onClose, title, children, footer }: DialogProps) {
+/** The buttons at the end of a dialog, for content that brings its own. */
+export function DialogFooter({ children }: { children: ReactNode }) {
+  return <div className="mt-6 flex flex-wrap justify-end gap-2">{children}</div>;
+}
+
+export function Dialog({ open, onClose, title, children, footer, fixedTop = false }: DialogProps) {
   const t = useT(messages);
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -54,7 +61,9 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps) 
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+      className={`fixed inset-0 z-50 flex justify-center bg-black/55 p-4 ${
+        fixedTop ? "items-start md:pt-[10vh]" : "items-center"
+      }`}
       role="presentation"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -77,7 +86,7 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps) 
           </IconButton>
         </div>
         <div>{children}</div>
-        {footer && <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div>}
+        {footer && <DialogFooter>{footer}</DialogFooter>}
       </div>
     </div>,
     document.body,

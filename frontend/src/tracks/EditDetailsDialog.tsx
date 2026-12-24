@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { Button } from "../ui/Button";
-import { Dialog } from "../ui/Dialog";
+import { Dialog, DialogFooter } from "../ui/Dialog";
 import type { TrackEditChanges } from "./mutations";
 
 const messages = defineMessages({
@@ -31,15 +31,29 @@ const messages = defineMessages({
   },
 });
 
-interface EditDetailsDialogProps {
-  open: boolean;
+interface DetailsFormProps {
   onClose: () => void;
+  /** Told whether the form holds something that is not saved yet. */
+  onDirty?: (dirty: boolean) => void;
   details: { title: string; artist: string; album: string | null; year: number | null };
   edit: { isPending: boolean; error: unknown; reset: () => void };
   onSave: (changes: TrackEditChanges) => void;
 }
 
-export function EditDetailsDialog({ open, onClose, details, edit, onSave }: EditDetailsDialogProps) {
+interface EditDetailsDialogProps extends Omit<DetailsFormProps, "onDirty"> {
+  open: boolean;
+}
+
+export function EditDetailsDialog({ open, ...props }: EditDetailsDialogProps) {
+  const t = useT(messages);
+  return (
+    <Dialog open={open} onClose={props.onClose} title={t("heading")}>
+      <DetailsForm {...props} />
+    </Dialog>
+  );
+}
+
+export function DetailsForm({ onClose, onDirty, details, edit, onSave }: DetailsFormProps) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const [title, setTitle] = useState(details.title);
@@ -48,13 +62,12 @@ export function EditDetailsDialog({ open, onClose, details, edit, onSave }: Edit
   const [year, setYear] = useState(details.year === null ? "" : String(details.year));
 
   useEffect(() => {
-    if (!open) return;
     edit.reset();
     setTitle(details.title);
     setArtist(details.artist);
     setAlbum(details.album ?? "");
     setYear(details.year === null ? "" : String(details.year));
-  }, [open, details.title, details.artist, details.album, details.year]);
+  }, [details.title, details.artist, details.album, details.year]);
 
   const trimmedTitle = title.trim();
   const trimmedArtist = artist.trim();
@@ -62,38 +75,19 @@ export function EditDetailsDialog({ open, onClose, details, edit, onSave }: Edit
   const trimmedYear = year.trim();
   const parsedYear = trimmedYear === "" ? null : Number(trimmedYear);
   const yearInvalid = trimmedYear !== "" && !Number.isInteger(parsedYear);
-  const canSave = trimmedTitle !== "" && trimmedArtist !== "" && !yearInvalid && !edit.isPending;
 
-  function handleSubmit() {
-    const changes: TrackEditChanges = {};
-    if (trimmedTitle !== details.title) changes.title = trimmedTitle;
-    if (trimmedArtist !== details.artist) changes.artist = trimmedArtist;
-    const nextAlbum = trimmedAlbum === "" ? null : trimmedAlbum;
-    if (nextAlbum !== details.album) changes.album = nextAlbum;
-    if (!yearInvalid && parsedYear !== details.year) changes.year = parsedYear;
-    if (Object.keys(changes).length === 0) {
-      onClose();
-      return;
-    }
-    onSave(changes);
-  }
+  const changes: TrackEditChanges = {};
+  if (trimmedTitle !== details.title) changes.title = trimmedTitle;
+  if (trimmedArtist !== details.artist) changes.artist = trimmedArtist;
+  const nextAlbum = trimmedAlbum === "" ? null : trimmedAlbum;
+  if (nextAlbum !== details.album) changes.album = nextAlbum;
+  if (parsedYear !== details.year) changes.year = parsedYear;
+  const changed = Object.keys(changes).length > 0;
+  const canSave = changed && trimmedTitle !== "" && trimmedArtist !== "" && !yearInvalid && !edit.isPending;
+  useEffect(() => onDirty?.(changed), [changed]);
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title={t("heading")}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {t("cancel")}
-          </Button>
-          <Button variant="primary" disabled={!canSave} onClick={handleSubmit}>
-            {t("save")}
-          </Button>
-        </>
-      }
-    >
+    <>
       <div className="space-y-3">
         <div>
           <label htmlFor="edit-track-title" className="block text-sm font-medium">
@@ -144,6 +138,14 @@ export function EditDetailsDialog({ open, onClose, details, edit, onSave }: Edit
         </div>
         {edit.error !== null && <p className="text-sm text-danger">{errorMessage(edit.error, locale)}</p>}
       </div>
-    </Dialog>
+      <DialogFooter>
+        <Button variant="ghost" onClick={onClose}>
+          {t("cancel")}
+        </Button>
+        <Button variant="primary" disabled={!canSave} onClick={() => onSave(changes)}>
+          {t("save")}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

@@ -8,15 +8,12 @@ import {
   Disc3,
   ExternalLink,
   Heart,
-  Image,
   ListEnd,
   ListPlus,
   Lock,
   MoreHorizontal,
   Pencil,
   Radio,
-  Replace,
-  Scissors,
   SkipForward,
   Trash2,
   User,
@@ -40,12 +37,9 @@ import { ConfirmDialog } from "../ui/Dialog";
 import { ContextMenu, Menu, type MenuItem } from "../ui/Menu";
 import { useToast } from "../ui/Toast";
 import { Cover } from "./Cover";
-import { CoverDialog } from "./CoverDialog";
 import { coverId } from "./coverId";
 import { AddToPlaylistDialog } from "./AddToPlaylistDialog";
 import { EditTrackDialog } from "./EditTrackDialog";
-import { CutDialog } from "./CutDialog";
-import { ReplaceSourceDialog } from "./ReplaceSourceDialog";
 import { useDeleteTrack, useLikeTrack, useSetPrivate } from "./mutations";
 
 const messages = defineMessages({
@@ -61,10 +55,7 @@ const messages = defineMessages({
     downloading: "“{title}” is being downloaded. Keep the app open until it is done.",
     downloadRemoved: "“{title}” is no longer kept on this device.",
     stillDownloaded: "“{title}” stays on this device, because a downloaded playlist or album has it.",
-    editDetails: "Edit details",
-    changeCover: "Change cover",
-    replaceSource: "Replace source",
-    cut: "Cut",
+    edit: "Edit",
     goToArtist: "Go to artist",
     goToAlbum: "Go to album",
     similar: "Sounds similar",
@@ -96,10 +87,7 @@ const messages = defineMessages({
     downloading: "„{title}“ wird heruntergeladen. Lass die App offen, bis es fertig ist.",
     downloadRemoved: "„{title}“ bleibt nicht mehr auf diesem Gerät.",
     stillDownloaded: "„{title}“ bleibt auf diesem Gerät, weil eine heruntergeladene Playlist oder ein Album den Titel hat.",
-    editDetails: "Angaben bearbeiten",
-    changeCover: "Cover ändern",
-    replaceSource: "Quelle ersetzen",
-    cut: "Schneiden",
+    edit: "Bearbeiten",
     goToArtist: "Zum Künstler",
     goToAlbum: "Zum Album",
     similar: "Klingt ähnlich",
@@ -141,9 +129,6 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   const [shareOpen, setShareOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [coverOpen, setCoverOpen] = useState(false);
-  const [replaceOpen, setReplaceOpen] = useState(false);
-  const [cutOpen, setCutOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deleting = useRef(false);
@@ -257,28 +242,10 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
     },
     { separator: true },
     {
-      label: t("editDetails"),
+      label: t("edit"),
       icon: <Pencil size={16} aria-hidden="true" />,
       onSelect: () => setEditOpen(true),
       disabled: !online,
-    },
-    {
-      label: t("changeCover"),
-      icon: <Image size={16} aria-hidden="true" />,
-      onSelect: () => setCoverOpen(true),
-      disabled: !online,
-    },
-    {
-      label: t("replaceSource"),
-      icon: <Replace size={16} aria-hidden="true" />,
-      onSelect: () => setReplaceOpen(true),
-      disabled: !online || track.status === "downloading" || track.status === "processing",
-    },
-    {
-      label: t("cut"),
-      icon: <Scissors size={16} aria-hidden="true" />,
-      onSelect: () => setCutOpen(true),
-      disabled: !online || !ready,
     },
     ...((track.private || track.can_make_private) && !temporary
       ? [
@@ -378,9 +345,6 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       )}
       <AddToPlaylistDialog open={addOpen} onClose={() => setAddOpen(false)} track={track} />
       <EditTrackDialog open={editOpen} onClose={() => setEditOpen(false)} track={track} />
-      <CoverDialog open={coverOpen} onClose={() => setCoverOpen(false)} track={track} />
-      <ReplaceSourceDialog open={replaceOpen} onClose={() => setReplaceOpen(false)} track={track} />
-      <CutDialog open={cutOpen} onClose={() => setCutOpen(false)} track={track} />
       <ConfirmDialog
         open={shareOpen}
         title={t("shareTitle")}
