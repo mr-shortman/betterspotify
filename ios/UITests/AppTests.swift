@@ -410,6 +410,17 @@ final class AppTests: XCTestCase {
         tap("mini-player")
         tap("open-radio")
         XCTAssertTrue(app.navigationBars["Radio"].waitForExistence(timeout: 20), "the way from the player")
+        // It stands among the playlists until it is hidden.
+        app.tabBars.buttons["Library"].firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'listed-radio-'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "among the playlists")
+        sleep(1)
+        picture("25-radio-library")
+        row.tap()
+        XCTAssertTrue(app.buttons["play-radio"].waitForExistence(timeout: 20))
+        tap("hide-radio")
+        app.navigationBars.buttons.firstMatch.tap()
+        wait("hidden") { !row.exists }
         tap("mini-toggle")
     }
 

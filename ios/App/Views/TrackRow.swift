@@ -177,7 +177,7 @@ struct TrackMenu: View {
         }
         Button("Go to radio", systemImage: radioSymbol) {
             account.startRadio(track)
-            navigator.open(.radio)
+            navigator.open(.radio(track.id))
         }
         .disabled(!account.canStartRadio(track))
     }

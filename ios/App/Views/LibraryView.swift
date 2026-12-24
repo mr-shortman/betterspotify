@@ -8,6 +8,12 @@ struct LibraryView: View {
     @State private var creates = false
     /// Playlists of others that can be followed.
     @State private var others: [Playlist] = []
+    @State private var radios: [RadioRef] = []
+
+    private struct RadioKey: Hashable { var changes: Int, shown: Bool }
+
+    /// They need the server, so there are none without a connection.
+    private var showsRadios: Bool { account.showsRadios && account.connectivity.online }
 
     var body: some View {
         Loaded(path: "/api/playlists?scope=library", topics: ["playlists", "library"]) { (lists: [Playlist]) in
@@ -25,6 +31,19 @@ struct LibraryView: View {
                             .frame(width: 56, height: 56)
                             .background(palette.hero, in: .rect(cornerRadius: 12))
                         Text("Liked songs").style(.title)
+                    }
+                }
+                if showsRadios {
+                    ForEach(radios) { radio in
+                        row(.radio(radio.id)) { RadioRow(radio: radio) }
+                            .accessibilityIdentifier("listed-radio-\(radio.seed.title)")
+                            .swipeActions(edge: .trailing) {
+                                Button("Hide from playlists", systemImage: "eye.slash") {
+                                    radios.removeAll { $0.id == radio.id }
+                                    account.hideRadio(radio.id, true)
+                                }
+                                .tint(palette(.hover))
+                            }
                     }
                 }
                 HStack {
@@ -53,6 +72,10 @@ struct LibraryView: View {
         .sheet(isPresented: $creates) { PlaylistForm() }
         .task(id: account.live.count(["playlists"])) {
             if let lists: [Playlist] = await account.fetch("/api/playlists?scope=discover") { others = lists }
+        }
+        .task(id: RadioKey(changes: account.live.count(["radio", "library"]), shown: showsRadios)) {
+            guard showsRadios, let list: [RadioRef] = await account.fetch(RadioRef.path) else { return }
+            radios = list
         }
     }
 

@@ -255,7 +255,7 @@ struct ServerTests {
         phone.sync.startRadio(songs[1])
         #expect(phone.model.queue.map(\.id) == [songs[1].id, songs[5].id], "the queued song stays, the rest of the list goes")
         #expect(phone.model.positionMs == 9000 && phone.model.isPlaying, "the song goes on")
-        let started: Radio = try await phone.api.post(Radio.path, Start(trackId: songs[1].id))
+        let started: Radio = try await phone.api.post(Radio.start, Start(trackId: songs[1].id))
         #expect(started.seedTrackId == songs[1].id)
 
         // The server looks every two seconds, and a download of the demo takes one.
@@ -263,8 +263,7 @@ struct ServerTests {
         let song = try #require(phone.model.queue.dropFirst(2).first)
         #expect(song.temporary == true && song.isPrivate && song.isReady && phone.model.isPlaying)
         #expect(phone.model.context == PlayerContext(type: PlayerContext.radio, id: songs[1].id))
-        let last: Radio? = try await phone.api.get(Radio.path)
-        let radio = try #require(last)
+        let radio: Radio = try await phone.api.get(Radio.path(songs[1].id))
         #expect(!radio.starting && radio.notice == nil)
         #expect(radio.entries.first { $0.track?.id == song.id }?.new == true)
         #expect(radio.entries.contains { $0.track == nil }, "some are only announced")
@@ -274,6 +273,16 @@ struct ServerTests {
         phone.sync.setKept(song.id)
         #expect(phone.model.queue.first { $0.id == song.id }?.temporary == false)
         await phone.waitUntil("the page hears of it") { phone.topics.contains("radio") }
+
+        // It stands among the playlists until it is hidden.
+        struct Hide: Encodable { var hidden: Bool }
+        #expect(radio.seed?.id == songs[1].id)
+        var listed: [RadioRef] = try await phone.api.get(RadioRef.path)
+        #expect(listed.map(\.seed.id) == [songs[1].id])
+        let hidden: Radio = try await phone.api.patch(radio.ownPath, Hide(hidden: true))
+        #expect(hidden.hidden == true)
+        listed = try await phone.api.get(RadioRef.path)
+        #expect(listed.isEmpty)
 
         // More songs, and then all of them.
         struct Name: Encodable { var name: String }

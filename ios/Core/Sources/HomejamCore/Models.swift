@@ -15,6 +15,8 @@ public struct Me: Codable, Hashable, Sendable {
     public var normalizeVolume: Bool
     /// Whether imports are private when nobody says otherwise. Missing in what older versions of the app stored.
     public var importPrivate: Bool?
+    /// Whether the radios stand among the playlists. Missing in what older versions of the app stored.
+    public var showRadios: Bool?
 }
 
 public struct Login: Codable, Sendable {
@@ -375,9 +377,21 @@ public struct HomeData: Codable, Hashable, Sendable {
 
 // MARK: - Radio
 
-/// `GET /api/radio`: the last radio of the user, or null.
+/// `GET /api/radios`: the radios among the playlists, the last one started first.
+public struct RadioRef: Codable, Hashable, Identifiable, Sendable {
+    public static let path = "/api/radios"
+
+    public var seedTrackId: Int
+    public var seed: Track
+
+    public var id: Int { seedTrackId }
+}
+
 public struct Radio: Codable, Hashable, Sendable {
-    public static let path = "/api/radio"
+    /// Starts one.
+    public static let start = "/api/radio"
+
+    public static func path(_ seedTrackId: Int) -> String { "\(RadioRef.path)/\(seedTrackId)" }
 
     /// The track it began with; also the id of the player context.
     public var seedTrackId: Int
@@ -392,9 +406,46 @@ public struct Radio: Codable, Hashable, Sendable {
     public var unkept: Int?
     /// `youtube_blocked`, `youtube_unavailable`, `no_match` or `no_songs`.
     public var notice: String?
+    /// The user does not want to see it among the playlists.
+    public var hidden: Bool?
+    /// Always the first song, not one of the entries; nil when it was deleted.
+    public var seed: Track?
+    /// In the order they play, then those that wait.
     public var entries: [RadioEntry]
 
-    public var ownPath: String { "/api/radios/\(seedTrackId)" }
+    public var ownPath: String { Self.path(seedTrackId) }
+
+    /// All songs of its page. The first one can come from another radio, and can be kept as well then.
+    public var songs: [RadioEntry] {
+        guard let seed else { return entries }
+        let first = RadioEntry(
+            youtubeId: seed.youtubeId, title: seed.title, artists: [seed.artist.name], state: "ready",
+            new: seed.temporary == true, track: seed)
+        return [first] + entries.filter { $0.youtubeId != seed.youtubeId }
+    }
+
+    /// The queue that plays `track`, and its place in there. Only what the server already handed over: songs of the
+    /// library that still wait would fill the queue, and nothing new would be loaded.
+    public func startAt(_ track: Track) -> (tracks: [Track], index: Int) {
+        let tracks = playable(also: track)
+        return (tracks, tracks.firstIndex { $0.id == track.id } ?? 0)
+    }
+
+    /// Goes on after what was heard already, or begins with the song of the radio.
+    public func goOn() -> (tracks: [Track], index: Int) {
+        let begun = entries.contains { $0.result != nil }
+        let left = entries.filter { $0.track != nil && $0.result == nil }
+        if begun, let next = (left.first { $0.state == "ready" } ?? left.first)?.track { return startAt(next) }
+        // All of them were heard: only the first song, so that new ones follow it.
+        return (begun ? Array(playable().prefix(1)) : playable(), 0)
+    }
+
+    private func playable(also: Track? = nil) -> [Track] {
+        [seed].compactMap { $0 }
+            + entries.compactMap { entry in
+                entry.state == "ready" || entry.track?.id == also?.id ? entry.track : nil
+            }
+    }
 }
 
 public struct RadioEntry: Codable, Hashable, Identifiable, Sendable {

@@ -46,6 +46,19 @@ struct SettingsView: View {
             }
             .listRowBackground(palette(.raised))
             Section {
+                Toggle(
+                    "Show radios among the playlists",
+                    isOn: Binding { account.showsRadios } set: { account.change(showRadios: $0) }
+                )
+                .disabled(!account.connectivity.online)
+                .accessibilityIdentifier("show-radios")
+            } header: {
+                Text("Radio")
+            } footer: {
+                Text("Every radio you start stays there until you hide it, up to ten.").foregroundStyle(palette(.muted))
+            }
+            .listRowBackground(palette(.raised))
+            Section {
                 Button("Delete the memory of the radio", role: .destructive) { asksRadio = true }
                     .disabled(!account.connectivity.online)
                     .accessibilityIdentifier("forget-radio")
@@ -59,8 +72,6 @@ struct SettingsView: View {
                     } message: {
                         Text("Songs you heard or skipped lately can then come again. Songs you kept stay in the library.")
                     }
-            } header: {
-                Text("Radio")
             } footer: {
                 Text("The server remembers which songs of the radio you heard, skipped or kept, so that they do not come again for two weeks. Nobody else can see that, not even admins.")
                     .foregroundStyle(palette(.muted))

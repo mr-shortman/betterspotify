@@ -307,9 +307,9 @@ shows it.
 - **A radio always begins with its song:** on its page, and in the queue when somebody goes on with it. That song is not one of the
   entries, and it is not deleted while the radio exists, even if another radio had only borrowed it. What the user queued plays right
   after it, before the songs of the radio.
-- **An app that goes on with a radio puts only what is `ready` into the queue,** and what the user picked. Songs of the library that
-  still wait would otherwise fill the queue, and nothing new would be loaded. The server notices what the app put there
-  (`_take_from_queue`), and the entries are kept in the order they play.
+- **An app that goes on with a radio puts only what is `ready` into the queue,** and what the user picked (`radio/actions.ts`, `Radio` in
+  `Models.kt` and `Models.swift`). Songs of the library that still wait would otherwise fill the queue, and nothing new would be
+  loaded. The server notices what the app put there (`_take_from_queue`), and the entries are kept in the order they play.
 - **Songs go to the end of the context, not to what the user queued,** which stays first. Only the server applies this rule
   (`queue_rules.extend_context`), so the apps have no copy and `queue-cases.json` no case of it. It also drops what played long ago.
 - **Three songs in advance, and those that are there may overtake.** A download takes at least the pause between two of them. A song

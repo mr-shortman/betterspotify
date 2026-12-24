@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
@@ -25,55 +26,47 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.homejam.R
 import app.homejam.errorText
-import app.homejam.net.LastRadio
 import app.homejam.net.PlayerContext
 import app.homejam.net.Radio
 import app.homejam.net.RadioEntry
+import app.homejam.net.RadioRef
 import app.homejam.net.Track
 import app.homejam.player.PlayerRole
 import java.io.IOException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** The radio: the song it began with, what plays, what is still loading, and what the user wants to keep. */
+/** A radio: the song it began with, what plays, what is still loading, and what the user wants to keep. */
 @Composable
-fun RadioPage() {
-    // Until the new one is there the server only knows the one before.
-    if (LocalAccount.current.startsRadio) {
+fun RadioPage(id: Long) {
+    // Until the server knows it, or knows that it began anew.
+    if (LocalAccount.current.startsRadio == id) {
         Box(Modifier.fillMaxSize(), Alignment.Center) { Spinner() }
         return
     }
-    Loaded<LastRadio>(LastRadio.PATH, "radio", "library", "likes") { last ->
-        val radio = last.radio
-        if (radio != null) {
-            RadioView(radio)
-        } else {
-            ListPage(text(R.string.radio), plain = true) {
-                item("none") { Notice(Icons.Radio, text(R.string.radio_none), text(R.string.radio_none_note)) }
-            }
-        }
-    }
+    Loaded<Radio>(Radio.path(id), "radio", "library", "likes") { RadioView(it) }
 }
 
 @Composable
 private fun RadioView(radio: Radio) {
     val account = LocalAccount.current
     val player = account.player
-    val seed = rememberAnswer<Track>("/api/tracks/${radio.seedTrackId}", "library", "likes").value
-    val tracks = listOfNotNull(seed) + radio.entries.mapNotNull(RadioEntry::track)
+    val seed = radio.seed
+    val songs = radio.songs
     val context = PlayerContext(PlayerContext.RADIO, radio.seedTrackId)
     val active = player.role != PlayerRole.PARTY && player.context == context
 
     fun play(track: Track) {
         val position = if (active) player.queue.indexOfFirst { it.id == track.id } else -1
-        if (position >= 0) account.sync.jump(position) else account.sync.playContext(tracks, tracks.indexOf(track), context)
+        if (position >= 0) return account.sync.jump(position)
+        val (tracks, index) = radio.startAt(track)
+        account.sync.playContext(tracks, index, context)
     }
 
     fun toggle() {
         if (active) return account.sync.toggle()
-        // After what was heard already.
-        val next = radio.entries.firstOrNull { it.track != null && it.result == null }?.track ?: tracks.firstOrNull()
-        next?.let(::play)
+        val (tracks, index) = radio.goOn()
+        if (tracks.isNotEmpty()) account.sync.playContext(tracks, index, context)
     }
     ListPage(radio.title) {
         item("head") {
@@ -93,7 +86,7 @@ private fun RadioView(radio: Radio) {
                     val plays = active && player.isPlaying
                     MainButton(
                         text(if (plays) R.string.pause else R.string.play), ::toggle,
-                        icon = if (plays) Icons.PauseFilled else Icons.PlayFilled, enabled = tracks.any(account.sync::isPlayable),
+                        icon = if (plays) Icons.PauseFilled else Icons.PlayFilled, enabled = songs.any { it.track != null && account.sync.isPlayable(it.track) },
                     )
                 }
             }
@@ -116,19 +109,20 @@ private fun RadioView(radio: Radio) {
                 }
             }
         }
-        items(radio.entries.distinctBy(RadioEntry::youtubeId), RadioEntry::youtubeId) { entry ->
+        items(songs, RadioEntry::youtubeId) { entry ->
             EntryRow(entry, Modifier.animateItem()) { play(it) }
         }
         if (radio.unkept != null && !radio.starting) item("more") { MoreSongs(radio) }
     }
 }
 
-/** What counts for the whole radio: keeping its songs and making a playlist of them. */
+/** What counts for the whole radio: keeping its songs, making a playlist of them, and whether it stands among the playlists. */
 @Composable
 private fun AllSongs(radio: Radio, unkept: Int) {
     val account = LocalAccount.current
     val online = account.connectivity.online
     var keeping by remember { mutableStateOf<Job?>(null) }
+    var hiding by remember { mutableStateOf<Job?>(null) }
     var makesPlaylist by remember { mutableStateOf(false) }
     FlowRow(
         Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -142,6 +136,13 @@ private fun AllSongs(radio: Radio, unkept: Int) {
         }
         if (radio.entries.isNotEmpty()) {
             QuietButton(text(R.string.radio_playlist), { makesPlaylist = true }, icon = Icons.ListMusic, enabled = online)
+        }
+        if (account.me.showRadios) {
+            QuietButton(
+                text(if (radio.hidden) R.string.radio_show else R.string.radio_hide),
+                { if (hiding?.isActive != true) hiding = account.hideRadio(radio.seedTrackId, !radio.hidden) },
+                icon = if (radio.hidden) Icons.Eye else Icons.EyeOff, enabled = online,
+            )
         }
     }
     if (makesPlaylist) RadioPlaylist(radio) { makesPlaylist = false }
@@ -264,10 +265,29 @@ fun KeepButton(track: Track, large: Boolean = false) {
 fun RadioLine() {
     val account = LocalAccount.current
     val ui = LocalUi.current
-    val radio = rememberAnswer<LastRadio>(LastRadio.PATH, "radio").value?.radio
-    val name = if (radio?.seedTrackId == account.player.context.id) text(R.string.radio_of, radio?.title.orEmpty()) else text(R.string.radio)
+    val id = account.player.context.id ?: return
+    val title = rememberAnswer<Radio>(Radio.path(id), "radio").value?.title
+    val name = if (title != null) text(R.string.radio_of, title) else text(R.string.radio)
     Box(
-        Modifier.fillMaxWidth().clip(Shapes.round).tap { ui.open(Route.Radio) }.heightIn(min = 44.dp).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().clip(Shapes.round).tap { ui.open(Route.Radio(id)) }.heightIn(min = 44.dp).padding(horizontal = 12.dp),
         Alignment.Center,
     ) { PlaceLine(name, Type.second, TextAlign.Center) }
+}
+
+/** A radio among the playlists. Swiped away it is hidden, until it is started again. */
+@Composable
+fun RadioRow(radio: RadioRef, onHide: () -> Unit, modifier: Modifier = Modifier) {
+    val ui = LocalUi.current
+    val hide = SwipeAction(Icons.EyeOff, text(R.string.radio_hide), dismisses = true, run = onHide)
+    SwipeRow(hide, hide, modifier) {
+        ResultRow(radio.seed.title, text(R.string.radio_by, radio.seed.artist.name), onClick = { ui.open(Route.Radio(radio.seedTrackId)) }) {
+            Box(it) {
+                Cover(radio.seed)
+                // Tells it from a playlist.
+                Box(
+                    Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(20.dp).ground(Role.ACCENT, Shapes.round), Alignment.Center,
+                ) { Glyph(Icons.Radio, Role.ON_ACCENT, size = 12.dp) }
+            }
+        }
+    }
 }

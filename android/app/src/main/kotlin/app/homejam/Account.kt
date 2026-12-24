@@ -14,7 +14,6 @@ import app.homejam.net.ChangedEvent
 import app.homejam.net.Connectivity
 import app.homejam.net.CoverColor
 import app.homejam.net.KnownVersions
-import app.homejam.net.LastRadio
 import app.homejam.net.Me
 import app.homejam.net.PartyView
 import app.homejam.net.PlayerSession
@@ -484,8 +483,8 @@ class Account(private val app: App, me: Me) {
 
     // --- radio ---------------------------------------------------------------------------------------------
 
-    /** The server does not know the new radio yet. */
-    var startsRadio by mutableStateOf(false)
+    /** The song of a new radio that the server does not know yet. */
+    var startsRadio by mutableStateOf<Long?>(null)
         private set
 
     /** Newer than what the loaded lists say, like [likes]. */
@@ -504,17 +503,24 @@ class Account(private val app: App, me: Me) {
     /** Plays the song at once; the server adds the songs that follow. */
     fun startRadio(track: Track) {
         sync.startRadio(track)
-        startsRadio = true
+        startsRadio = track.id
         attempt {
             try {
-                val radio = api.send("POST", LastRadio.PATH, buildJsonObject { put("track_id", track.id) })
-                answers.values.remove(LastRadio.PATH)
-                answers.write(LastRadio.PATH, radio)
+                val radio = api.send("POST", Radio.START, buildJsonObject { put("track_id", track.id) })
+                answers.values.remove(Radio.path(track.id))
+                answers.write(Radio.path(track.id), radio)
             } finally {
-                startsRadio = false
+                if (startsRadio == track.id) startsRadio = null
             }
             live.bump("radio")
         }
+    }
+
+    /** Takes a radio out of the playlists or puts it back there; whether it plays does not matter. */
+    fun hideRadio(seedTrackId: Long, hidden: Boolean, undo: () -> Unit = {}): Job = attempt(undo) {
+        api.send("PATCH", Radio.path(seedTrackId), buildJsonObject { put("hidden", hidden) })
+        if (hidden) say(R.string.radio_hidden)
+        live.bump("radio")
     }
 
     private fun setKept(id: Long) {

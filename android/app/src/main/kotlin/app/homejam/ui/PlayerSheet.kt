@@ -630,7 +630,7 @@ private fun Foot() {
         player.current?.let { track ->
             IconButton(Icons.Radio, text(R.string.go_to_radio), {
                 account.startRadio(track)
-                ui.open(Route.Radio)
+                ui.open(Route.Radio(track.id))
             }, enabled = account.canStartRadio(track))
         }
         IconButton(Icons.ListMusic, text(R.string.queue), { ui.panel = Panel.QUEUE })

@@ -117,7 +117,7 @@ With "reduce motion" in the system nothing moves; colors change at once.
 
 10. **Swiping a track to the right adds it to the queue,** in all apps, only with a finger. The menu of the track can do the same.
     In the Android app swiping it to the left likes it, a finished import is swiped into the archive, and a row that can be removed
-    (queue, downloads) is swiped away. The mark behind the row takes the accent color, with a tick for the finger, once letting go is enough.
+    (queue, downloads, radios) is swiped away. The mark behind the row takes the accent color, with a tick for the finger, once letting go is enough.
     In the player a swipe to the side changes the track, on the cover of the large one and anywhere on the small one: to the left the
     next one, to the right always the one before, never the beginning of the same track.
 11. **Without a connection a page shows what is on the device** and disables what needs the server. The banner says whether the
@@ -130,8 +130,8 @@ With "reduce motion" in the system nothing moves; colors change at once.
 14. **A song that will disappear says so and is kept with one tap:** songs of the radio are marked as new on its page, and "Keep"
    stands next to them and in the full-screen player, not only in the menu. What counts for the whole radio ("Keep all", "Make a
    playlist") stands in its head, and "More songs" at the end of its list, where somebody notices that it ends.
-   Radios stand between the liked songs and the playlists, with the cover of their song and a radio mark on it. Hiding one asks
-   nothing, because starting it again brings it back.
+   Radios stand between the liked songs and the playlists, with the cover of their song and a radio mark on it. In the phone apps one
+   is swiped away to hide it, its page has a button for that as well. Hiding asks nothing, because starting it again brings it back.
 15. **A new version of the Android app** stands on top of the home page until it is installed or hidden, and always in the settings.
 16. **A cover is picked from pictures, not from names:** the one the song came with, those of the album, those of YouTube Music, an own one or
    none, with a ring and a tick at the chosen one. Unlike other changes it is saved with a button, because it can count for a whole album.

@@ -1,24 +1,20 @@
 import HomejamCore
 import SwiftUI
 
-/// The radio: the song it began with, what plays, what is still loading, and what the user wants to keep.
+/// A radio: the song it began with, what plays, what is still loading, and what the user wants to keep.
 struct RadioView: View {
+    /// The track it began with.
+    let id: Int
     @Environment(Account.self) private var account
 
     var body: some View {
         Group {
-            if account.startsRadio {
-                // Until the new one is there the server only knows the one before.
+            if account.startsRadio == id {
+                // Until the server knows it, or knows that it began anew.
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Loaded(path: Radio.path, topics: ["radio", "library", "likes"]) { (radio: Radio?) in
-                    if let radio {
-                        RadioList(radio: radio)
-                    } else {
-                        ContentUnavailableView(
-                            "No radio yet", systemImage: radioSymbol,
-                            description: Text("Choose “Go to radio” in the menu of a track."))
-                    }
+                Loaded(path: Radio.path(id), topics: ["radio", "library", "likes"]) { (radio: Radio) in
+                    RadioList(radio: radio)
                 }
             }
         }
@@ -36,18 +32,12 @@ private struct RadioList: View {
     @Environment(PlayerModel.self) private var player
     @Environment(\.palette) private var palette
     @Environment(Navigator.self) private var navigator
-    @State private var seed: Track?
     @State private var makesPlaylist = false
     /// How many songs there were when the user asked for more.
     @State private var songsBefore: Int?
 
-    private struct Key: Hashable { var id: Int, changes: Int, online: Bool }
-
     private var context: PlayerContext { PlayerContext(type: PlayerContext.radio, id: radio.seedTrackId) }
     private var isActive: Bool { player.role != .party && player.context == context }
-    private var tracks: [Track] {
-        (seed?.id == radio.seedTrackId ? [seed].compactMap { $0 } : []) + radio.entries.compactMap(\.track)
-    }
 
     var body: some View {
         List {
@@ -65,7 +55,7 @@ private struct RadioList: View {
                 }
                 .plainRow()
             }
-            ForEach(radio.entries) { entry in
+            ForEach(radio.songs) { entry in
                 row(entry).plainRow()
             }
             if radio.unkept != nil && !radio.starting { moreSongs.plainRow() }
@@ -75,9 +65,6 @@ private struct RadioList: View {
         .sheet(isPresented: $makesPlaylist) {
             RadioPlaylist(radio: radio) { navigator.open(.playlist($0.id)) }
         }
-        .task(id: Key(id: radio.seedTrackId, changes: account.live.count(["library"]), online: account.connectivity.online)) {
-            if let track: Track = await account.fetch("/api/tracks/\(radio.seedTrackId)") { seed = track }
-        }
     }
 
     private var head: some View {
@@ -85,7 +72,7 @@ private struct RadioList: View {
             title: radio.title, second: "\(radio.artist)",
             note: String(localized: "New songs disappear after two days unless you keep them."), tracks: nil
         ) {
-            if let seed, seed.id == radio.seedTrackId {
+            if let seed = radio.seed {
                 Cover(seed, large: true, radius: 16)
             } else {
                 Image(systemName: radioSymbol).font(.system(size: 48)).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -101,10 +88,10 @@ private struct RadioList: View {
                     }
                 }
                 .buttonStyle(MainButtonStyle())
-                .disabled(!tracks.contains(where: account.sync.isPlayable))
+                .disabled(!radio.songs.compactMap(\.track).contains(where: account.sync.isPlayable))
                 .accessibilityIdentifier("play-radio")
             }
-            if let seed {
+            if let seed = radio.seed {
                 RouteButton(route: .artist(seed.artist.id)) { Image(systemName: "person") }
                     .buttonStyle(QuietButtonStyle())
                     .accessibilityLabel("Go to artist")
@@ -115,8 +102,18 @@ private struct RadioList: View {
     /// What counts for the whole radio. Below each other where the texts are too long for one line.
     private func allSongs(_ unkept: Int) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { allSongsButtons(unkept) }
-            VStack(alignment: .leading, spacing: 8) { allSongsButtons(unkept) }
+            HStack(spacing: 8) {
+                allSongsButtons(unkept)
+                hideButton
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) { allSongsButtons(unkept) }
+                hideButton
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                allSongsButtons(unkept)
+                hideButton
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(!account.connectivity.online)
@@ -136,6 +133,17 @@ private struct RadioList: View {
             }
             .buttonStyle(QuietButtonStyle())
             .accessibilityIdentifier("radio-playlist")
+        }
+    }
+
+    @ViewBuilder private var hideButton: some View {
+        if account.showsRadios {
+            let hidden = radio.hidden == true
+            Button { account.hideRadio(radio.seedTrackId, !hidden) } label: {
+                Label(hidden ? "Show in playlists" : "Hide from playlists", systemImage: hidden ? "eye" : "eye.slash").fixedSize()
+            }
+            .buttonStyle(QuietButtonStyle())
+            .accessibilityIdentifier("hide-radio")
         }
     }
 
@@ -197,16 +205,15 @@ private struct RadioList: View {
         if isActive, let position = player.queue.firstIndex(where: { $0.id == track.id }) {
             account.sync.jump(to: position)
         } else {
-            let tracks = tracks
-            account.sync.playContext(tracks, at: tracks.firstIndex { $0.id == track.id } ?? 0, context: context)
+            let (tracks, index) = radio.startAt(track)
+            account.sync.playContext(tracks, at: index, context: context)
         }
     }
 
     private func toggle() {
         if isActive { return account.sync.toggle() }
-        // After what was heard already.
-        let next = radio.entries.first { $0.track != nil && $0.result == nil }?.track ?? tracks.first
-        if let next { play(next) }
+        let (tracks, index) = radio.goOn()
+        if !tracks.isEmpty { account.sync.playContext(tracks, at: index, context: context) }
     }
 }
 
@@ -240,12 +247,41 @@ struct RadioLine: View {
     }
 
     var body: some View {
-        Button { navigator.open(.radio) } label: {
+        Button { if let id = player.context.id { navigator.open(.radio(id)) } } label: {
             PlaceLine(fallback: name).frame(minHeight: 44).contentShape(.rect)
         }
         .accessibilityIdentifier("open-radio")
         .task(id: Key(id: player.context.id, changes: account.live.count(["radio"]), online: account.connectivity.online)) {
-            if let last: Radio? = await account.fetch(Radio.path) { radio = last }
+            guard let id = player.context.id else { return }
+            if let current: Radio = await account.fetch(Radio.path(id)) { radio = current }
         }
+    }
+}
+
+/// A radio among the playlists.
+struct RadioRow: View {
+    let radio: RadioRef
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Cover(radio.seed).frame(width: 56, height: 56)
+                // Tells it from a playlist.
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: radioSymbol).font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(palette(.onAccent))
+                        .frame(width: 22, height: 22)
+                        .background(palette(.accent), in: .circle)
+                        .offset(x: 4, y: 4)
+                        .accessibilityHidden(true)
+                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(radio.seed.title).style(.title)
+                Text("Radio · \(radio.seed.artist.name)").style(.second).foregroundStyle(palette(.muted))
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .contentShape(.rect)
     }
 }

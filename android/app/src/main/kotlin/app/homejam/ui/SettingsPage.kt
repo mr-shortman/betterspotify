@@ -91,7 +91,10 @@ fun SettingsPage() {
             }
         }
         item("radio") {
-            Group(R.string.radio_memory) {
+            Group(R.string.radio) {
+                SwitchRow(text(R.string.radio_list), me.showRadios, { on ->
+                    account.change(me.copy(showRadios = on)) { put("show_radios", on) }
+                }, note = text(R.string.radio_list_note), enabled = online)
                 Label(text(R.string.radio_memory_note), style = Type.second, role = Role.MUTED)
                 QuietButton(
                     text(R.string.radio_forget), { dialog = SettingsDialog.RADIO }, Modifier.fillMaxWidth(), Icons.Trash2, online, danger = true,
