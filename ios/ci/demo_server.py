@@ -140,7 +140,7 @@ def add_track(app: FastAPI, db, number: int, album: tuple, title: str, position:
         added_at=utcnow() - timedelta(hours=number),
         duration_s=SECONDS,
         gain_db=-3.0,
-        has_cover=True,
+        cover_id=youtube_id,
         file_path=paths.audio_rel_path(youtube_id),
     )
     db.add(track)
