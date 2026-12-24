@@ -418,6 +418,10 @@ final class AppTests: XCTestCase {
         picture("25-radio-library")
         row.tap()
         XCTAssertTrue(app.buttons["play-radio"].waitForExistence(timeout: 20))
+        let hide = app.buttons["hide-radio"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 20))
+        XCTAssertLessThan(hide.frame.height, 60, "one line of text")
+        XCTAssertGreaterThan(hide.frame.width, 100, "with its text")
         tap("hide-radio")
         app.navigationBars.buttons.firstMatch.tap()
         wait("hidden") { !row.exists }
