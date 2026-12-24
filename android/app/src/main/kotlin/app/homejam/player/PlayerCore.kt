@@ -404,7 +404,7 @@ class PlayerCore(
         if (spec.uri.scheme != SCHEME) return spec
         val youtubeId = spec.uri.getQueryParameter("v").orEmpty()
         if (youtubeId == TICK) return spec.withUri("android.resource://${context.packageName}/${R.raw.tick}".toUri())
-        files.audio(youtubeId)?.let { return spec.withUri(Uri.fromFile(it)) }
+        files.audio(youtubeId)?.let { return spec.withUri(it.toUri()) }
         // ExoPlayer does not try again after this one.
         if (offlineMode()) throw FileNotFoundException("Not downloaded: $youtubeId")
         val id = spec.uri.lastPathSegment?.toLongOrNull() ?: throw FileNotFoundException("No track")

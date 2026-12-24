@@ -39,6 +39,7 @@ installed without a paid Apple developer account.
 - **Downloads** go on while the app is closed (background `URLSession`). They are stored outside of the iCloud backup.
 - **Pages** show the last answer at once. Without a connection they show the downloads (`OfflineLibrary`, a port of
   `frontend/src/offline/answers.ts`, without the search for typos).
+- **Folder for the downloads:** `SongFolders` in the core moves and finds the songs, `FolderChoice` keeps the bookmark and the access.
 - **Offline mode:** closes `NetworkGate`, which every request asks, and cancels the background downloads.
 - **The token** is stored in the keychain and sent only to the own server, never to the picture servers of YouTube.
 
@@ -102,6 +103,8 @@ The simulator cannot show these:
 - [ ] Device list on another device: the iPhone stays there after leaving the app, is gone at once when it is closed while it plays, and
       coming back shows no message that it was not reachable
 - [ ] Radio, started in the app and on another device: it plays on with a locked screen while the server adds songs, and "next" works
+- [ ] Folder for the downloads: choose one in "On My iPhone", then in iCloud Drive and on a USB drive; the songs move, play in flight mode
+      and are still found after a restart; pull the drive; let a download end with a locked screen
 - [ ] AirPlay and Bluetooth
 - [ ] Settings → Change server: logging in to another server deletes the downloads, logging in to the same one keeps them
 - [ ] Login and downloads are still there after installing it again

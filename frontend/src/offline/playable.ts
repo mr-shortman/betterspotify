@@ -2,7 +2,7 @@
 import { useConnection } from "../lib/connection";
 import type { RepeatMode, Track } from "../lib/types";
 import { nextIndex, trackUrl } from "../player/queue";
-import { offlineAudioUrl } from "./files";
+import { offlineAudioUrl } from "./places";
 import { useOffline } from "./store";
 
 /** Local file when downloaded, otherwise the stream URL. */

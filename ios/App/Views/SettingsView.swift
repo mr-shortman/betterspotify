@@ -1,5 +1,6 @@
 import HomejamCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
@@ -11,6 +12,8 @@ struct SettingsView: View {
     @State private var asksClear = false
     @State private var asksParty = false
     @State private var asksRadio = false
+    @State private var picksFolder = false
+    @State private var folderFailed = false
 
     var body: some View {
         @Bindable var account = account
@@ -72,6 +75,7 @@ struct SettingsView: View {
             }
             .listRowBackground(palette(.raised))
             offlineMode.listRowBackground(palette(.raised))
+            storage.listRowBackground(palette(.raised))
             offline.listRowBackground(palette(.raised))
             Section("Account") {
                 LabeledContent("Username", value: account.me.username)
@@ -93,6 +97,9 @@ struct SettingsView: View {
         .page()
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result { folderFailed = !downloads.use(folder: url) }
+        }
         .confirmationDialog("Log out?", isPresented: $asksLogout, titleVisibility: .visible) {
             Button("Log out", role: .destructive) { Task { await app.logout() } }
         } message: {
@@ -127,6 +134,34 @@ struct SettingsView: View {
             .accessibilityIdentifier("offline-mode")
         } footer: {
             Text("This device uses no internet and only plays what is downloaded on it. Other devices cannot control it meanwhile.")
+                .foregroundStyle(palette(.muted))
+        }
+    }
+
+    private var storage: some View {
+        Section {
+            if let folder = downloads.folder { Text(verbatim: folder) } else { Text("In the app") }
+            if !downloads.reachable {
+                Text("The folder cannot be reached. Connect the drive or choose another place.").style(.second).foregroundStyle(palette(.danger))
+            }
+            if folderFailed { Text("This folder cannot be used. Choose another one.").style(.second).foregroundStyle(palette(.danger)) }
+            if downloads.moving {
+                Text("Moving to the new storage location").style(.second).foregroundStyle(palette(.muted))
+            }
+            if downloads.full {
+                Text("Not all songs fit into the new storage location. The others stay where they were.")
+                    .style(.second).foregroundStyle(palette(.danger))
+            }
+            Button("Choose a folder") { picksFolder = true }
+                .accessibilityIdentifier("choose-folder")
+                .onAppear { downloads.lookAgain() }
+            if downloads.folder != nil {
+                Button("Use the storage of the app") { downloads.useApp() }
+            }
+        } header: {
+            Text("Storage location")
+        } footer: {
+            Text("Your downloads move along when you change it. In iCloud Drive, iOS may remove songs from this device to save space.")
                 .foregroundStyle(palette(.muted))
         }
     }

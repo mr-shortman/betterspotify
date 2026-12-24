@@ -15,6 +15,7 @@ if (location.protocol === "file:") {
     getAutostart: () => ipcRenderer.invoke("desktop:get-autostart"),
     setAutostart: (enabled: boolean) => ipcRenderer.invoke("desktop:set-autostart", enabled),
     changeServer: () => ipcRenderer.send("desktop:change-server"),
+    canChooseFolder: true,
     setState: (state: unknown) => ipcRenderer.send("desktop:state", state),
     onCommand: (callback: (command: string) => void) => {
       const listener = (_event: unknown, command: string) => callback(command);

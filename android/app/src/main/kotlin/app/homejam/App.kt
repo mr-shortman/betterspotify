@@ -9,7 +9,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import app.homejam.net.Api
 import app.homejam.net.Login
 import app.homejam.net.request
+import app.homejam.offline.AppPlace
 import app.homejam.offline.Downloads
+import app.homejam.offline.FolderPlace
 import app.homejam.offline.OfflineFiles
 import app.homejam.player.PlayerCore
 import app.homejam.player.ServiceLink
@@ -39,7 +41,11 @@ class App : Application(), SingletonImageLoader.Factory {
     val offlineMode: Boolean get() = settings.offlineMode
 
     val api: Api by lazy { Api({ settings.server }, { settings.token }, clientId, ::offlineMode) }
-    val files: OfflineFiles by lazy { OfflineFiles(File(filesDir, "offline")) }
+    val files: OfflineFiles by lazy {
+        val root = File(filesDir, "offline")
+        val places = settings.songPlaces.map { if (it == AppPlace.ID) AppPlace(File(root, "audio")) else FolderPlace(this, it) }
+        OfflineFiles(root, places) { settings.songPlaces = it }
+    }
     val downloads: Downloads by lazy { Downloads(this, files, api, scope, ::offlineMode) }
     val answers: AnswerCache by lazy { AnswerCache(File(cacheDir, "answers")) }
     val update: AppUpdate by lazy { AppUpdate(this, api, scope) }

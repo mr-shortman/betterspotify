@@ -11,12 +11,12 @@ import {
   saveCovers,
   savePlaylistCover,
   saveTrack,
-  storedIds,
   writeState,
   type OfflineSource,
   type OfflineState,
 } from "./files";
 import { coverId } from "../tracks/coverId";
+import { accessTo, currentPlace, hasSongsToMove, moveSongs, storedIds } from "./places";
 import {
   missingTracks,
   setOfflineLoading,
@@ -69,8 +69,23 @@ async function saveStateSafe(): Promise<void> {
   }
 }
 
+/** Where the songs lie, and whether they can be reached there. */
+async function readPlace(): Promise<void> {
+  const place = await currentPlace();
+  const folder = place && `${place.parent.name}/${place.folder.name}`;
+  useOffline.setState({ folder, access: await accessTo(place) });
+}
+
+/** The user chose another place, or gave access to it. */
+export async function placeChanged(): Promise<void> {
+  await readPlace();
+  useOffline.setState({ available: await storedIds() });
+  await syncOffline();
+}
+
 async function runLoadOffline(userId: number): Promise<void> {
   if (!offlineSupported()) return;
+  await readPlace();
   const state = await readState();
   if (state === null) {
     useOffline.setState({
@@ -169,6 +184,8 @@ async function downloadMissing(): Promise<OfflineStatus | null> {
         failed.add(track.youtube_id);
         continue;
       }
+      await readPlace();
+      if (useOffline.getState().access !== "ok") return "paused";
       const online = await checkConnection();
       if (!online) return "paused";
       failed.add(track.youtube_id);
@@ -215,8 +232,29 @@ async function refreshSingles(sources: OfflineSource[]): Promise<void> {
   }
 }
 
+/** Needs no network, so it also runs in the offline mode. False when the new place is full. */
+async function moveToPlace(): Promise<boolean> {
+  if (!(await hasSongsToMove())) return true;
+  useOffline.setState({ status: "moving" });
+  try {
+    await moveSongs();
+  } catch (error) {
+    if (isQuotaError(error)) return false;
+    // The rest is still where it was; the next sync goes on.
+  }
+  return true;
+}
+
 async function runOnce(): Promise<void> {
   if (useOffline.getState().userId === null) return;
+  const { access } = useOffline.getState();
+  await readPlace();
+  // The drive was connected or removed.
+  if (useOffline.getState().access !== access) useOffline.setState({ available: await storedIds() });
+  if (!(await moveToPlace())) {
+    useOffline.setState({ status: "full" });
+    return;
+  }
   if (useConnection.getState().offlineMode) {
     const { sources, available } = useOffline.getState();
     useOffline.setState({ status: missingTracks(sources, available).length > 0 ? "paused" : "idle" });
@@ -255,7 +293,7 @@ async function runOnce(): Promise<void> {
       }
       await deleteUnwanted();
       await saveNewCovers(before);
-      stopped = await downloadMissing();
+      stopped = useOffline.getState().access === "ok" ? await downloadMissing() : "paused";
     }
     await saveStateSafe();
   } finally {

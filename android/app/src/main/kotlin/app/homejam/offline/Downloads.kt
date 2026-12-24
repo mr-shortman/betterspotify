@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.system.ErrnoException
 import android.system.OsConstants
@@ -32,8 +33,8 @@ import app.homejam.net.MediaPath
 import app.homejam.net.Track
 import app.homejam.net.Transport
 import app.homejam.net.await
-import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +46,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import okhttp3.Request
 
-enum class DownloadStatus { IDLE, SYNCING, PAUSED, FULL }
+enum class DownloadStatus { IDLE, SYNCING, PAUSED, FULL, MOVING, UNREACHABLE }
+
+/** Whether [error] means that there is no room left. */
+fun isFull(error: IOException): Boolean =
+    generateSequence<Throwable>(error) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
 
 /**
  * Music on this device: playlists, albums, single tracks and liked songs, kept in sync. [plan] says what should be here;
@@ -70,6 +75,12 @@ class Downloads(
         private set
     var status by mutableStateOf(DownloadStatus.IDLE)
         private set
+
+    /** The folder the songs lie in, null for the storage of the app. */
+    var folder by mutableStateOf(folderName())
+        private set
+
+    private fun folderName(): String? = (files.place as? FolderPlace)?.name()
 
     /** One write after the other. */
     private val disk = Dispatchers.IO.limitedParallelism(1)
@@ -132,6 +143,7 @@ class Downloads(
             val next = plan ?: return@launch
             val written = withContext(disk) {
                 try {
+                    files.rescan()
                     files.writeState(ApiJson.encodeToString(next))
                     val wanted = next.wanted
                     files.writeWanted(wanted.map { Download(it.id, it.youtubeId, it.cover) })
@@ -150,19 +162,51 @@ class Downloads(
     private fun go() {
         val missing = files.missing().isNotEmpty()
         status = when {
+            !files.reachable -> DownloadStatus.UNREACHABLE
+            files.hasToMove() -> DownloadStatus.MOVING
             !missing -> DownloadStatus.IDLE
             offlineMode() -> DownloadStatus.PAUSED
             else -> DownloadStatus.SYNCING
         }
-        if (status == DownloadStatus.SYNCING) scope.launch { start() }
+        if (status == DownloadStatus.SYNCING || status == DownloadStatus.MOVING) scope.launch { start() }
+    }
+
+    // --- where the songs lie ---------------------------------------------------------------------------------
+
+    /** [picked] comes from the picker of the system. False when it cannot be used. */
+    suspend fun useFolder(picked: Uri): Boolean = withContext(disk) {
+        val known = { place: SongPlace -> place is FolderPlace && place.picked == picked }
+        try {
+            files.use(files.findPlace(known) ?: FolderPlace.create(context, picked))
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }.also { if (it) placeChanged() }
+
+    /** The settings are open. */
+    fun lookAgain() = reconcile()
+
+    suspend fun useApp() {
+        withContext(disk) { files.useApp() }
+        placeChanged()
+    }
+
+    private fun placeChanged() {
+        folder = folderName()
+        stored = files.stored()
+        // The new one behind a running worker sees the new place.
+        work.cancelUniqueWork(WORK)
+        go()
     }
 
     private suspend fun start() {
         val running = work.getWorkInfosForUniqueWorkFlow(WORK).first().any { it.state == WorkInfo.State.RUNNING }
         // It reads the list again after every track.
-        if (running && files.missing().isEmpty()) return
+        if (running && files.missing().isEmpty() && !files.hasToMove()) return
+        val network = if (files.hasToMove()) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
             .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
             .build()
         // The one behind a running one catches what that no longer saw.
@@ -245,6 +289,12 @@ class Downloads(
 
     fun report(next: DownloadStatus) = scope.launch { status = next }
 
+    /** All songs are in the current place; what is missing needs the network. */
+    fun moved() = scope.launch {
+        stored = files.stored()
+        go()
+    }
+
     fun saved(youtubeId: String) = scope.launch {
         files.stored()[youtubeId]?.let { stored = stored + (youtubeId to it) }
     }
@@ -260,11 +310,14 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
     private val files = app.files
 
     override suspend fun doWork(): Result {
+        if (files.hasToMove()) return move()
         // `Downloads.resume` starts it again.
         if (app.offlineMode) return Result.success()
         // Each one once: what failed is tried again another time.
         val done = mutableSetOf<String>()
         while (true) {
+            // Chosen meanwhile.
+            if (files.hasToMove()) return move()
             val missing = files.missing()
             val next = missing.firstOrNull { done.add(it.youtubeId) } ?: break
             app.downloads.report(DownloadStatus.SYNCING)
@@ -279,6 +332,11 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
                     app.downloads.report(DownloadStatus.FULL)
                     return Result.failure()
                 }
+                files.rescan()
+                if (!files.reachable) {
+                    app.downloads.report(DownloadStatus.UNREACHABLE)
+                    return Result.success()
+                }
                 if (app.offlineMode) return Result.success()
                 if (!app.api.isReachable()) {
                     app.downloads.report(DownloadStatus.PAUSED)
@@ -288,6 +346,25 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
         }
         app.downloads.report(DownloadStatus.IDLE)
         return Result.success()
+    }
+
+    private suspend fun move(): Result {
+        app.downloads.report(DownloadStatus.MOVING)
+        show(0, 0)
+        return try {
+            withContext(Dispatchers.IO) {
+                files.move({ !isStopped }) { left ->
+                    if (left is FolderPlace && files.placeIds().none { it != AppPlace.ID && FolderPlace(app, it).picked == left.picked }) {
+                        FolderPlace.release(app, left.picked)
+                    }
+                }
+            }
+            app.downloads.moved()
+            Result.success()
+        } catch (_: IOException) {
+            app.downloads.report(DownloadStatus.FULL)
+            Result.failure()
+        }
     }
 
     private suspend fun load(track: Download) {
@@ -309,15 +386,12 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
         }
     }
 
-    private suspend fun fetch(path: String, save: ((File) -> Unit) -> Unit) {
+    private suspend fun fetch(path: String, save: ((OutputStream) -> Unit) -> Unit) {
         app.api.client.newCall(Request.Builder().url(app.api.url(path)).build()).await { response ->
             if (!response.isSuccessful) throw ApiException(response.code, "http_error")
-            save { file -> file.outputStream().use { response.body.byteStream().copyTo(it) } }
+            save { response.body.byteStream().copyTo(it) }
         }
     }
-
-    private fun isFull(error: IOException): Boolean =
-        generateSequence<Throwable>(error) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
 
     private suspend fun show(done: Int, total: Int) {
         try {

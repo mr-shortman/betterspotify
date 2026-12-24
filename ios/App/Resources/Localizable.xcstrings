@@ -521,6 +521,16 @@
         }
       }
     },
+    "Choose a folder": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordner wählen"
+          }
+        }
+      }
+    },
     "Choose “Go to radio” in the menu of a track.": {
       "localizations": {
         "de": {
@@ -1171,6 +1181,16 @@
         }
       }
     },
+    "In the app": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In der App"
+          }
+        }
+      }
+    },
     "In the library": {
       "localizations": {
         "de": {
@@ -1561,6 +1581,16 @@
         }
       }
     },
+    "Moving to the new storage location": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird an den neuen Speicherort verschoben"
+          }
+        }
+      }
+    },
     "Music": {
       "localizations": {
         "de": {
@@ -1727,6 +1757,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Noch keine Titel"
+          }
+        }
+      }
+    },
+    "Not all songs fit into the new storage location. The others stay where they were.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht alle Titel passen an den neuen Speicherort. Die übrigen bleiben, wo sie waren."
           }
         }
       }
@@ -2631,6 +2671,16 @@
         }
       }
     },
+    "Storage location": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speicherort"
+          }
+        }
+      }
+    },
     "Switch on a speaker first.": {
       "localizations": {
         "de": {
@@ -2707,6 +2757,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Das Gerät ist nicht erreichbar."
+          }
+        }
+      }
+    },
+    "The folder cannot be reached. Connect the drive or choose another place.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Ordner ist nicht erreichbar. Schließe das Laufwerk an oder wähle einen anderen Ort."
           }
         }
       }
@@ -3021,6 +3081,16 @@
         }
       }
     },
+    "This folder cannot be used. Choose another one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Ordner lässt sich nicht verwenden. Wähle einen anderen."
+          }
+        }
+      }
+    },
     "This link is not supported.": {
       "localizations": {
         "de": {
@@ -3167,6 +3237,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Erst die App aktualisieren"
+          }
+        }
+      }
+    },
+    "Use the storage of the app": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speicher der App verwenden"
           }
         }
       }
@@ -3387,6 +3467,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "YouTube bremst den Server gerade aus. Solange spielt das Radio Titel aus der Bibliothek."
+          }
+        }
+      }
+    },
+    "Your downloads move along when you change it. In iCloud Drive, iOS may remove songs from this device to save space.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn du ihn änderst, ziehen deine Downloads mit um. In iCloud Drive kann iOS Titel von diesem Gerät entfernen, um Platz zu sparen."
           }
         }
       }

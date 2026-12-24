@@ -45,9 +45,9 @@ object Ringtones {
 
     private fun folder(app: App) = File(app.cacheDir, "ringtone")
 
-    /** The whole song as a file: the download, otherwise from the server. */
-    suspend fun load(app: App, track: Track): File = withContext(Dispatchers.IO) {
-        app.files.audio(track.youtubeId)?.let { return@withContext it }
+    /** Address of the whole song: the download, which may lie in a folder of the user, otherwise a copy from the server. */
+    suspend fun load(app: App, track: Track): Uri = withContext(Dispatchers.IO) {
+        app.files.audio(track.youtubeId)?.let { return@withContext it.toUri() }
         val folder = folder(app).apply { mkdirs() }
         val file = File(folder, "song.m4a")
         val request = Request.Builder().url(app.api.url(MediaPath.stream(track.id, track.youtubeId))).build()
@@ -55,7 +55,7 @@ object Ringtones {
             if (!response.isSuccessful) throw ApiException(response.code, "http_error")
             file.outputStream().use { response.body.byteStream().copyTo(it) }
         }
-        file
+        file.toUri()
     }
 
     fun forget(app: App) {
@@ -64,10 +64,10 @@ object Ringtones {
 
     /** Makes the part between the two times the ringtone; [endMs] is null for the end of the song. */
     @RequiresApi(Build.VERSION_CODES.Q)
-    suspend fun set(app: App, track: Track, song: File, startMs: Long, endMs: Long?) = withContext(Dispatchers.IO) {
+    suspend fun set(app: App, track: Track, song: Uri, startMs: Long, endMs: Long?) = withContext(Dispatchers.IO) {
         val part = File(folder(app).apply { mkdirs() }, "part.m4a")
         try {
-            cut(song, part, startMs, endMs)
+            cut(app, song, part, startMs, endMs)
             val uri = save(app, track, part)
             RingtoneManager.setActualDefaultRingtoneUri(app, RingtoneManager.TYPE_RINGTONE, uri)
         } catch (e: IllegalStateException) {
@@ -83,11 +83,11 @@ object Ringtones {
 
     /** Copies the packets of the audio, so it is quick and does not sound worse; exact to about 20 ms. */
     @SuppressLint("WrongConstant") // The flags of the extractor and of the codec have the same value for a key frame.
-    private fun cut(from: File, to: File, startMs: Long, endMs: Long?) {
+    private fun cut(context: Context, from: Uri, to: File, startMs: Long, endMs: Long?) {
         val extractor = MediaExtractor()
         val muxer = MediaMuxer(to.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         try {
-            extractor.setDataSource(from.path)
+            extractor.setDataSource(context, from, null)
             val audio = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
             } ?: throw IOException("No audio")

@@ -8,6 +8,7 @@ import { useDropImport } from "../import/useDropImport";
 import { usePasteImport } from "../import/usePasteImport";
 import { useConnection, useConnectionMonitor } from "../lib/connection";
 import { registrationQuery, useDeviceName } from "../lib/device";
+import { FolderAccessBanner } from "../offline/DownloadPlace";
 import { OfflineToasts } from "../offline/OfflineToasts";
 import { useOfflineMode } from "../offline/mode";
 import { useOfflineSync } from "../offline/sync";
@@ -96,6 +97,7 @@ export function AppLayout() {
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden md:rounded-3xl md:bg-surface">
           <TopBar />
           <OfflineBanner />
+          <FolderAccessBanner />
           <PartyInvitations />
           <main
             ref={content}

@@ -223,6 +223,17 @@ One session per user, one device that makes the sound, all others control it, li
 - The service worker skips automatic caching of private covers. An explicit offline download keeps its cover on the device.
   Clearing downloads on an account change also clears the cover cache. The PWA has a separate cache for selected offline API
   answers, cleared on login and logout. It never includes invites, token creation or the list of sessions.
+- **The user may choose a folder for the songs** (`offline/places.ts`, `SongPlace.kt`, `SongFolders.swift`), for example on another drive. It
+  is only a storage location: files keep their YouTube id as name, covers and lists stay in the app, and the choice belongs to the
+  device. The app makes a folder of its own, "Homejam", in what was picked, and a second one when there already is one: whatever is
+  in it may be deleted, and two apps in one folder would delete each other's songs.
+- **Changing the folder moves the downloads song by song.** New songs go to the current place at once, earlier places stay readable until
+  they are empty, so a move may be interrupted, runs in the offline mode too, and loses nothing when the new place is full.
+- **A folder that cannot be reached is waited for:** no downloads elsewhere, and nothing is given up. Only on iOS a download that ends
+  while the folder is closed goes to the app first and moves later.
+- **The browser** can only do it with the File System Access API: Chromium, not Firefox or Safari. The service worker reads the folder
+  (`downloadFolder` in `pwaCaching.ts`), so the address of a song is the same everywhere. After a restart Chromium may want a click
+  before it opens the folder; the desktop app does not, because `main.ts` answers the check of the permission.
 - **The offline mode is a switch per device, not per account** (`offline/mode.ts`). `online` is false in it, so it is the same as having no
   connection, except that nothing asks whether the server is back. Everything that makes requests by itself is stopped at its source:
   `lib/api.ts`, the probe, the event stream, the service worker, in the Android app `Api.kt` and in the iOS app `NetworkGate`. Whoever adds a

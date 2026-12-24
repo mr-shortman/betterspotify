@@ -1,6 +1,12 @@
 package app.homejam.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +42,7 @@ import app.homejam.App
 import app.homejam.BuildConfig
 import app.homejam.R
 import app.homejam.offline.DownloadStatus
+import app.homejam.offline.Downloads
 import app.homejam.offline.OfflineSource
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.put
@@ -98,6 +106,7 @@ fun SettingsPage() {
                 }, note = text(R.string.offline_mode_note), enabled = !account.goesOffline)
             }
         }
+        item("place") { Group(R.string.storage_place) { StoragePlace(account.downloads) } }
         item("downloads") { PartTitle(text(R.string.downloads_here)) }
         if (sources.isEmpty()) {
             item("no-downloads") { Label(text(R.string.downloads_none), Modifier.padding(horizontal = 16.dp), Type.second, Role.MUTED) }
@@ -107,6 +116,9 @@ fun SettingsPage() {
                     DownloadStatus.SYNCING -> text(R.string.downloads_syncing)
                     DownloadStatus.PAUSED -> text(R.string.downloads_paused)
                     DownloadStatus.FULL -> text(R.string.downloads_full)
+                    DownloadStatus.MOVING -> text(R.string.downloads_moving)
+                    // `StoragePlace` says it.
+                    DownloadStatus.UNREACHABLE -> null
                     DownloadStatus.IDLE -> null
                 }
                 val size = Formatter.formatShortFileSize(app, account.downloads.stored.values.sum())
@@ -213,6 +225,38 @@ fun CrossfadeSetting(seconds: Int, note: String, onSet: (Int) -> Unit, modifier:
             text = { Label("${it.toInt()} s", Modifier.widthIn(min = 36.dp), Type.second.tabular) },
         ) { onSet(it.toInt()) }
     }
+}
+
+/** The picker of the system, without the clouds: songs must be readable without a connection. */
+private class PickFolder : ActivityResultContracts.OpenDocumentTree() {
+    override fun createIntent(context: Context, input: Uri?): Intent =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}
+
+@Composable
+private fun StoragePlace(downloads: Downloads) {
+    val scope = rememberCoroutineScope()
+    var failed by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(PickFolder()) { picked ->
+        if (picked != null) scope.launch { failed = !downloads.useFolder(picked) }
+    }
+    // The card may be back.
+    LaunchedEffect(Unit) { downloads.lookAgain() }
+    Label(downloads.folder ?: text(R.string.storage_app), style = Type.title)
+    if (downloads.status == DownloadStatus.UNREACHABLE) Label(text(R.string.storage_unreachable), style = Type.second, role = Role.DANGER)
+    if (failed) Label(text(R.string.storage_failed), style = Type.second, role = Role.DANGER)
+    QuietButton(text(R.string.storage_choose), {
+        failed = try {
+            picker.launch(null)
+            false
+        } catch (_: ActivityNotFoundException) {
+            true
+        }
+    }, Modifier.fillMaxWidth())
+    if (downloads.folder != null) {
+        QuietButton(text(R.string.storage_use_app), { scope.launch { downloads.useApp() } }, Modifier.fillMaxWidth())
+    }
+    Label(text(R.string.storage_note), style = Type.second, role = Role.MUTED)
 }
 
 @Composable

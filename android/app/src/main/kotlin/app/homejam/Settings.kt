@@ -77,6 +77,11 @@ class Settings(context: Context) {
         get() = store.getString("files_server", null)
         set(value) = store.edit { putString("files_server", value) }
 
+    /** Where the downloaded songs lie, the current place first (`offline/SongPlace.kt`); empty is the storage of the app. */
+    var songPlaces: List<String>
+        get() = store.getString("song_places", null)?.split('\n').orEmpty()
+        set(value) = store.edit { putString("song_places", value.joinToString("\n").ifEmpty { null }) }
+
     /** Of the last process, which the server may still wait for. */
     var lastClientId: String?
         get() = store.getString("client_id", null)

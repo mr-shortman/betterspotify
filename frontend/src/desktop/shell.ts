@@ -9,6 +9,8 @@ export interface DesktopShell {
   /** Answers with what is really set now. */
   setAutostart: (enabled: boolean) => Promise<boolean>;
   changeServer: () => void;
+  /** Whether it lets the page keep the downloads in a folder; missing in older ones. */
+  canChooseFolder?: boolean;
   /** What the tray shows. */
   setState: (state: {
     locale: string;

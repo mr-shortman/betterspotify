@@ -15,8 +15,11 @@ const ERR_ABORTED = -3;
 const SETUP_PAGE = join(import.meta.dirname, "setup.html");
 const SETUP_URL = pathToFileURL(SETUP_PAGE).href;
 const ICON = join(import.meta.dirname, "icon-192.png");
-/** `persistent-storage` keeps the offline music from being thrown away when the disk gets full. */
-const PERMISSIONS = ["clipboard-sanitized-write", "fullscreen", "persistent-storage"];
+/**
+ * `persistent-storage` keeps the offline music from being thrown away when the disk gets full, `fileSystem` lets the page
+ * keep it in a folder the user picked.
+ */
+const PERMISSIONS = ["clipboard-sanitized-write", "fullscreen", "persistent-storage", "fileSystem"];
 
 /** `appId` of electron-builder.yml, which is also in the shortcuts of the installer: Windows compares them. */
 const APP_ID = "io.github.mr-shortman.homejam";
@@ -194,6 +197,12 @@ function start(): void {
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
     callback(PERMISSIONS.includes(permission) && isFrom(settings.get().server, details.requestingUrl));
   });
+  // Without it the folder would have to be picked again after every start. The rest is what Electron does by itself.
+  session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) =>
+    permission === "fileSystem"
+      ? isFrom(settings.get().server, origin)
+      : permission !== "deprecated-sync-clipboard-read",
+  );
 
   window.on("close", (event) => {
     rememberSize();

@@ -2,10 +2,12 @@ package app.homejam.ui
 
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +35,6 @@ import app.homejam.R
 import app.homejam.errorText
 import app.homejam.net.Track
 import app.homejam.ringtone.Ringtones
-import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -45,7 +46,7 @@ fun RingtoneSheet(track: Track, onClose: () -> Unit) {
     val account = LocalAccount.current
     val context = LocalContext.current
     val app = context.applicationContext as App
-    var song by remember { mutableStateOf<File?>(null) }
+    var song by remember { mutableStateOf<Uri?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var startMs by remember { mutableLongStateOf(0L) }
@@ -136,7 +137,7 @@ fun RingtoneSheet(track: Track, onClose: () -> Unit) {
                 }
                 QuietButton(
                     text(if (preview.playing) R.string.pause else R.string.ringtone_listen),
-                    { if (preview.playing) preview.stop() else preview.play(file) },
+                    { if (preview.playing) preview.stop() else preview.play(context, file) },
                     Modifier.fillMaxWidth(), if (preview.playing) Icons.PauseFilled else Icons.PlayFilled, enabled = !busy,
                 )
                 if (!allowed) Label(text(R.string.ringtone_permission), style = Type.second, role = Role.MUTED)
@@ -160,12 +161,12 @@ private class Preview(private val audio: AudioManager) {
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(sound)
         .setOnAudioFocusChangeListener { if (it < 0) stop() }.build()
 
-    fun play(file: File) {
+    fun play(context: Context, song: Uri) {
         try {
             val ready = player ?: MediaPlayer().also {
                 player = it
                 it.setAudioAttributes(sound)
-                it.setDataSource(file.path)
+                it.setDataSource(context, song)
                 it.prepare()
             }
             if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
@@ -174,6 +175,9 @@ private class Preview(private val audio: AudioManager) {
         } catch (_: IOException) {
             release()
         } catch (_: IllegalStateException) {
+            release()
+        } catch (_: SecurityException) {
+            // The folder of the downloads is not ours any more.
             release()
         }
     }

@@ -10,6 +10,7 @@ import { useConnection } from "../lib/connection";
 import type { Radio, RadioRef } from "../lib/types";
 import { usePlayer } from "../player/store";
 import { Cover } from "../tracks/Cover";
+import { coverId } from "../tracks/coverId";
 import { CoverLink } from "../ui/CoverCard";
 import { ContextMenu, type MenuItem, type MenuPoint } from "../ui/Menu";
 import { useToast } from "../ui/Toast";
@@ -37,8 +38,7 @@ function RadioCover({ radio, small = false }: { radio: RadioRef; small?: boolean
   return (
     <span className={`relative block ${small ? "size-9 shrink-0" : "h-full w-full"}`}>
       <Cover
-        youtubeId={radio.seed.youtube_id}
-        hasCover={radio.seed.has_cover}
+        id={coverId(radio.seed)}
         size={small ? 120 : 600}
         className={`h-full w-full ${small ? "rounded-lg" : "rounded-none"}`}
       />
