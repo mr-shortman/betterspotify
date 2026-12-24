@@ -47,7 +47,7 @@ export function PlaylistCover({ playlist, size, className }: PlaylistCoverProps)
 
   if (ids.length < 4) {
     const first = ids[0];
-    return <Cover youtubeId={first ?? ""} hasCover size={size} className={className} />;
+    return <Cover id={first ?? null} size={size} className={className} />;
   }
 
   return (
@@ -55,8 +55,8 @@ export function PlaylistCover({ playlist, size, className }: PlaylistCoverProps)
       className={`grid grid-cols-2 overflow-hidden ${className}`}
       aria-hidden="true"
     >
-      {ids.map((youtubeId) => (
-        <Cover key={youtubeId} youtubeId={youtubeId} hasCover size={120} className="h-full w-full rounded-none" />
+      {ids.map((id) => (
+        <Cover key={id} id={id} size={120} className="h-full w-full rounded-none" />
       ))}
     </div>
   );

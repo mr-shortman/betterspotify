@@ -22,8 +22,8 @@ final class ImageStore {
     /// Only what is in memory, for a view that appears again.
     func ready(_ path: String) -> UIImage? { memory.object(forKey: path as NSString) }
 
-    func cover(_ youtubeId: String, large: Bool) async -> UIImage? {
-        await image(MediaPath.cover(youtubeId, large: large), local: downloads.coverFile(youtubeId))
+    func cover(_ coverId: String, large: Bool) async -> UIImage? {
+        await image(MediaPath.cover(coverId, large: large), local: downloads.coverFile(coverId))
     }
 
     func image(_ path: String, local: URL? = nil) async -> UIImage? {

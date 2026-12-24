@@ -47,8 +47,9 @@ final class Downloads: NSObject {
         stored[youtubeId] == nil ? nil : Self.audio.appending(path: "\(youtubeId).m4a")
     }
 
-    func coverFile(_ youtubeId: String) -> URL? {
-        stored[youtubeId] == nil ? nil : Self.covers.appending(path: "\(youtubeId).jpg")
+    func coverFile(_ coverId: String) -> URL? {
+        let file = Self.covers.appending(path: "\(coverId).jpg")
+        return FileManager.default.fileExists(atPath: file.path) ? file : nil
     }
 
     /// How much of a downloaded list is there, or nil when it is not downloaded.
@@ -140,21 +141,26 @@ final class Downloads: NSObject {
     private func reconcile() {
         for id in plan.unwanted(stored: Set(stored.keys)) {
             try? FileManager.default.removeItem(at: Self.audio.appending(path: "\(id).m4a"))
-            try? FileManager.default.removeItem(at: Self.covers.appending(path: "\(id).jpg"))
             stored[id] = nil
         }
+        // Several tracks can show the same cover, and a track can get another one.
+        let covers = Set(plan.wanted.compactMap(\.cover))
+        for file in (try? FileManager.default.contentsOfDirectory(at: Self.covers, includingPropertiesForKeys: nil)) ?? []
+        where !covers.contains(file.deletingPathExtension().lastPathComponent) {
+            try? FileManager.default.removeItem(at: file)
+        }
         Task {
-            let wanted = Dictionary(plan.wanted.map { ($0.youtubeId, $0) }, uniquingKeysWith: { first, _ in first })
+            let wanted = Set(plan.wanted.map { "audio:\($0.youtubeId)" } + covers.map { "cover:\($0)" })
             var running: Set<String> = []
             for task in await session.allTasks {
                 let name = task.taskDescription ?? ""
-                if paused || wanted[String(name.drop { $0 != ":" }.dropFirst())] == nil { task.cancel() } else { running.insert(name) }
+                if paused || !wanted.contains(name) { task.cancel() } else { running.insert(name) }
             }
             guard !paused else { return }
+            for cover in covers where coverFile(cover) == nil {
+                load("cover:\(cover)", MediaPath.cover(cover, large: true), running)
+            }
             for track in plan.missing(stored: Set(stored.keys)) where !failed.contains(track.youtubeId) {
-                if track.hasCover {
-                    load("cover:\(track.youtubeId)", MediaPath.cover(track.youtubeId, large: true), running)
-                }
                 load("audio:\(track.youtubeId)", MediaPath.stream(track), running)
             }
         }

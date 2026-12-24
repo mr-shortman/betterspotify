@@ -20,6 +20,7 @@ import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -71,7 +72,10 @@ object MediaPath {
     /** `v` changes with the source of the track, so an old copy is never used. */
     fun stream(trackId: Long, youtubeId: String) = "/api/tracks/$trackId/stream?v=${escaped(youtubeId)}"
 
-    fun cover(youtubeId: String, size: Int) = "/api/covers/${escaped(youtubeId)}?size=$size"
+    fun cover(coverId: String, size: Int) = "/api/covers/${escaped(coverId)}?size=$size"
+
+    /** To choose one: also what came with the audio of a track that shows another one. */
+    fun coverChoice(coverId: String) = cover(coverId, 120) + "&original=true"
 }
 
 /**
@@ -123,11 +127,20 @@ class Api(
         }
         val request = Request.Builder().url(url(path)).method(method, payload).build()
         val client = if (path.startsWith("/api/player") || path.startsWith("/api/events")) short else requests
-        return client.newCall(request).await { response ->
-            val text = response.body.string()
-            if (!response.isSuccessful) throw ApiException(response.code, errorCode(text))
-            text
-        }
+        return client.newCall(request).await(::answerOf)
+    }
+
+    /** Sends a picture as the field `file` of a form. */
+    suspend fun upload(path: String, jpeg: ByteArray): String {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", "cover.jpg", jpeg.toRequestBody("image/jpeg".toMediaType())).build()
+        return requests.newCall(Request.Builder().url(url(path)).post(form).build()).await(::answerOf)
+    }
+
+    private fun answerOf(response: Response): String {
+        val text = response.body.string()
+        if (!response.isSuccessful) throw ApiException(response.code, errorCode(text))
+        return text
     }
 
     /** Whether the server answers at all, no matter what about. */

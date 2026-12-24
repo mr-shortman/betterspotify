@@ -483,6 +483,17 @@ describe("useServerEvents", () => {
       "newid000001",
     ]);
 
+    // The queue also shows a new cover, in its color.
+    const cover = { cover_id: "chosen00001", cover_color: { hue: 40, saturation: 1 } };
+    act(() => {
+      source?.emit("track", { id: 2, youtube_id: "newid000001", status: "ready", ...cover });
+    });
+    expect(usePlayer.getState().queue[1]).toMatchObject({ ...cover, has_cover: true });
+    act(() => {
+      source?.emit("track", { id: 2, youtube_id: "newid000001", status: "ready", cover_id: null, cover_color: null });
+    });
+    expect(usePlayer.getState().queue[1]).toMatchObject({ cover_id: null, cover_color: null, has_cover: false });
+
     act(() => {
       source?.emit("track", { id: 2, youtube_id: "other0000002", status: "pending" });
     });

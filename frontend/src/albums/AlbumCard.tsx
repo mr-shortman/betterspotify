@@ -16,8 +16,7 @@ export function AlbumCard({ album, subtitle }: AlbumCardProps) {
       to={`/albums/${album.id}`}
       cover={
         <Cover
-          youtubeId={album.cover_youtube_id ?? ""}
-          hasCover={album.cover_youtube_id !== null}
+          id={album.cover_youtube_id}
           size={600}
           className="h-full w-full rounded-none"
         />

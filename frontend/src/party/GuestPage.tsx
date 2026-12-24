@@ -217,7 +217,7 @@ function JoinForm({ link, host }: { link: string; host: string }) {
 }
 
 function GuestCover({ track, className }: { track: GuestTrack; className: string }) {
-  if (!track.has_cover) {
+  if (track.cover_id === null) {
     return (
       <div className={`flex items-center justify-center rounded-xl bg-surface-hover text-text-muted ${className}`}>
         <Music size={18} aria-hidden="true" />
@@ -226,7 +226,7 @@ function GuestCover({ track, className }: { track: GuestTrack; className: string
   }
   return (
     <img
-      src={`/api/party-guest/covers/${track.youtube_id}?size=120`}
+      src={`/api/party-guest/covers/${track.cover_id}?size=120`}
       alt=""
       loading="lazy"
       className={`rounded-xl object-cover ${className}`}

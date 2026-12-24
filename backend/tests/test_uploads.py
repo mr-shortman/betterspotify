@@ -304,7 +304,12 @@ def test_import_new_song(admin_client: TestClient, settings: Settings, tmp_path:
 
     track = track_by_title(admin_client, "Tone")
     assert track.album is not None
-    assert (track.status, track.uploaded, track.has_cover, track.track_number) == ("ready", True, True, 4)
+    assert (track.status, track.uploaded, track.cover_id, track.track_number) == (
+        "ready",
+        True,
+        track.youtube_id,
+        4,
+    )
     assert (track.artist.name, track.album.title, track.album.artist.name, track.year) == (
         "Sine",
         "Waves",
@@ -516,8 +521,11 @@ def test_replace_keeps_everything_but_the_audio(
     assert (track["uploaded"], track["liked"], track["duration_s"]) == (True, True, 4)
     new_id = track["youtube_id"]
     assert new_id != YOUTUBE_ID
-    assert (settings.covers_dir / f"{new_id}_600.jpg").read_bytes() == old_cover
-    assert not (settings.covers_dir / f"{YOUTUBE_ID}_600.jpg").exists()
+    assert track["cover_id"] == YOUTUBE_ID
+    assert admin_client.get(f"/api/covers/{YOUTUBE_ID}").content == old_cover
+    # The one in the file can be chosen instead.
+    choices = admin_client.get(f"/api/tracks/{track_id}/covers").json()
+    assert [choice["cover_id"] for choice in choices] == [new_id, YOUTUBE_ID]
     assert not (settings.data_dir / "audio" / "dQ" / f"{YOUTUBE_ID}.m4a").exists()
     assert upload_files(settings) == []
     with db_session(admin_client) as db:
@@ -616,7 +624,12 @@ def test_failed_download_takes_the_file_without_a_question(
 
     track = track_by_title(admin_client, "Halo")
     assert track.album is not None
-    assert (track.id, track.status, track.error_code, track.has_cover) == (failed.id, "ready", None, True)
+    assert (track.id, track.status, track.error_code, track.cover_id) == (
+        failed.id,
+        "ready",
+        None,
+        track.youtube_id,
+    )
     assert (track.album.title, track.track_number, track.year) == ("New", 5, 2008)
     assert admin_client.get(f"/api/tracks/{failed.id}").json()["liked"] is True
     assert admin_client.get("/api/tracks", params={"query": "new"}).json()["items"][0]["id"] == failed.id

@@ -9,6 +9,7 @@ import { useConnection } from "../lib/connection";
 import type { Radio, RadioEntry, Track } from "../lib/types";
 import { currentTrack, usePlayer } from "../player/store";
 import { Cover } from "../tracks/Cover";
+import { coverId } from "../tracks/coverId";
 import { TrackMenu } from "../tracks/TrackMenu";
 import { Button } from "../ui/Button";
 import { DetailHeader } from "../ui/DetailHeader";
@@ -102,7 +103,7 @@ function RadioView({ radio }: { radio: Radio }) {
       <DetailHeader
         cover={
           seed.data ? (
-            <Cover youtubeId={seed.data.youtube_id} hasCover={seed.data.has_cover} size={600} className="h-full w-full" />
+            <Cover id={coverId(seed.data)} size={600} className="h-full w-full" />
           ) : (
             <span className="flex h-full w-full items-center justify-center bg-surface-raised">
               <RadioIcon size={64} aria-hidden="true" />
@@ -169,7 +170,7 @@ function EntryRow({ entry, active, onPlay }: EntryRowProps) {
     >
       <div className={`relative flex min-w-0 flex-1 items-center gap-3 ${track ? "" : "opacity-55"}`}>
         {track ? (
-          <Cover youtubeId={track.youtube_id} hasCover={track.has_cover} size={120} className="size-11.5 shrink-0" />
+          <Cover id={coverId(track)} size={120} className="size-11.5 shrink-0" />
         ) : (
           <Thumbnail url={entry.thumbnail_url} className="size-11.5 shrink-0" />
         )}

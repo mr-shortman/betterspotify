@@ -4,6 +4,7 @@ import { ListMusic, Volume2, VolumeX } from "lucide-react";
 import { Link } from "react-router";
 import { defineMessages, useT } from "../i18n";
 import { Cover } from "../tracks/Cover";
+import { coverId } from "../tracks/coverId";
 import { IconButton } from "../ui/Button";
 import { SeekLine, TransportControls } from "./Controls";
 import { DeviceButton } from "./DeviceButton";
@@ -43,8 +44,7 @@ export function PlayerBar() {
               onClick={() => setFullOpen(true)}
             >
               <Cover
-                youtubeId={track.youtube_id}
-                hasCover={track.has_cover}
+                id={coverId(track)}
                 size={120}
                 className="size-14 rounded-2xl"
               />

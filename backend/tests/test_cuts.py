@@ -132,9 +132,8 @@ def test_cut_change_and_take_back(admin_client: TestClient, settings: Settings) 
     first = admin_client.put(f"/api/tracks/{track_id}/cut", json={"start_ms": 1000}).json()
     assert first["cut"] == {"source_id": VIDEO_ID, "start_ms": 1000, "end_ms": None}
     assert first["duration_s"] == 2
-    assert first["has_cover"] is True
-    assert covers(settings, first["youtube_id"]) == [True, True]
-    assert covers(settings, VIDEO_ID) == [False, False]
+    assert first["cover_id"] == VIDEO_ID
+    assert covers(settings, VIDEO_ID) == [True, True]
     with db_session(admin_client) as db:
         match = db.get(SpotifyTrackMatch, "spotify1")
         assert match is not None and match.youtube_id == first["youtube_id"]

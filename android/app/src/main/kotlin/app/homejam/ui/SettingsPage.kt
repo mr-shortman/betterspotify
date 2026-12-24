@@ -240,7 +240,7 @@ private fun DownloadRow(source: OfflineSource, modifier: Modifier) {
             },
         ) {
             val playlist = source.playlist
-            if (playlist != null) PlaylistCover(playlist, it) else Cover(source.tracks.firstOrNull { track -> track.hasCover }, it)
+            if (playlist != null) PlaylistCover(playlist, it) else Cover(source.tracks.firstOrNull { track -> track.cover != null }, it)
         }
     }
 }

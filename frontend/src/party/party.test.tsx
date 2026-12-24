@@ -382,7 +382,7 @@ describe("guest page", () => {
     youtube_id: `v${id}`,
     title,
     artist: "Artist",
-    has_cover: false,
+    cover_id: null,
     duration_s: 100,
   });
   const entry = (id: number, title: string, mine: boolean): GuestEntry => ({

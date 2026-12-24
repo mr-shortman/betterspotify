@@ -31,7 +31,7 @@ from homejam.catalog import (
 )
 from homejam.config import Settings
 from homejam.cover_color import set_cover_color
-from homejam.cuts import copy_covers, set_cut
+from homejam.cuts import set_cut
 from homejam.downloader import (
     TRANSIENT_CODES,
     Downloader,
@@ -295,11 +295,10 @@ class Worker:
                 info = media.probe_audio(audio_path)
                 loudness = media.measure_loudness(audio_path)
                 old_files: list[Path] = []
-                has_cover = False
+                has_cover = self._make_covers(item.youtube_id, thumbnail)
                 if track is not None and track.youtube_id != item.youtube_id:
                     old_files = own_files(db, self._settings, [track])
-                    has_cover = self._take_over(db, item, track)
-                has_cover = has_cover or self._make_covers(item.youtube_id, thumbnail)
+                    self._take_over(db, item, track)
                 if track is not None:
                     track.status = "ready"
                     track.file_path = audio_rel
@@ -309,7 +308,10 @@ class Worker:
                     track.duration_s = info.duration_s
                     track.loudness_lufs = loudness
                     track.gain_db = media.gain_for(loudness)
-                    track.has_cover = has_cover
+                    # One that somebody chose meanwhile, or that the track had before, stays.
+                    db.refresh(track, ["cover_id"])
+                    if track.cover_id is None and has_cover:
+                        track.cover_id = item.youtube_id
                     set_cover_color(self._settings, track)
                     track.error_code = None
                     track.error = None
@@ -323,7 +325,8 @@ class Worker:
                     set_server_state(db, "last_download_success_at", utcnow().isoformat())
                 refresh_job(job)
                 db.commit()
-                for path in old_files:
+                kept = own_files(db, self._settings, [track]) if track is not None and old_files else []
+                for path in set(old_files) - set(kept):
                     path.unlink(missing_ok=True)
                 if result is None:
                     delete_unneeded(db, self._settings, [item.youtube_id])
@@ -392,14 +395,8 @@ class Worker:
             other = other.where(Track.id != track.id)
         return db.scalar(other.limit(1)) is not None
 
-    def _take_over(self, db: Session, item: ImportJobItem, track: Track) -> bool:
-        """The own file of `item` becomes the source of an existing track. Metadata and cover stay; returns
-        whether the track has a cover."""
-        has_cover = (
-            track.has_cover
-            and not self._is_in_use(db, item, track)
-            and copy_covers(self._settings, track.youtube_id, item.youtube_id)
-        )
+    def _take_over(self, db: Session, item: ImportJobItem, track: Track) -> None:
+        """The own file of `item` becomes the source of an existing track. Metadata and cover stay."""
         if track.private_to is None:
             move_spotify_matches(db, track.youtube_id, item.youtube_id)
         set_cut(track, item.youtube_id, None)
@@ -408,7 +405,6 @@ class Worker:
         track.uploaded = True
         track.needs_metadata = False
         track.source_title = item.title
-        return has_cover
 
     def _maybe_exit(self, active_items: int) -> None:
         """Exit gracefully once a requested restart is pending and nothing is running."""
@@ -462,7 +458,7 @@ class Worker:
         return on_progress
 
     def _make_covers(self, youtube_id: str, thumbnail_path: Path | None) -> bool:
-        """600 px and 120 px square JPEG covers; a failure only logs and leaves `has_cover = false`."""
+        """600 px and 120 px square JPEG covers; False without a picture. A failure is only logged."""
         if thumbnail_path is None or not thumbnail_path.exists():
             return False
         try:

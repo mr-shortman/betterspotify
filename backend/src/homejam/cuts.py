@@ -5,13 +5,10 @@ caches keep audio by that id. `Track.source_id` is the id of the whole audio, wh
 be changed or taken back without another download, and several tracks can be parts of one long video."""
 
 import hashlib
-import shutil
 from base64 import urlsafe_b64encode
 
 from pydantic import BaseModel, Field
 
-from homejam import paths
-from homejam.config import Settings
 from homejam.errors import AppError
 from homejam.models import Track
 
@@ -54,13 +51,3 @@ def set_cut(track: Track, source_id: str, cut: Cut | None) -> None:
     track.source_id = source_id if cut is not None else None
     track.cut_start_ms = cut.start_ms if cut is not None else None
     track.cut_end_ms = cut.end_ms if cut is not None else None
-
-
-def copy_covers(settings: Settings, old_id: str, new_id: str) -> bool:
-    """Whether both sizes are there now."""
-    for size in paths.COVER_SIZES:
-        old = paths.absolute(settings, paths.cover_rel_path(old_id, size))
-        if not old.is_file():
-            return False
-        shutil.copyfile(old, paths.absolute(settings, paths.cover_rel_path(new_id, size)))
-    return True

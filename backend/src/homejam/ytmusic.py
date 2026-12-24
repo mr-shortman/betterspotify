@@ -135,6 +135,8 @@ class YtMusicClient(Protocol):
 
     def search_songs(self, query: str) -> tuple[YtmTrack, ...]: ...
 
+    def search_albums(self, query: str) -> tuple[YtmRelease, ...]: ...
+
     def album(self, browse_id: str) -> YtmAlbum: ...
 
     def release_tracks(self, release: YtmRelease) -> tuple[YtmTrack, ...]: ...
@@ -455,12 +457,15 @@ class WebYtMusicClient:
     def search(self, query: str) -> YtmSearchResult:
         with ThreadPoolExecutor(max_workers=3) as pool:
             songs = pool.submit(self.search_songs, query)
-            albums = pool.submit(self._search, query, _ALBUMS_FILTER, _parse_album_row)
+            albums = pool.submit(self.search_albums, query)
             artists = pool.submit(self._search, query, _ARTISTS_FILTER, _parse_artist_row)
             return YtmSearchResult(songs=songs.result(), albums=albums.result(), artists=artists.result())
 
     def search_songs(self, query: str) -> tuple[YtmTrack, ...]:
         return self._search(query, _SONGS_FILTER, _parse_song)
+
+    def search_albums(self, query: str) -> tuple[YtmRelease, ...]:
+        return self._search(query, _ALBUMS_FILTER, _parse_album_row)
 
     def album(self, browse_id: str) -> YtmAlbum:
         release = self._cached(("album", browse_id), lambda: self._fetch_release(browse_id))

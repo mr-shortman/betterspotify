@@ -2,6 +2,7 @@ import { ArtistLink } from "../artists/ArtistLink";
 import type { Track } from "../lib/types";
 import { usePlayable } from "../offline/playable";
 import { Cover } from "../tracks/Cover";
+import { coverId } from "../tracks/coverId";
 import { PrivateMark } from "../tracks/PrivateMark";
 import { TrackMenu } from "../tracks/TrackMenu";
 import { CoverButton } from "../ui/CoverCard";
@@ -22,8 +23,7 @@ export function TrackCard({ track, onPlay }: TrackCardProps) {
         onClick={onPlay}
         cover={
           <Cover
-            youtubeId={track.youtube_id}
-            hasCover={track.has_cover}
+            id={coverId(track)}
             size={600}
             className="h-full w-full rounded-none"
           />

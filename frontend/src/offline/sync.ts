@@ -8,6 +8,7 @@ import {
   deleteTrack,
   offlineSupported,
   readState,
+  saveCovers,
   savePlaylistCover,
   saveTrack,
   storedIds,
@@ -15,6 +16,7 @@ import {
   type OfflineSource,
   type OfflineState,
 } from "./files";
+import { coverId } from "../tracks/coverId";
 import {
   missingTracks,
   setOfflineLoading,
@@ -175,6 +177,15 @@ async function downloadMissing(): Promise<OfflineStatus | null> {
   return null;
 }
 
+/** Songs that are here and got another cover since. */
+async function saveNewCovers(before: Map<string, Track>): Promise<void> {
+  const { sources, available } = useOffline.getState();
+  for (const [id, track] of wantedTracks(sources)) {
+    const old = before.get(id);
+    if (old && available.has(id) && coverId(old) !== coverId(track)) await saveCovers(track);
+  }
+}
+
 /** Ask the server what a source contains now. */
 async function refreshSource(source: OfflineSource): Promise<void> {
   if (source.type === "playlist") {
@@ -215,6 +226,7 @@ async function runOnce(): Promise<void> {
   let stopped: OfflineStatus | null = null;
   try {
     const { sources } = useOffline.getState();
+    const before = wantedTracks(sources);
     const singles = sources.filter((source) => source.type === "track");
     const lists = sources.filter((source) => source.type !== "track");
     const refreshes = lists.map((source) => ({ key: source.key, run: () => refreshSource(source) }));
@@ -242,6 +254,7 @@ async function runOnce(): Promise<void> {
         // Only warms the service worker cache.
       }
       await deleteUnwanted();
+      await saveNewCovers(before);
       stopped = await downloadMissing();
     }
     await saveStateSafe();

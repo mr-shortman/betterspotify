@@ -247,7 +247,7 @@ def test_cover_ids_and_duration_s(client_factory) -> None:
                 status=status,
                 with_file=False,
             )
-            track.has_cover = has_cover
+            track.cover_id = track.youtube_id if has_cover else None
             track.duration_s = duration
             db.add(
                 PlaylistTrack(

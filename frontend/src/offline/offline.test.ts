@@ -560,6 +560,33 @@ describe("offline sync", () => {
   });
 });
 
+describe("covers", () => {
+  it("loads the new cover of a song that is here, and only then", async () => {
+    let item = track(1, { cover_id: "first000001", has_cover: true });
+    const loaded: string[] = [];
+    const cover = (id: string) => () => {
+      loaded.push(id);
+      return coverResponse();
+    };
+    installFakeCaches();
+    stubFetch({
+      "GET /api/playlists/5": () => jsonResponse(playlistDetail(5, "P", [item])),
+      "GET /api/playlists": () => jsonResponse([]),
+      "GET /api/tracks/1/stream": () => audioResponse(10),
+      "GET /api/covers/first000001": cover("first"),
+      "GET /api/covers/second00002": cover("second"),
+    });
+    await loadOffline(1);
+    await enableSource(playlistSource(5));
+    expect(loaded).toEqual(["first", "first"]);
+    await syncOffline();
+    item = { ...item, cover_id: "second00002" };
+    await syncOffline();
+    await syncOffline();
+    expect(loaded).toEqual(["first", "first", "second", "second"]);
+  });
+});
+
 describe("albums and single tracks", () => {
   const album = {
     id: 9,

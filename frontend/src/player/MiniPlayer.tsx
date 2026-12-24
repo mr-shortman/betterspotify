@@ -10,6 +10,7 @@ import {
 import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useT } from "../i18n";
 import { Cover } from "../tracks/Cover";
+import { coverId } from "../tracks/coverId";
 import { PlayPauseButton } from "./Controls";
 import { usePanels } from "./panelStore";
 import { currentTrack, usePlayer } from "./store";
@@ -97,8 +98,7 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
       onKeyDown={handleKeyDown}
     >
       <Cover
-        youtubeId={track.youtube_id}
-        hasCover={track.has_cover}
+        id={coverId(track)}
         size={120}
         className="size-12.5 shrink-0 rounded-2xl"
       />

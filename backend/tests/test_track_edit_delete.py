@@ -77,7 +77,13 @@ def test_patch_title_changes_only_title_and_updates_fts(admin_client: TestClient
     assert recorder.events == [
         Event(
             type="track",
-            data={"id": track.id, "youtube_id": track.youtube_id, "status": "ready"},
+            data={
+                "id": track.id,
+                "youtube_id": track.youtube_id,
+                "status": "ready",
+                "cover_id": track.cover_id,
+                "cover_color": None,
+            },
         )
     ]
 

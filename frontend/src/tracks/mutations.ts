@@ -69,6 +69,27 @@ export function useCutTrack() {
   });
 }
 
+/** A cover on the server, one of YouTube Music, a picture of the user, or none. */
+export type CoverPick = { cover_id: string } | { url: string } | { file: File } | { cover_id: null };
+
+export function useChangeCover() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ trackId, pick, wholeAlbum }: { trackId: number; pick: CoverPick; wholeAlbum: boolean }) => {
+      const path = `/api/tracks/${trackId}/cover`;
+      if (!("file" in pick)) return api.put<Track>(path, { ...pick, whole_album: wholeAlbum });
+      const form = new FormData();
+      form.append("file", pick.file);
+      return api.post<Track>(`${path}?whole_album=${wholeAlbum}`, form);
+    },
+    onSuccess: (track) => {
+      usePlayer.getState().updateSource(track.id, track.youtube_id, track);
+      invalidateTrackCaches(queryClient, track.id);
+      for (const name of ["albums", "playlists"]) void queryClient.invalidateQueries({ queryKey: [name] });
+    },
+  });
+}
+
 /** Share a private track or make a shared one private. */
 export function useSetPrivate() {
   const queryClient = useQueryClient();

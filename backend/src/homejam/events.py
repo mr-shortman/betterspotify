@@ -84,10 +84,14 @@ def changed(topic: Topic, user_id: int | None = None, by: str | None = None, **e
 
 
 def track_event(track: Track) -> Event:
-    """The new status of a track, for everybody who sees it."""
+    """The new status of a track, for everybody who sees it. With what the queue of a player shows of it."""
+    color = None
+    if track.cover_hue is not None and track.cover_saturation is not None:
+        color = {"hue": track.cover_hue, "saturation": track.cover_saturation}
+    data = {"id": track.id, "youtube_id": track.youtube_id, "status": track.status}
     return Event(
         "track",
-        {"id": track.id, "youtube_id": track.youtube_id, "status": track.status},
+        {**data, "cover_id": track.cover_id, "cover_color": color},
         user_id=track.private_to,
         private=track.private_to is not None,
     )

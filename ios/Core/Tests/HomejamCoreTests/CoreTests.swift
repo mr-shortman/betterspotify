@@ -273,3 +273,13 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
     #expect(abs(middle.outgoing - middle.incoming) < 0.001 && abs(middle.incoming - 0.7071) < 0.001)
     #expect(line.gains(afterMs: -500) == (1, 0) && line.gains(afterMs: 9000).incoming == 1)
 }
+
+@Test func aTrackShowsItsOwnCoverThatOfItsAudioOrNone() {
+    func track(coverId: String?, hasCover: Bool) -> Track {
+        Track(id: 1, youtubeId: "audio000001", title: "T", artist: ArtistRef(id: 1, name: "A"), coverId: coverId, hasCover: hasCover)
+    }
+    #expect(track(coverId: "chosen00001", hasCover: true).cover == "chosen00001")
+    #expect(track(coverId: nil, hasCover: false).cover == nil)
+    // Stored before covers had an id, or from an older server.
+    #expect(track(coverId: nil, hasCover: true).cover == "audio000001")
+}

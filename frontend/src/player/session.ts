@@ -127,6 +127,7 @@ function placeholder(id: number): Track {
     status: "failed",
     error_code: null,
     error: null,
+    cover_id: null,
     has_cover: false,
     cover_color: null,
     gain_db: null,

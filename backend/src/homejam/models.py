@@ -167,6 +167,7 @@ class Track(Base):
         Index("ix_tracks_album_id", "album_id"),
         Index("ix_tracks_soundcloud_url", "soundcloud_url"),
         Index("ix_tracks_source_id", "source_id"),
+        Index("ix_tracks_cover_id", "cover_id"),
         Index("ix_tracks_temporary_until", "temporary_until"),
         # Once in the shared library and once per user: nobody notices what others have in private.
         Index("uq_tracks_shared_source", "youtube_id", unique=True, sqlite_where=text("private_to IS NULL")),
@@ -196,7 +197,8 @@ class Track(Base):
     bitrate: Mapped[int | None] = mapped_column(Integer)
     loudness_lufs: Mapped[float | None] = mapped_column(Float)
     gain_db: Mapped[float | None] = mapped_column(Float)
-    has_cover: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    # The picture it shows (`track_covers.py`), null = none. Normally the one of its audio: `youtube_id`.
+    cover_id: Mapped[str | None] = mapped_column(String)
     cover_hue: Mapped[int | None] = mapped_column(Integer)
     cover_saturation: Mapped[float | None] = mapped_column(Float)
     needs_metadata: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))

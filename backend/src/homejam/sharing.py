@@ -28,7 +28,7 @@ _AUDIO_FIELDS = (
     "duration_s",
     "loudness_lufs",
     "gain_db",
-    "has_cover",
+    "cover_id",
     "cover_hue",
     "cover_saturation",
     "needs_metadata",

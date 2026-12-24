@@ -59,6 +59,8 @@ data class Track(
     val year: Int? = null,
     val durationS: Int? = null,
     val status: String = "ready",
+    /** Read [cover] instead: this one is missing in what a device stored before 2026-12-24 and in older servers. */
+    val coverId: String? = null,
     val hasCover: Boolean = false,
     val coverColor: CoverColor? = null,
     val gainDb: Double? = null,
@@ -73,6 +75,9 @@ data class Track(
     val canMakePrivate: Boolean = false,
 ) {
     val isReady: Boolean get() = status == "ready"
+
+    /** The id of the picture it shows ([MediaPath.cover]). */
+    val cover: String? get() = coverId ?: youtubeId.takeIf { hasCover }
     val durationMs: Long get() = (durationS ?: 0) * 1000L
 
     /** Where it comes from; null for an own file. */
@@ -89,6 +94,14 @@ fun youtubeUrl(youtubeId: String): String = "https://www.youtube.com/watch?v=$yo
 
 @Serializable
 data class Page<T>(val items: List<T>, val nextCursor: String? = null)
+
+/** A cover on the server that suits a track; [kind] is `original`, `album` or `current`. */
+@Serializable
+data class CoverChoice(val coverId: String, val kind: String, val title: String)
+
+/** A cover on YouTube Music; [kind] is `album`, `ep`, `single` or `song`. */
+@Serializable
+data class FoundCover(val url: String, val kind: String, val title: String, val artist: String = "", val year: Int? = null)
 
 @Serializable
 data class Artist(val id: Long, val name: String, val trackCount: Int = 0)
@@ -110,6 +123,7 @@ data class Album(
     val year: Int? = null,
     val artist: ArtistRef,
     val trackCount: Int = 0,
+    /** A cover id ([Track.cover]); the name is older than those. */
     val coverYoutubeId: String? = null,
     val favorite: Boolean = false,
 )

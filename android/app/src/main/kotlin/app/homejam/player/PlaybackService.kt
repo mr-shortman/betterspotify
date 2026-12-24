@@ -106,10 +106,10 @@ private class CoverLoader(
     override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> = scope.future(Dispatchers.IO) { decode(data) }
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = scope.future(Dispatchers.IO) {
-        val youtubeId = uri.lastPathSegment.orEmpty()
-        val file = files.cover(youtubeId, SIZE)
+        val coverId = uri.lastPathSegment.orEmpty()
+        val file = files.cover(coverId, SIZE)
         if (file != null) return@future decode(file.readBytes())
-        val url = api.url(MediaPath.cover(youtubeId, SIZE))
+        val url = api.url(MediaPath.cover(coverId, SIZE))
         api.client.newCall(Request.Builder().url(url).build()).await {
             if (!it.isSuccessful) throw IOException("Cover: ${it.code}")
             decode(it.body.bytes())

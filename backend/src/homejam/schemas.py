@@ -99,6 +99,9 @@ class TrackOut(ApiModel):
     status: str
     error_code: str | None
     error: str | None
+    # The picture is `/api/covers/{cover_id}`. Apps from before 2026-12-24 only know `has_cover` and ask for
+    # it with the `youtube_id`.
+    cover_id: str | None
     has_cover: bool
     cover_color: CoverColorOut | None
     gain_db: float | None
@@ -161,7 +164,8 @@ def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
         status=track.status,
         error_code=track.error_code,
         error=track.error,
-        has_cover=track.has_cover,
+        cover_id=track.cover_id,
+        has_cover=track.cover_id is not None,
         cover_color=_cover_color_out(track),
         gain_db=track.gain_db,
         added_by=UserRefOut.model_validate(added_by) if added_by is not None else None,
@@ -184,6 +188,7 @@ class AlbumOut(ApiModel):
     year: int | None
     artist: ArtistRefOut
     track_count: int
+    # A cover id (`Track.cover_id`); the name is older than those.
     cover_youtube_id: str | None
     favorite: bool
 
@@ -232,18 +237,18 @@ def album_outs(db: Session, albums: Sequence[Album], user: User) -> list[AlbumOu
     )
     covers: dict[int, str] = {}
     cover_rows = db.execute(
-        select(Track.album_id, Track.youtube_id)
+        select(Track.album_id, Track.cover_id)
         .where(
             Track.album_id.in_(ids),
             Track.status == "ready",
-            Track.has_cover.is_(True),
+            Track.cover_id.is_not(None),
             in_library(user.id),
         )
         .order_by(Track.added_at.asc(), Track.id.asc())
     ).all()
-    for album_id, youtube_id in cover_rows:
-        if album_id is not None:
-            covers.setdefault(album_id, youtube_id)
+    for album_id, cover_id in cover_rows:
+        if album_id is not None and cover_id is not None:
+            covers.setdefault(album_id, cover_id)
     favorites = set(
         db.scalars(
             select(AlbumFavorite.album_id).where(

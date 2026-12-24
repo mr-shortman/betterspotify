@@ -38,7 +38,7 @@ class OfflineLibrary(plan: OfflinePlan, private val stored: Set<String>) {
                     val first = tracks.first()
                     AlbumDetail(
                         id, first.album!!.title, null, first.artist, tracks.size,
-                        tracks.firstOrNull(Track::hasCover)?.youtubeId, false, tracks, tracks.sumOf { it.durationS ?: 0 },
+                        tracks.firstNotNullOfOrNull(Track::cover), false, tracks, tracks.sumOf { it.durationS ?: 0 },
                     )
                 }
             return (whole + parts).sortedWith { a, b -> collator.compare(a.title, b.title) }

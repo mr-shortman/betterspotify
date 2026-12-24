@@ -101,7 +101,7 @@ def track_snapshot(db: Session, track_id: int) -> tuple[Any, ...]:
         track.gain_db,
         track.error_code,
         track.error,
-        track.has_cover,
+        track.cover_id,
         track.duration_s,
         track.source_title,
         track.source_channel,
@@ -218,7 +218,7 @@ def test_replace_source_updates_track_deletes_files_keeps_relations_and_creates_
     assert updated.gain_db is None
     assert updated.error_code is None
     assert updated.error is None
-    assert updated.has_cover is False
+    assert updated.cover_id is None
     assert updated.cover_hue is None
     assert updated.duration_s == 7
     assert updated.source_title == "New Source Title"
@@ -297,7 +297,7 @@ def test_worker_downloads_new_source_and_keeps_edited_title(admin_client: TestCl
     assert updated.codec == "aac"
     assert updated.loudness_lufs is not None
     assert updated.gain_db is not None
-    assert updated.has_cover is True
+    assert updated.cover_id == NEW_ID
     assert updated.error_code is None
     assert updated.error is None
     item = db.scalar(select(ImportJobItem).where(ImportJobItem.track_id == track_id))
@@ -559,7 +559,8 @@ def test_replace_source_publishes_events_and_wakes_worker(admin_client: TestClie
     assert [event.type for event in recorder.events] == ["track", "job"]
     track_event, job_event = recorder.events
     assert track_event.user_id is None
-    assert track_event.data == {"id": track_id, "youtube_id": NEW_ID, "status": "pending"}
+    no_cover = {"cover_id": None, "cover_color": None}
+    assert track_event.data == {"id": track_id, "youtube_id": NEW_ID, "status": "pending", **no_cover}
     assert job_event.user_id == user_id
     assert job_event.data["type"] == "video"
     assert job_event.data["status"] == "queued"

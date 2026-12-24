@@ -81,6 +81,8 @@ export interface Track {
   status: TrackStatus;
   error_code: string | null;
   error: string | null;
+  /** The picture is `/api/covers/{cover_id}`; read it with `coverId`, stored tracks may lack it. */
+  cover_id?: string | null;
   has_cover: boolean;
   cover_color: CoverColor | null;
   gain_db: number | null;
@@ -121,9 +123,27 @@ export interface Album {
   year: number | null;
   artist: ArtistRef;
   track_count: number;
+  /** A cover id (`Track.cover_id`); the name is older than those. */
   cover_youtube_id: string | null;
   /** Of this user. */
   favorite: boolean;
+}
+
+/** A cover on the server that suits a track: `/api/covers/{cover_id}?original=true`. */
+export interface CoverChoice {
+  cover_id: string;
+  /** From its audio, from another song of the album, or chosen for this track. */
+  kind: "original" | "album" | "current";
+  title: string;
+}
+
+/** A cover on YouTube Music. */
+export interface FoundCover {
+  url: string;
+  kind: "album" | "ep" | "single" | "song";
+  title: string;
+  artist: string;
+  year: number | null;
 }
 
 export interface AlbumDetail extends Album {
@@ -139,6 +159,7 @@ export interface Playlist {
   owner: UserRef;
   track_count: number;
   duration_s: number;
+  /** Cover ids, as in `Album`. */
   cover_youtube_ids: string[];
   has_custom_cover: boolean;
   followed: boolean;
@@ -745,7 +766,7 @@ export interface GuestTrack {
   youtube_id: string;
   title: string;
   artist: string;
-  has_cover: boolean;
+  cover_id: string | null;
   duration_s: number | null;
 }
 
@@ -808,10 +829,17 @@ export type ChangedEvent = { by: string | null } & (
   | { topic: Exclude<Topic, "playlists" | "likes"> }
 );
 
+/** `cover_id` and `cover_color` are missing when the track is deleted. */
+export interface TrackEvent extends Partial<Pick<Track, "cover_id" | "cover_color">> {
+  id: number;
+  youtube_id: string;
+  status: TrackStatus | "deleted";
+}
+
 export type ServerEvent =
   | { type: "job"; data: Job }
   | { type: "job_item"; data: { job_id: number; item: JobItem } }
-  | { type: "track"; data: { id: number; youtube_id: string; status: TrackStatus | "deleted" } }
+  | { type: "track"; data: TrackEvent }
   | { type: "player"; data: PlayerSession }
   | { type: "party"; data: PartyView }
   | { type: "player_volume"; data: { volume: number | null; seq: number } }

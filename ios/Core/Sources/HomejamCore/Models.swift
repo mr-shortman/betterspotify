@@ -49,6 +49,8 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var album: AlbumRef?
     public var durationS: Int?
     public var status: String
+    /// Read `cover` instead: this one is missing in what a device stored before 2026-12-24 and in older servers.
+    public var coverId: String?
     public var hasCover: Bool
     public var coverColor: CoverColor?
     public var gainDb: Double?
@@ -57,11 +59,13 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var addedAt: String?
 
     public var isReady: Bool { status == "ready" }
+    /// The id of the picture it shows (`MediaPath.cover`).
+    public var cover: String? { coverId ?? (hasCover ? youtubeId : nil) }
     public var durationMs: Int { (durationS ?? 0) * 1000 }
 
     public init(
         id: Int, youtubeId: String, title: String, artist: ArtistRef, album: AlbumRef? = nil, durationS: Int? = nil,
-        status: String = "ready", hasCover: Bool = false, coverColor: CoverColor? = nil, gainDb: Double? = nil,
+        status: String = "ready", coverId: String? = nil, hasCover: Bool = false, coverColor: CoverColor? = nil, gainDb: Double? = nil,
         liked: Bool = false
     ) {
         self.id = id
@@ -71,6 +75,7 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
         self.album = album
         self.durationS = durationS
         self.status = status
+        self.coverId = coverId
         self.hasCover = hasCover
         self.coverColor = coverColor
         self.gainDb = gainDb

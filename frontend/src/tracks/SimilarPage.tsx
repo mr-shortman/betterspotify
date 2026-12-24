@@ -12,6 +12,7 @@ import { Button } from "../ui/Button";
 import { DetailHeader } from "../ui/DetailHeader";
 import { Spinner } from "../ui/Spinner";
 import { Cover } from "./Cover";
+import { coverId } from "./coverId";
 import { TrackTable } from "./TrackTable";
 
 const messages = defineMessages({
@@ -49,7 +50,7 @@ export function SimilarPage() {
       {track.data && (
         <DetailHeader
           cover={
-            <Cover youtubeId={track.data.youtube_id} hasCover={track.data.has_cover} size={600} className="h-full w-full" />
+            <Cover id={coverId(track.data)} size={600} className="h-full w-full" />
           }
           kind={t("kind")}
           title={track.data.title}

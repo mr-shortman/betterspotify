@@ -3,6 +3,7 @@ import { useConnection } from "../lib/connection";
 import { isIos } from "../lib/platform";
 import { storedCover } from "../offline/files";
 import { currentTrack, makesSound, usePlayer } from "./store";
+import { coverId } from "../tracks/coverId";
 
 function getMediaSession(): MediaSession | null {
   if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return null;
@@ -62,6 +63,7 @@ export function useMediaSession(ios: boolean = isIos()): void {
     };
   }, [ios, local]);
 
+  const cover = track ? coverId(track) : null;
   useEffect(() => {
     const session = getMediaSession();
     if (!session) return;
@@ -80,8 +82,8 @@ export function useMediaSession(ios: boolean = isIos()): void {
     };
     if (!offlineMode) {
       show(
-        [120, 600].map((size) => ({
-          src: `/api/covers/${track.youtube_id}?size=${size}`,
+        (cover === null ? [] : [120, 600]).map((size) => ({
+          src: `/api/covers/${cover}?size=${size}`,
           sizes: `${size}x${size}`,
           type: "image/jpeg",
         })),
@@ -92,16 +94,16 @@ export function useMediaSession(ios: boolean = isIos()): void {
     show([]);
     let objectUrl: string | null = null;
     let current = true;
-    void storedCover(track.youtube_id).then((cover) => {
-      if (!current || cover === null) return;
-      objectUrl = URL.createObjectURL(cover);
+    void (cover === null ? Promise.resolve(null) : storedCover(cover)).then((stored) => {
+      if (!current || stored === null) return;
+      objectUrl = URL.createObjectURL(stored);
       show([{ src: objectUrl, sizes: "600x600", type: "image/jpeg" }]);
     });
     return () => {
       current = false;
       if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
     };
-  }, [track?.id, track?.title, track?.artist.name, track?.album?.title, track?.youtube_id, offlineMode]);
+  }, [track?.id, track?.title, track?.artist.name, track?.album?.title, cover, offlineMode]);
 
   useEffect(() => {
     const session = getMediaSession();

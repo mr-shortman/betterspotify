@@ -382,7 +382,8 @@ def test_import_publishes_job_and_track_events(admin_client: TestClient) -> None
     assert track_event.user_id is None
     with db_session(admin_client) as db:
         track_id = db.scalar(select(Track.id).where(Track.youtube_id == VIDEO_ID))
-    assert track_event.data == {"id": track_id, "youtube_id": VIDEO_ID, "status": "pending"}
+    no_cover = {"cover_id": None, "cover_color": None}
+    assert track_event.data == {"id": track_id, "youtube_id": VIDEO_ID, "status": "pending", **no_cover}
 
 
 def test_reused_import_publishes_only_job_event(admin_client: TestClient) -> None:

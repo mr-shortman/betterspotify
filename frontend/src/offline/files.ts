@@ -2,6 +2,7 @@
 import { ApiError } from "../lib/api";
 import type { Album, Playlist, Track } from "../lib/types";
 import { trackUrl } from "../player/queue";
+import { coverId } from "../tracks/coverId";
 
 export const AUDIO_CACHE = "bs-offline-audio";
 export const COVERS_CACHE = "bs-covers";
@@ -77,16 +78,16 @@ export async function storedIds(): Promise<Set<string>> {
   return ids;
 }
 
-function coverUrl(youtubeId: string, size: 120 | 600): string {
-  return `/api/covers/${youtubeId}?size=${size}`;
+function coverUrl(id: string, size: 120 | 600): string {
+  return `/api/covers/${id}?size=${size}`;
 }
 
 /** A cover that is on this device, without asking the server. */
-export async function storedCover(youtubeId: string): Promise<Blob | null> {
+export async function storedCover(id: string): Promise<Blob | null> {
   try {
     if (!hasCaches()) return null;
     const cache = await caches.open(COVERS_CACHE);
-    const response = await cache.match(coverUrl(youtubeId, 600));
+    const response = await cache.match(coverUrl(id, 600));
     return response ? await response.blob() : null;
   } catch {
     return null;
@@ -102,6 +103,14 @@ async function saveCover(url: string, signal?: AbortSignal): Promise<void> {
   } catch {
     // Covers are optional; a failed cover never fails the track download.
   }
+}
+
+/** Both sizes of the cover a track shows. */
+export async function saveCovers(track: Track, signal?: AbortSignal): Promise<void> {
+  const id = coverId(track);
+  if (id === null || !hasCaches()) return;
+  await saveCover(coverUrl(id, 120), signal);
+  await saveCover(coverUrl(id, 600), signal);
 }
 
 /** The picture a user gave a playlist (`playlists/PlaylistCover.tsx`). */
@@ -141,10 +150,7 @@ export async function saveTrack(track: Track, signal?: AbortSignal): Promise<num
     }),
   );
 
-  if (track.has_cover) {
-    await saveCover(coverUrl(track.youtube_id, 120), signal);
-    await saveCover(coverUrl(track.youtube_id, 600), signal);
-  }
+  await saveCovers(track, signal);
   return size;
 }
 

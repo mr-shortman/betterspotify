@@ -25,11 +25,11 @@ import coil3.request.ImageRequest
 
 /** The cover of a track or album: the downloaded one, otherwise from the server. */
 @Composable
-fun Cover(youtubeId: String?, modifier: Modifier = Modifier, large: Boolean = false, shape: Shape = Shapes.small) {
+fun Cover(coverId: String?, modifier: Modifier = Modifier, large: Boolean = false, shape: Shape = Shapes.small) {
     val context = LocalContext.current
     val app = context.applicationContext as App
     val size = if (large) 600 else 120
-    val request = youtubeId?.let {
+    val request = coverId?.let {
         remember(it, large, app.settings.server) {
             val path = MediaPath.cover(it, size)
             val file = app.files.cover(it, size)
@@ -46,7 +46,7 @@ fun Cover(youtubeId: String?, modifier: Modifier = Modifier, large: Boolean = fa
 
 @Composable
 fun Cover(track: Track?, modifier: Modifier = Modifier, large: Boolean = false, shape: Shape = Shapes.small) =
-    Cover(track?.youtubeId?.takeIf { track.hasCover }, modifier, large, shape)
+    Cover(track?.cover, modifier, large, shape)
 
 /** Own cover, or the first four of its tracks. */
 @Composable

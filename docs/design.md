@@ -129,6 +129,8 @@ With "reduce motion" in the system nothing moves; colors change at once.
 14. **A song that will disappear says so and is kept with one tap:** songs of the radio are marked as new on its page, and "Keep"
    stands next to them and in the full-screen player, not only in the menu.
 15. **A new version of the Android app** stands on top of the home page until it is installed or hidden, and always in the settings.
+16. **A cover is picked from pictures, not from names:** the one the song came with, those of the album, those of YouTube Music, an own one or
+   none, with a ring and a tick at the chosen one. Unlike other changes it is saved with a button, because it can count for a whole album.
 
 ## 7. Layout by width
 

@@ -7,6 +7,7 @@ import { Link, useLocation } from "react-router";
 import { defineMessages, useT } from "../i18n";
 import type { Track } from "../lib/types";
 import { Cover } from "../tracks/Cover";
+import { coverId } from "../tracks/coverId";
 import { useCanStartRadio, useKeepTrack, useStartRadio } from "../radio/actions";
 import { useLikeTrack } from "../tracks/mutations";
 import { TrackMenu } from "../tracks/TrackMenu";
@@ -89,8 +90,7 @@ function KeepButton({ track }: { track: Track }) {
 function LargeCover({ track }: { track: Track }) {
   return (
     <Cover
-      youtubeId={track.youtube_id}
-      hasCover={track.has_cover}
+      id={coverId(track)}
       size={600}
       className="h-full w-full rounded-3xl shadow-float"
     />
