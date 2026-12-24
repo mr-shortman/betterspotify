@@ -258,6 +258,8 @@ data class YtMusicArtist(
     val name: String,
     val releases: List<YtMusicRelease> = emptyList(),
     val maxImportReleases: Int = 0,
+    /** There are more releases than the server lists. */
+    val truncated: Boolean = false,
 )
 
 @Serializable
@@ -309,6 +311,7 @@ data class Job(
     val unresolved: Int = 0,
     val playlistId: Long? = null,
     val createdAt: String = "",
+    val private: Boolean = false,
 ) {
     val isActive: Boolean get() = status == "queued" || status == "running"
     val loading: Int get() = if (isActive) maxOf(0, total - done - failed - skipped) else 0

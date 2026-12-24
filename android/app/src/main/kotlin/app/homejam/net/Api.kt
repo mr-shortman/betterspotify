@@ -104,6 +104,9 @@ class Api(
     /** The player sends one request after the other; one on a dead connection must not hold up the rest. */
     private val short = client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
     private val requests = client.newBuilder().readTimeout(30, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build()
+
+    /** The server first asks YouTube Music for the tracks of every release, a few per second. */
+    private val collecting = client.newBuilder().readTimeout(180, TimeUnit.SECONDS).callTimeout(200, TimeUnit.SECONDS).build()
     private val finder = client.newBuilder().followRedirects(true).callTimeout(10, TimeUnit.SECONDS).build()
     private val probes = client.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
 
@@ -122,7 +125,11 @@ class Api(
             else -> ByteArray(0).toRequestBody()
         }
         val request = Request.Builder().url(url(path)).method(method, payload).build()
-        val client = if (path.startsWith("/api/player") || path.startsWith("/api/events")) short else requests
+        val client = when {
+            path.startsWith("/api/player") || path.startsWith("/api/events") -> short
+            path.startsWith("/api/ytmusic/") && path.endsWith("/import") -> collecting
+            else -> requests
+        }
         return client.newCall(request).await { response ->
             val text = response.body.string()
             if (!response.isSuccessful) throw ApiException(response.code, errorCode(text))

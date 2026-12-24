@@ -117,8 +117,13 @@ public final class API: PlayerTransport, Sendable {
         request.httpMethod = method
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         // The player sends one request after the other; one on a dead connection must not hold up the rest.
-        request.timeoutInterval = path.hasPrefix("/api/player") ? 10 : 30
+        request.timeoutInterval = path.hasPrefix("/api/player") ? 10 : Self.isCollecting(path) ? 180 : 30
         return request
+    }
+
+    /// The server first asks YouTube Music for the tracks of every release, a few per second.
+    private static func isCollecting(_ path: String) -> Bool {
+        path.hasPrefix("/api/ytmusic/") && path.hasSuffix("/import")
     }
 
     public var headers: [String: String] {

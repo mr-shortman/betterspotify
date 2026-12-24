@@ -92,7 +92,7 @@ fun TrackRow(
                 Label(track.title, style = Type.title, role = if (current) Role.ACCENT else Role.TEXT, lines = 1)
                 Row(Modifier, Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
                     if (here) Glyph(Icons.CircleArrowDown, Role.ACCENT, size = 14.dp, label = text(R.string.downloaded))
-                    if (track.private) Glyph(Icons.Lock, Role.MUTED, size = 13.dp, label = text(R.string.track_private))
+                    if (track.private) PrivateMark()
                     val second = when {
                         track.isReady -> track.artist.name
                         track.status == "failed" -> text(R.string.track_failed)
@@ -108,6 +108,10 @@ fun TrackRow(
         }
     }
 }
+
+/** Small lock at a private track or import. */
+@Composable
+fun PrivateMark() = Glyph(Icons.Lock, Role.MUTED, size = 13.dp, label = text(R.string.track_private))
 
 /** Moves while the current track plays, stands still when it is paused. */
 @Composable
@@ -220,12 +224,17 @@ private val TILE = RoundedCornerShape(16.dp, 16.dp, 4.dp, 4.dp)
 
 /** Cover with two lines below it. */
 @Composable
-fun Tile(title: String, second: String?, modifier: Modifier = Modifier, round: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit, picture: @Composable (Modifier) -> Unit) =
+fun Tile(title: String, second: String?, modifier: Modifier = Modifier, round: Boolean = false, private: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit, picture: @Composable (Modifier) -> Unit) =
     Column(modifier.clip(TILE).tap(onLongClick = onLongClick, onClick = onClick).padding(bottom = 4.dp)) {
         val align = if (round) TextAlign.Center else null
         picture(Modifier.fillMaxWidth())
         Label(title, Modifier.fillMaxWidth().padding(top = 8.dp), Type.title, lines = 1, align = align)
-        if (second != null) Label(second, Modifier.fillMaxWidth(), Type.second, Role.MUTED, lines = 1, align = align)
+        if (second != null) {
+            Row(Modifier, Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+                if (private) PrivateMark()
+                Label(second, Modifier.weight(1f), Type.second, Role.MUTED, lines = 1, align = align)
+            }
+        }
     }
 
 /** A line with a picture, for everything that is no track. */

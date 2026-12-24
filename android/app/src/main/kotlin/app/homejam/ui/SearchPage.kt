@@ -441,6 +441,7 @@ private fun LinkImport(link: String) {
             }
             preview?.kind == "needs_choice" -> {
                 Label(text(R.string.link_choice), style = Type.title)
+                PrivateSwitch()
                 Row(Modifier, Arrangement.spacedBy(10.dp)) {
                     QuietButton(text(R.string.link_video), { import("video", link) }, enabled = !done)
                     QuietButton(text(R.string.link_playlist), { import("playlist", link) }, enabled = !done)
@@ -451,8 +452,9 @@ private fun LinkImport(link: String) {
     }
 }
 
+/** Next to every import button: whether only the user gets the songs. All of these switches are the same one. */
 @Composable
-private fun PrivateSwitch() {
+fun PrivateSwitch() {
     val account = LocalAccount.current
     SwitchRow(
         text(R.string.import_private), account.importsPrivate ?: account.me.importPrivate, { account.importsPrivate = it },

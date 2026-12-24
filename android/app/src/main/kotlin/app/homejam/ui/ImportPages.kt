@@ -60,7 +60,10 @@ fun ImportsPage() = Loaded<List<Job>>("/api/import/jobs", "jobs", "library") { j
                         .tap { ui.open(Route.Import(job.id)) }.padding(16.dp),
                     Arrangement.spacedBy(8.dp),
                 ) {
-                    Label(job.title, style = Type.title, lines = 1)
+                    Row(Modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        Label(job.title, Modifier.weight(1f, fill = false), Type.title, lines = 1)
+                        if (job.private) PrivateMark()
+                    }
                     if (job.isActive) Bar((job.done + job.failed + job.skipped).toFloat() / maxOf(1, job.total))
                     val failed = job.unresolved > 0
                     Label(
@@ -154,6 +157,7 @@ fun MusicAlbumPage(id: String) = Loaded<YtMusicAlbum>("/api/ytmusic/albums/${esc
                     requested = true
                     account.import("/api/ytmusic/albums/${escaped(id)}/import", album.title, { requested = false })
                 }, icon = if (complete) Icons.Check else Icons.ArrowDownToLine, enabled = !requested && !complete && account.connectivity.online)
+                if (!complete) PrivateSwitch()
             }
         }
         itemsIndexed(album.tracks) { index, song -> MusicTrackRow(song, index + 1) }
@@ -167,7 +171,17 @@ fun MusicArtistPage(id: String) = Loaded<YtMusicArtist>("/api/ytmusic/artists/${
     val ui = LocalUi.current
     val ids = artist.releases.map { it.browseId }
     var chosen by remember(id) { mutableStateOf(ids.take(artist.maxImportReleases).toSet()) }
-    var requested by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    /** What the last import took, so that it is not started twice. */
+    var imported by remember { mutableStateOf<Set<String>?>(null) }
+    fun import() {
+        val taken = chosen
+        busy = true
+        imported = taken
+        account.import("/api/ytmusic/artists/${escaped(id)}/import", artist.name, { imported = null }) {
+            put("album_ids", JsonArray(taken.map(::JsonPrimitive)))
+        }.invokeOnCompletion { busy = false }
+    }
     ListPage(artist.name) {
         item("head") {
             Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().hero().padding(16.dp), Arrangement.spacedBy(14.dp)) {
@@ -176,16 +190,18 @@ fun MusicArtistPage(id: String) = Loaded<YtMusicArtist>("/api/ytmusic/artists/${
                     Heading(artist.name, style = Type.page, lines = 3)
                 }
                 Row(Modifier, Arrangement.spacedBy(10.dp)) {
-                    MainButton(text(R.string.import_count, chosen.size), {
-                        requested = true
-                        account.import("/api/ytmusic/artists/${escaped(id)}/import", artist.name, { requested = false }) {
-                            put("album_ids", JsonArray(chosen.map(::JsonPrimitive)))
-                        }
-                    }, icon = Icons.ArrowDownToLine, enabled = chosen.isNotEmpty() && chosen.size <= artist.maxImportReleases && !requested && account.connectivity.online)
+                    MainButton(
+                        text(R.string.import_count, chosen.size), ::import, icon = Icons.ArrowDownToLine, busy = busy,
+                        enabled = chosen.isNotEmpty() && chosen.size <= artist.maxImportReleases && chosen != imported && account.connectivity.online,
+                    )
                     QuietButton(text(if (chosen.isEmpty()) R.string.all else R.string.none), {
                         chosen = if (chosen.isEmpty()) ids.take(artist.maxImportReleases).toSet() else emptySet()
                     })
                 }
+                PrivateSwitch()
+                Label(text(if (busy) R.string.import_collecting else R.string.import_artist_note), style = Type.second)
+                if (ids.size > artist.maxImportReleases) Label(plural(R.plurals.import_limit, artist.maxImportReleases), style = Type.second)
+                if (artist.truncated) Label(plural(R.plurals.import_truncated, ids.size), style = Type.second)
             }
         }
         items(artist.releases, { it.browseId }) { release ->

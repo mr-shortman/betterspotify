@@ -419,6 +419,8 @@ class Account(private val app: App, me: Me) {
     }
 
     private fun take(me: Me) {
+        // The default was changed in the web app: it counts again.
+        if (me.importPrivate != this.me.importPrivate) importsPrivate = null
         this.me = me
         settings.update(me)
         engine.update()
@@ -506,8 +508,8 @@ class Account(private val app: App, me: Me) {
         put("mode", mode)
     }
 
-    fun import(path: String, title: String, undo: () -> Unit, body: JsonObjectBuilder.() -> Unit = {}) {
-        attempt(undo) {
+    fun import(path: String, title: String, undo: () -> Unit, body: JsonObjectBuilder.() -> Unit = {}): Job {
+        return attempt(undo) {
             api.send("POST", path, buildJsonObject {
                 body()
                 put("private", importsPrivate ?: me.importPrivate)

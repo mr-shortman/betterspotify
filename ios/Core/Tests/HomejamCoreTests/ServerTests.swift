@@ -138,6 +138,9 @@ struct ServerTests {
         #expect(!found.tracks.isEmpty)
         let music: YtMusicSearchResult = try await api.get("/api/ytmusic/search?q=tide")
         let _: YtMusicAlbum = try await api.get("/api/ytmusic/albums/\(music.albums[0].browseId)")
+        let singer: YtMusicArtist = try await api.get("/api/ytmusic/artists/\(music.artists[0].channelId)")
+        #expect(singer.groups.map(\.kind) == ["album", "ep", "single"])
+        #expect(singer.preselected.count == singer.releases.count)
         let _: [HistoryEntry] = try await api.get("/api/history")
         let _: [Device] = try await api.get("/api/devices")
         let _: [Track] = try await api.get("/api/likes")
@@ -151,6 +154,21 @@ struct ServerTests {
         }
         let wrong = API(server: server!, token: "ba_wrong", clientId: "x")
         await #expect { let _: Me = try await wrong.get("/api/auth/me") } throws: { ($0 as? APIError)?.status == 401 }
+    }
+
+    @Test func importsAnArtistOnlyForTheUser() async throws {
+        let mine = API(server: server!, token: try await login("private"), clientId: "x")
+        let theirs = API(server: server!, token: try await login("offline"), clientId: "y")
+        struct Import: Encodable { var albumIds: [String], `private`: Bool }
+        let job: JobDetail = try await mine.post(
+            "/api/ytmusic/artists/UCdemo000000000000000000/import", Import(albumIds: ["MPREb_demo1"], private: true))
+        #expect(job.items.count == 2)
+        let jobs: [Job] = try await mine.get("/api/import/jobs")
+        #expect(jobs.first { $0.id == job.id }?.isPrivate == true)
+        let found: SearchResult = try await mine.get("/api/search?q=driftwood")
+        #expect(found.tracks.map(\.isPrivate) == [true])
+        let hidden: SearchResult = try await theirs.get("/api/search?q=driftwood")
+        #expect(!hidden.tracks.contains { $0.id == found.tracks[0].id })
     }
 
     @Test func swipesBetweenTracks() async throws {

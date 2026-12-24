@@ -226,6 +226,16 @@
     <string name="import_failed">Failed: %1$d</string>
     <string name="import_private">Private</string>
     <string name="import_private_note">Only you see and hear these songs.</string>
+    <string name="import_collecting">Collecting the songs. This can take a minute or two.</string>
+    <string name="import_artist_note">Songs of a single that are already on a chosen album or EP are skipped.</string>
+    <plurals name="import_limit">
+        <item quantity="one">At most %1$d release can be imported at once.</item>
+        <item quantity="other">At most %1$d releases can be imported at once.</item>
+    </plurals>
+    <plurals name="import_truncated">
+        <item quantity="one">Only the first release is shown.</item>
+        <item quantity="other">Only the first %1$d releases are shown.</item>
+    </plurals>
     <string name="open_playlist">Open playlist</string>
     <string name="archive">Archive</string>
 
