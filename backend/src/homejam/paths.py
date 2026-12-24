@@ -21,6 +21,17 @@ def audio_rel_path(youtube_id: str) -> str:
     return f"audio/{youtube_id[:2]}/{youtube_id}.m4a"
 
 
+def original_rel_path(source_id: str) -> str:
+    """The unmodified input, including potentially private tags. Never served directly."""
+    _check_id(source_id)
+    return f"audio/{source_id[:2]}/{source_id}.original"
+
+
+def flac_rel_path(audio_id: str) -> str:
+    _check_id(audio_id)
+    return f"audio/{audio_id[:2]}/{audio_id}.flac"
+
+
 def cover_rel_path(youtube_id: str, size: int) -> str:
     _check_id(youtube_id)
     if size not in COVER_SIZES:

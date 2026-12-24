@@ -38,7 +38,9 @@ installed without a paid Apple developer account.
 - **Volume:** belongs to the buttons of the phone (`volume` is `null`); loud tracks are turned down in the app.
 - **Downloads** go on while the app is closed (background `URLSession`). They are stored outside of the iCloud backup. They wait for
   Wi-Fi unless the user allows mobile data.
-- **Heard songs** stay in `Library/Caches/songs` ([architecture.md](architecture.md), section "Offline").
+- **Lossless playback** uses native AVPlayer FLAC streams for supported sources. A failed stream retries at the same position in AAC.
+  Downloads and party playback use AAC. FLAC bypasses the AAC file cache.
+- **Heard AAC songs** stay in `Library/Caches/songs` ([architecture.md](architecture.md), section "Offline").
 - **Pages** show the last answer at once. Without a connection they show the downloads (`OfflineLibrary`, a port of
   `frontend/src/offline/answers.ts`, without the search for typos).
 - **Folder for the downloads:** `SongFolders` in the core moves and finds the songs, `FolderChoice` keeps the bookmark and the access.

@@ -56,6 +56,23 @@ data class CoverColor(val hue: Double, val saturation: Double)
 data class TrackCut(val sourceId: String)
 
 @Serializable
+data class SourceAudio(
+    val codec: String,
+    val bitrateKbps: Int? = null,
+    val sampleRate: Int? = null,
+    val bitDepth: Int? = null,
+    val channels: Int? = null,
+    val sizeBytes: Long,
+    val lossless: Boolean,
+    val flac: Boolean,
+) {
+    val format: String
+        get() = listOfNotNull(
+            codec.uppercase(), bitDepth?.let { "$it bit" }, sampleRate?.let { "$it Hz" }, bitrateKbps?.let { "$it kbps" },
+        ).joinToString(" · ")
+}
+
+@Serializable
 data class Track(
     val id: Long,
     val youtubeId: String,
@@ -81,6 +98,11 @@ data class Track(
     val temporary: Boolean = false,
     val canDelete: Boolean = false,
     val canMakePrivate: Boolean = false,
+    val sourceAudio: SourceAudio? = null,
+    val streamCodec: String? = null,
+    val streamBitrateKbps: Int? = null,
+    val recordingId: String? = null,
+    val isrc: String? = null,
 ) {
     val isReady: Boolean get() = status == "ready"
 

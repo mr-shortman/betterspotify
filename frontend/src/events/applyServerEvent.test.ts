@@ -210,6 +210,7 @@ describe("applyServerEvent", () => {
       ["jobs"],
       ["job"],
       ["ytmusic", "artist"],
+      ["uploads"],
     ]);
   });
 

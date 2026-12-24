@@ -283,11 +283,11 @@ final class Account {
 
     /// A track for a player: the downloaded file, the copy of a song heard before, or the stream with the login. `isLocal`
     /// says that it is a download.
-    func playerItem(_ track: Track) -> (item: AVPlayerItem, isLocal: Bool) {
+    func playerItem(_ track: Track, lossless: Bool = false) -> (item: AVPlayerItem, isLocal: Bool) {
         if let file = downloads.audioFile(track.youtubeId) { return (AVPlayerItem(url: file), true) }
-        if let file = recent.file(track.youtubeId) { return (AVPlayerItem(url: file), false) }
+        if !lossless, let file = recent.file(track.youtubeId) { return (AVPlayerItem(url: file), false) }
         let asset = AVURLAsset(
-            url: api.url(MediaPath.stream(track)), options: ["AVURLAssetHTTPHeaderFieldsKey": api.headers])
+            url: api.url(MediaPath.stream(track, lossless: lossless)), options: ["AVURLAssetHTTPHeaderFieldsKey": api.headers])
         let item = AVPlayerItem(asset: asset)
         // Enough for a tunnel or a change of network.
         item.preferredForwardBufferDuration = 120
@@ -341,8 +341,18 @@ final class Account {
             if change.topic == "library" { downloads.refreshSoon() }
             live.bump([change.topic])
         case "track":
-            struct Changed: Decodable { var status: String }
-            if let track = read(Changed.self), ["ready", "deleted"].contains(track.status) { downloads.refreshSoon() }
+            struct Changed: Decodable {
+                var id: Int
+                var status: String
+                var youtubeId: String
+                var sourceAudio: SourceAudio?
+            }
+            if let track = read(Changed.self), ["ready", "deleted"].contains(track.status) {
+                downloads.refreshSoon()
+                if track.status == "ready" {
+                    player.updateSource(track.id, youtubeId: track.youtubeId, audio: track.sourceAudio)
+                }
+            }
             live.bump(["library"])
         case "job", "job_item": live.bump(["jobs"])
         default: break

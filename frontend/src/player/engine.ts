@@ -86,6 +86,14 @@ export class AudioEngine {
     if (this.preload) this.preload.preload = "auto";
   }
 
+  private failedFlac: string | null = null;
+
+  private url(track: Track): string {
+    const native = track.source_audio?.flac && this.failedFlac !== track.youtube_id &&
+      Boolean(this.current.canPlayType("audio/flac"));
+    return sourceUrl(track, native);
+  }
+
   private elements(): HTMLAudioElement[] {
     return this.preload ? [this.current, this.preload] : [this.current];
   }
@@ -152,7 +160,7 @@ export class AudioEngine {
       this.silenced = false;
       const track = currentTrack(state);
       forbidden = track !== null && isForbidden(track);
-      const url = track && !forbidden ? sourceUrl(track) : null;
+      const url = track && !forbidden ? this.url(track) : null;
       const trackId = track ? track.id : null;
       const trackChanged = trackId !== this.lastTrackId;
       if (trackChanged || !state.isPlaying) this.endFade();
@@ -314,7 +322,7 @@ export class AudioEngine {
     const nextTrack = this.follower();
     if (!nextTrack || !this.preload) return;
     // Not loaded yet: tried again with what is left, and at the end the track simply changes.
-    if (!this.preload.src.endsWith(sourceUrl(nextTrack)) || this.preload.readyState < 3) return;
+    if (!this.preload.src.endsWith(this.url(nextTrack)) || this.preload.readyState < 3) return;
     this.cancelJoin();
     this.upcomingFade = { ms, gapless, outgoingGainDb: currentTrack(state)?.gain_db ?? null };
     try {
@@ -372,7 +380,7 @@ export class AudioEngine {
     this.resumeAtMs = state.positionMs;
     this.needsReload = false;
     if (state.waitingForNetwork) usePlayer.setState({ waitingForNetwork: false });
-    this.current.src = sourceUrl(track);
+    this.current.src = this.url(track);
     this.current.currentTime = 0;
     if (state.isPlaying) this.startPlay();
   }
@@ -391,7 +399,7 @@ export class AudioEngine {
     if (next === null) return;
     const nextTrack = state.queue[next];
     if (!nextTrack) return;
-    const url = sourceUrl(nextTrack);
+    const url = this.url(nextTrack);
     if (this.preloadRequestedFor === url) return;
     this.preloadRequestedFor = url;
     if (!this.preload.src.endsWith(url)) this.preload.src = url;
@@ -498,6 +506,11 @@ export class AudioEngine {
     const trackId = this.lastTrackId;
     const index = state.index;
     const track = currentTrack(state);
+    if (track && this.current.src.includes("/stream.flac?") && this.failedFlac !== track.youtube_id) {
+      this.failedFlac = track.youtube_id;
+      this.reload();
+      return;
+    }
     if (track && this.current.src.includes("/offline/audio/")) {
       useOffline.getState().markMissing(track.youtube_id);
       this.reload();

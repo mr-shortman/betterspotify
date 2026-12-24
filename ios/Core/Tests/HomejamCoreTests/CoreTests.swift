@@ -19,6 +19,20 @@ private func radio(_ entries: [RadioEntry], seed: Track? = song(1)) -> Radio {
     Radio(seedTrackId: 1, title: "Song 1", artist: "Artist", starting: false, seed: seed, entries: entries)
 }
 
+@Test func losslessPlaybackKeepsTheDownloadPathStable() throws {
+    let json = """
+        {"id":5,"youtube_id":"orig","title":"Test","artist":{"id":1,"name":"Band"},
+         "status":"ready","has_cover":false,"liked":false,
+         "source_audio":{"codec":"flac","sample_rate":44100,"bit_depth":16,"channels":2,
+                         "size_bytes":123,"flac":true,"lossless":true}}
+        """
+    let track = try Json.decode(Track.self, from: Data(json.utf8))
+    #expect(track.sourceAudio?.format == "FLAC · 16 bit · 44100 Hz")
+    #expect(MediaPath.stream(track, lossless: true) == "/api/tracks/5/stream.flac?v=orig")
+    #expect(MediaPath.stream(track) == "/api/tracks/5/stream?v=orig")
+    #expect(MediaPath.stream(song(5), lossless: true) == "/api/tracks/5/stream?v=video5")
+}
+
 @Test func aRadioGoesOnWhereItWas() {
     func check(_ start: (tracks: [Track], index: Int), _ ids: [Int], _ index: Int, _ why: Comment) {
         #expect(start.tracks.map(\.id) == ids && start.index == index, why)

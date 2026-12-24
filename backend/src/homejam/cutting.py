@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from homejam import catalog, media, paths
+from homejam import catalog, media, originals, paths
 from homejam.config import Settings
 from homejam.cuts import Cut, checked_cut, cut_id, set_cut
 from homejam.errors import AppError
@@ -46,11 +46,14 @@ def cut_track(db: Session, settings: Settings, track: Track, cut: Cut) -> None:
     try:
         if wanted is not None and is_new:
             media.cut_audio(source, audio, wanted.start_ms, wanted.end_ms)
+        if wanted and track.source_audio and track.source_audio["flac"]:
+            originals.cut_flac(settings, source_id, new_id, wanted)
         info = media.probe_audio(audio)
         loudness = media.measure_loudness(audio)
     except media.MediaError as exc:
         if is_new:
             audio.unlink(missing_ok=True)
+            paths.absolute(settings, paths.flac_rel_path(new_id)).unlink(missing_ok=True)
         raise AppError(422, "processing_failed", str(exc)) from exc
 
     # That took a while: somebody else may have changed the track.
@@ -58,6 +61,7 @@ def cut_track(db: Session, settings: Settings, track: Track, cut: Cut) -> None:
     if track.youtube_id != old_id or track.status != "ready":
         if is_new:
             audio.unlink(missing_ok=True)
+            paths.absolute(settings, paths.flac_rel_path(new_id)).unlink(missing_ok=True)
         raise AppError(409, "track_busy", "Track was changed meanwhile")
     detach_items(db, track)
     if track.private_to is None:

@@ -153,13 +153,15 @@ def own_files(db: Session, settings: Settings, tracks: Sequence[Track]) -> list[
     for track in tracks:
         is_own_cut = track.source_id is not None and not is_source_shared(db, track.youtube_id, ids)
         if is_own_cut and track.file_path is not None:
-            files.append(track.file_path)
+            files.extend([track.file_path, paths.flac_rel_path(track.youtube_id)])
         whole = track.source_id or track.youtube_id
         others = select(Track.id).where(
             or_(Track.youtube_id == whole, Track.source_id == whole), Track.id.not_in(ids)
         )
         if db.scalar(others.limit(1)) is None:
-            files.append(paths.audio_rel_path(whole))
+            files.extend(
+                [paths.audio_rel_path(whole), paths.flac_rel_path(whole), paths.original_rel_path(whole)]
+            )
     return [paths.absolute(settings, file) for file in files]
 
 

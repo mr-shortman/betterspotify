@@ -114,6 +114,7 @@ export function streamUrl(trackId: number): string {
   return `/api/tracks/${trackId}/stream`;
 }
 
-export function trackUrl(track: Track): string {
-  return `${streamUrl(track.id)}?v=${encodeURIComponent(track.youtube_id)}`;
+export function trackUrl(track: Track, lossless = false): string {
+  const suffix = lossless && track.source_audio?.flac ? ".flac" : "";
+  return `${streamUrl(track.id)}${suffix}?v=${encodeURIComponent(track.youtube_id)}`;
 }

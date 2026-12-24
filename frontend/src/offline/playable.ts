@@ -6,11 +6,11 @@ import { offlineAudioUrl } from "./places";
 import { useOffline } from "./store";
 
 /** Local file when downloaded, otherwise the stream URL. */
-export function sourceUrl(track: Track): string {
+export function sourceUrl(track: Track, lossless = false): string {
   if (useOffline.getState().available.has(track.youtube_id)) {
     return offlineAudioUrl(track.youtube_id);
   }
-  return trackUrl(track);
+  return trackUrl(track, lossless);
 }
 
 /** Ready and either online or downloaded on this device. */

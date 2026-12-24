@@ -517,4 +517,5 @@
     <string name="error_radio_private_file">Für private Dateien gibt es kein Radio, weil ihr Titel nicht an YouTube geht.</string>
     <string name="error_too_large">Die Datei ist zu groß.</string>
     <string name="error_storage_full">Auf dem Server ist kein Platz mehr.</string>
+    <string name="source_audio">Quelle · %1$s</string>
 </resources>

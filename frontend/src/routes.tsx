@@ -12,6 +12,7 @@ import { AppLayout } from "./layout/AppLayout";
 import { ArchivePage } from "./import/ArchivePage";
 import { ImportPage } from "./import/ImportPage";
 import { SpotifyReviewPage } from "./import/SpotifyReviewPage";
+import { QualityPage } from "./import/QualityPage";
 import { UploadPage } from "./import/UploadPage";
 import { LibraryPage } from "./library/LibraryPage";
 import { HomePage } from "./home/HomePage";
@@ -56,6 +57,7 @@ export const routes: RouteObject[] = [
           { path: "ytmusic/artists/:id", element: <YtMusicArtistPage /> },
           { path: "import", element: <ImportPage /> },
           { path: "import/archive", element: <ArchivePage /> },
+          { path: "import/quality", element: <QualityPage /> },
           { path: "import/files", element: <UploadPage /> },
           { path: "import/spotify/:id", element: <SpotifyReviewPage /> },
           { path: "settings/:section?", element: <SettingsPage /> },

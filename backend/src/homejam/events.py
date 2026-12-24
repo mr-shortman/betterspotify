@@ -89,6 +89,8 @@ def track_event(track: Track) -> Event:
     if track.cover_hue is not None and track.cover_saturation is not None:
         color = {"hue": track.cover_hue, "saturation": track.cover_saturation}
     data = {"id": track.id, "youtube_id": track.youtube_id, "status": track.status}
+    if track.source_audio and track.status == "ready":
+        data["source_audio"] = track.source_audio
     return Event(
         "track",
         {**data, "cover_id": track.cover_id, "cover_color": color},

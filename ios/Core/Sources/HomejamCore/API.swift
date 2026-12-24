@@ -228,8 +228,9 @@ public func randomId() -> String {
 /// Paths of files that belong to a track.
 public enum MediaPath {
     /// `v` changes with the source of the track, so an old copy is never used.
-    public static func stream(_ track: Track) -> String {
-        "/api/tracks/\(track.id)/stream?v=\(escaped(track.youtubeId))"
+    public static func stream(_ track: Track, lossless: Bool = false) -> String {
+        let suffix = lossless && track.sourceAudio?.flac == true ? ".flac" : ""
+        return "/api/tracks/\(track.id)/stream\(suffix)?v=\(escaped(track.youtubeId))"
     }
 
     public static func cover(_ coverId: String, large: Bool) -> String {

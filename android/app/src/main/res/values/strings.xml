@@ -518,4 +518,5 @@
     <string name="error_radio_private_file">There is no radio for private files, because their titles are not sent to YouTube.</string>
     <string name="error_too_large">The file is too large.</string>
     <string name="error_storage_full">The server has no space left.</string>
+    <string name="source_audio">Source · %1$s</string>
 </resources>

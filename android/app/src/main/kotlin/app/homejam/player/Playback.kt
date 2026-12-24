@@ -13,6 +13,7 @@ data class Entry(
     val gainDb: Double? = null,
     val coverId: String? = null,
     val ready: Boolean = true,
+    val flac: Boolean = false,
 )
 
 fun Track.toEntry() = Entry(
@@ -25,6 +26,7 @@ fun Track.toEntry() = Entry(
     gainDb = gainDb,
     coverId = cover,
     ready = isReady,
+    flac = sourceAudio?.flac == true,
 )
 
 enum class Interruption {

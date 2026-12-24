@@ -39,6 +39,7 @@ const ctx: PlayerContext = { type: "tracks", id: null };
 
 class FakeAudio {
   private source = "";
+  canPlayType = vi.fn(() => "probably");
   srcHistory: string[] = [];
   currentTime = 0;
   duration = Number.NaN;
@@ -117,6 +118,27 @@ afterEach(() => {
 });
 
 describe("AudioEngine", () => {
+  it("uses a native FLAC stream and retries the same position in AAC on a decoder error", () => {
+    const { audios, engine } = setupEngine();
+    const audio = audios[0]!;
+    const source_audio = {
+      codec: "flac", sample_rate: 44100, bit_depth: 16, channels: 2, bitrate_kbps: null,
+      size_bytes: 55555, lossless: true, flac: true,
+    };
+    usePlayer.getState().playContext([track(1, { source_audio })], 0, ctx);
+    expect(audio.src).toContain("/stream.flac?v=vid00000001");
+    usePlayer.getState().setPosition(15000);
+    audio.dispatch("error");
+    expect(audio.src).toContain("/stream?v=vid00000001");
+    audio.dispatch("loadedmetadata");
+    expect(audio.currentTime).toBe(15);
+    expect(usePlayer.getState().index).toBe(0);
+    audio.canPlayType.mockReturnValue("");
+    usePlayer.getState().playContext([track(2, { source_audio })], 0, ctx);
+    expect(audio.src).toContain("/stream?v=vid00000002");
+    engine.stop();
+  });
+
   it("sets the stream URL and volume when the current track changes", () => {
     const { audios, engine } = setupEngine();
     usePlayer.getState().setVolume(0.5);

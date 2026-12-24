@@ -11,6 +11,13 @@ export function useUploads() {
   return useQuery({ queryKey: ["uploads"], queryFn: () => api.get<Upload[]>("/api/uploads") });
 }
 
+export function usePendingUpgrades() {
+  return useQuery({
+    queryKey: ["uploads", "pending"],
+    queryFn: () => api.get<number>("/api/quality/pending"),
+  });
+}
+
 export function useEditUpload() {
   const queryClient = useQueryClient();
   return useMutation({

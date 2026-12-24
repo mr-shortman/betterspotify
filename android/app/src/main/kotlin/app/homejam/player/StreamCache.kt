@@ -37,12 +37,16 @@ class StreamCache(private val context: Context) {
     }
 
     /** The id changes with the audio, so what is here never gets old. */
-    private fun key(spec: DataSpec): String = spec.uri.getQueryParameter("v") ?: spec.uri.toString()
+    private fun key(spec: DataSpec): String {
+        val id = spec.uri.getQueryParameter("v") ?: return spec.uri.toString()
+        return if (spec.uri.lastPathSegment == "stream.flac") "flac:$id" else id
+    }
 
     /** False when nothing of it was here. */
     fun remove(youtubeId: String): Boolean {
-        val found = cache.getCachedSpans(youtubeId).isNotEmpty()
+        val found = cache.getCachedSpans(youtubeId).isNotEmpty() || cache.getCachedSpans("flac:$youtubeId").isNotEmpty()
         cache.removeResource(youtubeId)
+        cache.removeResource("flac:$youtubeId")
         return found
     }
 

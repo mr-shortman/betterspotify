@@ -21,7 +21,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
-from homejam import media, paths
+from homejam import media, originals, paths
 from homejam.catalog import (
     delete_fingerprints,
     delete_orphans,
@@ -32,7 +32,7 @@ from homejam.catalog import (
 )
 from homejam.config import Settings
 from homejam.cover_color import set_cover_color
-from homejam.cuts import set_cut
+from homejam.cuts import Cut, set_cut
 from homejam.downloader import (
     BLOCK_CODES,
     TRANSIENT_CODES,
@@ -53,7 +53,7 @@ from homejam.models import (
     set_server_state,
     utcnow,
 )
-from homejam.uploads import UPLOAD_JOB_URL, delete_unneeded
+from homejam.uploads import UPLOAD_JOB_URL, delete_unneeded, recording_tags, restores_original
 from homejam.ytdlp_admin import RestartController
 
 logger = logging.getLogger(__name__)
@@ -74,7 +74,9 @@ class _CancelledError(Exception):
 
 def _is_replacement(item: ImportJobItem, track: Track) -> bool:
     """An own file that takes over a track. The track keeps its old audio until that worked."""
-    return item.youtube_id != track.youtube_id and track.file_path is not None
+    return track.file_path is not None and (
+        item.youtube_id != track.youtube_id or restores_original(track, item.youtube_id)
+    )
 
 
 class Brake:
@@ -353,10 +355,14 @@ class Worker:
                 work_dir.mkdir(parents=True, exist_ok=True)
                 result: DownloadResult | None = None
                 if job.url == UPLOAD_JOB_URL:
-                    source, thumbnail = self._open_upload(item, work_dir)
+                    source, thumbnail, uploaded = self._open_upload(item, work_dir)
+                    quality = uploaded.audio.source(source)
+                    recording_id, isrc = recording_tags(uploaded.tags)
                 else:
                     result = self._download(item, track, work_dir)
                     source, thumbnail = result.audio_path, result.thumbnail_path
+                    quality = media.probe_audio(source).source(source)
+                    recording_id, isrc = None, None
                 if not self._advance(db, item, "processing"):
                     raise _CancelledError
                 if track is not None:
@@ -367,10 +373,13 @@ class Worker:
                     self._publish_track(track)
 
                 audio_rel = paths.audio_rel_path(item.youtube_id)
-                audio_path = paths.absolute(self._settings, audio_rel)
-                if self._is_in_use(db, item, track, cuts=True) and audio_path.is_file():
-                    pass  # The private track of somebody has this file; it may be playing right now.
+                final_audio = paths.absolute(self._settings, audio_rel)
+                audio_path = final_audio
+                restoring = track is not None and restores_original(track, item.youtube_id)
+                if (restoring or self._is_in_use(db, item, track, cuts=True)) and audio_path.is_file():
+                    pass  # Keep a playable AAC file and its stable URL during a restoration or shared import.
                 elif result is None:
+                    audio_path = work_dir / "compatibility.m4a"
                     media.to_m4a(source, audio_path, UPLOAD_BITRATE_KBPS)
                 elif track is not None and track.source_id is not None:
                     whole = paths.absolute(self._settings, paths.audio_rel_path(track.source_id))
@@ -382,7 +391,21 @@ class Worker:
                 info = media.probe_audio(audio_path)
                 loudness = media.measure_loudness(audio_path)
                 old_files: list[Path] = []
+                source_id = item.youtube_id
+                cut = None
+                if result is not None and track is not None and track.source_id:
+                    source_id = track.source_id
+                    cut = Cut(start_ms=track.cut_start_ms or 0, end_ms=track.cut_end_ms)
+                prepared = originals.prepare(
+                    self._settings, source, source_id, quality, work_dir, item.youtube_id, cut
+                )
+                if audio_path != final_audio:
+                    prepared.files.append((audio_path, final_audio))
                 has_cover = self._make_covers(item.youtube_id, thumbnail)
+                # Recheck after the conversions. Only install complete files while we own the job.
+                if not self._advance(db, item, "processing"):
+                    raise _CancelledError
+                prepared.install()
                 if track is not None and track.youtube_id != item.youtube_id:
                     old_files = own_files(db, self._settings, [track])
                     self._take_over(db, item, track)
@@ -390,6 +413,9 @@ class Worker:
                     track.status = "ready"
                     track.file_path = audio_rel
                     track.file_size = info.size_bytes
+                    track.source_audio = prepared.audio.model_dump()
+                    track.recording_id = recording_id or track.recording_id
+                    track.isrc = isrc or track.isrc
                     track.codec = info.codec
                     track.bitrate = info.bitrate_kbps
                     track.duration_s = info.duration_s
@@ -467,21 +493,22 @@ class Worker:
         if code is not None:
             raise DownloadError(code, "YouTube blocks the server at the moment")
 
-    def _open_upload(self, item: ImportJobItem, work_dir: Path) -> tuple[Path, Path | None]:
+    def _open_upload(self, item: ImportJobItem, work_dir: Path) -> tuple[Path, Path | None, media.UploadInfo]:
         """The uploaded file and its embedded cover."""
         source = paths.absolute(self._settings, paths.upload_rel_path(item.youtube_id))
         if not source.is_file():
             raise media.MediaError("The uploaded file no longer exists")
-        stream = media.probe_upload(source).cover_stream
+        uploaded = media.probe_upload(source)
+        stream = uploaded.cover_stream
         if stream is None:
-            return source, None
+            return source, None, uploaded
         cover = work_dir / "cover.png"
         try:
             media.extract_cover(source, stream, cover)
         except media.MediaError:
             logger.warning("Unreadable cover in the file of item %s", item.id, exc_info=True)
-            return source, None
-        return source, cover
+            return source, None, uploaded
+        return source, cover, uploaded
 
     def _is_in_use(
         self, db: Session, item: ImportJobItem, track: Track | None, *, cuts: bool = False

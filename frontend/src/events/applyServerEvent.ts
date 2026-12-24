@@ -141,5 +141,6 @@ export function applyServerEvent(
 
   // The player session is applied by `player/session.ts`, not through queries.
   if (event.type !== "track") return;
-  scheduleInvalidate(trackKeys(event.data.id));
+  // Waiting uploads compare against the current source, recording id and visibility.
+  scheduleInvalidate([...trackKeys(event.data.id), ["uploads"]]);
 }

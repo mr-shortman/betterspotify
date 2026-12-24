@@ -1,0 +1,13 @@
+# Add to COMPOSE_FILE for automatic imports from a read-only folder on the host.
+services:
+  homejam:
+    environment:
+      IMPORT_USER_ID: ${IMPORT_USER_ID:?Set the numeric account id for automatic imports}
+      IMPORT_FOLDER: /inbox
+    volumes:
+      - type: bind
+        source: ${IMPORT_FOLDER:?Set the absolute music folder on the host}
+        target: /inbox
+        read_only: true
+        bind:
+          create_host_path: false

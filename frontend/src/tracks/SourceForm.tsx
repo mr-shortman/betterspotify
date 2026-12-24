@@ -6,6 +6,7 @@ import { youtubeWatchUrl } from "../lib/spotify";
 import { Button } from "../ui/Button";
 import { DialogFooter } from "../ui/Dialog";
 import { useToast } from "../ui/Toast";
+import { AudioQuality, RecordingPicker } from "./AudioQuality";
 import type { EditFormProps } from "./editForm";
 import { useReplaceSource } from "./mutations";
 
@@ -13,6 +14,7 @@ const messages = defineMessages({
   en: {
     hint: "Paste a YouTube link to the right video. The audio is downloaded again; title, likes and playlists stay.",
     currentVideo: "Current video:",
+    currentAudio: "SoundCloud",
     ownFile: "Currently an uploaded file. It is deleted from the server when you replace it.",
     urlLabel: "YouTube link",
     cancel: "Cancel",
@@ -22,6 +24,7 @@ const messages = defineMessages({
   de: {
     hint: "Füge einen YouTube-Link zum richtigen Video ein. Die Tonspur wird neu geladen; Titel, Likes und Playlists bleiben.",
     currentVideo: "Aktuelles Video:",
+    currentAudio: "SoundCloud",
     ownFile: "Aktuell eine hochgeladene Datei. Sie wird beim Ersetzen vom Server gelöscht.",
     urlLabel: "YouTube-Link",
     cancel: "Abbrechen",
@@ -37,7 +40,7 @@ export function SourceForm({ onClose, onSaved, onDirty, track }: EditFormProps) 
   const replace = useReplaceSource();
   const [url, setUrl] = useState("");
 
-  const currentUrl = youtubeWatchUrl(track.cut?.source_id ?? track.youtube_id);
+  const currentUrl = track.soundcloud_url ?? youtubeWatchUrl(track.cut?.source_id ?? track.youtube_id);
   const trimmed = url.trim();
   const canSubmit = trimmed !== "" && !replace.isPending;
   useEffect(() => onDirty?.(trimmed !== ""), [trimmed]);
@@ -58,12 +61,14 @@ export function SourceForm({ onClose, onSaved, onDirty, track }: EditFormProps) 
   return (
     <>
       <div className="space-y-3">
+        <AudioQuality audio={track} detail />
+        {track.status === "ready" && <RecordingPicker track={track} />}
         <p className="text-sm text-text-muted">{t("hint")}</p>
         {track.uploaded ? (
           <p className="text-sm text-text-muted">{t("ownFile")}</p>
         ) : (
           <p className="text-sm text-text-muted">
-            {t("currentVideo")}{" "}
+            {t(track.soundcloud_url ? "currentAudio" : "currentVideo")}{" "}
             <a
               href={currentUrl}
               target="_blank"

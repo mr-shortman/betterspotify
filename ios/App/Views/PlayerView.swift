@@ -198,6 +198,9 @@ struct PlayerView: View {
                 Button { navigator.open(.artist(track.artist.id)) } label: {
                     Text(track.artist.name).font(.custom("Instrument Sans", size: 17, relativeTo: .body)).opacity(0.8)
                 }
+                if let source = track.sourceAudio {
+                    Text("Source · \(source.format)").font(.caption).foregroundStyle(palette(.muted))
+                }
             }
             .lineLimit(1)
             Spacer(minLength: 0)
