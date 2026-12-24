@@ -15,6 +15,7 @@ from homejam.config import Settings
 from homejam.downloader import DownloadError
 from homejam.models import (
     ImportJob,
+    ImportJobItem,
     PlayerState,
     Radio,
     RadioFeedback,
@@ -693,6 +694,175 @@ def test_a_deleted_user_takes_the_radio_along(bob: Listener) -> None:
         for table in (Radio, RadioFeedback, ImportJob, PlayerState):
             assert db.scalar(select(func.count()).select_from(table)) == 0
         assert db.get(User, bob.id) is None
+
+
+# --- more songs, all songs ------------------------------------------------------------------------------
+
+
+def titles(bob: Listener) -> list[str]:
+    return [entry["title"] for entry in bob.view["entries"]]
+
+
+def extend(bob: Listener) -> Any:
+    return bob.http.post(f"/api/radios/{bob.seed}/extend")
+
+
+def test_a_radio_gets_as_many_songs_again(bob: Listener) -> None:
+    bob.music.pages = [
+        [suggestion(number) for number in range(start, start + 10)] for start in range(1, 90, 10)
+    ]
+    bob.start()
+    # It does not have to play.
+    assert bob.page.patch(is_playing=False).status_code == 200
+    bob.hub.tick()
+    first = titles(bob)
+    # As soon as there are enough, a radio asks for no more by itself.
+    assert first == [f"Tune {number}" for number in range(1, 11)]
+    for songs in (35, 60):
+        answer = extend(bob)
+        assert (answer.status_code, answer.json()["extending"]) == (200, True)
+        bob.hub.tick()
+        assert (bob.view["extending"], bob.view["notice"]) == (False, None)
+        assert len(titles(bob)) == len(set(titles(bob))) == songs
+        assert titles(bob)[:10] == first
+    assert bob.states("loading") == []
+    # Once is once.
+    bob.hub.tick()
+    assert len(titles(bob)) == 60
+
+
+def test_more_songs_are_asked_for_at_once(bob: Listener) -> None:
+    bob.start()
+    bob.hub.tick()
+    bob.music.error = YtMusicError("ytmusic_rate_limited", "blocked")
+    extend(bob)
+    bob.hub.tick()
+    assert (bob.view["extending"], bob.view["notice"], len(titles(bob))) == (False, "youtube_blocked", 25)
+    # The pause after an error only counts for what the radio does by itself.
+    bob.music.error = None
+    bob.music.pages = [[suggestion(number) for number in range(50, 90)]]
+    extend(bob)
+    bob.hub.tick()
+    assert (bob.view["notice"], len(titles(bob))) == (None, 50)
+
+
+def test_a_radio_does_not_grow_forever(bob: Listener, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(radio_module, "MAX_ENTRIES", 45)
+    bob.start()
+    bob.hub.tick()
+    assert code(extend(bob)) == (409, "radio_full")
+    assert code(bob.client.post(f"/api/radios/{bob.seed}/extend")) == (404, "radio_not_found")
+
+
+@pytest.mark.parametrize("private", [True, False])
+def test_keeping_all_songs(bob: Listener, private: bool) -> None:
+    assert bob.http.patch("/api/me", json={"import_private": private}).status_code == 200
+    known = bob.song("ownfile0001", "Tune 9", "Band 9", uploaded=True)
+    bob.music.pages = [[suggestion(number) for number in range(1, 26)]]
+    bob.start()
+    bob.hub.tick()
+    # Two are there, one is loading.
+    with db_session(bob.client) as db:
+        for track in db.scalars(select(Track).where(Track.youtube_id.in_([vid(1), vid(2)]))):
+            track.status = "ready"
+        db.commit()
+    bob.hub.tick()
+    bob.next()  # skipped songs count as well
+    bob.next()
+    loading = bob.states("loading")
+    assert bob.view["unkept"] == 24
+    answer = bob.http.post(f"/api/radios/{bob.seed}/keep")
+    assert (answer.status_code, answer.json()["unkept"]) == (200, 0)
+    assert bob.temporary() == []
+    assert len(titles(bob)) == 25
+
+    [job] = bob.http.get("/api/import/jobs").json()
+    assert (job["title"], job["total"], job["private"]) == ("Radio: Seed", 24 - 2 - len(loading), private)
+    assert len(bob.client.get("/api/import/jobs?scope=all").json()) == (0 if private else 1)
+    with db_session(bob.client) as db:
+        tracks = db.scalars(select(Track).where(Track.id.not_in([bob.seed, known]))).all()
+        assert len(tracks) == 24
+        assert {track.private_to for track in tracks} == {bob.id if private else None}
+
+    # The radio plays them as they arrive, and nothing is loaded twice.
+    bob.loaded()
+    assert (bob.states("loading"), len(bob.states("ready"))) == ([], 25)
+    assert len(bob.queue()) == 26
+    with db_session(bob.client) as db:
+        assert db.scalar(select(func.count(Track.id))) == 26
+    # A second time there is nothing to do.
+    assert bob.http.post(f"/api/radios/{bob.seed}/keep").status_code == 200
+    assert len(bob.http.get("/api/import/jobs").json()) == 1
+
+
+def test_the_worker_loads_a_kept_radio_before_other_lists(bob: Listener) -> None:
+    bob.music.pages = [[suggestion(number) for number in (1, 2)]]
+    with db_session(bob.client) as db:
+        job = ImportJob(user_id=bob.id, url="https://x", type="playlist", title="Large", status="queued")
+        job.created_at = utcnow()
+        db.add(job)
+        db.flush()
+        db.add(ImportJobItem(job_id=job.id, position=0, youtube_id=vid(80), title="Other", status="queued"))
+        db.commit()
+    for number in (1, 2, 80):
+        bob.downloader.videos[vid(number)] = fake_video(vid(number), title=f"Raw {number}")
+    bob.start()
+    assert bob.page.patch(is_playing=False).status_code == 200
+    bob.hub.tick()
+    assert bob.http.post(f"/api/radios/{bob.seed}/keep").status_code == 200
+    first = bob.app.state.worker.claim_next()
+    with db_session(bob.client) as db:
+        item = db.get(ImportJobItem, first)
+        assert item is not None and item.title == "Tune 1"
+        item.status = "queued"
+        db.commit()
+    asyncio.run(bob.app.state.worker.run_until_idle())
+    bob.hub.tick()
+    # The names of the suggestion stay, as in a radio.
+    assert bob.states("ready") == ["Tune 1", "Tune 2"]
+    assert {entry["track"]["temporary"] for entry in bob.view["entries"]} == {False}
+
+
+def test_a_radio_becomes_a_playlist(bob: Listener) -> None:
+    bob.start()
+    bob.hub.tick()
+    bob.loaded()
+    bob.next()
+    drain(bob.page.events)
+    url = f"/api/radios/{bob.seed}/playlist"
+    answer = bob.http.post(url, json={"name": "Radio: Seed"})
+    assert answer.status_code == 201
+    playlist = answer.json()
+    assert (playlist["name"], playlist["visibility"], playlist["track_count"]) == (
+        "Radio: Seed",
+        "private",
+        26,
+    )
+    assert "playlists" in {event.topic for event in drain(bob.page.events)}
+    entries = bob.http.get(f"/api/playlists/{playlist['id']}").json()["entries"]
+    assert [entry["track"]["title"] for entry in entries] == ["Seed", *titles(bob)]
+    [job] = bob.http.get("/api/import/jobs").json()
+    assert (job["playlist_id"], job["total"]) == (playlist["id"], 22)
+    assert bob.temporary() == []
+    # The radio is still there.
+    assert [radio["seed_track_id"] for radio in bob.http.get("/api/radios").json()] == [bob.seed]
+    assert code(bob.client.post(url, json={"name": "X"})) == (404, "radio_not_found")
+    assert bob.http.post(url, json={"name": " "}).status_code == 422
+
+
+def test_songs_that_are_gone_are_not_loaded_again(bob: Listener) -> None:
+    bob.start()
+    bob.hub.tick()
+    bob.loaded()
+    for _ in range(3):
+        bob.next()
+    bob.page.play([bob.seed])
+    bob.hub.now = lambda: utcnow() + 2 * KEEP_FOR
+    assert bob.hub.clean_up() == 3
+    assert len(titles(bob)) == 22
+    assert bob.http.post(f"/api/radios/{bob.seed}/keep").json()["unkept"] == 0
+    [job] = bob.http.get("/api/import/jobs").json()
+    assert job["total"] == 22
 
 
 # --- what the user thinks of it -------------------------------------------------------------------------

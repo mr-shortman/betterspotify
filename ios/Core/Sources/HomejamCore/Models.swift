@@ -385,9 +385,16 @@ public struct Radio: Codable, Hashable, Sendable {
     public var artist: String
     /// The suggestions are still being looked for.
     public var starting: Bool
+    /// So are the ones the user asked for with "More songs".
+    public var extending: Bool?
+    /// So many songs, the first one included, are not in the library. Nil: the server cannot keep or extend a whole
+    /// radio yet.
+    public var unkept: Int?
     /// `youtube_blocked`, `youtube_unavailable`, `no_match` or `no_songs`.
     public var notice: String?
     public var entries: [RadioEntry]
+
+    public var ownPath: String { "/api/radios/\(seedTrackId)" }
 }
 
 public struct RadioEntry: Codable, Hashable, Identifiable, Sendable {

@@ -1,4 +1,4 @@
-/** Starting a radio, going on with it, hiding it and keeping its songs. */
+/** Starting a radio, going on with it, making it longer, hiding it and keeping its songs. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
@@ -6,14 +6,22 @@ import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { useConnection } from "../lib/connection";
 import { useMe } from "../auth/useMe";
-import type { Radio, RadioRef, Track } from "../lib/types";
+import type { Playlist, Radio, RadioRef, Track } from "../lib/types";
 import { usePlayer } from "../player/store";
 import { invalidateTrackCaches } from "../tracks/mutations";
 import { useToast } from "../ui/Toast";
 
 const messages = defineMessages({
-  en: { kept: "“{title}” stays in your library" },
-  de: { kept: "„{title}“ bleibt in deiner Bibliothek" },
+  en: {
+    kept: "“{title}” stays in your library",
+    keptAll: "All songs stay in your library",
+    keptAllLoading: "All songs stay in your library. {count} still have to be downloaded.",
+  },
+  de: {
+    kept: "„{title}“ bleibt in deiner Bibliothek",
+    keptAll: "Alle Songs bleiben in deiner Bibliothek",
+    keptAllLoading: "Alle Songs bleiben in deiner Bibliothek. {count} werden noch heruntergeladen.",
+  },
 });
 
 /** The radio that began with a track; without an id the one that plays, or else the last one started. */
@@ -129,6 +137,8 @@ export function useStartRadio(): (track: Track) => void {
       title: track.title,
       artist: track.artist.name,
       starting: true,
+      extending: false,
+      unkept: 0,
       notice: null,
       hidden: false,
       seed: track,
@@ -137,6 +147,55 @@ export function useStartRadio(): (track: Track) => void {
     start.mutate(track);
     void navigate(`/radio/${track.id}`);
   };
+}
+
+/** Asks for as many songs again as a radio begins with. The server tells when they are there. */
+export function useExtendRadio() {
+  const locale = useLocale((state) => state.locale);
+  const toast = useToast((state) => state.show);
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (radio: Radio) => api.post<Radio>(`/api/radios/${radio.seed_track_id}/extend`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["radio"] }),
+    onError: (error) => toast(errorMessage(error, locale)),
+  });
+}
+
+/** The player shows as well that the songs stay. */
+function markKept({ seed, entries }: Radio): void {
+  const { updateKept } = usePlayer.getState();
+  for (const track of [seed, ...entries.map((entry) => entry.track)]) if (track) updateKept(track.id);
+}
+
+/** Takes all songs of a radio into the library; the server downloads those that are not there yet. */
+export function useKeepRadio() {
+  const t = useT(messages);
+  const locale = useLocale((state) => state.locale);
+  const toast = useToast((state) => state.show);
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (radio: Radio) => api.post<Radio>(`/api/radios/${radio.seed_track_id}/keep`),
+    onSuccess: (radio) => {
+      markKept(radio);
+      invalidateTrackCaches(queryClient);
+      const count = radio.entries.filter(({ state }) => state === "loading").length;
+      toast(count > 0 ? t("keptAllLoading", { count }) : t("keptAll"));
+    },
+    onError: (error) => toast(errorMessage(error, locale)),
+  });
+}
+
+/** A new playlist with all songs of a radio, which keeps them. */
+export function useRadioPlaylist() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ radio, name }: { radio: Radio; name: string }) =>
+      api.post<Playlist>(`/api/radios/${radio.seed_track_id}/playlist`, { name }),
+    onSuccess: (_, { radio }) => {
+      markKept(radio);
+      invalidateTrackCaches(queryClient);
+    },
+  });
 }
 
 /** Takes a song of the radio into the library. */

@@ -274,6 +274,24 @@ struct ServerTests {
         phone.sync.setKept(song.id)
         #expect(phone.model.queue.first { $0.id == song.id }?.temporary == false)
         await phone.waitUntil("the page hears of it") { phone.topics.contains("radio") }
+
+        // More songs, and then all of them.
+        struct Name: Encodable { var name: String }
+        let nothing: [String: String] = [:]
+        let asked: Radio = try await phone.api.post("\(radio.ownPath)/extend", nothing)
+        #expect(asked.extending == true)
+        var longer = asked
+        for _ in 0..<50 where longer.extending == true {
+            try await Task.sleep(for: .milliseconds(200))
+            longer = try await phone.api.get(radio.ownPath)
+        }
+        #expect(longer.entries.count == radio.entries.count + 25, "a whole round")
+        #expect((longer.unkept ?? 0) > 0)
+        let made: Playlist = try await phone.api.post("\(radio.ownPath)/playlist", Name(name: "Evening"))
+        #expect(made.trackCount == longer.entries.count + 1, "the first song as well")
+        let all: Radio = try await phone.api.post("\(radio.ownPath)/keep", nothing)
+        #expect(all.unkept == 0)
+        try await phone.api.run("DELETE", "/api/playlists/\(made.id)")
         try await phone.api.run("DELETE", "/api/radio/feedback")
         phone.sync.pause()
         await phone.waitUntil("paused") { !phone.model.isPlaying }

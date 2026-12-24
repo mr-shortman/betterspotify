@@ -35,7 +35,11 @@ private struct RadioList: View {
     @Environment(Account.self) private var account
     @Environment(PlayerModel.self) private var player
     @Environment(\.palette) private var palette
+    @Environment(Navigator.self) private var navigator
     @State private var seed: Track?
+    @State private var makesPlaylist = false
+    /// How many songs there were when the user asked for more.
+    @State private var songsBefore: Int?
 
     private struct Key: Hashable { var id: Int, changes: Int, online: Bool }
 
@@ -48,6 +52,7 @@ private struct RadioList: View {
     var body: some View {
         List {
             head.plainRow()
+            if let unkept = radio.unkept { allSongs(unkept).plainRow() }
             if let notice = noticeText {
                 Text(notice).style(.second).padding(14).frame(maxWidth: .infinity, alignment: .leading)
                     .background(palette(.raised), in: .rect(cornerRadius: 16))
@@ -63,9 +68,13 @@ private struct RadioList: View {
             ForEach(radio.entries) { entry in
                 row(entry).plainRow()
             }
+            if radio.unkept != nil && !radio.starting { moreSongs.plainRow() }
         }
         .listStyle(.plain)
         .buttonStyle(.plain)
+        .sheet(isPresented: $makesPlaylist) {
+            RadioPlaylist(radio: radio) { navigator.open(.playlist($0.id)) }
+        }
         .task(id: Key(id: radio.seedTrackId, changes: account.live.count(["library"]), online: account.connectivity.online)) {
             if let track: Track = await account.fetch("/api/tracks/\(radio.seedTrackId)") { seed = track }
         }
@@ -101,6 +110,58 @@ private struct RadioList: View {
                     .accessibilityLabel("Go to artist")
             }
         }
+    }
+
+    /// What counts for the whole radio. Below each other where the texts are too long for one line.
+    private func allSongs(_ unkept: Int) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { allSongsButtons(unkept) }
+            VStack(alignment: .leading, spacing: 8) { allSongsButtons(unkept) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .disabled(!account.connectivity.online)
+    }
+
+    @ViewBuilder private func allSongsButtons(_ unkept: Int) -> some View {
+        if unkept > 0 {
+            Button { account.keepRadio(radio) } label: {
+                Label("Keep all", systemImage: "bookmark").fixedSize()
+            }
+            .buttonStyle(QuietButtonStyle())
+            .accessibilityIdentifier("keep-all")
+        }
+        if !radio.entries.isEmpty {
+            Button { makesPlaylist = true } label: {
+                Label("Make a playlist", systemImage: "music.note.list").fixedSize()
+            }
+            .buttonStyle(QuietButtonStyle())
+            .accessibilityIdentifier("radio-playlist")
+        }
+    }
+
+    /// Makes the radio longer, as often as the user likes.
+    private var moreSongs: some View {
+        VStack(spacing: 12) {
+            if radio.extending == true {
+                ProgressView().frame(minHeight: 44)
+            } else {
+                Button {
+                    songsBefore = radio.entries.count
+                    account.extendRadio(radio)
+                } label: {
+                    Label("More songs", systemImage: "plus")
+                }
+                .buttonStyle(QuietButtonStyle())
+                .disabled(!account.connectivity.online)
+                .accessibilityIdentifier("more-songs")
+                // The notice at the top may be far away from the button.
+                if let notice = noticeText, songsBefore == radio.entries.count {
+                    Text(notice).style(.second).foregroundStyle(palette(.muted)).multilineTextAlignment(.center)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
     }
 
     @ViewBuilder private func row(_ entry: RadioEntry) -> some View {

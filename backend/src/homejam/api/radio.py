@@ -4,8 +4,10 @@ from fastapi import APIRouter, Depends, Path, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from homejam.api.playlists import PlaylistName, publish_playlist
 from homejam.db import get_db
 from homejam.models import User
+from homejam.playlists import PlaylistOut, playlist_outs
 from homejam.radio import RadioHub, RadioOut, RadioRefOut
 from homejam.security import current_user
 from homejam.visibility import get_visible_track
@@ -64,6 +66,50 @@ def patch_radio(
     """Hide a radio from the list, or show it there again."""
     hub.set_hidden(db, user, seed_track_id, body.hidden)
     return hub.view(db, user, seed_track_id)
+
+
+@router.post("/radios/{seed_track_id}/extend", response_model=RadioOut)
+def extend_radio(
+    seed_track_id: int = Path(ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+    hub: RadioHub = Depends(get_radio_hub),
+) -> RadioOut:
+    """Look for as many songs again as a radio begins with. They are there when `extending` ends."""
+    hub.extend(db, user, seed_track_id)
+    return hub.view(db, user, seed_track_id)
+
+
+@router.post("/radios/{seed_track_id}/keep", response_model=RadioOut)
+def keep_radio(
+    seed_track_id: int = Path(ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+    hub: RadioHub = Depends(get_radio_hub),
+) -> RadioOut:
+    """Take all songs of a radio into the library, shared or private like a new import, and import those that
+    were only suggested."""
+    hub.keep_all(db, user, seed_track_id)
+    return hub.view(db, user, seed_track_id)
+
+
+class RadioPlaylistIn(BaseModel):
+    name: PlaylistName
+
+
+@router.post("/radios/{seed_track_id}/playlist", response_model=PlaylistOut, status_code=201)
+def make_playlist(
+    body: RadioPlaylistIn,
+    request: Request,
+    seed_track_id: int = Path(ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+    hub: RadioHub = Depends(get_radio_hub),
+) -> PlaylistOut:
+    """A new private playlist with all songs of a radio, which keeps them like `keep`."""
+    playlist = hub.make_playlist(db, user, seed_track_id, body.name)
+    publish_playlist(request, playlist)
+    return playlist_outs(db, [playlist], user)[0]
 
 
 @router.post("/radio", response_model=RadioOut)

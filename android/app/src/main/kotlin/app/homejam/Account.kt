@@ -18,6 +18,8 @@ import app.homejam.net.LastRadio
 import app.homejam.net.Me
 import app.homejam.net.PartyView
 import app.homejam.net.PlayerSession
+import app.homejam.net.Playlist
+import app.homejam.net.Radio
 import app.homejam.net.ServerStream
 import app.homejam.net.StreamEvent
 import app.homejam.net.SyncEvent
@@ -528,6 +530,34 @@ class Account(private val app: App, me: Me) {
             say(R.string.radio_kept, track.title)
             live.bump(listOf("radio", "library"))
         }
+    }
+
+    /** As many songs again as a radio begins with; the server tells when they are there. */
+    fun extendRadio(radio: Radio): Job = attempt {
+        api.send("POST", "${radio.path}/extend")
+        live.bump("radio")
+    }
+
+    /** All songs of a radio; the server downloads those that are not there yet. */
+    fun keepRadio(radio: Radio): Job = attempt {
+        val after: Radio = api.request("POST", "${radio.path}/keep")
+        setKept(after)
+        val loading = after.entries.count { it.state == "loading" }
+        if (loading > 0) say(R.string.radio_kept_all_loading, loading) else say(R.string.radio_kept_all)
+        live.bump(listOf("radio", "library"))
+    }
+
+    /** A new playlist with all songs of a radio, which keeps them. */
+    suspend fun makePlaylist(radio: Radio, name: String): Playlist {
+        val made: Playlist = api.request("POST", "${radio.path}/playlist", buildJsonObject { put("name", name) })
+        setKept(radio)
+        live.bump(listOf("radio", "library", "playlists"))
+        return made
+    }
+
+    private fun setKept(radio: Radio) {
+        setKept(radio.seedTrackId)
+        radio.entries.forEach { entry -> entry.track?.let { setKept(it.id) } }
     }
 
     // --- requests ------------------------------------------------------------------------------------------

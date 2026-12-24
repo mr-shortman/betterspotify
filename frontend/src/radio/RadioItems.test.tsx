@@ -56,6 +56,8 @@ beforeEach(() => {
       title: "Song 2",
       artist: "Artist 2",
       starting: false,
+      extending: false,
+      unkept: 0,
       notice: null,
       hidden: false,
       seed: track(2),

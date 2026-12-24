@@ -42,7 +42,15 @@ from homejam.downloader import (
 from homejam.events import Event, EventPublisher, track_event
 from homejam.importer import JobItemOut, job_event, move_spotify_matches, refresh_job
 from homejam.metadata import extract_metadata
-from homejam.models import RADIO_JOB_URL, ImportJob, ImportJobItem, Track, set_server_state, utcnow
+from homejam.models import (
+    KEPT_RADIO_URL,
+    RADIO_JOB_URL,
+    ImportJob,
+    ImportJobItem,
+    Track,
+    set_server_state,
+    utcnow,
+)
 from homejam.uploads import UPLOAD_JOB_URL, delete_unneeded
 from homejam.ytdlp_admin import RestartController
 
@@ -201,9 +209,10 @@ class Worker:
     def claim_next(self, own_files: bool | None = None) -> int | None:
         """Claim the next queued item in one transaction: item `downloading`, attempts + 1,
         progress 0, its track `downloading`, job `running`. Items of single-track jobs come before those of
-        albums, artists and playlists, so a large import never blocks a single song. `own_files` limits the
-        claim to own files or to downloads. The guarded UPDATE keeps two claims from getting
-        the same item; returns the item id, or None when nothing is claimable."""
+        kept radios, and these before albums, artists and playlists, so a large import never blocks a single
+        song or a radio that plays. `own_files` limits the claim to own files or to downloads. The guarded
+        UPDATE keeps two claims from getting the same item; returns the item id, or None when nothing is
+        claimable."""
         with self._sessionmaker() as db:
             now = utcnow()
             statement = (
@@ -213,7 +222,11 @@ class Worker:
                     ImportJobItem.status == "queued",
                     or_(ImportJobItem.next_attempt_at.is_(None), ImportJobItem.next_attempt_at <= now),
                 )
-                .order_by(ImportJob.type != "video", ImportJobItem.id)
+                .order_by(
+                    ImportJob.type != "video",
+                    ~ImportJob.url.startswith(KEPT_RADIO_URL, autoescape=True),
+                    ImportJobItem.id,
+                )
                 .limit(1)
             )
             if own_files is not None:

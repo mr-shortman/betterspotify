@@ -497,6 +497,34 @@ final class Account {
         } undo: { self.kept.remove(track.id) }
     }
 
+    /// As many songs again as a radio begins with; the server tells when they are there.
+    func extendRadio(_ radio: Radio) {
+        attempt {
+            try await self.api.run("POST", "\(radio.ownPath)/extend")
+            self.live.bump(["radio"])
+        }
+    }
+
+    /// All songs of a radio; the server downloads those that are not there yet.
+    func keepRadio(_ radio: Radio) {
+        attempt {
+            let after = try Json.decode(Radio.self, from: try await self.api.send("POST", "\(radio.ownPath)/keep"))
+            self.setKept(after)
+            let loading = after.entries.filter { $0.state == "loading" }.count
+            self.toast = Toast(
+                text: loading > 0
+                    ? String(localized: "All songs stay in your library. Still to be downloaded: \(loading)")
+                    : String(localized: "All songs stay in your library"))
+            self.live.bump(["radio", "library"])
+        }
+    }
+
+    /// The player and the lists show as well that the songs stay.
+    func setKept(_ radio: Radio) {
+        setKept(radio.seedTrackId)
+        for entry in radio.entries { if let track = entry.track { setKept(track.id) } }
+    }
+
     // MARK: Requests
 
     /// Between the attempts to load something; the list never ends.

@@ -327,6 +327,12 @@ shows it.
   nothing. It is remembered by the id of the video, because the track is usually deleted soon.
 - **Jobs load the songs like imports,** so they share the pace, the retries and the recovery after a restart. No list shows these jobs,
   and they are deleted when they are done.
+- **"More songs" adds one more round to the list,** as often as the user likes and also while the radio does not play. It looks through more
+  pages than the radio does by itself and does not wait for the pause after an error. The songs are loaded only when it is their turn.
+- **"Keep all" and "Make a playlist" mean the whole list,** also what was skipped and what is only suggested (decided 2026-12-24). The missing
+  songs become one normal import, visible among the downloads, and the entries of the radio point to its tracks: the radio plays
+  them as they arrive and loads none twice. The worker takes these imports before albums and playlists, otherwise a radio that plays
+  would fall silent behind a large one. The playlist is a copy; the radio stays.
 - **A song that is kept while the library has the same one stays private.** Joining the two would exchange the track that is playing.
 - **In lists `in_library` instead of `visible_to`:** a borrowed song may be played, liked and opened, but nobody has it.
 - **All apps begin a radio the same way** (`startRadio` in `store.ts`, `QueueRules.kt` and `QueueRules.swift`, cases in

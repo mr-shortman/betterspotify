@@ -436,6 +436,9 @@ class Upload(Base):
 CANCELLED = "cancelled"
 # `url` of the jobs that load songs for a radio. No list of imports shows them.
 RADIO_JOB_URL = "radio:"
+# How the links of imports begin that keep a whole radio. The player waits for these songs, so they come
+# before those of other lists.
+KEPT_RADIO_URL = "https://music.youtube.com/watch?list=RDAMVM"
 
 
 class ImportJob(Base):
