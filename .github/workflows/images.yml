@@ -1,0 +1,183 @@
+# The finished images on ghcr.io for compose.yaml, compose.bridge.yaml and compose.analyzer.yaml: `latest` is the branch main.
+# YouTube breaks an old yt-dlp sooner or later. So the server gets the newest one here, not the one of uv.lock, and every day
+# this looks for a newer one and builds main again with it. Nothing is committed.
+# Every new package on ghcr.io starts private: once, on GitHub → Packages → the package → settings, make it public.
+name: Images
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * *"
+  # On another branch: images with the name of the branch as tag.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: images-${{ github.event_name == 'schedule' && 'main' || github.ref_name }}
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  plan:
+    name: What to build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+      tag: ${{ steps.plan.outputs.tag }}
+      ytdlp: ${{ steps.plan.outputs.ytdlp }}
+      checks: ${{ steps.plan.outputs.checks }}
+      builds: ${{ steps.plan.outputs.builds }}
+      images: ${{ steps.plan.outputs.images }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'main' || github.ref }}
+      - uses: astral-sh/setup-uv@v7
+      - name: Newest yt-dlp
+        working-directory: backend
+        # Two days old at least: a package that somebody took over is usually found by then.
+        run: |
+          before=$(date -u -d '2 days ago' +%Y-%m-%dT00:00:00Z)
+          uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs \
+            --exclude-newer-package "yt-dlp=$before" --exclude-newer-package "yt-dlp-ejs=$before"
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.event_name == 'schedule' && 'main' || github.ref_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          ytdlp=$(grep -A1 '^name = "yt-dlp"$' backend/uv.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          tag=latest
+          if [[ $BRANCH != main ]]; then tag=$(tr -c 'A-Za-z0-9_.\n-' - <<<"$BRANCH"); fi
+          images='["homejam","homejam-bridge","homejam-analyzer"]'
+          checks='["backend","frontend","bridge","analyzer","setup"]'
+          if [[ $EVENT == schedule ]]; then
+            images='["homejam"]' checks='["backend"]'
+            docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+            published=$(docker buildx imagetools inspect "$REGISTRY/homejam:latest" --format '{{json .Image}}' |
+              jq -r '[.. | .Labels? // empty | ."app.homejam.yt-dlp" // empty][0]' || true)
+            echo "yt-dlp $ytdlp, published with $published"
+            if [[ $published == "$ytdlp" ]]; then images='[]' checks='[]'; fi
+          fi
+          # The analyzer needs a PC, so there is none for ARM.
+          builds=$(jq -c '[.[] as $image | ("amd64", "arm64") as $arch | select($image != "homejam-analyzer" or $arch == "amd64")
+            | {image: $image, arch: $arch, runner: (if $arch == "arm64" then "ubuntu-24.04-arm" else "ubuntu-latest" end)}]' <<<"$images")
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "tag=$tag"
+            echo "ytdlp=$ytdlp"
+            echo "images=$images"
+            echo "checks=$checks"
+            echo "builds=$builds"
+          } | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lock
+          path: backend/uv.lock
+
+  check:
+    name: Check ${{ matrix.part }}
+    needs: plan
+    if: needs.plan.outputs.checks != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.checks) }}
+    env:
+      # `uv run` would otherwise put the older yt-dlp back.
+      UV_FROZEN: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+      - uses: astral-sh/setup-uv@v7
+      - if: matrix.part == 'backend'
+        uses: actions/download-artifact@v7
+        with:
+          name: lock
+          path: backend
+      - if: matrix.part == 'frontend'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - if: matrix.part == 'frontend'
+        run: npm install -g pnpm@11.29.0
+      - if: matrix.part != 'frontend' && matrix.part != 'setup'
+        run: sudo apt-get update -qq && sudo apt-get install -qqy ffmpeg
+      - run: scripts/check.sh ${{ matrix.part }}
+
+  build:
+    name: ${{ matrix.image }} ${{ matrix.arch }}
+    needs: [plan, check]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+      - if: matrix.image == 'homejam'
+        uses: actions/download-artifact@v7
+        with:
+          name: lock
+          path: backend
+      - name: Make room
+        if: matrix.image == 'homejam-analyzer'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - name: Build and push
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          IMAGE: ${{ matrix.image }}
+          ARCH: ${{ matrix.arch }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          YTDLP: ${{ needs.plan.outputs.ytdlp }}
+        run: |
+          case $IMAGE in
+            homejam) file=docker/Dockerfile ;;
+            homejam-*) file=docker/${IMAGE#homejam-}.Dockerfile ;;
+          esac
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+          docker build --pull -f "$file" -t "$REGISTRY/$IMAGE:$TAG-$ARCH" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$COMMIT" \
+            --label "app.homejam.yt-dlp=$YTDLP" .
+          docker push "$REGISTRY/$IMAGE:$TAG-$ARCH"
+
+  publish:
+    name: Publish ${{ matrix.image }}
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    strategy:
+      matrix:
+        image: ${{ fromJSON(needs.plan.outputs.images) }}
+    steps:
+      - name: One name for all processors
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          IMAGE: ${{ matrix.image }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+          parts=("$REGISTRY/$IMAGE:$TAG-amd64")
+          if [[ $IMAGE != homejam-analyzer ]]; then parts+=("$REGISTRY/$IMAGE:$TAG-arm64"); fi
+          names=(-t "$REGISTRY/$IMAGE:$TAG")
+          # One that stays, to go back to with HOMEJAM_VERSION.
+          if [[ $TAG == latest ]]; then names+=(-t "$REGISTRY/$IMAGE:$(date -u +%Y-%m-%d)-${COMMIT:0:7}"); fi
+          docker buildx imagetools create "${names[@]}" "${parts[@]}"

@@ -70,7 +70,7 @@ def quality(
     return QualityPage(
         counts=counts,
         tracks=track_outs(db, tracks, user),
-        scanner=scanner.status if scanner.enabled and user.id == scanner.settings.import_user_id else None,
+        scanner=scanner.status if scanner.enabled and scanner.is_owner(user) else None,
     )
 
 

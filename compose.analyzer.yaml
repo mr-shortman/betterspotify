@@ -1,14 +1,15 @@
-# Analyzer for the search by sound, runs on a stronger computer and not on the server (README, "Search by sound").
-# Set SERVER_URL and ANALYZER_TOKEN here or in .env; the admin page of the app shows both.
+# Analyzer for the search by sound, runs on a stronger computer (docs/sound-search.md). `./setup.sh analyzer` sets it up.
+# By hand: SERVER_URL and ANALYZER_TOKEN in .env; the admin page of the app shows both.
 services:
   analyzer:
     build:
       context: .
       dockerfile: docker/analyzer.Dockerfile
-    image: homejam-analyzer:latest
+    image: ghcr.io/mr-shortman/homejam-analyzer:${HOMEJAM_VERSION:-latest}
     restart: unless-stopped
     environment:
-      SERVER_URL: ${SERVER_URL:?}
+      # An own address only for a server at http://localhost: that would be this container here.
+      SERVER_URL: ${ANALYZER_SERVER_URL:-${SERVER_URL:?}}
       ANALYZER_TOKEN: ${ANALYZER_TOKEN:?}
       # cuda also writes descriptions of the songs and needs 10.3 GB of free memory on the graphics card.
       DEVICE: ${DEVICE:-cpu}
@@ -21,13 +22,5 @@ services:
     security_opt: ["no-new-privileges:true"]
     # It finishes the song it listens to.
     stop_grace_period: 60s
-    # For DEVICE=cuda, with the NVIDIA Container Toolkit:
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [gpu]
 volumes:
   analyzer-models:

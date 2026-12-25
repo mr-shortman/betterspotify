@@ -1,11 +1,11 @@
-# Bridge for speakers, runs in the home network and not next to the server (README, "Speakers at home").
-# Set SERVER_URL and BRIDGE_TOKEN here or in .env; the settings page of the app shows both.
+# Bridge for speakers, runs in the home network (docs/speakers.md). `./setup.sh bridge` sets it up.
+# By hand: SERVER_URL and BRIDGE_TOKEN in .env; the settings page of the app shows both.
 services:
   bridge:
     build:
       context: .
       dockerfile: docker/bridge.Dockerfile
-    image: homejam-bridge:latest
+    image: ghcr.io/mr-shortman/homejam-bridge:${HOMEJAM_VERSION:-latest}
     restart: unless-stopped
     # Finding speakers (mDNS, SSDP) does not work in a Docker network of its own.
     network_mode: host
@@ -20,6 +20,4 @@ services:
       SNAPSERVER_BUFFER: ${SNAPSERVER_BUFFER:-}
       HTTP_PORT: ${HTTP_PORT:-8010}
       LAN_IP: ${LAN_IP:-}
-    # For LOCAL_OUTPUT: the sound card of this computer.
-    # devices:
-    #   - /dev/snd
+      LOG_LEVEL: ${LOG_LEVEL:-}

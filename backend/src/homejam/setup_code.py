@@ -19,10 +19,15 @@ class SetupCode:
     def __init__(self) -> None:
         self.value = secrets.token_hex(8)
 
-    def announce(self, session_factory: sessionmaker[Session]) -> None:
+    def announce(self, session_factory: sessionmaker[Session], public_url: str) -> None:
         with session_factory() as db:
             if db.scalar(select(User.id).limit(1)) is None:
-                logger.warning("There is no account yet. Setup code for the first one: %s", self.value)
+                logger.warning(
+                    "There is no account yet. Setup code for the first one: %s",
+                    self.value,
+                    # Behind the #, so that neither a proxy nor the server gets it in an address.
+                    extra={"setup_link": f"{public_url}/setup#{self.value}"},
+                )
 
     def matches(self, code: str) -> bool:
         return hmac.compare_digest(code.strip().lower().encode(), self.value.encode())

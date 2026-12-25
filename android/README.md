@@ -55,6 +55,9 @@ Android phones (Settings). To publish one, increase `versionCode` and `versionNa
 scripts/release-android.sh pi:/srv/homejam/data    # the data folder of the server, over ssh or on this computer
 ```
 
+With `github` instead of the folder it becomes a release that `setup.sh` brings to the servers of other people, see
+[docs/development.md](../docs/development.md#releases-of-the-apps).
+
 It builds and signs the app here and copies it to `apps/` in the data folder; the server needs no restart. When the new app needs a newer
 server, update the server first. The first update asks for the permission to install apps, and Android may ask before it installs.
 The debug app never finds an update.

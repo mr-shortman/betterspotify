@@ -1,6 +1,6 @@
 #!/bin/bash
 # All checks that must be green before a task counts as done.
-# Usage: scripts/check.sh [backend|frontend|bridge|analyzer|desktop|android]   (no argument: all; android only with an Android SDK)
+# Usage: scripts/check.sh [backend|frontend|bridge|analyzer|desktop|android|setup]   (no argument: all; android only with an Android SDK)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 what=${1:-all}
@@ -75,5 +75,9 @@ if [[ $what == all || $what == android ]]; then
   else
     echo "== android SKIPPED: no Android SDK or JDK found, see android/README.md"
   fi
+fi
+if [[ $what == all || $what == setup ]]; then
+  echo "== setup"
+  scripts/test-setup.sh
 fi
 echo "== all checks green"

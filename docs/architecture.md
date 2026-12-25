@@ -134,6 +134,21 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **The decision about a known song comes before the reading.** When the library has another song in its place by the time the upload arrives, it waits
   under "Own music" instead of replacing something nobody was asked about.
 
+### Setup
+
+`setup.sh` is for people who do not want to know Compose, and has no state of its own: it only writes `.env`.
+
+- **One Compose project per computer.** `COMPOSE_FILE` in `.env` names the parts (proxy, import folder, bridge, analyzer), and what needs
+  an own block, like a sound card, is a small overlay instead of lines to uncomment. So an update can replace all Compose files, and every
+  plain `docker compose` command does the same as the script.
+- **It creates bridges and analyzers through the API,** with a login that it ends again. Nobody has to copy tokens.
+- **It speaks to a fresh server through the port on loopback,** as the proxy would: a new domain may take hours until it works.
+- **Files of the data folder are touched only in a container,** as root or as user 1000. That needs no sudo and is right for rootless
+  Docker, too.
+- **The link for the first account has its code behind the `#`,** which browsers send to nobody.
+- **The Android app comes from GitHub to the server** and from there to the phones, which keep their one place for updates.
+- **It has to run with the bash 3.2 of macOS,** and `scripts/test-setup.sh` tests it with stand-ins for `docker` and `curl`.
+
 ### Logins and tokens
 
 | Prefix | Opens | Origin check |
@@ -161,7 +176,8 @@ with SQLite `BEGIN IMMEDIATE`. Password hashing happens before taking the write 
 - **Two limits for logins.** Setup, registration and logins share five attempts per minute per address (IPv6 per /64).
   Login and password checks share 20 failures per account in 15 minutes. A check takes a slot until it succeeds or expires.
   Someone who knows a name can temporarily block new logins for that account. Existing sessions keep working.
-- **Only the proxy may name the address of a visitor and the scheme** (`TRUSTED_PROXIES`). Docker requires an HTTPS origin.
+- **Only the proxy may name the address of a visitor and the scheme** (`TRUSTED_PROXIES`). Docker requires an HTTPS origin,
+  except for `http://localhost`: its port is only open on the own computer, and browsers trust that address.
   The server compares the scheme and Host on every request except the local Docker health check. Both Traefik setups remove
   the app's host port and use the proxy's fixed address. The base Compose file accepts private proxy addresses for Caddy and
   host forwarding. A standalone Python process defaults to loopback.
@@ -192,6 +208,9 @@ All of these are unofficial and change without notice.
 - **yt-dlp** ships with the matching Deno solver from `yt-dlp[default]` in the lockfile. A provider change can require a
   prompt lockfile update and image rebuild. Runtime installation of new code is disabled by default. Only writable installs
   outside Docker can opt into `YTDLP_UPDATES`. In that mode the worker finishes active items before a supervisor restarts it.
+- **The images on GitHub have a newer yt-dlp than the lockfile** (`images.yml`): a daily build replaces it when there is a new one that is
+  two days old and passes the tests. Nothing is committed for that, so `main` still only gets merges. Who builds from the source has
+  the version of the lockfile.
 - **YouTube is asked as an Apple Vision Pro first** (the `visionos` client of yt-dlp). Its answers work without the JavaScript challenge,
   which takes Deno five to seven seconds per song on a Raspberry Pi, while the audio takes less than one. YouTube may close this way at
   any time, as it did with `android_vr`. So the default clients load what fails there, and after three such songs in a row they load

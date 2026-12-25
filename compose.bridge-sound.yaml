@@ -1,0 +1,5 @@
+# Together with compose.bridge.yaml, for LOCAL_OUTPUT: the sound card of this computer.
+services:
+  bridge:
+    devices:
+      - /dev/snd

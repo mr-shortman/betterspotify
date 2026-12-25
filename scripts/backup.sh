@@ -1,6 +1,6 @@
 #!/bin/bash
 # Backs up a server that runs with Docker Compose to a restic repository: a fresh snapshot of the database, all music and covers,
-# and the configuration. Setup and restoring: README.md, "Backups".
+# and the configuration. Setup and restoring: docs/server.md, "Backups".
 # Needs RESTIC_REPOSITORY and RESTIC_PASSWORD_FILE. HOMEJAM_DATA is the folder that is mounted as /data (default: ./data).
 set -euo pipefail
 cd "$(dirname "$0")/.."

@@ -1,0 +1,10 @@
+# Together with compose.analyzer.yaml, for DEVICE=cuda. Needs the NVIDIA Container Toolkit.
+services:
+  analyzer:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

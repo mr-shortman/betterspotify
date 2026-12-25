@@ -1,17 +1,23 @@
 """`python -m homejam` starts the server (used by the Docker image and for local runs)."""
 
 import os
+import sys
 
 import uvicorn
 
-from homejam.config import get_settings
+from homejam.config import ConfigError, check_data_dir, check_settings, get_settings
 
 SHUTDOWN_TIMEOUT_S = 5
 
 
 def main() -> None:
     os.umask(0o077)
-    settings = get_settings()
+    try:
+        settings = get_settings()
+        check_settings(settings)
+        check_data_dir(settings)
+    except ConfigError as exc:
+        sys.exit(f"Homejam cannot start. {exc}")
     # Child processes (ffmpeg, Deno, the text encoder) have no use for this key.
     os.environ.pop("SESSION_SECRET", None)
     uvicorn.run(

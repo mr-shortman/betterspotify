@@ -1,5 +1,6 @@
-# Puts the server on the internet with HTTPS (README, "On the internet"). Instead of compose.caddy.yaml, not together with it:
-#   docker compose -f compose.yaml -f compose.traefik.yaml up -d --build
+# Puts the server on the internet with HTTPS (docs/server.md, "On the internet"). Instead of compose.caddy.yaml, not together
+# with it. In .env:
+#   COMPOSE_FILE=compose.yaml:compose.traefik.yaml
 services:
   homejam:
     # Only the proxy reaches the app. No host port, even on loopback.

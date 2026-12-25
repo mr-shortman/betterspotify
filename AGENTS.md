@@ -8,12 +8,13 @@ The code is the specification. What it cannot tell you is in:
 - [docs/architecture.md](docs/architecture.md): deliberate product decisions, how the parts work together and why. Read the
   matching section before you change playback, sync, imports or an app.
 - [docs/design.md](docs/design.md): look and interaction rules. Read it before you change UI.
-- [README.md](README.md): setup, configuration, deployment. [android/README.md](android/README.md): Android builds.
+- [README.md](README.md): for users, with `setup.sh`. [docs/server.md](docs/server.md): configuration, deployment, backups.
+  [docs/development.md](docs/development.md): layout, images, releases. [android/README.md](android/README.md): Android builds.
   [docs/ios-app.md](docs/ios-app.md): the iOS app.
 
 ## Checks
 
-`scripts/check.sh [backend|frontend|bridge|analyzer|desktop|android]` runs format check, lint, types, tests and build; without an
+`scripts/check.sh [backend|frontend|bridge|analyzer|desktop|android|setup]` runs format check, lint, types, tests and build; without an
 argument all parts. The parts you touched must be green before you are done. Never run `pytest -m network`: it hits YouTube.
 After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.py`; the app itself is built only on GitHub.
 
@@ -52,8 +53,10 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Names of the tags of a CD: `TAGS` in `desktop/src/cd.ts` | `CdTags` in `frontend/src/desktop/shell.ts` |
 | Models of the search by sound, or how they are used: `sound.MODELS` | `analyzer/…/models.py`: a new key in both, all songs are then analyzed again; `mood_axes.json` with `scripts/mood-axes.py` |
 | Protocol of the analyzer: `api/analyzer.py` | `analyzer/…/server.py` and `FakeServer` in its tests |
-| Compose file of the analyzer: `compose.analyzer.yaml` | `analyzerComposeFile` in `admin/AnalyzersSection.tsx` |
-| `android.json` of the Android app: `api/apps.py` | `scripts/release-android.sh` |
+| Compose files of bridge and analyzer | `composeFile` in `settings/DevicesSection.tsx`, `analyzerComposeFile` in `admin/AnalyzersSection.tsx` |
+| Variables or Compose files | `setup.sh` (runs with bash 3.2), `.env.example`, the tables in `docs/` |
+| API of login, setup, bridges, analyzers, invites | `setup.sh` calls it |
+| `android.json` of the Android app: `api/apps.py` | `scripts/release-android.sh`, `publish_android` in `setup.sh` |
 | Topics: `events.TOPICS` | `frontend/src/events/topics.ts` |
 
 ## Docs and branches

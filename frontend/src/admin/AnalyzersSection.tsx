@@ -34,8 +34,8 @@ const messages = defineMessages({
     cancel: "Cancel",
     save: "Save",
     step1: "Choose a computer with Linux and Docker. With an NVIDIA graphics card with 12 GB the songs also get descriptions, which helps with moods.",
-    step2: "Get the Homejam source code there and save this file in its main folder.",
-    step3: "Start it: docker compose -f compose.analyzer.yaml up -d --build",
+    step2: "Save this file there as compose.analyzer.yaml, in a folder of its own.",
+    step3: "Start it: docker compose -f compose.analyzer.yaml up -d",
     step4: "The first start loads several GB of models. After that the analyzer is online here.",
   },
   de: {
@@ -60,8 +60,8 @@ const messages = defineMessages({
     cancel: "Abbrechen",
     save: "Speichern",
     step1: "Nimm einen Rechner mit Linux und Docker. Mit einer NVIDIA-Grafikkarte mit 12 GB bekommen die Songs auch Beschreibungen, die bei Stimmungen helfen.",
-    step2: "Hole dort den Quellcode von Homejam und speichere diese Datei in seinem Hauptordner.",
-    step3: "Starte sie: docker compose -f compose.analyzer.yaml up -d --build",
+    step2: "Speichere diese Datei dort als compose.analyzer.yaml, in einem eigenen Ordner.",
+    step3: "Starte sie: docker compose -f compose.analyzer.yaml up -d",
     step4: "Der erste Start lädt mehrere GB an Modellen. Danach ist der Analyzer hier online.",
   },
 });
@@ -73,10 +73,7 @@ const REFRESH_MS = 15_000;
 export function analyzerComposeFile(serverUrl: string, token: string): string {
   return `services:
   analyzer:
-    build:
-      context: .
-      dockerfile: docker/analyzer.Dockerfile
-    image: homejam-analyzer:latest
+    image: ghcr.io/mr-shortman/homejam-analyzer:latest
     restart: unless-stopped
     environment:
       SERVER_URL: ${serverUrl}
