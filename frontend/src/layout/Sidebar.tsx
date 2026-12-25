@@ -12,7 +12,7 @@ import { usePlaylistMenu } from "../playlists/PlaylistMenu";
 import { useListedRadios } from "../radio/actions";
 import { RadioLine } from "../radio/RadioItems";
 import { IconButton } from "../ui/Button";
-import { Logo } from "../ui/Logo";
+import { LogoNote } from "../ui/Logo";
 
 const messages = defineMessages({
   en: {
@@ -85,7 +85,7 @@ export function Sidebar() {
   return (
     <aside className="hidden w-19 shrink-0 flex-col overflow-hidden px-3 pt-2 md:flex lg:w-58">
       <div className="mb-4 flex items-center gap-2 px-2 max-lg:justify-center max-lg:px-0">
-        <Logo className="h-7 w-7 shrink-0 text-accent" />
+        <LogoNote className="h-7 w-7 shrink-0 text-accent" />
         <span className="truncate text-lg font-semibold tracking-tight max-lg:hidden">{t("appName")}</span>
       </div>
       <nav className="flex flex-col gap-1" aria-label={t("appName")}>

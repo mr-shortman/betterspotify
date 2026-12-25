@@ -162,7 +162,7 @@ A jam jar with headphones, an eighth note in the jam. It exists in two versions 
   `#fffaf0`, jam `#e2434f` on honey yellow `#f9c737`. In the maskable icon the drawing is at 82 %, in the adaptive icon of Android at 66 %.
 - **Mark** in one color (`frontend/src/ui/Logo.tsx`): inside the apps it takes the accent color; on Android it is the monochrome layer
   of the themed icon and the notification icon. The note is cut out of the jam and the headphones stand apart from the jar, so that
-  it stays readable at 24 px.
+  it stays readable at 24 px. The sidebar shows only the note of the app icon (`LogoNote` in the same file).
 
 After a change of `assets/icon.svg` run `scripts/icons.sh` (needs `rsvg-convert`) and copy the paths to the Android drawable
 `ic_launcher_foreground.xml`. The mark is drawn by hand: `Logo.tsx`, `desktop/pages/setup.html` and the Android drawables
