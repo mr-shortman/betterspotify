@@ -232,15 +232,46 @@ data class TrackPlaylist(val playlistId: Long, val canRemove: Boolean = false)
 @Serializable
 data class PlaylistMerge(val playlist: Playlist, val added: Int = 0, val skipped: Int = 0)
 
+/** Something the user heard last, grouped by where it came from. The field with the name of the [type] is set; `liked` has none. */
+@Serializable
+data class RecentItem(
+    val type: String,
+    val playlist: Playlist? = null,
+    val album: Album? = null,
+    val radio: RadioRef? = null,
+    val track: Track? = null,
+) {
+    val key: String get() = "$type-${playlist?.id ?: album?.id ?: radio?.seedTrackId ?: track?.id}"
+
+    companion object {
+        const val LIKED = "liked"
+    }
+}
+
+/** With the cover of the song that was heard last. */
+@Serializable
+data class RecentArtist(val id: Long, val name: String, val coverId: String? = null)
+
+/** What sounds like a song the user heard. */
+@Serializable
+data class SimilarRow(val seed: Track, val tracks: List<Track> = emptyList())
+
 @Serializable
 data class HomeData(
-    val recentlyPlayed: List<Track> = emptyList(),
+    val recent: List<RecentItem> = emptyList(),
+    val recentArtists: List<RecentArtist> = emptyList(),
     val recentlyAdded: List<Track> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val rediscover: List<Track> = emptyList(),
+    val similar: List<SimilarRow> = emptyList(),
+    /** Of the library, but not heard for a month. */
+    val albums: List<Album> = emptyList(),
+    val unheard: List<Track> = emptyList(),
+    /** Good songs to begin a radio with. */
+    val radioSongs: List<Track> = emptyList(),
 ) {
     val isEmpty: Boolean
-        get() = recentlyPlayed.isEmpty() && recentlyAdded.isEmpty() && playlists.isEmpty() && rediscover.isEmpty()
+        get() = recent.isEmpty() && recentlyAdded.isEmpty() && playlists.isEmpty() && rediscover.isEmpty()
 }
 
 // --- radio -------------------------------------------------------------------------------------------------

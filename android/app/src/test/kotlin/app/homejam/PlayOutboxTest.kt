@@ -1,6 +1,7 @@
 package app.homejam
 
 import app.homejam.net.ApiException
+import app.homejam.net.PlayerContext
 import app.homejam.player.Play
 import app.homejam.player.PlayOutbox
 import java.io.IOException
@@ -39,7 +40,7 @@ class PlayOutboxTest {
         failure = IOException("offline")
         outbox().send(Play(7, 30_000))
         time = time.plusSeconds(60)
-        outbox().send(Play(8, 30_000))
+        outbox().send(Play(8, 30_000), PlayerContext("playlist", 5))
         outbox().sendWaiting()
         assertEquals(0, sent.size)
         failure = null
@@ -47,6 +48,8 @@ class PlayOutboxTest {
         outbox().send(Play(9, 30_000))
         assertEquals(listOf("/api/history", "/api/history/batch"), sent.map { it.first })
         assertEquals(listOf("2026-05-01T10:00:00Z", "2026-05-01T10:01:00Z"), times())
+        val contexts = sent.last().second["plays"]!!.jsonArray.map { it.jsonObject["context"].toString() }
+        assertEquals(listOf("null", """{"type":"playlist","id":5}"""), contexts)
         outbox().sendWaiting()
         assertEquals(2, sent.size)
     }

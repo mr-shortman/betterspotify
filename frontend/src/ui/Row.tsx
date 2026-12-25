@@ -20,14 +20,17 @@ interface RowProps {
   children: ReactNode;
   /** Where all entries of this row are. */
   all?: { to: string; label: string };
+  /** The row belongs to a section with a heading of its own. */
+  sub?: boolean;
 }
 
 /** Size of a card in a row. */
 export const rowCardClass = "w-36.5 shrink-0 snap-start md:w-38";
 
 /** Heading plus a horizontally scrolling, snapping card strip; scroll buttons in wide windows when not all cards fit. */
-export function Row({ title, children, all }: RowProps) {
+export function Row({ title, children, all, sub = false }: RowProps) {
   const t = useT(messages);
+  const Heading = sub ? "h3" : "h2";
   const scrollRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
 
@@ -51,7 +54,7 @@ export function Row({ title, children, all }: RowProps) {
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="min-w-0 flex-1 truncate">{title}</h2>
+        <Heading className="section min-w-0 flex-1 truncate">{title}</Heading>
         {all && (
           <Link to={all.to} className="rounded-full px-2 py-2 text-sm text-text-muted hover:text-text">
             {all.label}

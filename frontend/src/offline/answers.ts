@@ -12,6 +12,7 @@ import type {
   Page,
   Playlist,
   PlaylistDetail,
+  RecentItem,
   SearchResult,
   Track,
 } from "../lib/types";
@@ -178,16 +179,32 @@ export class DownloadedLibrary {
     };
   }
 
-  /** The rows of the last visit, as far as they are here. */
-  home(last: HomeData | undefined): HomeData {
+  /** The rows of the last visit, as far as they are here; one from before 2026-12-25 has fewer of them. */
+  home(last: Partial<HomeData> | undefined): HomeData {
     const here = new Set(this.tracks.map((track) => track.id));
     const only = (tracks: Track[] = []) => tracks.filter((track) => here.has(track.id));
+    const lists = new Set(this.playlists.map((playlist) => playlist.id));
+    const albums = new Set(this.albums.map((album) => album.id));
+    const artists = new Set(this.tracks.map((track) => track.artist.id));
+    // A radio needs the server.
+    const opens = (item: RecentItem) =>
+      (item.type === "playlist" && lists.has(item.playlist.id)) ||
+      (item.type === "album" && albums.has(item.album.id)) ||
+      (item.type === "liked" && this.liked !== undefined) ||
+      (item.type === "track" && here.has(item.track.id));
     const added = [...this.tracks].sort((a, b) => Date.parse(b.added_at) - Date.parse(a.added_at));
     return {
-      recently_played: only(last?.recently_played),
+      recent: last?.recent?.filter(opens) ?? [],
+      recent_artists: last?.recent_artists?.filter((artist) => artists.has(artist.id)) ?? [],
       recently_added: added.slice(0, HOME_LIMIT),
       playlists: this.playlists,
       rediscover: only(last?.rediscover),
+      similar: (last?.similar ?? [])
+        .map(({ seed, tracks }) => ({ seed, tracks: only(tracks) }))
+        .filter(({ tracks }) => tracks.length > 0),
+      albums: last?.albums?.filter((album) => albums.has(album.id)) ?? [],
+      unheard: only(last?.unheard),
+      radio_songs: [],
     };
   }
 }
@@ -203,7 +220,7 @@ export async function offlineAnswer(path: string): Promise<unknown> {
   const [, resource, id] = /^\/api\/(\w+)(?:\/(\d+))?$/.exec(url.pathname) ?? [];
   switch (id === undefined ? resource : `${resource}/`) {
     case "home":
-      return library.home(await cachedAnswer<HomeData>(path));
+      return library.home(await cachedAnswer<Partial<HomeData>>(path));
     case "tracks":
       return library.trackPage(url.searchParams);
     case "albums":

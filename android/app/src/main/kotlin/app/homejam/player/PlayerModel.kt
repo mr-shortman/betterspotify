@@ -76,6 +76,9 @@ class PlayerModel {
 
     val current: Track? get() = queue.getOrNull(index)
 
+    /** Where the current track came from; null when the user queued it. */
+    val source: PlayerContext? get() = context.takeIf { index !in queued }
+
     /** How many of the tracks after the current one the user queued; they come first. */
     val upcomingQueued: Int
         get() {

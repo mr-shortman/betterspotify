@@ -197,6 +197,13 @@ class PlayerSession:
     def track_id(self) -> int | None:
         return self.queue[self.index] if 0 <= self.index < len(self.queue) else None
 
+    @property
+    def source(self) -> tuple[str | None, int | None]:
+        """Type and id of the context the current track is from; nothing when the user queued it."""
+        if self.index in self.queued:
+            return None, None
+        return self.context.get("type"), self.context.get("id")
+
     def position(self, now: float) -> int:
         position = self.position_ms
         if self.is_playing and self.advancing:
@@ -796,6 +803,12 @@ class PlayerHub:
         """A play was counted. Called with the lock held; the caller commits."""
         if self.radio is not None and session.context.get("type") == "radio":
             self.radio.heard(db, session.user_id, track_id, played_ms)
+
+    def source_of(self, user_id: int, track_id: int) -> tuple[str | None, int | None]:
+        """Where a track that plays right now is from. Only before the caller writes to the database."""
+        with self.lock:
+            session = self.sessions.get(user_id)
+            return session.source if session is not None and session.track_id == track_id else (None, None)
 
     def plays_counted(self, user_id: int, plays: Iterable[tuple[int, int]]) -> None:
         """A device counted plays (track id, time). Only after the commit of the caller: whoever writes to the

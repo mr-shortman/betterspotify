@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Routes } from "react-router";
 import { useLocale } from "../i18n";
-import type { HomeData, Me, Playlist, Track } from "../lib/types";
+import type { Album, HomeData, Me, Playlist, Track } from "../lib/types";
 import { resetPlayer, usePlayer } from "../player/store";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { greetingKey } from "./greeting";
@@ -56,6 +56,18 @@ function playlist(id: number, overrides: Partial<Playlist> = {}): Playlist {
   };
 }
 
+function album(id: number): Album {
+  return {
+    id,
+    title: `Album ${id}`,
+    year: 2020,
+    artist: { id: 1, name: "Artist" },
+    track_count: 9,
+    cover_youtube_id: null,
+    favorite: false,
+  };
+}
+
 function me(overrides: Partial<Me> = {}): Me {
   return {
     id: 1,
@@ -76,10 +88,15 @@ function me(overrides: Partial<Me> = {}): Me {
 
 function homeData(overrides: Partial<HomeData> = {}): HomeData {
   return {
-    recently_played: [],
+    recent: [],
+    recent_artists: [],
     recently_added: [],
     playlists: [],
     rediscover: [],
+    similar: [],
+    albums: [],
+    unheard: [],
+    radio_songs: [],
     ...overrides,
   };
 }
@@ -128,31 +145,78 @@ describe("HomePage", () => {
     expect(await screen.findByText("Good morning")).toBeTruthy();
   });
 
-  it("renders the shortcuts and the three rows", async () => {
+  it("renders the shortcuts and the rows, with the suggestions below", async () => {
     mockHome(
       homeData({
-        recently_played: [track(1)],
+        recent: [{ type: "track", track: track(1) }],
         recently_added: [track(2), track(3)],
         playlists: [playlist(7)],
         rediscover: [track(4)],
+        similar: [
+          { seed: track(20), tracks: [track(5)] },
+          { seed: track(21), tracks: [track(6)] },
+        ],
+        albums: [album(3)],
+        unheard: [track(8)],
+        radio_songs: [track(9)],
       }),
     );
     renderWithProviders(<HomePage />);
-    expect(await screen.findByText("Song 1")).toBeTruthy();
-    expect(screen.getByText("Song 2")).toBeTruthy();
-    expect(screen.getByText("Song 3")).toBeTruthy();
-    expect(screen.getByText("Song 4")).toBeTruthy();
-    expect(screen.getByText("Playlist 7")).toBeTruthy();
-    expect(screen.getByText("Recently played")).toBeTruthy();
-    expect(screen.getByText("Recently added")).toBeTruthy();
+    for (const id of [2, 3, 4, 5, 6, 8, 9]) expect(await screen.findByText(`Song ${id}`)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Playlist 7" }).getAttribute("href")).toBe("/playlists/7");
     expect(screen.getByRole("link", { name: "Liked songs" }).getAttribute("href")).toBe("/library/liked");
-    expect(screen.getByText("Haven't heard in a while")).toBeTruthy();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
+    const headings = (level: number) => screen.getAllByRole("heading", { level }).map((heading) => heading.textContent);
+    expect(headings(2)).toEqual(["Recently played", "Recently added", "For you"]);
+    expect(headings(3)).toEqual([
+      "Because you heard “Song 20”",
+      "Albums for today",
+      "Not heard yet",
+      "Because you heard “Song 21”",
+      "Start a radio",
       "Haven't heard in a while",
-      "Recently added",
-      "Recently played",
     ]);
+  });
+
+  it("shows where the music came from instead of single songs", async () => {
+    mockHome(
+      homeData({
+        recent: [
+          { type: "playlist", playlist: playlist(7) },
+          { type: "album", album: album(3) },
+          { type: "radio", radio: { seed_track_id: 5, seed: track(5) } },
+          { type: "liked" },
+          { type: "track", track: track(1) },
+        ],
+        recent_artists: [
+          { id: 4, name: "Nina", cover_id: "abc" },
+          { id: 5, name: "Otis", cover_id: null },
+        ],
+      }),
+    );
+    renderWithProviders(<HomePage />);
+    const row = (await screen.findByRole("heading", { name: "Recently played" })).closest("section")!;
+    expect(within(row).getByRole("link", { name: "Playlist 7" }).getAttribute("href")).toBe("/playlists/7");
+    expect(within(row).getByRole("link", { name: "Album 3" }).getAttribute("href")).toBe("/albums/3");
+    expect(within(row).getByRole("link", { name: "Song 5" }).getAttribute("href")).toBe("/radio/5");
+    expect(within(row).getByRole("link", { name: "Liked songs" }).getAttribute("href")).toBe("/library/liked");
+    const pills = screen.getByRole("navigation", { name: "Recently heard artists" });
+    expect(within(pills).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/artists/4", "/artists/5"]);
+
+    fireEvent.click(within(row).getByRole("button", { name: "Song 1" }));
+    expect(usePlayer.getState().queue.map(({ id }) => id)).toEqual([1]);
+  });
+
+  it("begins a radio, but not in a party", async () => {
+    mockFetch({
+      "GET /api/home": () => homeData({ recently_added: [track(2)], radio_songs: [track(9)] }),
+      "GET /api/auth/me": () => me(),
+      "POST /api/radio": () => ({ seed_track_id: 9, title: "Song 9", entries: [], seed: track(9) }),
+    });
+    renderWithProviders(<HomePage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Song 9" }));
+    expect(usePlayer.getState().context).toEqual({ type: "radio", id: 9 });
+    act(() => usePlayer.setState({ role: "party" }));
+    expect(screen.queryByRole("button", { name: "Song 9" })).toBeNull();
   });
 
   it("hides rows without items when other rows have content", async () => {
@@ -162,7 +226,7 @@ describe("HomePage", () => {
     expect(screen.getByText("Recently added")).toBeTruthy();
     expect(screen.queryByText("Recently played")).toBeNull();
     expect(screen.queryByText("Your playlists")).toBeNull();
-    expect(screen.queryByText("Haven't heard in a while")).toBeNull();
+    expect(screen.queryByText("For you")).toBeNull();
     expect(screen.queryByText("Nothing here yet")).toBeNull();
   });
 
@@ -173,7 +237,7 @@ describe("HomePage", () => {
     expect(screen.queryByText("Recently played")).toBeNull();
     expect(screen.queryByText("Recently added")).toBeNull();
     expect(screen.queryByText("Your playlists")).toBeNull();
-    expect(screen.queryByText("Haven't heard in a while")).toBeNull();
+    expect(screen.queryByText("For you")).toBeNull();
   });
 
   it("navigates to the search from the welcome card", async () => {
@@ -222,7 +286,7 @@ describe("HomePage", () => {
     useLocale.setState({ locale: "de" });
     mockHome(
       homeData({
-        recently_played: [track(1)],
+        recent: [{ type: "track", track: track(1) }],
         playlists: [playlist(7)],
       }),
     );

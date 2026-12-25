@@ -6,6 +6,8 @@ public struct WaitingPlay: Codable, Equatable, Sendable {
     public var trackId: Int
     public var playedMs: Int
     public var playedAt: String
+    /// Where it came from; nil when the user queued it, and in plays stored before 2026-12-25.
+    public var context: PlayerContext?
 }
 
 @MainActor
@@ -31,9 +33,9 @@ public final class PlayOutbox {
         self.save = save
     }
 
-    public func send(_ play: Play) async {
+    public func send(_ play: Play, from source: PlayerContext? = nil) async {
         let time = now().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
-        let play = WaitingPlay(trackId: play.trackId, playedMs: play.playedMs, playedAt: time)
+        let play = WaitingPlay(trackId: play.trackId, playedMs: play.playedMs, playedAt: time, context: source)
         do {
             try await transport.run("POST", "/api/history", play)
         } catch {

@@ -90,11 +90,33 @@ describe("pages in the offline mode", () => {
     const fake = installFakeCaches();
     const cache = await fake.open("bs-api");
     await cache.put("/api/playlists/5", new Response(JSON.stringify({ name: "Road trip", entries: [] })));
-    await cache.put("/api/home", new Response(JSON.stringify({ recently_played: [missing, single], rediscover: [] })));
+    const albums = [{ id: 20 }, { id: 99 }];
+    const last = {
+      recent: [
+        { type: "playlist", playlist },
+        { type: "playlist", playlist: { id: 99 } },
+        ...albums.map((album) => ({ type: "album", album })),
+        { type: "radio", radio: { seed_track_id: single.id, seed: single } },
+        { type: "track", track: missing },
+        { type: "track", track: single },
+      ],
+      recent_artists: [queen, { id: 99, name: "Elsewhere" }],
+      similar: [
+        { seed: missing, tracks: [missing, single] },
+        { seed: single, tracks: [missing] },
+      ],
+      albums,
+      radio_songs: [single],
+    };
+    await cache.put("/api/home", new Response(JSON.stringify(last)));
     expect(await api.get("/api/playlists/5")).toEqual({ name: "Road trip", entries: [] });
 
     const home = await api.get<HomeData>("/api/home");
-    expect(titles(home.recently_played)).toEqual(["Africa"]);
+    expect(home.recent.map(({ type }) => type)).toEqual(["playlist", "album", "track"]);
+    expect(home.recent_artists).toEqual([queen]);
+    expect(home.similar.map(({ tracks }) => titles(tracks))).toEqual([["Africa"]]);
+    expect(home.albums).toEqual([{ id: 20 }]);
+    expect([...home.unheard, ...home.rediscover, ...home.radio_songs]).toEqual([]);
     expect(titles(home.recently_added)).toEqual(["Bohemian Rhapsody", "You're My Best Friend", "Africa"]);
     expect(home.playlists).toEqual([playlist]);
   });

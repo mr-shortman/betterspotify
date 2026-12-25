@@ -683,11 +683,32 @@ export interface AdminUser extends User {
   track_count: number;
 }
 
+/** Something the user heard last, grouped by where it came from. */
+export type RecentItem =
+  | { type: "playlist"; playlist: Playlist }
+  | { type: "album"; album: Album }
+  | { type: "radio"; radio: RadioRef }
+  | { type: "liked" }
+  | { type: "track"; track: Track };
+
+export interface RecentArtist extends ArtistRef {
+  /** The cover of the song of the artist that was heard last. */
+  cover_id: string | null;
+}
+
 export interface HomeData {
-  recently_played: Track[];
+  recent: RecentItem[];
+  recent_artists: RecentArtist[];
   recently_added: Track[];
   playlists: Playlist[];
   rediscover: Track[];
+  /** What sounds like a song the user heard; empty without an analyzer. */
+  similar: { seed: Track; tracks: Track[] }[];
+  /** Of the library, but not heard for a month. */
+  albums: Album[];
+  unheard: Track[];
+  /** Good songs to begin a radio with. */
+  radio_songs: Track[];
 }
 
 export interface AdminStats {

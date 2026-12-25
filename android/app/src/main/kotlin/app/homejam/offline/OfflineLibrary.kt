@@ -8,6 +8,7 @@ import app.homejam.net.ArtistDetail
 import app.homejam.net.HomeData
 import app.homejam.net.Page
 import app.homejam.net.Playlist
+import app.homejam.net.RecentItem
 import app.homejam.net.SearchResult
 import app.homejam.net.Track
 import java.net.URLDecoder
@@ -82,11 +83,28 @@ class OfflineLibrary(plan: OfflinePlan, private val stored: Set<String>) {
     /** The rows of the last visit, as far as they are here. */
     private fun home(last: HomeData?): HomeData {
         val here = tracks.map(Track::id).toSet()
+        val lists = playlists.map(Playlist::id).toSet()
+        val albums = albums.map(AlbumDetail::id).toSet()
+        val artists = tracks.map { it.artist.id }.toSet()
+        fun only(tracks: List<Track>?) = tracks.orEmpty().filter { it.id in here }
         return HomeData(
-            last?.recentlyPlayed.orEmpty().filter { it.id in here },
-            page(mapOf("limit" to "20"))?.items.orEmpty(),
-            playlists,
-            last?.rediscover.orEmpty().filter { it.id in here },
+            recent = last?.recent.orEmpty().filter {
+                // A radio needs the server.
+                when (it.type) {
+                    "playlist" -> it.playlist?.id in lists
+                    "album" -> it.album?.id in albums
+                    "track" -> it.track?.id in here
+                    RecentItem.LIKED -> source(OfflineSource.LIKED) != null
+                    else -> false
+                }
+            },
+            recentArtists = last?.recentArtists.orEmpty().filter { it.id in artists },
+            recentlyAdded = page(mapOf("limit" to "20"))?.items.orEmpty(),
+            playlists = playlists,
+            rediscover = only(last?.rediscover),
+            similar = last?.similar.orEmpty().map { it.copy(tracks = only(it.tracks)) }.filter { it.tracks.isNotEmpty() },
+            albums = last?.albums.orEmpty().filter { it.id in albums },
+            unheard = only(last?.unheard),
         )
     }
 

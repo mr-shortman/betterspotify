@@ -4,9 +4,10 @@
  * Android app has its own (`PlayOutbox.kt`).
  */
 import { ApiError, api } from "../lib/api";
-import type { Play } from "./history";
+import type { Play, PlaySource } from "./history";
 
-type StoredPlay = Play & { played_at: string };
+/** Plays stored before 2026-12-25 have no context. */
+type StoredPlay = Play & { played_at: string; context?: PlaySource };
 
 /** As in `api/history.py`. */
 const MAX_BATCH = 500;
@@ -40,8 +41,8 @@ function isTemporary(error: unknown): boolean {
   return !(error instanceof ApiError) || error.status === 0 || error.status === 429 || error.status >= 500;
 }
 
-export async function sendPlay(userId: number, play: Play): Promise<void> {
-  const stored: StoredPlay = { ...play, played_at: new Date().toISOString() };
+export async function sendPlay(userId: number, play: Play, context: PlaySource): Promise<void> {
+  const stored: StoredPlay = { ...play, played_at: new Date().toISOString(), context };
   try {
     await api.post("/api/history", stored);
   } catch (error) {

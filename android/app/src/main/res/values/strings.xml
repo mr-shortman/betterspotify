@@ -53,6 +53,13 @@
     <string name="rediscover">Haven’t heard in a while</string>
     <string name="recently_added">Recently added</string>
     <string name="recently_played">Recently played</string>
+    <string name="recent_artists">Recently heard artists</string>
+    <string name="for_you">For you</string>
+    <string name="for_you_note">From your library, new every day</string>
+    <string name="because_you_heard">Because you heard “%1$s”</string>
+    <string name="albums_for_today">Albums for today</string>
+    <string name="unheard">Not heard yet</string>
+    <string name="start_radio">Start a radio</string>
     <string name="home_empty">Nothing here yet</string>
     <string name="home_empty_note">Find your first album or paste a link from YouTube or Spotify.</string>
     <string name="find_music">Find music</string>

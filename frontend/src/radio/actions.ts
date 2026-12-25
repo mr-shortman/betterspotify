@@ -52,7 +52,11 @@ export function useHideRadio() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, hidden }: { id: number; hidden: boolean }) => api.patch<Radio>(`/api/radios/${id}`, { hidden }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["radio"] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["radio"] });
+      // It also leaves what was heard last.
+      void queryClient.invalidateQueries({ queryKey: ["home"] });
+    },
     onError: (error) => toast(errorMessage(error, locale)),
   });
 }

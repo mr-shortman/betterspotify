@@ -8,7 +8,11 @@ import app.homejam.net.ArtistDetail
 import app.homejam.net.ArtistRef
 import app.homejam.net.HomeData
 import app.homejam.net.Page
+import app.homejam.net.RadioRef
+import app.homejam.net.RecentArtist
+import app.homejam.net.RecentItem
 import app.homejam.net.SearchResult
+import app.homejam.net.SimilarRow
 import app.homejam.net.Track
 import app.homejam.net.Transport
 import app.homejam.offline.OfflineLibrary
@@ -50,6 +54,25 @@ class OfflineLibraryTest {
         assertEquals(listOf(3L), read<ArtistDetail>("/api/artists/9").tracks.map(Track::id))
         assertEquals(listOf(3L), read<SearchResult>("/api/search?q=beyonce%20halo&limit=8").tracks.map(Track::id))
         assertEquals(3, read<HomeData>("/api/home").recentlyAdded.size)
+        val album = Album(5, "Opera", artist = ArtistRef(5, "Queen"))
+        val elsewhere = album.copy(id = 77)
+        val last = HomeData(
+            recent = listOf(
+                RecentItem("album", album = elsewhere), RecentItem("album", album = album), RecentItem(RecentItem.LIKED),
+                RecentItem("track", track = song(2, "Not here", 5)), RecentItem("track", track = song(3, "Halo", null)),
+                RecentItem("radio", radio = RadioRef(3, song(3, "Halo", null))),
+            ),
+            recentArtists = listOf(RecentArtist(9, "Beyoncé"), RecentArtist(77, "Elsewhere")),
+            similar = listOf(SimilarRow(song(1, "Rhapsody", 5), listOf(song(2, "Not here", 5), song(3, "Halo", null)))),
+            albums = listOf(elsewhere, album),
+            radioSongs = listOf(song(3, "Halo", null)),
+        )
+        val home = read<HomeData>("/api/home", ApiJson.encodeToString(last))
+        assertEquals(listOf("album-5", "track-3"), home.recent.map(RecentItem::key))
+        assertEquals(listOf(9L), home.recentArtists.map(RecentArtist::id))
+        assertEquals(listOf(3L), home.similar.single().tracks.map(Track::id))
+        assertEquals(listOf(album), home.albums)
+        assertTrue(home.radioSongs.isEmpty())
         assertTrue(read<List<Track>>("/api/likes", "[]").isEmpty())
         assertNull(library.answer("/api/likes", null))
         assertNull(library.answer("/api/party/users", null))

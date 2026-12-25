@@ -99,7 +99,8 @@ html.light {
     line-height: 1.1;
   }
 
-  h2 {
+  h2,
+  h3.section {
     @apply text-xl font-semibold;
     letter-spacing: -0.012em;
   }
