@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { ApiError } from "../lib/api";
 import { clientId } from "../lib/clientId";
 import { checkConnection, useConnection } from "../lib/connection";
+import type { Upload } from "../lib/types";
 
 const PARALLEL = 3;
 /** As on the server. */
@@ -43,7 +44,11 @@ const EMPTY = {
 };
 
 /** `fetch` cannot report how much of a body is sent. */
-function send(file: File, onProgress: (bytes: number) => void, requests: Set<XMLHttpRequest>): Promise<void> {
+export function sendFile(
+  file: File,
+  onProgress: (bytes: number) => void,
+  requests: Set<XMLHttpRequest>,
+): Promise<Upload> {
   return new Promise((resolve, reject) => {
     const offlineMode = () => useConnection.getState().offlineMode;
     if (offlineMode()) throw new ApiError(0, "offline", "The offline mode is on");
@@ -55,7 +60,12 @@ function send(file: File, onProgress: (bytes: number) => void, requests: Set<XML
     request.upload.onprogress = (event) => onProgress(event.loaded);
     request.onload = () => {
       if (request.status >= 200 && request.status < 300) {
-        resolve();
+        try {
+          resolve(JSON.parse(request.responseText) as Upload);
+        } catch {
+          // The page of a proxy instead of an answer.
+          reject(new ApiError(request.status, "http_error", "Unexpected answer"));
+        }
         return;
       }
       let code = request.status === 413 ? "too_large" : "http_error";
@@ -107,7 +117,7 @@ export const useUploader = create<UploaderState>((set, get) => {
     }
     try {
       if (file.size > MAX_FILE_BYTES) throw new ApiError(413, "too_large", "File too large");
-      await send(file, progress, requests);
+      await sendFile(file, progress, requests);
     } catch (error) {
       if (own !== round) return;
       if (error instanceof ApiError && error.code === "already_in_library") {

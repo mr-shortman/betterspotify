@@ -1,9 +1,8 @@
-"""A local library, including disc reads, with no network or physical devices."""
+"""A local library with no network."""
 
 import json
 import os
 import subprocess
-import wave
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock
@@ -14,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from homejam import cds, media, paths
+from homejam import media, paths
 from homejam import scanner as scanner_module
 from homejam.config import Settings
 from homejam.models import Track
@@ -30,7 +29,7 @@ OTHER = "23af2cee-0c55-4654-bc11-000000000002"
 def scanner(app: FastAPI, settings: Settings, client: TestClient) -> Scanner:
     settings.import_user_id = client.get("/api/auth/me").json()["id"]
     state = app.state
-    state.scanner = Scanner(settings, state.sessionmaker, state.events, state.worker, state.musicbrainz)
+    state.scanner = Scanner(settings, state.sessionmaker, state.events, state.worker)
     return state.scanner
 
 
@@ -230,59 +229,6 @@ def test_identify_and_replace_a_single_recording(
     )
 
 
-def test_cd_import_with_local_drive_stub(
-    app: FastAPI,
-    settings: Settings,
-    admin_client: TestClient,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    toc = "  1.   225 [00:03.00]    0 [00:00.00]  no   no  2"
-    disc = cds.parse_toc(toc)
-    assert disc and disc.sectors == [225] and len(disc.id) == 28
-    assert cds.parse_toc("empty drive") is None
-    with pytest.raises(ValueError):
-        cds.parse_toc(toc.replace("1.", "2."))
-    drive = tmp_path / "dev"
-    monkeypatch.setattr(Path, "is_block_device", lambda path: path == drive)
-    tool = tmp_path / "cdparanoia"
-    tool.write_text(
-        '#!/bin/sh\nif [ "$3" = "-Q" ]; then echo "' + toc + '" >&2; exit 0; fi\n'
-        '[ "$2" = "-X" ] || exit 1\ncp "$4" "$6"\n'
-    )
-    tool.chmod(0o700)
-    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
-    settings.cd_device = drive
-    settings.cd_musicbrainz = True
-    medium = {
-        "position": 1,
-        "discs": [{"id": disc.id}],
-        "tracks": [{"title": "From disc", "recording": {"id": MBID}, "artist-credit": [{"name": "Group"}]}],
-    }
-    fetch = Mock(
-        return_value=(200, json.dumps({"releases": [{"title": "Album", "media": [medium]}]}).encode())
-    )
-    app.state.musicbrainz = MusicBrainz(fetch)
-    scan = scanner(app, settings, admin_client)
-    for seconds in (1, 3):
-        with wave.open(str(drive), "wb") as w:
-            w.setparams((2, 2, 44100, 0, "NONE", ""))
-            w.writeframes(bytes(seconds * 44100 * 4))
-        scan.scan()
-        if seconds == 1:
-            assert scan.status.disc == "error"
-            assert admin_client.get("/api/uploads?automatic=true").json() == []
-    assert scan.status.disc == "done"
-    run_worker(admin_client)
-    track = track_by_title(admin_client, "From disc")
-    assert track.recording_id == MBID and track.artist.name == "Group"
-    assert track.source_audio and track.source_audio["flac"]
-    drive.unlink()
-    scan.scan()
-    assert scan.status.disc == "done"
-    fetch.assert_called_once()
-
-
 def test_restore_original_of_a_renamed_legacy_upload(
     settings: Settings, admin_client: TestClient, tmp_path: Path
 ) -> None:
@@ -385,40 +331,6 @@ def test_lossless_stream_preserves_samples(
         )
 
     assert samples(lossless) == samples(original)
-
-
-def test_disc_skips_a_damaged_track_and_retries_only_that_track(
-    app: FastAPI,
-    settings: Settings,
-    admin_client: TestClient,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings.cd_device = tmp_path / "device"
-    monkeypatch.setattr(Path, "is_block_device", lambda path: path == settings.cd_device)
-    disc = cds.Disc("example-disc", [225, 225])
-    monkeypatch.setattr(cds, "query", lambda _: disc)
-    calls = []
-
-    def read(
-        device: Path, folder: Path, number: int, sectors: int, tags: dict[str, str], stop: object
-    ) -> Path:
-        calls.append(number)
-        if len(calls) == 1:
-            raise OSError("unreadable")
-        return make_file(folder / "test.flac", title=tags["title"], album=tags["album"])
-
-    monkeypatch.setattr(cds, "read_track", read)
-    fetch = Mock()
-    app.state.musicbrainz = MusicBrainz(fetch)
-    scan = scanner(app, settings, admin_client)
-    scan.scan()
-    assert scan.status.disc == "error" and calls == [1, 2]
-    scan.scan()
-    assert scan.status.disc == "done" and calls == [1, 2, 1]
-    fetch.assert_not_called()
-    run_worker(admin_client)
-    assert admin_client.get("/api/quality").json()["counts"] == {"lossless": 2, "all": 2}
 
 
 def test_shared_and_private_track_keep_original_until_last_deletion(

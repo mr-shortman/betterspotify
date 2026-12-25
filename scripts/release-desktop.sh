@@ -16,7 +16,7 @@ version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' desktop/package.json)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "No usable version in desktop/package.json: '$version'"
 tag=desktop-$version
 
-for tool in gpg repo-add; do command -v "$tool" >/dev/null || fail "$tool is missing (package pacman or gnupg)"; done
+for tool in gpg repo-add docker; do command -v "$tool" >/dev/null || fail "$tool is missing (package pacman, gnupg or docker)"; done
 key=$(gpg --show-keys --with-colons desktop/homejam.asc | awk -F: '$1 == "fpr" { print $10; exit }')
 gpg --list-secret-keys "$key" >/dev/null 2>&1 || fail "The secret key $key of desktop/homejam.asc is not on this computer"
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, AudioLines, ChevronDown, ChevronUp, Disc3, FileMusic } from "lucide-react";
+import { ArrowDown, AudioLines, ChevronDown, ChevronUp, FileMusic, FolderSync } from "lucide-react";
 import { Link } from "react-router";
 import { ArtistLink } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
@@ -59,10 +59,6 @@ const messages = defineMessages({
     scanning: "Scanning…",
     last: "Last scan {date}",
     skipped: "Could not import {count} files or folders.",
-    idle: "Waiting for a CD",
-    reading: "Reading CD · {track} of {total}",
-    done: "CD read",
-    error: "Could not read the CD. Check the drive and cdparanoia.",
   },
   de: {
     title: "Audioqualität",
@@ -101,10 +97,6 @@ const messages = defineMessages({
     scanning: "Wird durchsucht…",
     last: "Zuletzt geprüft am {date}",
     skipped: "{count} Dateien oder Ordner konnten nicht importiert werden.",
-    idle: "Warte auf eine CD",
-    reading: "CD wird gelesen · {track} von {total}",
-    done: "CD eingelesen",
-    error: "CD konnte nicht gelesen werden. Prüfe das Laufwerk und cdparanoia.",
   },
 });
 
@@ -113,13 +105,12 @@ function AutomaticImports({ status }: { status: ScanStatus }) {
   const locale = useLocale((state) => state.locale);
   return (
     <section className="card flex items-start gap-3">
-      <Disc3 size={22} aria-hidden="true" className="shrink-0 text-accent" />
+      <FolderSync size={22} aria-hidden="true" className="shrink-0 text-accent" />
       <div>
         <p className="font-semibold">{t("automatic")} · {t(status.private ? "private" : "public")}</p>
         <p className="text-sm text-text-muted">
-          {[status.folder && t("folder"), status.drive && t(status.disc, { track: status.track, total: status.total }),
-            status.scanning ? t("scanning") : status.last_scan && t("last", { date: formatDateTime(status.last_scan, locale) }),
-          ].filter(Boolean).join(" · ")}
+          {[t("folder"), status.scanning ? t("scanning") : status.last_scan && t("last", { date: formatDateTime(status.last_scan, locale) })]
+            .filter(Boolean).join(" · ")}
         </p>
         {status.skipped > 0 && <p className="text-sm text-danger">{t("skipped", { count: status.skipped })}</p>}
       </div>

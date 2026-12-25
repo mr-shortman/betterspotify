@@ -25,8 +25,6 @@ class Settings(BaseSettings):
     import_user_id: int | None = Field(default=None, gt=0)
     import_private: bool = True
     import_scan_seconds: int = Field(default=60, ge=5)
-    cd_device: Path | None = None
-    cd_musicbrainz: bool = False
     # Leave space for the database and backups when taking in new files.
     min_free_space_mb: int = Field(default=512, ge=0)
     # Minimum seconds between two download starts on average, 0 = no pause (YouTube rate limit).

@@ -212,9 +212,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         wake_worker=lambda: app.state.worker.wake(),
     )
     app.state.musicbrainz = MusicBrainz()
-    app.state.scanner = Scanner(
-        settings, app.state.sessionmaker, app.state.events, app.state.worker, app.state.musicbrainz
-    )
+    app.state.scanner = Scanner(settings, app.state.sessionmaker, app.state.events, app.state.worker)
     app.state.scheduler = Scheduler(app.state)
 
     install_error_handlers(app)

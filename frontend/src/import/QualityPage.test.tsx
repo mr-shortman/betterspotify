@@ -64,14 +64,14 @@ it("asks before keeping an automatic private copy of a shared song and submits b
     "GET /api/auth/me": () => ({ id: 1, import_private: false }),
     "GET /api/quality": () => ({
       counts: { all: 0 }, tracks: [],
-      scanner: { private: true, folder: true, drive: true, disc: "reading", track: 2, total: 10 },
+      scanner: { private: true, scanning: true, last_scan: null, skipped: 0 },
     }),
     "GET /api/uploads": vi.fn().mockReturnValueOnce([proposed]).mockReturnValue([]),
     "POST /api/quality/uploads/3": submit,
   });
   renderWithProviders(<QualityPage />);
   expect(await screen.findByText("Lossless version available")).toBeTruthy();
-  expect(screen.getByText(/Reading CD · 2 of 10/)).toBeTruthy();
+  expect(screen.getByText("Music folder · Scanning…")).toBeTruthy();
   expect(screen.getByText(/FLAC · 16 bit · 44.1 kHz/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Keep private copy" }));
   expect(submit).not.toHaveBeenCalled();

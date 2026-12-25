@@ -112,11 +112,10 @@ why. Names, fields and limits are in the code; when this document and the code d
 
 ### Local imports and recording identification
 
-- **Server-selected inputs** (`scanner.py`). One polling thread reads a folder and an optional Linux block device for
-  one account. File copies use directory descriptors and reject symlinks. `scan_entries` records a path hash and file
-  signature or a disc id and track number. Restarting, discarding a proposal or deleting a song leaves that record in place.
-  An unreadable file is recorded as well, otherwise it would be copied again on every scan. What a scan finds in the folder
-  becomes one job for at most 100 songs. Each CD track is a job of its own, so it can be heard while the next one is read.
+- **Server-selected inputs** (`scanner.py`). One polling thread reads a folder for one account. File copies use directory
+  descriptors and reject symlinks. `scan_entries` records a path hash and file signature. Restarting, discarding a proposal
+  or deleting a song leaves that record in place. An unreadable file is recorded as well, otherwise it would be copied
+  again on every scan. What a scan finds becomes one job for at most 100 songs.
 - **The existing upload queue handles all files.** Scanner uploads carry the configured privacy choice in `auto_private`.
   Manual batch actions and expiry leave these proposals alone. New audio for an existing song needs a decision. A single
   review rechecks the incoming source, visible match and current audio id under a write lock. Playback files change only
@@ -125,9 +124,12 @@ why. Names, fields and limits are in the code; when this document and the code d
   the ISRC, then title and artist if that finds nothing, and sort matches by duration. Known different recording IDs prevent a name-only match.
   Disc lookups require explicit server configuration. The server shares a bounded cache and a one-request-per-second
   limit for the [MusicBrainz API](https://musicbrainz.org/doc/MusicBrainz_API).
-- **Audio CDs** (`cds.py`). The table of contents supplies the [disc ID](https://musicbrainz.org/doc/Disc_ID_Calculation).
-  `cdparanoia -X` stops on skipped sectors. Before accepting a track the scanner verifies its PCM format, sample count
-  and the current disc id. The tagged FLAC is the original for this import. Completed tracks survive an interrupted read.
+- **Audio CDs are read where the drive is** (decided 2026-12-25; the server did it for a day): only the desktop app for Linux can. The
+  server knows discs, not drives (`api/cds.py`): it asks MusicBrainz for the [disc ID](https://musicbrainz.org/doc/Disc_ID_Calculation),
+  loads the cover from the Cover Art Archive and compares the songs with the library like uploads. The songs then arrive as ordinary
+  uploads with all their tags, so there is no second way into the library. `only` of the import keeps other waiting files out of it.
+- **The decision about a known song comes before the reading.** When the library has another song in its place by the time the upload arrives, it waits
+  under "Own music" instead of replacing something nobody was asked about.
 
 ### Logins and tokens
 
@@ -428,6 +430,15 @@ because the window shows the web app of the server.
 - **The pacman package never updates itself.** It would have to ask for the password and go around the signatures of pacman.
 - **The AppImage replaces its file only when it quits,** so no music stops, and keeps its name, so autostart still finds it.
 
+**CDs** (`cd.ts`, Linux only) are read with `cd-paranoia` and packed with `flac`, as programs of their own. The page asks for one song after the other,
+gives the tags and the cover along and uploads the file (`cd/ripper.ts`), so the main process needs no login. It
+never takes a path or a device from the page.
+
+- **`cd-paranoia -X` gives up at a skipped sector,** and the length of the file has to fit the table of contents. A song is right or missing.
+- **pacman installs the programs for its package, the AppImage brings its own,** built static from pinned sources (`tools/Dockerfile`):
+  those of a distribution may need a newer processor or C library.
+- **`HOMEJAM_CD=/path/disc.cue`** reads the image of a CD instead of a drive, to try everything without one.
+
 ## 9. Android app (`android/`)
 
 Native: Kotlin, Compose and Media3 (decided 2026-12-23; before, it was a WebView around the web app). What is needed every day is in the app.
@@ -522,4 +533,5 @@ one: it cannot check it first (the page may talk only to its own server), and an
 - Android: a song as the ringtone, also on phones whose maker changed the settings, and its preview while music plays.
 - Radio: two hours without a break on the real server, also with a locked phone, and whether YouTube puts up with it.
 - Windows: the desktop app ran only in Wine. Tray, media keys, sound, shutdown and an update while the app runs are open.
+- CDs: a real drive, scratched discs, and discs with data after the music. Tested with images only.
 - Desktop app for Linux: the first real update from GitHub, with pacman and with the AppImage.

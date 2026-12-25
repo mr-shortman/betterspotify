@@ -47,7 +47,9 @@ pacman:
   # The defaults name packages that Arch no longer has.
   depends:
     - alsa-lib
+    - flac
     - gtk3
+    - libcdio-paranoia
     - libnotify
     - mesa
     - nss

@@ -18,6 +18,23 @@ if (location.protocol === "file:") {
     canChooseFolder: true,
     getVersion: () => ipcRenderer.invoke("desktop:get-version"),
     restart: () => ipcRenderer.send("desktop:restart"),
+    // Missing where the app cannot read CDs.
+    cd:
+      process.platform !== "linux"
+        ? undefined
+        : {
+            getState: () => ipcRenderer.invoke("desktop:cd-state"),
+            read: (disc: string, number: number, tags: unknown, cover: Uint8Array | null) =>
+              ipcRenderer.invoke("desktop:cd-read", disc, number, tags, cover),
+            cancel: () => ipcRenderer.send("desktop:cd-cancel"),
+            onProgress: (callback: (number: number, done: number) => void) => {
+              const listener = (_event: unknown, number: number, done: number) => callback(number, done);
+              ipcRenderer.on("desktop:cd-progress", listener);
+              return () => {
+                ipcRenderer.off("desktop:cd-progress", listener);
+              };
+            },
+          },
     setState: (state: unknown) => ipcRenderer.send("desktop:state", state),
     onCommand: (callback: (command: string) => void) => {
       const listener = (_event: unknown, command: string) => callback(command);

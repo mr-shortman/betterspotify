@@ -78,6 +78,8 @@ class UploadImportRequest(BaseModel):
     replace: list[int] = Field(default_factory=list, max_length=MAX_DECISIONS)
     keep: list[int] = Field(default_factory=list, max_length=MAX_DECISIONS)
     skip: list[int] = Field(default_factory=list, max_length=MAX_DECISIONS)
+    # Only these files; everything else keeps waiting. None: all.
+    only: list[int] | None = Field(default=None, max_length=MAX_DECISIONS)
 
 
 class UploadImportOut(BaseModel):
@@ -90,7 +92,7 @@ def _settings(request: Request) -> Settings:
     return settings
 
 
-def _existing_out(track: Track) -> ExistingSongOut:
+def existing_out(track: Track) -> ExistingSongOut:
     return ExistingSongOut(
         id=track.id,
         youtube_id=track.youtube_id,
@@ -115,7 +117,7 @@ def _upload_outs(db: Session, user_id: int, uploads: list[Upload]) -> list[Uploa
         track = songs.find(upload)
         # A failed download has no audio: the file is simply its new source.
         if track is not None and track.status != "failed":
-            out.existing_track = _existing_out(track)
+            out.existing_track = existing_out(track)
         result.append(out)
     return result
 
@@ -265,10 +267,15 @@ def import_waiting(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> UploadImportOut:
+    only = None
+    if body.only is not None:
+        ids = set(body.only)
+        only = [upload for upload in waiting_uploads(db, user.id) if upload.id in ids]
     result = import_uploads(
         db,
         _settings(request),
         user,
+        only=only,
         private=wants_private(user, body.private),
         replace=set(body.replace),
         skip=set(body.skip),

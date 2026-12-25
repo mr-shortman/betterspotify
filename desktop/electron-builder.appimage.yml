@@ -1,0 +1,5 @@
+# The AppImage brings the programs that read CDs; pacman installs them for its package.
+extends: electron-builder.yml
+extraResources:
+  - from: tools/bin
+    to: tools
