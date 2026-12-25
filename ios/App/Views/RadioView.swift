@@ -102,52 +102,29 @@ private struct RadioList: View {
         }
     }
 
-    /// What counts for the whole radio. Below each other where the texts are too long for one line.
+    /// What counts for the whole radio. Only symbols, so that they fit next to each other on every phone.
     private func allSongs(_ unkept: Int) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                allSongsButtons(unkept)
-                hideButton
+        HStack(spacing: 10) {
+            if unkept > 0 {
+                Button { account.keepRadio(radio) } label: { Image(systemName: "bookmark") }
+                    .accessibilityLabel("Keep all")
+                    .accessibilityIdentifier("keep-all")
             }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) { allSongsButtons(unkept) }
-                hideButton
+            if !radio.entries.isEmpty {
+                Button { makesPlaylist = true } label: { Image(systemName: "music.note.list") }
+                    .accessibilityLabel("Make a playlist")
+                    .accessibilityIdentifier("radio-playlist")
             }
-            VStack(alignment: .leading, spacing: 8) {
-                allSongsButtons(unkept)
-                hideButton
+            if account.showsRadios {
+                let hidden = radio.hidden == true
+                Button { account.hideRadio(radio.seedTrackId, !hidden) } label: { Image(systemName: hidden ? "eye" : "eye.slash") }
+                    .accessibilityLabel(hidden ? "Show in playlists" : "Hide from playlists")
+                    .accessibilityIdentifier("hide-radio")
             }
         }
+        .buttonStyle(QuietButtonStyle())
         .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(!account.connectivity.online)
-    }
-
-    @ViewBuilder private func allSongsButtons(_ unkept: Int) -> some View {
-        if unkept > 0 {
-            Button { account.keepRadio(radio) } label: {
-                Label("Keep all", systemImage: "bookmark").fixedSize()
-            }
-            .buttonStyle(QuietButtonStyle())
-            .accessibilityIdentifier("keep-all")
-        }
-        if !radio.entries.isEmpty {
-            Button { makesPlaylist = true } label: {
-                Label("Make a playlist", systemImage: "music.note.list").fixedSize()
-            }
-            .buttonStyle(QuietButtonStyle())
-            .accessibilityIdentifier("radio-playlist")
-        }
-    }
-
-    @ViewBuilder private var hideButton: some View {
-        if account.showsRadios {
-            let hidden = radio.hidden == true
-            Button { account.hideRadio(radio.seedTrackId, !hidden) } label: {
-                Label(hidden ? "Show in playlists" : "Hide from playlists", systemImage: hidden ? "eye" : "eye.slash").fixedSize()
-            }
-            .buttonStyle(QuietButtonStyle())
-            .accessibilityIdentifier("hide-radio")
-        }
     }
 
     /// What the songs sound like, compared with the first one.
