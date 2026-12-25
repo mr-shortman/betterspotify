@@ -458,8 +458,8 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(app.buttons["play-radio"].waitForExistence(timeout: 20))
         let hide = app.buttons["hide-radio"]
         XCTAssertTrue(hide.waitForExistence(timeout: 20))
-        XCTAssertLessThan(hide.frame.height, 60, "one line of text")
-        XCTAssertGreaterThan(hide.frame.width, 100, "with its text")
+        XCTAssertEqual(hide.label, "Hide from playlists", "a symbol that says what it does")
+        XCTAssertEqual(hide.frame.midY, app.buttons["radio-playlist"].frame.midY, accuracy: 1, "next to each other")
         tap("hide-radio")
         app.navigationBars.buttons.firstMatch.tap()
         wait("hidden") { !row.exists }
