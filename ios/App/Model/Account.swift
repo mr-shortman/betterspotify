@@ -528,6 +528,14 @@ final class Account {
         }
     }
 
+    /// Other songs take the place of those that wait; the server tells when they are there.
+    func setRadioMood(_ radio: Radio, _ mood: String, undo: @escaping @MainActor () -> Void) {
+        attempt {
+            try await self.api.run("PATCH", radio.ownPath, ["mood": mood])
+            self.live.bump(["radio"])
+        } undo: { undo() }
+    }
+
     /// All songs of a radio; the server downloads those that are not there yet.
     func keepRadio(_ radio: Radio) {
         attempt {

@@ -35,6 +35,8 @@ private struct RadioList: View {
     @State private var makesPlaylist = false
     /// How many songs there were when the user asked for more.
     @State private var songsBefore: Int?
+    /// The mood the user tapped, until the server has it.
+    @State private var chosenMood: String?
 
     private var context: PlayerContext { PlayerContext(type: PlayerContext.radio, id: radio.seedTrackId) }
     private var isActive: Bool { player.role != .party && player.context == context }
@@ -43,12 +45,13 @@ private struct RadioList: View {
         List {
             head.plainRow()
             if let unkept = radio.unkept { allSongs(unkept).plainRow() }
+            if radio.hasMoods == true { moods.plainRow() }
             if let notice = noticeText {
                 Text(notice).style(.second).padding(14).frame(maxWidth: .infinity, alignment: .leading)
                     .background(palette(.raised), in: .rect(cornerRadius: 16))
                     .plainRow()
             }
-            if radio.starting {
+            if radio.starting || radio.renewing == true {
                 HStack(spacing: 12) {
                     ProgressView()
                     Text("Looking for songs that fit…").style(.second).foregroundStyle(palette(.muted))
@@ -144,6 +147,45 @@ private struct RadioList: View {
             }
             .buttonStyle(QuietButtonStyle())
             .accessibilityIdentifier("hide-radio")
+        }
+    }
+
+    /// What the songs sound like, compared with the first one.
+    private var moods: some View {
+        let current = chosenMood ?? radio.mood ?? "same"
+        return ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(Radio.moods, id: \.self) { mood in
+                    Button {
+                        guard mood != current else { return }
+                        chosenMood = mood
+                        account.setRadioMood(radio, mood) { chosenMood = nil }
+                    } label: {
+                        Text(moodText(mood)).fixedSize()
+                    }
+                    .buttonStyle(QuietButtonStyle(active: mood == current))
+                    .accessibilityAddTraits(mood == current ? .isSelected : [])
+                    .accessibilityIdentifier("mood-\(mood)")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .disabled(!account.connectivity.online)
+        .onChange(of: radio.mood) { chosenMood = nil }
+    }
+
+    private func moodText(_ mood: String) -> LocalizedStringKey {
+        switch mood {
+        case "sadder":
+            return "Sadder"
+        case "happier":
+            return "Happier"
+        case "calmer":
+            return "Calmer"
+        case "harder":
+            return "Harder"
+        default:
+            return "Like the song"
         }
     }
 

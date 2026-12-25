@@ -48,6 +48,15 @@ private func radio(_ entries: [RadioEntry], seed: Track? = song(1)) -> Radio {
     #expect(radio([], seed: nil).goOn().tracks.isEmpty)
 }
 
+@Test func aRadioOfAnOlderServerHasNoMoods() throws {
+    let json = #"{"seed_track_id":1,"title":"Song","artist":"Band","starting":false,"entries":[]"#
+    let old = try Json.decode(Radio.self, from: Data((json + "}").utf8))
+    #expect(old.hasMoods == nil && old.renewing == nil)
+    let new = try Json.decode(Radio.self, from: Data((json + #","has_moods":true,"mood":"sadder","renewing":true}"#).utf8))
+    #expect(new.hasMoods == true && new.renewing == true)
+    #expect(Radio.moods.contains(new.mood ?? ""))
+}
+
 @Test func parsesEventsInAnyPieces() {
     let text = "id: likes:3\nevent: changed\ndata: {\"topic\":\"likes\"}\n\n: ping\r\n\r\nevent: ping\r\ndata: {}\r\n\r\ndata: a\ndata: ü\n\n"
     for size in 1...7 {

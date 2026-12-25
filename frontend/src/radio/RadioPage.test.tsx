@@ -58,6 +58,9 @@ function radio(overrides: Partial<Radio> = {}): Radio {
     artist: "Artist 1",
     starting: false,
     extending: false,
+    renewing: false,
+    mood: "same",
+    has_moods: true,
     unkept: 3,
     notice: null,
     entries: [
@@ -179,6 +182,36 @@ describe("RadioPage", () => {
     await arrived({ ...value, extending: false, notice: "no_songs" });
     // At the top and next to the button.
     await waitFor(() => expect(screen.getAllByText(/nothing new that fits/)).toHaveLength(2));
+  });
+
+  it("changes its mood", async () => {
+    let value = radio();
+    const bodies: unknown[] = [];
+    show(null, {
+      "GET /api/radio": () => value,
+      "PATCH /api/radios/1": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        value = radio({ mood: "sadder", renewing: true });
+        return value;
+      },
+    });
+    const moods = await screen.findByRole("group", { name: "Mood" });
+    const pressed = () =>
+      within(moods)
+        .getAllByRole("button", { pressed: true })
+        .map((button) => button.textContent);
+    expect(pressed()).toEqual(["Like the song"]);
+    expect(screen.queryByText(/Looking for songs/)).toBeNull();
+    fireEvent.click(within(moods).getByRole("button", { name: "Sadder" }));
+    await waitFor(() => expect(pressed()).toEqual(["Sadder"]));
+    expect(await screen.findByText(/Looking for songs/)).toBeTruthy();
+    expect(bodies).toEqual([{ mood: "sadder" }]);
+  });
+
+  it("has no moods for a song nobody analyzed", async () => {
+    show(radio({ has_moods: false }));
+    expect(await screen.findByText("Song 4")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Mood" })).toBeNull();
   });
 
   it("becomes a playlist", async () => {

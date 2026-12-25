@@ -169,7 +169,7 @@ html.light {
 
   /* Pill for filters, tabs and small actions; aria-pressed or aria-current marks the active one. */
   .chip {
-    @apply inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-surface-raised px-4 text-sm font-medium whitespace-nowrap transition-colors hover:bg-surface-hover;
+    @apply inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-surface-raised px-4 text-sm font-medium whitespace-nowrap transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45;
   }
 
   .card .chip {

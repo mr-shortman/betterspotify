@@ -415,6 +415,8 @@ public struct Radio: Codable, Hashable, Sendable {
     /// Starts one.
     public static let start = "/api/radio"
 
+    public static let moods = ["same", "sadder", "happier", "calmer", "harder"]
+
     public static func path(_ seedTrackId: Int) -> String { "\(RadioRef.path)/\(seedTrackId)" }
 
     /// The track it began with; also the id of the player context.
@@ -425,6 +427,12 @@ public struct Radio: Codable, Hashable, Sendable {
     public var starting: Bool
     /// So are the ones the user asked for with "More songs".
     public var extending: Bool?
+    /// So are other songs, after the user chose a mood or skipped several.
+    public var renewing: Bool?
+    /// One of `moods`: what it sounds like compared with its song.
+    public var mood: String?
+    /// The song was analyzed, so that a mood can be chosen. Nil: the server knows no moods yet.
+    public var hasMoods: Bool?
     /// So many songs, the first one included, are not in the library. Nil: the server cannot keep or extend a whole
     /// radio yet.
     public var unkept: Int?

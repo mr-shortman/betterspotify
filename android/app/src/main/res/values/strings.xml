@@ -191,6 +191,11 @@
     <string name="radio_playlist_do">Create</string>
     <string name="radio_playlist_note">All songs of the radio stay in your library, also the skipped ones. What is still missing is downloaded. The radio itself stays as it is.</string>
     <string name="radio_more">More songs</string>
+    <string name="radio_same">Like the song</string>
+    <string name="radio_sadder">Sadder</string>
+    <string name="radio_happier">Happier</string>
+    <string name="radio_calmer">Calmer</string>
+    <string name="radio_harder">Harder</string>
     <string name="radio_youtube_blocked">YouTube is limiting the server right now. Until that is over, the radio plays songs of the library.</string>
     <string name="radio_youtube_unavailable">YouTube Music does not answer right now. Until it does, the radio plays songs of the library.</string>
     <string name="radio_no_match">YouTube Music does not have this song, so it knows nothing that fits.</string>

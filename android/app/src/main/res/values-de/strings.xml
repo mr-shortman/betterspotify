@@ -190,6 +190,11 @@
     <string name="radio_playlist_do">Erstellen</string>
     <string name="radio_playlist_note">Alle Titel des Radios bleiben in deiner Bibliothek, auch die übersprungenen. Was noch fehlt, wird heruntergeladen. Das Radio selbst bleibt, wie es ist.</string>
     <string name="radio_more">Mehr Titel</string>
+    <string name="radio_same">Wie der Titel</string>
+    <string name="radio_sadder">Trauriger</string>
+    <string name="radio_happier">Fröhlicher</string>
+    <string name="radio_calmer">Ruhiger</string>
+    <string name="radio_harder">Härter</string>
     <string name="radio_youtube_blocked">YouTube bremst den Server gerade aus. Solange spielt das Radio Titel aus der Bibliothek.</string>
     <string name="radio_youtube_unavailable">YouTube Music antwortet gerade nicht. Solange spielt das Radio Titel aus der Bibliothek.</string>
     <string name="radio_no_match">Diesen Titel hat YouTube Music nicht, deshalb kennt es auch nichts, was dazu passt.</string>

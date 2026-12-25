@@ -262,7 +262,7 @@ def test_the_radio_asks_for_more_before_it_ends(bob: Listener) -> None:
     assert len(bob.view["entries"]) == 16
     for _ in range(12):
         bob.loaded()
-        bob.next()
+        bob.next(automatic=True)
         bob.hub.tick()
     assert bob.music.seeds == [SEED_ID]
     assert len(bob.view["entries"]) == 32

@@ -1,5 +1,6 @@
 package app.homejam.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +94,7 @@ private fun RadioView(radio: Radio) {
             }
         }
         if (radio.unkept != null) item("all") { AllSongs(radio, radio.unkept) }
+        if (radio.hasMoods) item("moods") { Moods(radio) }
         noticeText(radio.notice)?.let { notice ->
             item("notice") {
                 Label(
@@ -101,7 +104,7 @@ private fun RadioView(radio: Radio) {
                 )
             }
         }
-        if (radio.starting) {
+        if (radio.starting || radio.renewing) {
             item("starting") {
                 Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     Spinner(20.dp)
@@ -146,6 +149,35 @@ private fun AllSongs(radio: Radio, unkept: Int) {
         }
     }
     if (makesPlaylist) RadioPlaylist(radio) { makesPlaylist = false }
+}
+
+/** What the songs sound like, compared with the first one. */
+@Composable
+private fun Moods(radio: Radio) {
+    val account = LocalAccount.current
+    // At once, without waiting for the server.
+    var chosen by remember(radio.mood) { mutableStateOf(radio.mood) }
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        Arrangement.spacedBy(8.dp),
+    ) {
+        for (mood in Radio.MOODS) {
+            Chip(text(moodText(mood)), mood == chosen, {
+                if (mood != chosen && account.connectivity.online) {
+                    chosen = mood
+                    account.setRadioMood(radio, mood) { chosen = radio.mood }
+                }
+            })
+        }
+    }
+}
+
+private fun moodText(mood: String): Int = when (mood) {
+    "sadder" -> R.string.radio_sadder
+    "happier" -> R.string.radio_happier
+    "calmer" -> R.string.radio_calmer
+    "harder" -> R.string.radio_harder
+    else -> R.string.radio_same
 }
 
 @Composable

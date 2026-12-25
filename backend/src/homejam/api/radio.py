@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from homejam.api.playlists import PlaylistName, publish_playlist
 from homejam.db import get_db
 from homejam.models import User
+from homejam.mood import Mood
 from homejam.playlists import PlaylistOut, playlist_outs
 from homejam.radio import RadioHub, RadioOut, RadioRefOut
 from homejam.security import current_user
@@ -21,7 +22,10 @@ class RadioIn(BaseModel):
 
 
 class RadioPatch(BaseModel):
-    hidden: bool
+    """Only what is given changes."""
+
+    hidden: bool = False
+    mood: Mood = "same"
 
 
 def get_radio_hub(request: Request) -> RadioHub:
@@ -63,8 +67,12 @@ def patch_radio(
     user: User = Depends(current_user),
     hub: RadioHub = Depends(get_radio_hub),
 ) -> RadioOut:
-    """Hide a radio from the list, or show it there again."""
-    hub.set_hidden(db, user, seed_track_id, body.hidden)
+    """Hide a radio from the list or show it there again, and choose what its songs sound like compared with
+    the first one. Other songs are there when `renewing` ends."""
+    if "hidden" in body.model_fields_set:
+        hub.set_hidden(db, user, seed_track_id, body.hidden)
+    if "mood" in body.model_fields_set:
+        hub.set_mood(db, user, seed_track_id, body.mood)
     return hub.view(db, user, seed_track_id)
 
 

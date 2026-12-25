@@ -271,6 +271,12 @@ data class Radio(
     val starting: Boolean = false,
     /** So are the ones the user asked for with "More songs". */
     val extending: Boolean = false,
+    /** So are other songs, after the user chose a mood or skipped several. */
+    val renewing: Boolean = false,
+    /** One of [MOODS]: what it sounds like compared with its song. */
+    val mood: String = MOODS.first(),
+    /** The song was analyzed, so that a mood can be chosen. False as well when the server knows no moods yet. */
+    val hasMoods: Boolean = false,
     /** So many songs, the first one included, are not in the library. Null: the server cannot keep or extend a whole radio yet. */
     val unkept: Int? = null,
     /** `youtube_blocked`, `youtube_unavailable`, `no_match`, `no_songs` or null. */
@@ -316,6 +322,8 @@ data class Radio(
     companion object {
         /** Starts one. */
         const val START = "/api/radio"
+
+        val MOODS = listOf("same", "sadder", "happier", "calmer", "harder")
 
         fun path(seedTrackId: Long) = "${RadioRef.PATH}/$seedTrackId"
     }

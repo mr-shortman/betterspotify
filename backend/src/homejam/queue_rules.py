@@ -11,7 +11,7 @@ Every function gets the current state and returns the fields that change, or an 
 from __future__ import annotations
 
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -127,18 +127,26 @@ def add_to_queue(state: QueueState, track_ids: list[int]) -> Changes:
     return _enqueue(state, state.queued_end, track_ids)
 
 
-def extend_context(state: QueueState, track_ids: list[int]) -> Changes:
-    """The context goes on with more tracks (radio), and what played long ago leaves. Only the server does
-    this, so the apps have no copy of this rule."""
+def extend_context(state: QueueState, track_ids: list[int], instead_of: Collection[int] = ()) -> Changes:
+    """The context goes on with more tracks (radio), and what played long ago leaves. The new ones can take
+    the place of tracks that have not played yet; what the user queued stays. Only the server does this, so
+    the apps have no copy of this rule."""
     if not track_ids:
         return {}
-    entries = state.entries
+    entries = [
+        (track_id, queued)
+        for position, (track_id, queued) in enumerate(state.entries)
+        if position <= state.index or queued or track_id not in instead_of
+    ]
     dropped = max(0, state.index - KEEP_PLAYED)
     added: list[Entry] = [(track_id, False) for track_id in track_ids]
     changes = _changes(*_limit([*entries[dropped:], *added], state.index - dropped))
     if state.original_queue is not None:
         original = list(state.original_queue)
-        for track_id in _context(entries[:dropped]):
+        left = _context(state.entries)
+        for track_id in _context(entries):
+            left.remove(track_id)
+        for track_id in [*left, *_context(entries[:dropped])]:
             if track_id in original:
                 original.remove(track_id)
         changes["original_queue"] = [*original, *track_ids][-MAX_QUEUE:]

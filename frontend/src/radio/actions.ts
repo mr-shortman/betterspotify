@@ -6,7 +6,7 @@ import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { useConnection } from "../lib/connection";
 import { useMe } from "../auth/useMe";
-import type { Playlist, Radio, RadioRef, Track } from "../lib/types";
+import type { Playlist, Radio, RadioMood, RadioRef, Track } from "../lib/types";
 import { usePlayer } from "../player/store";
 import { invalidateTrackCaches } from "../tracks/mutations";
 import { useToast } from "../ui/Toast";
@@ -53,6 +53,18 @@ export function useHideRadio() {
   return useMutation({
     mutationFn: ({ id, hidden }: { id: number; hidden: boolean }) => api.patch<Radio>(`/api/radios/${id}`, { hidden }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["radio"] }),
+    onError: (error) => toast(errorMessage(error, locale)),
+  });
+}
+
+/** Other songs take the place of those that wait. The server tells when they are there. */
+export function useRadioMood(id: number) {
+  const locale = useLocale((state) => state.locale);
+  const toast = useToast((state) => state.show);
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (mood: RadioMood) => api.patch<Radio>(`/api/radios/${id}`, { mood }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["radio"] }),
     onError: (error) => toast(errorMessage(error, locale)),
   });
 }
@@ -138,6 +150,9 @@ export function useStartRadio(): (track: Track) => void {
       artist: track.artist.name,
       starting: true,
       extending: false,
+      renewing: false,
+      mood: "same",
+      has_moods: false,
       unkept: 0,
       notice: null,
       hidden: false,
