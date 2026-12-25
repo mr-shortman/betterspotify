@@ -93,6 +93,8 @@ struct PlayerView: View {
     @State private var sheet: Sheet?
     @State private var addsToPlaylist = false
     @State private var swipe = TrackSwipe()
+    /// The playlist that a suggestion can be added to.
+    @State private var list: Playlist?
 
     private enum Sheet: String, Identifiable {
         case queue, devices
@@ -152,6 +154,7 @@ struct PlayerView: View {
         .sheet(isPresented: $addsToPlaylist) {
             if let track = player.current { AddToPlaylist(tracks: [track]).environment(\.palette, palette) }
         }
+        .modifier(PlayingList(list: $list))
         .onChange(of: player.current == nil) { _, isEmpty in if isEmpty { navigator.showsPlayer = false } }
     }
 
@@ -184,13 +187,15 @@ struct PlayerView: View {
     }
 
     private func title(_ track: Track) -> some View {
-        HStack(spacing: 12) {
+        let suggested = player.isSuggestion(at: player.index)
+        return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(track.title).font(.custom("Instrument Sans", size: 24, relativeTo: .title).weight(.semibold)).tracking(-0.4)
                     .accessibilityIdentifier("player-title")
                 Button { navigator.open(.artist(track.artist.id)) } label: {
                     Text(track.artist.name).font(.custom("Instrument Sans", size: 17, relativeTo: .body)).opacity(0.8)
                 }
+                if suggested { Label("Suggestion", systemImage: "sparkle").font(.caption).foregroundStyle(palette(.accent)) }
                 if let source = track.sourceAudio {
                     Text("Source · \(source.format)").font(.caption).foregroundStyle(palette(.muted))
                 }
@@ -198,6 +203,7 @@ struct PlayerView: View {
             .lineLimit(1)
             Spacer(minLength: 0)
             if account.isBorrowed(track) { KeepButton(track: track).font(.title2) }
+            if suggested { KeepSuggestionButton(track: track, list: list, hasHeart: true).font(.title2) }
             Button { account.toggleLike(track) } label: {
                 Image(systemName: account.isLiked(track) ? "heart.fill" : "heart")
                     .font(.title2)
@@ -214,8 +220,9 @@ struct PlayerView: View {
         HStack {
             // Older servers have no shuffle and repeat in a party.
             let hasModes = player.role != .party || account.party.party?.shuffle != nil
-            toggle("shuffle", on: player.shuffle) { account.sync.setShuffle(!player.shuffle) }
-                .accessibilityLabel("Shuffle")
+            let mode = player.shuffleMode(in: player.context)
+            toggle(ShuffleSymbol(mode: mode), on: mode != .off) { account.sync.setShuffle(mode.next(in: player.context)) }
+                .accessibilityLabel(mode.label)
                 .opacity(hasModes ? 1 : 0)
                 .disabled(!hasModes)
             Spacer()
@@ -241,7 +248,7 @@ struct PlayerView: View {
             .accessibilityLabel("Next track")
             .accessibilityIdentifier("player-next")
             Spacer()
-            toggle(player.repeatMode == .one ? "repeat.1" : "repeat", on: player.repeatMode != .off) {
+            toggle(Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat"), on: player.repeatMode != .off) {
                 let modes = RepeatMode.allCases
                 account.sync.setRepeat(modes[(modes.firstIndex(of: player.repeatMode)! + 1) % modes.count])
             }
@@ -252,9 +259,9 @@ struct PlayerView: View {
         .sensoryFeedback(.selection, trigger: player.isPlaying)
     }
 
-    private func toggle(_ symbol: String, on: Bool, _ run: @escaping () -> Void) -> some View {
+    private func toggle(_ symbol: some View, on: Bool, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Image(systemName: symbol)
+            symbol
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(palette(on ? .accent : .text))
                 .opacity(on ? 1 : 0.7)
@@ -374,6 +381,8 @@ struct Scrubber: View {
 }
 
 struct QueueView: View {
+    /// The playlist that suggestions can be added to.
+    @State private var list: Playlist?
     @Environment(Account.self) private var account
     @Environment(PlayerModel.self) private var player
     @Environment(\.palette) private var palette
@@ -397,6 +406,7 @@ struct QueueView: View {
             }
             .listStyle(.plain)
             .environment(\.editMode, .constant(.active))
+            .modifier(PlayingList(list: $list))
             .page()
             .navigationTitle("Queue")
             .navigationBarTitleDisplayMode(.inline)
@@ -435,6 +445,7 @@ struct QueueView: View {
 
     /// In a party also who added the song.
     private func second(_ track: Track, at index: Int) -> String {
+        if player.isSuggestion(at: index) { return String(localized: "Suggestion") + " · " + track.artist.name }
         guard player.role == .party, account.party.entries.indices.contains(index),
             let by = account.party.entries[index].addedBy
         else { return track.artist.name }
@@ -442,10 +453,13 @@ struct QueueView: View {
     }
 
     private func row(_ track: Track, at index: Int) -> some View {
-        Button { account.sync.jump(to: index) } label: {
-            ResultRow(title: track.title, second: second(track, at: index)) { Cover(track) }
+        HStack(spacing: 0) {
+            Button { account.sync.jump(to: index) } label: {
+                ResultRow(title: track.title, second: second(track, at: index)) { Cover(track) }
+            }
+            .accessibilityIdentifier("queue-\(track.title)")
+            if player.isSuggestion(at: index) { KeepSuggestionButton(track: track, list: list) }
         }
-        .accessibilityIdentifier("queue-\(track.title)")
         .plainRow()
         .deleteDisabled(index == player.index)
         .moveDisabled(index == player.index)

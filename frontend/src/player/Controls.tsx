@@ -1,9 +1,10 @@
 /** Transport buttons and the seek line, shared by the player bar and the full-screen player. */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pause, Play, Repeat, Shuffle, SkipBack, SkipForward, type LucideIcon } from "lucide-react";
 import { defineMessages, useT } from "../i18n";
 import { formatDuration } from "../lib/format";
 import { IconButton } from "../ui/Button";
+import { ButtonBadge, SmartMark, useShuffle } from "./ShuffleButton";
 import { SeekSlider } from "./sliders";
 import { currentTrack, usePlayer } from "./store";
 
@@ -14,7 +15,6 @@ const messages = defineMessages({
     play: "Play",
     pause: "Pause",
     seek: "Seek",
-    shuffle: "Shuffle",
     repeat: "Repeat",
     repeatAll: "Repeat all",
     repeatOne: "Repeat one",
@@ -25,7 +25,6 @@ const messages = defineMessages({
     play: "Abspielen",
     pause: "Pause",
     seek: "Spulen",
-    shuffle: "Zufallswiedergabe",
     repeat: "Wiederholung",
     repeatAll: "Alle wiederholen",
     repeatOne: "Aktuellen Titel wiederholen",
@@ -61,8 +60,7 @@ interface ModeButtonProps {
   label: string;
   icon: LucideIcon;
   active: boolean;
-  /** Small mark at the edge of the circle. */
-  badge?: string | undefined;
+  badge?: ReactNode;
   large: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -85,14 +83,7 @@ function ModeButton({ label, icon: Icon, active, badge, large, disabled, onClick
         }`}
       >
         <Icon size={large ? 22 : 18} aria-hidden="true" />
-        {badge !== undefined && (
-          <span
-            aria-hidden="true"
-            className="absolute -top-1 -right-1 grid size-4.5 place-items-center rounded-full bg-text text-xs leading-none font-bold text-canvas"
-          >
-            {badge}
-          </span>
-        )}
+        {badge && <ButtonBadge>{badge}</ButtonBadge>}
       </span>
     </IconButton>
   );
@@ -101,21 +92,21 @@ function ModeButton({ label, icon: Icon, active, badge, large, disabled, onClick
 export function TransportControls({ large = false }: { large?: boolean }) {
   const t = useT(messages);
   const disabled = usePlayer((state) => currentTrack(state) === null);
-  const shuffle = usePlayer((state) => state.shuffle);
+  const shuffle = useShuffle(usePlayer((state) => state.context.type));
   const repeat = usePlayer((state) => state.repeat);
   const next = usePlayer((state) => state.next);
   const previous = usePlayer((state) => state.previous);
-  const toggleShuffle = usePlayer((state) => state.toggleShuffle);
   const cycleRepeat = usePlayer((state) => state.cycleRepeat);
   const size = large ? 24 : 20;
   return (
     <>
       <ModeButton
-        label={t("shuffle")}
+        label={shuffle.label}
         icon={Shuffle}
-        active={shuffle}
+        active={shuffle.mode !== "off"}
+        badge={shuffle.mode === "smart" && <SmartMark />}
         large={large}
-        onClick={toggleShuffle}
+        onClick={shuffle.press}
       />
       <IconButton label={t("previous")} onClick={previous} disabled={disabled}>
         <SkipBack size={size} fill="currentColor" aria-hidden="true" />

@@ -38,6 +38,7 @@ export function useLikeTrack() {
     },
     onSuccess: (_data, track) => {
       usePlayer.getState().updateLiked(track.id, !track.liked);
+      if (!track.liked) usePlayer.getState().acceptSuggestion(track.id, { type: "liked", id: null });
       invalidateTrackCaches(queryClient, track.id);
     },
   });
@@ -139,7 +140,10 @@ export function useSetInPlaylist() {
       else await api.delete(path, { track_ids: [trackId] });
     },
     onSuccess: (_data, { playlistId, trackId, wanted }) => {
-      if (wanted) usePlayer.getState().updateKept(trackId);
+      if (wanted) {
+        usePlayer.getState().updateKept(trackId);
+        usePlayer.getState().acceptSuggestion(trackId, { type: "playlist", id: playlistId });
+      }
       void queryClient.invalidateQueries({ queryKey: ["playlist", playlistId] });
     },
   });

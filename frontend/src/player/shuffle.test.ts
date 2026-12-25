@@ -73,11 +73,11 @@ describe("moveItem", () => {
   });
 });
 
-describe("toggleShuffle", () => {
+describe("setShuffle", () => {
   it("shuffles the rest and restores the original order with the same current track", () => {
     const tracks = [track(1), track(2), track(3), track(4), track(5)];
     usePlayer.getState().playContext(tracks, 1, ctx);
-    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().setShuffle("on");
 
     const shuffled = usePlayer.getState();
     expect(shuffled.shuffle).toBe(true);
@@ -85,7 +85,7 @@ describe("toggleShuffle", () => {
     expect(shuffled.queue.map((item) => item.id).slice(0, 2)).toEqual([1, 2]);
     expect(shuffled.queue.map((item) => item.id).slice(2).sort()).toEqual([3, 4, 5]);
 
-    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().setShuffle("off");
     const restored = usePlayer.getState();
     expect(restored.shuffle).toBe(false);
     expect(restored.originalQueue).toBeNull();
@@ -96,26 +96,26 @@ describe("toggleShuffle", () => {
 
   it("keeps tracks added while shuffled after the current one when restored", () => {
     usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
-    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().setShuffle("on");
     usePlayer.getState().addToQueue([track(6)]);
     expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 6, 2]);
     expect(usePlayer.getState().originalQueue?.map((item) => item.id)).toEqual([1, 2]);
 
-    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().setShuffle("off");
     expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 6, 2]);
     expect(usePlayer.getState().index).toBe(0);
   });
 
   it("keeps play-next tracks when restored", () => {
     usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
-    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().setShuffle("on");
     usePlayer.getState().playNext([track(3)]);
-    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().setShuffle("off");
     expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 2]);
   });
 
   it("shuffles a long list as a whole", () => {
-    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().setShuffle("on");
     const tracks = Array.from({ length: 3000 }, (_, position) => track(position + 1));
     usePlayer.getState().playContext(tracks, 1500, ctx);
     const { queue, index, originalQueue, shuffle } = usePlayer.getState();
@@ -136,7 +136,7 @@ describe("playAll", () => {
   });
 
   it("begins with any track when shuffle is on", () => {
-    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().setShuffle("on");
     vi.spyOn(Math, "random").mockReturnValue(0.5);
     playAll(tracks, ctx);
     vi.restoreAllMocks();
@@ -185,14 +185,14 @@ describe("removeFromQueue", () => {
 
   it("keeps the removal when shuffle is turned off again", () => {
     usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
-    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().setShuffle("on");
     const shuffled = usePlayer.getState();
     const removedId = shuffled.queue[1]?.id;
     expect(removedId).toBeDefined();
     usePlayer.getState().removeFromQueue(1);
     expect(usePlayer.getState().queue).toHaveLength(2);
 
-    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().setShuffle("off");
     const state = usePlayer.getState();
     expect(state.queue).toHaveLength(2);
     expect(state.queue.map((item) => item.id)).not.toContain(removedId);

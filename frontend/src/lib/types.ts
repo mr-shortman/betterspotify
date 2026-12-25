@@ -35,6 +35,8 @@ export interface Me extends User {
   analyze_private: boolean;
   /** Whether the radios stand among the playlists. */
   show_radios: boolean;
+  /** The smart shuffle adds one song after this many of the list, 1 to 10. */
+  smart_shuffle_every: number;
 }
 
 export interface ArtistRef {
@@ -523,6 +525,8 @@ export interface PlayerState {
   position_ms: number;
   context: PlayerContext;
   shuffle: boolean;
+  /** Missing in copies of older versions. */
+  smart_shuffle?: boolean;
   repeat: RepeatMode;
   volume: number;
 }
@@ -567,6 +571,8 @@ export interface PlayerSession {
   track_id: number | null;
   context: PlayerContext;
   shuffle: boolean;
+  /** Only together with `shuffle`: the server adds songs that go with the playlist or the liked songs. */
+  smart_shuffle: boolean;
   repeat: RepeatMode;
   is_playing: boolean;
   position_ms: number;
@@ -595,6 +601,7 @@ export interface PlayerChanges {
   index?: number;
   context?: PlayerContext;
   shuffle?: boolean;
+  smart_shuffle?: boolean;
   repeat?: RepeatMode;
   is_playing?: boolean;
   position_ms?: number;

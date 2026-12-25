@@ -3,7 +3,8 @@ ids. Both sides run the cases of `shared/queue-cases.json`; change them together
 
 The queue is one list in the order it plays. `queued` names the positions of the tracks the user put
 there; the others come from the context (playlist, album, …). What is queued and has not played yet
-always stands right after the current track. `original_queue` only holds tracks of the context.
+always stands right after the current track. `original_queue` only holds tracks of the context: what is
+neither queued nor in there is a suggestion of the smart shuffle, and it is gone when shuffle is switched off.
 
 Every function gets the current state and returns the fields that change, or an empty dict.
 """
@@ -11,7 +12,7 @@ Every function gets the current state and returns the fields that change, or an 
 from __future__ import annotations
 
 import random
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -37,11 +38,17 @@ class QueueState:
     repeat: str
     position_ms: int
     queued: list[int] = field(default_factory=list)
+    # Only together with `shuffle`.
+    smart_shuffle: bool = False
 
     @property
     def entries(self) -> list[Entry]:
         queued = set(self.queued)
         return [(track_id, position in queued) for position, track_id in enumerate(self.queue)]
+
+    @property
+    def context(self) -> list[int]:
+        return _context(self.entries)
 
     @property
     def queued_end(self) -> int:
@@ -77,23 +84,25 @@ def _context(entries: list[Entry]) -> list[int]:
 
 
 def _context_position(state: QueueState, original: list[int]) -> int:
-    """Where the context stands in its original order; -1 when nothing of it has played."""
-    played = _context(state.entries[: state.index + 1])
-    if not played:
-        return -1
-    at = _find(original, played[-1])
-    return at if at >= 0 else min(state.index, len(original) - 1)
+    """Where the context stands in its original order; -1 when nothing of it has played. Suggestions have no
+    place in it."""
+    own = set(original)
+    played = (
+        track_id for track_id in reversed(_context(state.entries[: state.index + 1])) if track_id in own
+    )
+    return _find(original, next(played, None))
 
 
 def _start(entries: list[Entry], index: int, original: list[int] | None) -> Changes:
     """`original` is the order of the context when it is shuffled."""
     entries, index = _limit(entries, index)
-    return _changes(entries, index) | {
+    changes = _changes(entries, index) | {
         "original_queue": original,
         "shuffle": original is not None,
         "is_playing": bool(entries),
         "position_ms": 0,
     }
+    return changes if original is not None else changes | {"smart_shuffle": False}
 
 
 def play_context(
@@ -168,25 +177,86 @@ def extend_context(state: QueueState, track_ids: list[int], instead_of: Collecti
     return changes
 
 
-def set_shuffle(state: QueueState, on: bool, rand: Callable[[], float] = random.random) -> Changes:
-    """Only the context is shuffled, what is queued keeps its order and place."""
+def set_shuffle(
+    state: QueueState, on: bool, rand: Callable[[], float] = random.random, smart: bool = False
+) -> Changes:
+    """Only the context is shuffled, what is queued keeps its order and place. With `smart` the server adds
+    suggestions afterwards (`mix_in`)."""
     if on == state.shuffle:
-        return {}
+        return {"smart_shuffle": True} if on and smart and not state.smart_shuffle else {}
     entries, end = state.entries, state.queued_end
     if on:
         rest: list[Entry] = [(track_id, False) for track_id in _context(entries[end:])]
         return _changes([*entries[:end], *_shuffled(rest, rand)], state.index) | {
             "original_queue": _context(entries),
             "shuffle": True,
+            "smart_shuffle": smart,
         }
     original = state.original_queue if state.original_queue is not None else _context(entries)
     at = _context_position(state, original)
     context: list[Entry] = [(track_id, False) for track_id in original]
-    # A queued track that plays now is not part of the original order.
-    first = state.index if 0 <= state.index < len(entries) and entries[state.index][1] else state.index + 1
+    # A queued track or a suggestion that plays now is not part of the original order.
+    is_loose = 0 <= state.index < len(entries) and (
+        entries[state.index][1] or entries[state.index][0] not in original
+    )
+    first = state.index if is_loose else state.index + 1
     index = at + state.index + 1 - first
     restored, index = _limit([*context[: at + 1], *entries[first:end], *context[at + 1 :]], index)
-    return _changes(restored, index) | {"original_queue": None, "shuffle": False}
+    return _changes(restored, index) | {"original_queue": None, "shuffle": False, "smart_shuffle": False}
+
+
+def arrange(
+    state: QueueState, mix: Callable[[list[int], int | None], list[int]], artists: Mapping[int, int]
+) -> Changes:
+    """A better order for what an app has just shuffled. `mix` gets the tracks and the one before them. The
+    next track stays when it can, because the app may have loaded it. Only the server does this."""
+    entries, start = state.entries, state.queued_end
+    before = entries[start - 1][0] if start > 0 else None
+    if start == state.index + 1 < len(entries) and before is not None:
+        following = entries[start][0]
+        if artists.get(following) != artists.get(before):
+            before, start = following, start + 1
+    rest = _context(entries[start:])
+    mixed = mix(rest, before)
+    if mixed == rest:
+        return {}
+    return _changes([*entries[:start], *((track_id, False) for track_id in mixed)], state.index)
+
+
+def mix_in(state: QueueState, suggestions: Sequence[int], every: int, artists: Mapping[int, int]) -> Changes:
+    """One suggestion after every `every` tracks of the context, instead of those that wait already. These are
+    taken first, so a new `every` does not exchange them all. The next track stays. Only the server does
+    this."""
+    own = set(state.original_queue or [])
+
+    def is_suggestion(entry: Entry) -> bool:
+        return not entry[1] and entry[0] not in own
+
+    entries = state.entries
+    start = min(max(state.queued_end, state.index + 2), len(entries))
+    result, rest = entries[:start], entries[start:]
+    kept = [entry for entry in rest if not is_suggestion(entry)]
+    there = {track_id for track_id, _ in (*result, *kept)} | own
+    waiting = [track_id for track_id, _ in filter(is_suggestion, rest)]
+    pool = [track_id for track_id in dict.fromkeys([*waiting, *suggestions]) if track_id not in there]
+    since = 0
+    for entry in reversed(result):
+        if is_suggestion(entry):
+            break
+        since += not entry[1]
+
+    for position in range(len(kept) + 1):
+        if since >= every:
+            around = {artists.get(track_id) for track_id, _ in (*result[-1:], *kept[position : position + 1])}
+            fitting = next((track_id for track_id in pool if artists.get(track_id) not in around), None)
+            if fitting is not None:
+                pool.remove(fitting)
+                result.append((fitting, False))
+                since = 0
+        if position < len(kept):
+            result.append(kept[position])
+            since += 1
+    return {} if result == entries else _changes(*_limit(result, state.index))
 
 
 def _shuffled[T](entries: list[T], rand: Callable[[], float]) -> list[T]:

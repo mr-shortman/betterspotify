@@ -5,17 +5,17 @@ import { useConnection } from "../lib/connection";
 import type { PlayerContext, Track } from "../lib/types";
 import { useOffline } from "../offline/store";
 import { Button, IconButton } from "../ui/Button";
+import { ButtonBadge, SmartMark, useShuffle } from "./ShuffleButton";
 import { playAll, usePlayer } from "./store";
 
 const messages = defineMessages({
-  en: { play: "Play", shuffle: "Shuffle", addToParty: "Add to party" },
-  de: { play: "Abspielen", shuffle: "Zufallswiedergabe", addToParty: "Zur Party hinzufügen" },
+  en: { play: "Play", addToParty: "Add to party" },
+  de: { play: "Abspielen", addToParty: "Zur Party hinzufügen" },
 });
 
 export function PlayActions({ tracks, context }: { tracks: Track[]; context: PlayerContext }) {
   const t = useT(messages);
-  const toggleShuffle = usePlayer((state) => state.toggleShuffle);
-  const shuffle = usePlayer((state) => state.shuffle);
+  const shuffle = useShuffle(context.type);
   const online = useConnection((state) => state.online);
   const available = useOffline((state) => state.available);
   const playable = tracks.filter((track) => track.status === "ready" && (online || available.has(track.youtube_id)));
@@ -42,14 +42,21 @@ export function PlayActions({ tracks, context }: { tracks: Track[]; context: Pla
         <Play size={20} fill="currentColor" aria-hidden="true" />
         {t("play")}
       </Button>
-      <IconButton
-        label={t("shuffle")}
-        variant={shuffle ? "primary" : "tonal"}
-        aria-pressed={shuffle}
-        onClick={toggleShuffle}
-      >
-        <Shuffle size={20} aria-hidden="true" />
-      </IconButton>
+      <span className="relative">
+        <IconButton
+          label={shuffle.label}
+          variant={shuffle.mode === "off" ? "tonal" : "primary"}
+          aria-pressed={shuffle.mode !== "off"}
+          onClick={shuffle.press}
+        >
+          <Shuffle size={20} aria-hidden="true" />
+        </IconButton>
+        {shuffle.mode === "smart" && (
+          <ButtonBadge>
+            <SmartMark />
+          </ButtonBadge>
+        )}
+      </span>
     </>
   );
 }

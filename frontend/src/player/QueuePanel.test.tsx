@@ -1,5 +1,5 @@
 /** The "Next up" panel and the shuffle, repeat and queue buttons in the player bar. */
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useLocale } from "../i18n";
 import type { PlayerContext, Track } from "../lib/types";
@@ -71,6 +71,21 @@ describe("PlayerBar shuffle and repeat", () => {
     expect(button.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Shuffle" }));
     expect(usePlayer.getState().shuffle).toBe(false);
+  });
+
+  it("has a third mode for playlists and liked songs", () => {
+    usePlayer.getState().playContext([track(1), track(2)], 0, { type: "liked", id: null });
+    renderWithProviders(<PlayerBar />, { route: "/" });
+    fireEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+    expect(usePlayer.getState()).toMatchObject({ shuffle: true, smartShuffle: true });
+    expect(screen.getByRole("button", { name: "Smart Shuffle" }).getAttribute("aria-pressed")).toBe("true");
+
+    // An album is mixed, but nothing is added to it.
+    act(() => usePlayer.getState().playContext([track(1), track(2)], 0, { type: "album", id: 5 }));
+    expect(usePlayer.getState().smartShuffle).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+    expect(usePlayer.getState()).toMatchObject({ shuffle: false, smartShuffle: false });
   });
 
   it("cycles the repeat modes and marks repeat one with a 1", () => {
@@ -176,16 +191,42 @@ describe("QueuePanel", () => {
     expect(state.queue.map((item) => item.id)).toEqual([1, 2, 3]);
   });
 
+  it("marks suggestions and takes one into the playlist with a tap", async () => {
+    const added: unknown[] = [];
+    mockFetch({
+      "GET /api/playlists": () => [{ id: 7, name: "Mix", can_add: true }],
+      "POST /api/playlists/7/tracks": (init) => {
+        added.push(JSON.parse(String(init?.body)));
+        return {};
+      },
+    });
+    usePlayer.setState({
+      queue: [track(1), track(2), track(8)],
+      originalQueue: [track(1), track(2)],
+      index: 0,
+      shuffle: true,
+      smartShuffle: true,
+      context: { type: "playlist", id: 7 },
+    });
+    renderPlayer();
+    const panel = openQueue();
+    expect(within(panel).getAllByText("Suggestion")).toHaveLength(1);
+    fireEvent.click(await within(panel).findByRole("button", { name: "Add “Song 8” to “Mix”" }));
+    await waitFor(() => expect(within(panel).queryByText("Suggestion")).toBeNull());
+    expect(added).toEqual([{ track_ids: [8] }]);
+    expect(usePlayer.getState().originalQueue?.map((item) => item.id)).toEqual([1, 2, 8]);
+  });
+
   it("clears what follows and keeps the current track, also when shuffled", () => {
     usePlayer.getState().playContext([track(1), track(2), track(3)], 1, ctx);
-    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().setShuffle("on");
     renderPlayer();
     openQueue();
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(currentTrack(usePlayer.getState())?.id).toBe(2);
     expect(usePlayer.getState().queue.at(-1)?.id).toBe(2);
     expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
-    usePlayer.getState().toggleShuffle();
+    usePlayer.getState().setShuffle("off");
     expect(currentTrack(usePlayer.getState())?.id).toBe(2);
   });
 

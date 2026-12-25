@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.homejam.R
 import app.homejam.errorText
+import app.homejam.net.PlayerContext
 import app.homejam.net.Playlist
 import app.homejam.net.PlaylistDetail
 import app.homejam.net.Track
@@ -177,6 +178,7 @@ private fun PlaylistsOfTrack(track: Track, onClose: () -> Unit) {
             account.api.send(if (on) "POST" else "DELETE", "/api/playlists/${list.id}/tracks", buildJsonObject {
                 putJsonArray("track_ids") { add(track.id) }
             })
+            if (on) account.sync.acceptSuggestion(track.id, PlayerContext("playlist", list.id))
             account.live.bump("playlists")
         }
     }

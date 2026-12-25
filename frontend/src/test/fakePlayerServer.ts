@@ -56,6 +56,7 @@ export class FakePlayerServer {
     track_id: null,
     context: { type: null, id: null },
     shuffle: false,
+    smart_shuffle: false,
     repeat: "off",
     is_playing: false,
     position_ms: 0,
@@ -70,6 +71,7 @@ export class FakePlayerServer {
   originalQueue: number[] | null = null;
   queued: number[] = [];
   requests: Request[] = [];
+  queueLoads = 0;
   online = true;
   /** Runs before the next PATCH is answered: another device is faster. */
   beforePatch: (() => void) | null = null;
@@ -91,12 +93,15 @@ export class FakePlayerServer {
       Object.fromEntries([
         route("GET", "/api/health", () => ({ status: "ok" })),
         route("GET", "/api/player", () => ({ ...this.session })),
-        route("GET", "/api/player/queue", (): PlayerQueue => ({
-          queue_revision: this.session.queue_revision,
-          queue: this.queue,
-          original_queue: this.originalQueue,
-          queued: this.queued,
-        })),
+        route("GET", "/api/player/queue", (): PlayerQueue => {
+          this.queueLoads += 1;
+          return {
+            queue_revision: this.session.queue_revision,
+            queue: this.queue,
+            original_queue: this.originalQueue,
+            queued: this.queued,
+          };
+        }),
         route("GET", "/api/tracks", () => ({
           items: [...new Set([...this.queue, ...(this.originalQueue ?? [])])].map((id) => fakeTrack(id)),
         })),
@@ -160,6 +165,7 @@ export class FakePlayerServer {
     session.index = changes.index ?? session.index;
     session.context = changes.context ?? session.context;
     session.shuffle = changes.shuffle ?? session.shuffle;
+    session.smart_shuffle = changes.smart_shuffle ?? session.smart_shuffle;
     session.repeat = changes.repeat ?? session.repeat;
     session.is_playing = changes.is_playing ?? session.is_playing;
     session.track_id = this.queue[session.index] ?? null;
@@ -174,7 +180,7 @@ export class FakePlayerServer {
     return { ...session };
   }
 
-  private patch(body: Record<string, unknown>): unknown {
+  patch(body: Record<string, unknown>): unknown {
     const hook = this.beforePatch;
     this.beforePatch = null;
     hook?.();

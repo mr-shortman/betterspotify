@@ -45,6 +45,22 @@ struct SettingsView: View {
                 Text("Loud tracks are turned down.").foregroundStyle(palette(.muted))
             }
             .listRowBackground(palette(.raised))
+            // Older servers do not know it.
+            if let every = account.me.smartShuffleEvery {
+                Section {
+                    Stepper(value: Binding { every } set: { account.change(smartShuffleEvery: $0) }, in: 1...10) {
+                        if every == 1 { Text("A suggestion after every song") } else { Text("A suggestion after \(every) songs") }
+                    }
+                    .disabled(!account.connectivity.online)
+                    .accessibilityIdentifier("smart-shuffle-every")
+                } header: {
+                    Text("Smart Shuffle")
+                } footer: {
+                    Text("Press shuffle twice in a playlist or in your liked songs: songs of your library that go with it are mixed in. That needs songs whose sound has been analyzed.")
+                        .foregroundStyle(palette(.muted))
+                }
+                .listRowBackground(palette(.raised))
+            }
             Section {
                 Toggle(
                     "Show radios among the playlists",

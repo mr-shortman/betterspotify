@@ -191,6 +191,35 @@ struct ServerTests {
         #expect(phone.sync.neighbors.after?.id == songs[0].id)
     }
 
+    @Test func theSmartShuffleAddsSongsUntilItIsSwitchedOff() async throws {
+        let token = try await login("smart")
+        let one = Phone("One", token: token), two = Phone("Two", token: token)
+        try await one.startActive()
+        two.start()
+        defer { one.stop(); two.stop() }
+        let songs = Array(try await tracks(one).prefix(8))
+        let liked = PlayerContext(type: "liked")
+        one.sync.setShuffle(.smart)
+        one.sync.playContext(songs, at: 2, context: liked)
+        // Runs on whatever order the server has made of it.
+        one.sync.next()
+        await one.waitUntil("suggestions") { one.model.suggested.count == 2 }
+        await two.waitUntil("the same on the second app") {
+            two.model.queue == one.model.queue && two.model.suggested == one.model.suggested
+        }
+        #expect(two.model.shuffleMode(in: liked) == .smart)
+        #expect(one.model.index == 1)
+        #expect(one.model.suggested.isDisjoint(with: songs.map(\.id)))
+
+        let kept = try #require(two.model.suggested.first)
+        two.sync.acceptSuggestion(kept, to: liked)
+        await one.waitUntil("one of them is kept") { one.model.suggested.count == 1 && !one.model.suggested.contains(kept) }
+        two.sync.setShuffle(.off)
+        await one.waitUntil("the other one is gone") {
+            !one.model.shuffle && one.model.queue.map(\.id) == songs.map(\.id) + [kept]
+        }
+    }
+
     @Test func oneAppPlaysTheOtherControls() async throws {
         let token = try await login("control")
         let one = Phone("One", token: token), two = Phone("Two", token: token)
@@ -207,10 +236,10 @@ struct ServerTests {
         two.sync.next()
         await one.waitUntil("next on the second app") { one.model.current?.id == songs[3].id }
         #expect(one.model.isPlaying && one.model.role == .local)
-        two.sync.setShuffle(true)
+        two.sync.setShuffle(.on)
         await one.waitUntil("shuffle") { one.model.shuffle && one.model.queue == two.model.queue }
         #expect(one.model.queue.map(\.id) != songs.map(\.id))
-        two.sync.setShuffle(false)
+        two.sync.setShuffle(.off)
         await one.waitUntil("shuffle off") { !one.model.shuffle }
         #expect(one.model.queue.map(\.id) == songs.map(\.id))
         let seeks = one.model.seeks
@@ -505,7 +534,7 @@ struct ServerTests {
         await two.waitUntil("moved") { two.model.queue.map(\.id).suffix(2) == [songs[2].id, songs[1].id] }
         two.sync.remove(at: 3)
         await one.waitUntil("removed") { one.model.queue.count == 3 }
-        one.sync.setShuffle(true)
+        one.sync.setShuffle(.on)
         two.sync.setRepeat(.all)
         one.party.setCrossfade(seconds: 5)
         await two.waitUntil("the modes are the same for both") {

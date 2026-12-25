@@ -47,6 +47,7 @@ data class LocalSession(
     /** Revision of the server this copy goes back to. */
     val revision: Long = -1,
     val changedOffline: Boolean = false,
+    val smartShuffle: Boolean = false,
 )
 
 /**
@@ -302,9 +303,14 @@ class PlayerSync(
         record { state, rules -> rules.addToQueue(state, tracks) }
     }
 
-    fun setShuffle(on: Boolean) {
-        party?.let { return it.setShuffle(on) }
-        record { state, rules -> rules.setShuffle(state, on) }
+    fun setShuffle(mode: ShuffleMode) {
+        party?.let { return it.setShuffle(mode != ShuffleMode.OFF) }
+        record { state, rules -> rules.setShuffle(state, mode) }
+    }
+
+    /** A suggestion of the smart shuffle was added to [list]. */
+    fun acceptSuggestion(trackId: Long, list: PlayerContext) {
+        if (!held) record { state, rules -> rules.acceptSuggestion(state, trackId, list) }
     }
 
     fun setRepeat(repeat: Repeat) {
@@ -617,7 +623,7 @@ class PlayerSync(
         if (local == null || model.queue.isNotEmpty()) return
         val state = PlayState(
             local.queue, local.originalQueue, local.queued, local.index, local.context, false, local.positionMs,
-            local.shuffle, local.repeat, model.seeks + 1,
+            local.shuffle, local.repeat, model.seeks + 1, local.smartShuffle,
         )
         model.state = state
         model.durationMs = state.current?.durationMs ?: 0
@@ -659,7 +665,7 @@ class PlayerSync(
         save(
             LocalSession(
                 state.queue, state.originalQueue, state.queued, state.index, state.context, state.positionMs, state.shuffle,
-                state.repeat, base.revision, dirty,
+                state.repeat, base.revision, dirty, state.smartShuffle,
             ),
         )
     }
@@ -756,6 +762,7 @@ class PlayerSync(
         if (before?.index != state.index) put("index", state.index)
         if (before?.context != state.context) put("context", ApiJson.encodeToJsonElement(state.context))
         if (before?.shuffle != state.shuffle) put("shuffle", state.shuffle)
+        if (before?.smartShuffle != state.smartShuffle) put("smart_shuffle", state.smartShuffle)
         if (before?.repeat != state.repeat) put("repeat", ApiJson.encodeToJsonElement(state.repeat))
         if (before?.isPlaying != state.isPlaying) put("is_playing", state.isPlaying)
         if (positionMs != null) put("position_ms", positionMs)
@@ -783,9 +790,10 @@ class PlayerSync(
             put("changes", changes)
         })
         if (session.revision != base.revision + 1) {
-            // The server dropped deleted tracks: the result is not what was sent.
+            // The server dropped deleted tracks or put a shuffled list in a better order: the result is not what was sent.
+            // What the user does until that queue is here has to run on it.
             this.base = Base(session, session.revision, null, state)
-            apply(session)
+            rebase(session, emptyList())
             return
         }
         adopt(state, session)
@@ -854,6 +862,7 @@ class PlayerSync(
                 put("index", state.index)
                 put("context", ApiJson.encodeToJsonElement(state.context))
                 put("shuffle", state.shuffle)
+                put("smart_shuffle", state.smartShuffle)
                 put("repeat", ApiJson.encodeToJsonElement(state.repeat))
             })
         })
@@ -903,6 +912,7 @@ class PlayerSync(
             index = session.index,
             context = session.context,
             shuffle = session.shuffle,
+            smartShuffle = session.smartShuffle,
             repeat = session.repeat,
             isPlaying = session.isPlaying,
         )

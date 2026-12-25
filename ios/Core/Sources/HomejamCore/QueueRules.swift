@@ -18,6 +18,8 @@ public struct PlayState: Equatable, Sendable {
     public var isPlaying = false
     public var positionMs = 0
     public var shuffle = false
+    /// Only together with `shuffle`: the server adds songs that go with the playlist or the liked songs.
+    public var smartShuffle = false
     public var `repeat` = RepeatMode.off
     /// Counts the starts of a track and the jumps in it, so that the engine sees them also when nothing else changed.
     public var seeks = 0
@@ -44,11 +46,42 @@ public struct PlayState: Equatable, Sendable {
         return end
     }
 
+    /// Ids of the tracks the smart shuffle added: neither queued nor part of the list.
+    var suggested: Set<Int> {
+        guard smartShuffle, let originalQueue else { return [] }
+        let own = Set(originalQueue.map(\.id))
+        return Set(entries.filter { !$0.queued && !own.contains($0.track.id) }.map(\.track.id))
+    }
+
     mutating func set(_ entries: [Entry], index: Int) {
         queue = entries.map(\.track)
         queued = entries.indices.filter { entries[$0].queued }
         self.index = index
     }
+}
+
+/// Off, on, or with songs of the library that go with the list: these are added by the server.
+public enum ShuffleMode: Sendable {
+    case off, on, smart
+
+    /// What the shuffle button shows for a list of this type.
+    public init(shuffle: Bool, smart: Bool, in context: PlayerContext) {
+        self = !shuffle ? .off : smart && context.takesSuggestions ? .smart : .on
+    }
+
+    /// What the shuffle button switches to.
+    public func next(in context: PlayerContext) -> ShuffleMode {
+        switch self {
+        case .off: .on
+        case .on: context.takesSuggestions ? .smart : .off
+        case .smart: .off
+        }
+    }
+}
+
+extension PlayerContext {
+    /// An album or an artist is complete as it is.
+    var takesSuggestions: Bool { type == "playlist" || type == "liked" }
 }
 
 public struct QueueRules {
@@ -118,6 +151,7 @@ public struct QueueRules {
         state.context = PlayerContext(type: PlayerContext.radio, id: track.id)
         state.isPlaying = true
         state.shuffle = false
+        state.smartShuffle = false
         // Otherwise the first song would never end.
         state.repeat = .off
         if !isCurrent { restart(&state) }
@@ -146,6 +180,7 @@ public struct QueueRules {
         state.set(kept, index: start)
         state.originalQueue = original
         state.shuffle = original != nil
+        if original == nil { state.smartShuffle = false }
         state.isPlaying = !entries.isEmpty
         restart(&state)
     }
@@ -153,9 +188,14 @@ public struct QueueRules {
     // MARK: Changing the queue
 
     /// Only the context is shuffled, what is queued keeps its order and place.
-    public func setShuffle(_ state: inout PlayState, _ on: Bool) {
-        if on == state.shuffle { return }
+    public func setShuffle(_ state: inout PlayState, _ mode: ShuffleMode) {
+        let on = mode != .off
+        if on == state.shuffle {
+            if mode == .smart { state.smartShuffle = true }
+            return
+        }
         state.shuffle = on
+        state.smartShuffle = mode == .smart
         let entries = state.entries
         let end = min(state.queuedEnd, entries.count)
         let ownOrder = entries.filter { !$0.queued }.map(\.track)
@@ -166,13 +206,23 @@ public struct QueueRules {
         }
         let original = state.originalQueue ?? ownOrder
         let at = contextPosition(state, original)
-        // A queued track that plays now is not part of the original order.
-        let playsQueued = entries.indices.contains(state.index) && entries[state.index].queued
-        let first = min(playsQueued ? state.index : state.index + 1, end)
+        // A queued track or a suggestion that plays now is not part of the original order.
+        let current = entries.indices.contains(state.index) ? entries[state.index] : nil
+        let isLoose = current.map { now in now.queued || !original.contains { $0.id == now.track.id } } ?? false
+        let first = min(isLoose ? state.index : state.index + 1, end)
         let all = insert(Array(entries[first..<end]), into: Self.context(original), at: at + 1)
-        let (restored, index) = Self.limit(all, playsQueued ? at + 1 : at)
+        let (restored, index) = Self.limit(all, isLoose ? at + 1 : at)
         state.set(restored, index: index)
         state.originalQueue = nil
+    }
+
+    /// A suggestion of the smart shuffle was added to `list`; when that plays, the track is part of it from now on.
+    public func acceptSuggestion(_ state: inout PlayState, _ trackId: Int, to list: PlayerContext) {
+        guard state.context == list, state.suggested.contains(trackId), let original = state.originalQueue,
+            let track = state.queue.first(where: { $0.id == trackId })
+        else { return }
+        // The end is where the playlist has it, too.
+        state.originalQueue = (original + [track]).suffix(Self.maxQueue)
     }
 
     /// Only entries after the current one can be moved. An entry becomes queued or part of the context like the one
@@ -308,10 +358,12 @@ public struct QueueRules {
         state.set(kept, index: index - dropped.count { $0 < index })
     }
 
-    /// Where the context stands in its original order; -1 when nothing of it has played.
+    /// Where the context stands in its original order; -1 when nothing of it has played. Suggestions of the smart
+    /// shuffle have no place in it.
     private func contextPosition(_ state: PlayState, _ original: [Track]) -> Int {
-        guard let played = state.entries.prefix(state.index + 1).last(where: { !$0.queued }) else { return -1 }
-        return original.firstIndex { $0.id == played.track.id } ?? min(state.index, original.count - 1)
+        let own = Set(original.map(\.id))
+        let played = state.entries.prefix(state.index + 1).last { !$0.queued && own.contains($0.track.id) }
+        return original.firstIndex { $0.id == played?.track.id } ?? -1
     }
 
     private static func context(_ tracks: [Track]) -> [Entry] {

@@ -37,6 +37,8 @@ data class Me(
     val importPrivate: Boolean = false,
     /** Whether the radios stand among the playlists. */
     val showRadios: Boolean = true,
+    /** The smart shuffle adds one song after this many of the list. */
+    val smartShuffleEvery: Int = 3,
 )
 
 @Serializable
@@ -587,6 +589,8 @@ data class PlayerSession(
     val trackId: Long? = null,
     val context: PlayerContext = PlayerContext(),
     val shuffle: Boolean = false,
+    /** Only together with [shuffle]. */
+    val smartShuffle: Boolean = false,
     val repeat: Repeat = Repeat.OFF,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0,

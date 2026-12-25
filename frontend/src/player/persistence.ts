@@ -36,6 +36,7 @@ export function toPlayerState(state: PlayerStoreState): PlayerState {
     position_ms: state.positionMs,
     context: state.context,
     shuffle: state.shuffle,
+    smart_shuffle: state.smartShuffle,
     repeat: state.repeat,
     volume: state.volume,
   };
@@ -107,6 +108,7 @@ export function applyRestoredState(state: PlayerState, tracks: Track[]): void {
     durationMs: 0,
     volume: state.volume,
     shuffle: state.shuffle,
+    smartShuffle: state.smart_shuffle ?? false,
     repeat: state.repeat,
     seekRequest: null,
   });
@@ -152,6 +154,7 @@ export function usePlayerPersistence(userId: number | null): void {
         state.index !== prev.index ||
         state.context !== prev.context ||
         state.shuffle !== prev.shuffle ||
+        state.smartShuffle !== prev.smartShuffle ||
         state.repeat !== prev.repeat ||
         state.volume !== prev.volume;
       if (

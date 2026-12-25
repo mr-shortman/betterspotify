@@ -376,16 +376,25 @@ final class Account {
         engine.update()
     }
 
-    func change(theme: String? = nil, color: String? = nil, normalizeVolume: Bool? = nil, showRadios: Bool? = nil) {
-        struct Body: Encodable { var theme: String?, color: String?, normalizeVolume: Bool?, showRadios: Bool? }
+    func change(
+        theme: String? = nil, color: String? = nil, normalizeVolume: Bool? = nil, showRadios: Bool? = nil,
+        smartShuffleEvery: Int? = nil
+    ) {
+        struct Body: Encodable {
+            var theme: String?, color: String?, normalizeVolume: Bool?, showRadios: Bool?, smartShuffleEvery: Int?
+        }
         let before = me
         if let theme { me.theme = theme }
         if let color { me.color = color }
         if let normalizeVolume { me.normalizeVolume = normalizeVolume }
         if let showRadios { me.showRadios = showRadios }
+        if let smartShuffleEvery { me.smartShuffleEvery = smartShuffleEvery }
         attempt {
             self.setMe(try await self.api.patch(
-                "/api/me", Body(theme: theme, color: color, normalizeVolume: normalizeVolume, showRadios: showRadios)))
+                "/api/me",
+                Body(
+                    theme: theme, color: color, normalizeVolume: normalizeVolume, showRadios: showRadios,
+                    smartShuffleEvery: smartShuffleEvery)))
         } undo: { self.me = before }
     }
 
@@ -500,8 +509,21 @@ final class Account {
         setLiked(track.id, liked)
         attempt {
             try await self.api.run(liked ? "PUT" : "DELETE", "/api/likes/\(track.id)")
-            if liked { self.setKept(track.id) }
+            if liked {
+                self.setKept(track.id)
+                self.sync.acceptSuggestion(track.id, to: PlayerContext(type: "liked", id: nil))
+            }
         } undo: { self.setLiked(track.id, !liked) }
+    }
+
+    /// Takes a song of the smart shuffle into the playlist that plays.
+    func addSuggestion(_ track: Track, to list: Playlist) {
+        struct Body: Encodable { var trackIds: [Int] }
+        attempt(success: "Added to “\(list.name)”") {
+            let _: AddedTracks = try await self.api.post("/api/playlists/\(list.id)/tracks", Body(trackIds: [track.id]))
+            self.sync.acceptSuggestion(track.id, to: PlayerContext(type: "playlist", id: list.id))
+            self.live.bump(["playlists"])
+        }
     }
 
     // MARK: Radio

@@ -18,8 +18,9 @@ CASES: list[dict[str, Any]] = [
     for case in json.loads(
         (Path(__file__).parents[2] / "shared" / "queue-cases.json").read_text(encoding="utf-8")
     )
-    # Only the apps begin a radio; the server goes on with it (`extend_context`).
-    if case["command"]["type"] != "start_radio"
+    # Only the apps begin a radio, and the server goes on with it (`extend_context`). Only they keep a
+    # suggestion of the smart shuffle.
+    if case["command"]["type"] not in ("start_radio", "accept_suggestion")
 ]
 
 
@@ -123,12 +124,17 @@ def send(browser: Browser, command: dict[str, Any], command_id: str = "1") -> An
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
-def test_shared_queue_cases(client: TestClient, player: Player, a: Browser, case: dict[str, Any]) -> None:
+def test_shared_queue_cases(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, player: Player, a: Browser, case: dict[str, Any]
+) -> None:
+    # The server puts the order right afterwards; here it is about the rules that the apps have, too.
+    monkeypatch.setattr(player.hub, "_is_mixed", lambda *_: False)
     tracks = make_tracks(client, 9)
     ids = dict(enumerate(tracks, start=1))
     numbers = {track_id: number for number, track_id in ids.items()}
     state = case["state"]
     if state["queue"] or state["shuffle"]:
+        smart = {"smart_shuffle": True} if state.get("smart_shuffle") else {}
         original = state["original_queue"]
         response = a.patch(
             queue=[ids[n] for n in state["queue"]],
@@ -136,6 +142,7 @@ def test_shared_queue_cases(client: TestClient, player: Player, a: Browser, case
             queued=state.get("queued", []),
             index=state["index"],
             shuffle=state["shuffle"],
+            **smart,
             repeat=state["repeat"],
             is_playing=True,
             position_ms=state["position_ms"],

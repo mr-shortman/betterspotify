@@ -2,6 +2,7 @@
  * Content of the "Next up" panel: the current track, what the user queued and how the playlist or album goes on, to play,
  * reorder and remove.
  */
+import { useMemo } from "react";
 import { GripVertical, X } from "lucide-react";
 import {
   DndContext,
@@ -22,8 +23,9 @@ import { coverId } from "../tracks/coverId";
 import { IconButton } from "../ui/Button";
 import { useContextLabel } from "./contextLabel";
 import { usePanels } from "./panelStore";
-import { queuedEnd, type QueueTrack } from "./queue";
+import { queuedEnd, suggestedIds, type QueueTrack } from "./queue";
 import { usePlayer } from "./store";
+import { KeepSuggestionButton, SuggestionMark } from "./suggestions";
 
 const messages = defineMessages({
   en: {
@@ -72,8 +74,17 @@ function AddedBy({ track }: { track: QueueTrack }) {
   return <span> · {t("addedBy", { name: addedBy.name ?? t("guest") })}</span>;
 }
 
+/** What the smart shuffle added to the list. */
+function useSuggestions(): ReadonlySet<number> {
+  const queue = usePlayer((state) => state.queue);
+  const originalQueue = usePlayer((state) => state.originalQueue);
+  const smartShuffle = usePlayer((state) => state.smartShuffle);
+  return useMemo(() => suggestedIds(queue, originalQueue, smartShuffle), [queue, originalQueue, smartShuffle]);
+}
+
 interface SortableQueueRowProps {
   track: QueueTrack;
+  suggested: boolean;
   position: number;
   reorderLabel: string;
   reorderHint: string;
@@ -86,6 +97,7 @@ interface SortableQueueRowProps {
 /** One sortable upcoming row: cover, title, artist, a remove button and the drag handle. */
 function SortableQueueRow({
   track,
+  suggested,
   position,
   reorderLabel,
   reorderHint,
@@ -114,11 +126,13 @@ function SortableQueueRow({
             {track.title}
           </button>
           <div className="truncate text-sm text-text-muted">
+            {suggested && <><SuggestionMark compact /> </>}
             <ArtistLink artist={track.artist} onClick={closeCoveringPanel} />
             <AddedBy track={track} />
           </div>
         </div>
       </div>
+      {suggested && <KeepSuggestionButton track={track} />}
       <IconButton label={removeLabel} size="sm" className="text-text-muted" onClick={onRemove}>
         <X size={16} aria-hidden="true" />
       </IconButton>
@@ -152,6 +166,7 @@ function QueueSection({ title, clearLabel, start, end, onClear }: QueueSectionPr
   const moveInQueue = usePlayer((state) => state.moveInQueue);
   const removeFromQueue = usePlayer((state) => state.removeFromQueue);
   const playFromQueue = usePlayer((state) => state.playFromQueue);
+  const suggestions = useSuggestions();
   const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor));
   const tracks = queue.slice(start, end);
 
@@ -189,6 +204,7 @@ function QueueSection({ title, clearLabel, start, end, onClear }: QueueSectionPr
                 <SortableQueueRow
                   key={`${track.id}-${offset}`}
                   track={track}
+                  suggested={!track.queued && suggestions.has(track.id)}
                   position={start + offset}
                   reorderLabel={t("reorder")}
                   reorderHint={t("reorderHint")}
@@ -213,7 +229,10 @@ export function QueuePanel() {
   const index = usePlayer((state) => state.index);
   const clearUpcoming = usePlayer((state) => state.clearUpcoming);
 
+  const suggestions = useSuggestions();
+
   const current = index >= 0 ? queue[index] : null;
+  const isSuggestion = current != null && !current.queued && suggestions.has(current.id);
   const end = queuedEnd(queue, index);
   const hasQueued = end > index + 1;
 
@@ -228,13 +247,15 @@ export function QueuePanel() {
               size={120}
               className="size-11 shrink-0"
             />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="truncate font-semibold text-accent">{current.title}</div>
               <div className="truncate text-sm text-text-muted">
+                {isSuggestion && <><SuggestionMark compact /> </>}
                 <ArtistLink artist={current.artist} onClick={closeCoveringPanel} />
                 <AddedBy track={current} />
               </div>
             </div>
+            {isSuggestion && <KeepSuggestionButton track={current} />}
           </div>
         </section>
       )}

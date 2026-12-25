@@ -20,6 +20,7 @@ function registeredUser(overrides: Partial<Me> = {}): Me {
     import_private: false,
     analyze_private: false,
     show_radios: true,
+    smart_shuffle_every: 3,
     ...overrides,
   };
 }

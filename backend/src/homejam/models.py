@@ -78,6 +78,8 @@ class User(Base):
     import_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     # The radios of the user stand among the playlists.
     show_radios: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    # The smart shuffle adds one song after this many of the list.
+    smart_shuffle_every: Mapped[int] = mapped_column(default=3, server_default=text("3"))
     # Whether analyzers of others get the private songs as well (sound.py).
     analyze_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime)

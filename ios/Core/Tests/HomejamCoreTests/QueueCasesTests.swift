@@ -11,6 +11,8 @@ struct QueueCase: Decodable, CustomTestStringConvertible {
         var queued: [Int]?
         var index: Int
         var shuffle: Bool
+        var smartShuffle: Bool?
+        var context: PlayerContext?
         var `repeat`: RepeatMode
         var isPlaying: Bool
         var positionMs: Int
@@ -22,6 +24,7 @@ struct QueueCase: Decodable, CustomTestStringConvertible {
         var from: Int?
         var to: Int?
         var on: Bool?
+        var smart: Bool?
         var mode: RepeatMode?
         var positionMs: Int?
         var part: QueueRules.Part?
@@ -33,6 +36,7 @@ struct QueueCase: Decodable, CustomTestStringConvertible {
         var queued: [Int]?
         var index: Int?
         var shuffle: Bool?
+        var smartShuffle: Bool?
         var `repeat`: RepeatMode?
         var isPlaying: Bool?
         var positionMs: Int?
@@ -69,6 +73,8 @@ func queueCase(_ item: QueueCase) {
     state.queued = item.state.queued ?? []
     state.index = item.state.index
     state.shuffle = item.state.shuffle
+    state.smartShuffle = item.state.smartShuffle ?? false
+    state.context = item.state.context ?? PlayerContext()
     state.repeat = item.state.repeat
     state.isPlaying = item.state.isPlaying
     state.positionMs = item.state.positionMs
@@ -84,7 +90,8 @@ func queueCase(_ item: QueueCase) {
     case "start_radio":
         rules.startRadio(&state, track: added[0])
         #expect(state.context == PlayerContext(type: "radio", id: added[0].id))
-    case "shuffle": rules.setShuffle(&state, command.on ?? false)
+    case "shuffle": rules.setShuffle(&state, command.on != true ? .off : command.smart == true ? .smart : .on)
+    case "accept_suggestion": rules.acceptSuggestion(&state, added[0].id, to: command.context ?? PlayerContext())
     case "repeat": state.repeat = command.mode ?? .off
     case "remove": rules.remove(&state, at: command.index ?? -1)
     case "move": rules.move(&state, from: command.from ?? -1, to: command.to ?? -1)
@@ -107,6 +114,7 @@ func queueCase(_ item: QueueCase) {
         #expect(state.shuffle == shuffle)
         if !shuffle { #expect(state.originalQueue == nil) }
     }
+    if let smart = expected.smartShuffle { #expect(state.smartShuffle == smart) }
     if let mode = expected.repeat { #expect(state.repeat == mode) }
     if let playing = expected.isPlaying { #expect(state.isPlaying == playing) }
     if let position = expected.positionMs { #expect(state.positionMs == position) }

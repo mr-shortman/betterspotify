@@ -56,6 +56,7 @@ def test_new_user_has_an_empty_session(player: Player, a: Browser) -> None:
         "track_id": None,
         "context": {"type": None, "id": None},
         "shuffle": False,
+        "smart_shuffle": False,
         "repeat": "off",
         "is_playing": False,
         "position_ms": 0,
@@ -113,6 +114,8 @@ def test_a_change_needs_the_current_revision(client: TestClient, a: Browser, b: 
 
 
 def test_position_revision_only_changes_with_the_position(client: TestClient, a: Browser, b: Browser) -> None:
+    # Chance that leaves the order alone, so the server corrects nothing.
+    a.player.hub.random = lambda: 0.0
     first = a.play(make_tracks(client, 3))
     shuffled = b.patch(shuffle=True).json()
     assert shuffled["revision"] == 2

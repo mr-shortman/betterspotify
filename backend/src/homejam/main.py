@@ -39,6 +39,7 @@ from homejam.ratelimit import ACCOUNT_LIMIT, ACCOUNT_WINDOW_S, RateLimiter
 from homejam.scanner import Scanner
 from homejam.scheduler import Scheduler
 from homejam.setup_code import SetupCode
+from homejam.smart_shuffle import SmartShuffle
 from homejam.sound import SoundHub
 from homejam.spotify import WebPlayerSpotifyClient, urllib_fetch
 from homejam.spotify_matcher import SpotifyMatcher
@@ -179,6 +180,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.party_limiter = RateLimiter(limit=300)
     app.state.party_search_limiter = RateLimiter(limit=60)
     app.state.sound = SoundHub(settings)
+    app.state.smart_shuffle = SmartShuffle(app.state.sessionmaker, app.state.player, app.state.sound)
     app.state.text_encoder = TextEncoder(settings)
     app.state.ytmusic = WebYtMusicClient()
     app.state.fetch_picture = urllib_fetch

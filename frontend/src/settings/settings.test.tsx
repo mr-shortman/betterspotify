@@ -23,6 +23,7 @@ function me(overrides: Partial<Me> = {}): Me {
     import_private: false,
     analyze_private: false,
     show_radios: true,
+    smart_shuffle_every: 3,
     ...overrides,
   };
 }
@@ -234,7 +235,7 @@ describe("SettingsPage", () => {
     });
     renderSection("playback");
     const toggle = await screen.findByRole("checkbox", { name: /Crossfade songs/ });
-    expect(screen.queryByRole("slider")).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Length of the crossfade" })).toBeNull();
     fireEvent.click(toggle);
     const slider = await screen.findByRole("slider", { name: "Length of the crossfade" });
     expect(slider.getAttribute("aria-valuetext")).toBe("5 s");
@@ -247,7 +248,28 @@ describe("SettingsPage", () => {
     await waitFor(() => expect(slider.getAttribute("aria-valuetext")).toBe("9 s"));
 
     fireEvent.click(toggle);
-    await waitFor(() => expect(screen.queryByRole("slider")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("slider", { name: "Length of the crossfade" })).toBeNull());
     expect(patches).toEqual([{ crossfade_s: 5 }, { crossfade_s: 9 }, { crossfade_s: 0 }]);
+  });
+
+  it("the slider of the smart shuffle says after how many songs a suggestion comes", async () => {
+    const patches: unknown[] = [];
+    mockFetch({
+      "GET /api/auth/me": () => me(),
+      "PATCH /api/me": (init) => {
+        const patch = JSON.parse(String(init?.body)) as { smart_shuffle_every: number };
+        patches.push(patch);
+        return me(patch);
+      },
+    });
+    renderSection("playback");
+    const slider = await screen.findByRole("slider", { name: "Songs until the next suggestion" });
+    expect(slider.getAttribute("aria-valuetext")).toBe("A suggestion after every 3 songs");
+    fireEvent.input(slider, { target: { value: "1" } });
+    expect(slider.getAttribute("aria-valuetext")).toBe("A suggestion after every song");
+    expect(patches).toHaveLength(0);
+    fireEvent(slider, new Event("change", { bubbles: true }));
+    await waitFor(() => expect(patches).toEqual([{ smart_shuffle_every: 1 }]));
+    expect(slider.getAttribute("aria-valuetext")).toBe("A suggestion after every song");
   });
 });

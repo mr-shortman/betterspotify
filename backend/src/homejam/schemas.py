@@ -42,6 +42,7 @@ class MeOut(UserOut):
     crossfade_s: int
     import_private: bool
     show_radios: bool
+    smart_shuffle_every: int
     analyze_private: bool
 
 

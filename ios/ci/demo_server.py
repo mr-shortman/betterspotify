@@ -26,7 +26,7 @@ from sqlalchemy import select
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_user
 
-from homejam import catalog, media, paths
+from homejam import catalog, media, mood, paths
 from homejam.config import Settings
 from homejam.cover_color import set_cover_color
 from homejam.main import create_app
@@ -176,6 +176,7 @@ def seed(app: FastAPI) -> None:
             "swipe",
             "private",
             "radio",
+            "smart",
         ):
             create_user(db, name, "demodemo")
         tracks: list[Track] = []
@@ -349,6 +350,11 @@ def similar(db, user_id: int, track: Track, limit: int) -> list[int]:
     return list(db.scalars(others.order_by(Track.id).limit(limit)))
 
 
+def fitting(sound, db, user_id: int, tracks: list[Track], most: int) -> list[int]:
+    """In place of the fingerprints: the whole library goes with every list."""
+    return list(db.scalars(select(Track.id).where(in_library(user_id)).order_by(Track.id)))
+
+
 class FailsOnce:
     """Refuses the first request for the playlists of others from every client: the app has to try again."""
 
@@ -386,6 +392,7 @@ def main() -> None:
     app.state.login_limiter = RateLimiter(limit=10_000)
     app.state.ytmusic = DemoMusic()
     app.state.sound.similar = similar
+    mood.fitting = fitting
     app.state.downloader = FakeDownloader(delay_s=1)
     albums = (track for album in DemoMusic.albums for track in album.tracks)
     for song in (*albums, *DemoMusic.fitting, *DemoMusic.more):

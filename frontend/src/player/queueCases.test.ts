@@ -16,13 +16,15 @@ interface Case {
     queued?: number[];
     index: number;
     shuffle: boolean;
+    smart_shuffle?: boolean;
+    context?: PlayerContext;
     repeat: RepeatMode;
     is_playing: boolean;
     position_ms: number;
   };
   unready?: number[];
   random?: number[];
-  command: { type: string; track_ids?: number[]; index?: number; from?: number; to?: number; mode?: RepeatMode; position_ms?: number; part?: "queued" | "context"; context?: PlayerContext };
+  command: { type: string; on?: boolean; smart?: boolean; track_ids?: number[]; index?: number; from?: number; to?: number; mode?: RepeatMode; position_ms?: number; part?: "queued" | "context"; context?: PlayerContext };
   expected: Record<string, unknown>;
 }
 
@@ -43,7 +45,9 @@ function run({ command }: Case, tracks: (ids: number[]) => Track[]): void {
     case "start_radio":
       return player.startRadio(added[0] as Track);
     case "shuffle":
-      return player.toggleShuffle();
+      return player.setShuffle(command.on ? (command.smart ? "smart" : "on") : "off");
+    case "accept_suggestion":
+      return player.acceptSuggestion((added[0] as Track).id, command.context as PlayerContext);
     case "repeat":
       while (usePlayer.getState().repeat !== command.mode) player.cycleRepeat();
       return;
@@ -87,6 +91,8 @@ describe("shared queue cases", () => {
       originalQueue: state.original_queue && tracks(state.original_queue),
       index: state.index,
       shuffle: state.shuffle,
+      smartShuffle: state.smart_shuffle ?? false,
+      ...(state.context ? { context: state.context } : {}),
       repeat: state.repeat,
       isPlaying: state.is_playing,
       positionMs: state.position_ms,
@@ -101,6 +107,7 @@ describe("shared queue cases", () => {
       queued: queuedPositions(after.queue),
       index: after.index,
       shuffle: after.shuffle,
+      smart_shuffle: after.smartShuffle,
       repeat: after.repeat,
       is_playing: after.isPlaying,
       position_ms: after.positionMs,

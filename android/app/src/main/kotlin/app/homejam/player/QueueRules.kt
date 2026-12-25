@@ -20,6 +20,8 @@ data class PlayState(
     val repeat: Repeat = Repeat.OFF,
     /** Counts the starts of a track and the jumps in it, so that the player sees them also when nothing else changed. */
     val seeks: Int = 0,
+    /** Only together with [shuffle]: the server adds songs that go with the playlist or the liked songs. */
+    val smartShuffle: Boolean = false,
 ) {
     val current: Track? get() = queue.getOrNull(index)
 
@@ -31,7 +33,40 @@ data class PlayState(
             while (end < queue.size && end in positions) end += 1
             return end
         }
+
+    /** Ids of the tracks the smart shuffle added: neither queued nor part of the list. */
+    val suggested: Set<Long>
+        get() {
+            if (!smartShuffle || originalQueue == null) return emptySet()
+            val own = originalQueue.map(Track::id).toSet()
+            val positions = queued.toSet()
+            return queue.filterIndexed { position, track -> position !in positions && track.id !in own }.map(Track::id).toSet()
+        }
 }
+
+/** Off, on, or with songs of the library that go with the list: these are added by the server. */
+enum class ShuffleMode {
+    OFF, ON, SMART;
+
+    /** What the shuffle button switches to. */
+    fun next(context: PlayerContext) = when (this) {
+        OFF -> ON
+        ON -> if (context.takesSuggestions) SMART else OFF
+        SMART -> OFF
+    }
+
+    companion object {
+        /** What the shuffle button shows for a list of this type. */
+        fun of(shuffle: Boolean, smart: Boolean, context: PlayerContext) = when {
+            !shuffle -> OFF
+            smart && context.takesSuggestions -> SMART
+            else -> ON
+        }
+    }
+}
+
+/** An album or an artist is complete as it is. */
+private val PlayerContext.takesSuggestions get() = type == "playlist" || type == "liked"
 
 /**
  * What the player actions do to the queue: the rules of `frontend/src/player/store.ts` and `queue_rules.py`. All of them run
@@ -105,6 +140,7 @@ class QueueRules(
         val queued = items.subList(minOf(state.index + 1, end), end)
         val next = state.with(context(listOf(track)) + queued, 0).copy(
             originalQueue = null, context = PlayerContext(PlayerContext.RADIO, track.id), isPlaying = true, shuffle = false,
+            smartShuffle = false,
             // Otherwise the first song would never end.
             repeat = Repeat.OFF,
         )
@@ -128,29 +164,45 @@ class QueueRules(
     private fun begin(state: PlayState, items: List<Item>, index: Int, original: List<Track>?): PlayState {
         val (kept, start) = limit(items, index)
         val next = state.with(kept, start)
-        return restart(next.copy(originalQueue = original, shuffle = original != null, isPlaying = items.isNotEmpty()))
+        val shuffle = original != null
+        return restart(
+            next.copy(
+                originalQueue = original, shuffle = shuffle, smartShuffle = shuffle && state.smartShuffle, isPlaying = items.isNotEmpty(),
+            ),
+        )
     }
 
     // --- changing the queue ------------------------------------------------------------------------------
 
     /** Only the context is shuffled, what is queued keeps its order and place. */
-    fun setShuffle(state: PlayState, on: Boolean): PlayState {
-        if (on == state.shuffle) return state
+    fun setShuffle(state: PlayState, mode: ShuffleMode): PlayState {
+        val on = mode != ShuffleMode.OFF
+        val smart = mode == ShuffleMode.SMART
+        if (on == state.shuffle) return if (smart) state.copy(smartShuffle = true) else state
         val items = state.items
         val end = minOf(state.queuedEnd, items.size)
         val ownOrder = items.filterNot(Item::queued).map(Item::track)
         if (on) {
             val shuffled = items.subList(0, end) + shuffled(items.subList(end, items.size).filterNot(Item::queued))
-            return state.with(shuffled, state.index).copy(shuffle = true, originalQueue = ownOrder)
+            return state.with(shuffled, state.index).copy(shuffle = true, smartShuffle = smart, originalQueue = ownOrder)
         }
         val original = state.originalQueue ?: ownOrder
         val at = contextPosition(state, original)
-        // A queued track that plays now is not part of the original order.
-        val playsQueued = items.getOrNull(state.index)?.queued == true
-        val first = minOf(if (playsQueued) state.index else state.index + 1, end)
+        // A queued track or a suggestion that plays now is not part of the original order.
+        val current = items.getOrNull(state.index)
+        val isLoose = current != null && (current.queued || original.none { it.id == current.track.id })
+        val first = minOf(if (isLoose) state.index else state.index + 1, end)
         val all = insert(items.subList(first, end), context(original), at + 1)
-        val (restored, index) = limit(all, if (playsQueued) at + 1 else at)
-        return state.with(restored, index).copy(shuffle = false, originalQueue = null)
+        val (restored, index) = limit(all, if (isLoose) at + 1 else at)
+        return state.with(restored, index).copy(shuffle = false, smartShuffle = false, originalQueue = null)
+    }
+
+    /** A suggestion of the smart shuffle was added to [list]; when that plays, the track is part of it from now on. */
+    fun acceptSuggestion(state: PlayState, trackId: Long, list: PlayerContext): PlayState {
+        val original = state.originalQueue ?: return state
+        if (state.context != list || trackId !in state.suggested) return state
+        // The end is where the playlist has it, too.
+        return state.copy(originalQueue = (original + state.queue.first { it.id == trackId }).takeLast(MAX_QUEUE))
     }
 
     /**
@@ -273,11 +325,14 @@ class QueueRules(
         return state.with(kept, index - dropped.count { it < index })
     }
 
-    /** Where the context stands in its original order; -1 when nothing of it has played. */
+    /**
+     * Where the context stands in its original order; -1 when nothing of it has played. Suggestions of the smart shuffle have
+     * no place in it.
+     */
     private fun contextPosition(state: PlayState, original: List<Track>): Int {
-        val played = state.items.take(state.index + 1).lastOrNull { !it.queued } ?: return -1
-        val at = original.indexOfFirst { it.id == played.track.id }
-        return if (at >= 0) at else minOf(state.index, original.size - 1)
+        val own = original.map(Track::id).toSet()
+        val played = state.items.take(state.index + 1).lastOrNull { !it.queued && it.track.id in own }
+        return original.indexOfFirst { it.id == played?.track?.id }
     }
 
     private fun context(tracks: List<Track>) = tracks.map { Item(it, false) }
