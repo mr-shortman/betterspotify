@@ -45,6 +45,12 @@ class PlayerModel {
         private set
     var shuffle by mutableStateOf(false)
         private set
+    var smartShuffle by mutableStateOf(false)
+        private set
+
+    /** Ids of the tracks the smart shuffle added. */
+    var suggested by mutableStateOf(emptySet<Long>())
+        private set
     var repeat by mutableStateOf(Repeat.OFF)
         private set
     var positionMs by mutableLongStateOf(0)
@@ -88,9 +94,15 @@ class PlayerModel {
             return end - index - 1
         }
 
+    /** What the shuffle button shows for this list. */
+    fun shuffleMode(context: PlayerContext) = ShuffleMode.of(shuffle, smartShuffle, context)
+
+    /** Whether the smart shuffle added this entry of the queue. */
+    fun isSuggestion(position: Int) = queue.getOrNull(position)?.id in suggested && position !in queued
+
     /** Everything the queue rules work on. Not for the interface: reading it depends on all of it. */
     var state: PlayState
-        get() = PlayState(queue, originalQueue, queued, index, context, isPlaying, positionMs, shuffle, repeat, seeks)
+        get() = PlayState(queue, originalQueue, queued, index, context, isPlaying, positionMs, shuffle, repeat, seeks, smartShuffle)
         internal set(value) {
             queue = value.queue
             originalQueue = value.originalQueue
@@ -100,6 +112,8 @@ class PlayerModel {
             isPlaying = value.isPlaying
             positionMs = value.positionMs
             shuffle = value.shuffle
+            smartShuffle = value.smartShuffle
+            suggested = value.suggested
             repeat = value.repeat
             seeks = value.seeks
         }

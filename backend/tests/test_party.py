@@ -426,6 +426,7 @@ def test_shuffle_mixes_what_was_added_when_nothing_else_is_left(
 
 def test_the_party_takes_over_the_modes_of_the_host(alice: Page, tracks: list[int]) -> None:
     alice.http.patch("/api/me", json={"crossfade_s": 8})
+    alice.player.hub.random = lambda: 0.0
     alice.play([tracks[2], tracks[0], tracks[1]])
     alice.patch(shuffle=True, repeat="all", original_queue=tracks[:3])
     party = start(alice)

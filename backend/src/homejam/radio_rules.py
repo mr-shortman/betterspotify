@@ -80,10 +80,10 @@ class Opinions:
         return self._liking("artist", artist_key(entry)) * (sum(sources) / len(sources) if sources else 1)
 
 
-def fuse(ranks: Mapping[str, Mapping[str, int]], weights: Mapping[str, float]) -> list[str]:
+def fuse[S, T](ranks: Mapping[S, Mapping[T, int]], weights: Mapping[S, float]) -> list[T]:
     """One list out of those of several sources, given as the rank of each video per source. What several
     suggest comes first."""
-    scores: dict[str, float] = {}
+    scores: dict[T, float] = {}
     for source, videos in ranks.items():
         for video, rank in videos.items():
             scores[video] = scores.get(video, 0) + weights[source] / (RANK_BASE + rank)
@@ -106,7 +106,7 @@ def _title(title: str) -> str:
 
 
 @lru_cache(maxsize=4096)
-def _bare_title(title: str) -> str:
+def bare_title(title: str) -> str:
     """Without `(Radio Edit)`, `[From …]` and the like."""
     return _title(_BRACKETS.sub("", title)) if _BRACKETS.sub("", title).strip() else _title(title)
 
@@ -120,7 +120,7 @@ def is_same_song(a: RadioEntry, b: RadioEntry) -> bool:
     song with the same name, and a radio does well without either."""
     if a.youtube_id == b.youtube_id or _title(a.title) == _title(b.title):
         return True
-    if _bare_title(a.title) != _bare_title(b.title):
+    if bare_title(a.title) != bare_title(b.title):
         return False
     if artist_key(a) == artist_key(b):
         return True

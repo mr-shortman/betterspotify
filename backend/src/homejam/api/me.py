@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -40,6 +40,7 @@ class MePatch(BaseModel):
     import_private: bool | None = None
     analyze_private: bool | None = None
     show_radios: bool | None = None
+    smart_shuffle_every: int | None = Field(default=None, ge=1, le=10)
 
     @model_validator(mode="after")
     def _no_null_for_required_fields(self) -> MePatch:
@@ -51,6 +52,7 @@ class MePatch(BaseModel):
             "import_private",
             "analyze_private",
             "show_radios",
+            "smart_shuffle_every",
         ):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} must not be null")
@@ -74,6 +76,7 @@ class SessionOut(ApiModel):
 def patch_me(
     body: MePatch,
     request: Request,
+    background: BackgroundTasks,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> MeOut:
@@ -95,6 +98,10 @@ def patch_me(
         user.analyze_private = body.analyze_private
     if "show_radios" in fields and body.show_radios is not None:
         user.show_radios = body.show_radios
+    if "smart_shuffle_every" in fields and body.smart_shuffle_every is not None:
+        user.smart_shuffle_every = body.smart_shuffle_every
+        # Also what plays right now.
+        background.add_task(request.app.state.smart_shuffle.refresh, user.id)
     db.commit()
     publish_changed(request, "me", user.id)
     return MeOut.model_validate(user)

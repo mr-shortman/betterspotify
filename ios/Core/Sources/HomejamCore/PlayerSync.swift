@@ -13,6 +13,8 @@ public struct LocalSession: Codable, Sendable {
     public var context = PlayerContext()
     public var positionMs = 0
     public var shuffle = false
+    /// Copies of older versions of the app do not have it.
+    public var smartShuffle: Bool?
     public var `repeat` = RepeatMode.off
     /// Revision of the server this copy goes back to.
     public var revision: Int?
@@ -47,6 +49,7 @@ public final class PlayerSync {
         var index: Int?
         var context: PlayerContext?
         var shuffle: Bool?
+        var smartShuffle: Bool?
         var `repeat`: RepeatMode?
         var isPlaying: Bool?
     }
@@ -288,9 +291,14 @@ public final class PlayerSync {
         record { $1.addToQueue(&$0, tracks: tracks) }
     }
 
-    public func setShuffle(_ on: Bool) {
-        if let party { return party.setShuffle(on) }
-        record { $1.setShuffle(&$0, on) }
+    public func setShuffle(_ mode: ShuffleMode) {
+        if let party { return party.setShuffle(mode != .off) }
+        record { $1.setShuffle(&$0, mode) }
+    }
+
+    /// A suggestion of the smart shuffle was added to `list`.
+    public func acceptSuggestion(_ trackId: Int, to list: PlayerContext) {
+        if party == nil { record { $1.acceptSuggestion(&$0, trackId, to: list) } }
     }
 
     public func setRepeat(_ mode: RepeatMode) {
@@ -648,6 +656,7 @@ public final class PlayerSync {
         state.context = local.context
         state.positionMs = local.positionMs
         state.shuffle = local.shuffle
+        state.smartShuffle = local.smartShuffle ?? false
         state.repeat = local.repeat
         state.seeks = model.seeks + 1
         model.state = state
@@ -692,7 +701,8 @@ public final class PlayerSync {
         save(
             LocalSession(
                 queue: state.queue, originalQueue: state.originalQueue, queued: state.queued, index: state.index,
-                context: state.context, positionMs: state.positionMs, shuffle: state.shuffle, repeat: state.repeat, revision: base.revision,
+                context: state.context, positionMs: state.positionMs, shuffle: state.shuffle,
+                smartShuffle: state.smartShuffle, repeat: state.repeat, revision: base.revision,
                 changedOffline: dirty))
     }
 
@@ -788,6 +798,7 @@ public final class PlayerSync {
         if base.index != state.index { changes["index"] = state.index }
         if base.context != state.context { changes["context"] = Self.json(state.context) }
         if base.shuffle != state.shuffle { changes["shuffle"] = state.shuffle }
+        if base.smartShuffle != state.smartShuffle { changes["smart_shuffle"] = state.smartShuffle }
         if base.repeat != state.repeat { changes["repeat"] = state.repeat.rawValue }
         if base.isPlaying != state.isPlaying { changes["is_playing"] = state.isPlaying }
         if let positionMs { changes["position_ms"] = positionMs }
@@ -812,10 +823,11 @@ public final class PlayerSync {
                 "changes": changes,
             ])
         if session.revision != base.revision + 1 {
-            // The server dropped deleted tracks: the result is not what was sent.
+            // The server dropped deleted tracks or put a shuffled list in a better order: the result is not what was
+            // sent. What the user does until that queue is here has to run on it.
             self.base = Self.base(state, session)
             self.base?.queueRevision = nil
-            try await apply(session)
+            try await rebase(session, [])
             return
         }
         adopt(state, session)
@@ -826,7 +838,8 @@ public final class PlayerSync {
             epoch: session.epoch, seq: session.seq, revision: session.revision,
             positionRevision: session.positionRevision, queueRevision: session.queueRevision,
             queue: state.queue.map(\.id), originalQueue: .some(state.originalQueue?.map(\.id)),
-            queued: state.queued, index: state.index, context: state.context, shuffle: state.shuffle, repeat: state.repeat, isPlaying: state.isPlaying)
+            queued: state.queued, index: state.index, context: state.context, shuffle: state.shuffle,
+            smartShuffle: state.smartShuffle, repeat: state.repeat, isPlaying: state.isPlaying)
     }
 
     /// The server now has exactly `state`.
@@ -891,7 +904,7 @@ public final class PlayerSync {
                 "state": [
                     "queue": state.queue.map(\.id), "original_queue": state.originalQueue?.map(\.id) ?? NSNull(),
                     "queued": state.queued, "index": state.index, "context": Self.json(state.context),
-                    "shuffle": state.shuffle,
+                    "shuffle": state.shuffle, "smart_shuffle": state.smartShuffle,
                     "repeat": state.repeat.rawValue,
                 ] as [String: Any],
             ])
@@ -938,6 +951,7 @@ public final class PlayerSync {
         state.index = session.index
         state.context = session.context
         state.shuffle = session.shuffle
+        state.smartShuffle = session.smartShuffle ?? false
         state.repeat = session.repeat
         state.isPlaying = session.isPlaying
         let sameTrack = state.current != nil && state.current?.id == before?.id

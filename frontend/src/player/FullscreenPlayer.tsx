@@ -19,7 +19,9 @@ import { useContextLabel } from "./contextLabel";
 import { SeekLine, TransportControls } from "./Controls";
 import { DeviceButton } from "./DeviceButton";
 import { usePanels } from "./panelStore";
+import { suggestedIds } from "./queue";
 import { currentTrack, usePlayer } from "./store";
+import { KeepSuggestionButton, SuggestionMark } from "./suggestions";
 import { swipeDirection } from "./swipe";
 import { TrackStrip, useTrackSwipe } from "./TrackSwipe";
 import { WaitingHint } from "./WaitingHint";
@@ -102,6 +104,10 @@ function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
   const t = useT(messages);
   const contextLabel = useContextLabel();
   const party = usePlayer((state) => state.role === "party");
+  const isSuggestion = usePlayer(({ queue, index, originalQueue, smartShuffle }) => {
+    const current = queue[index];
+    return current?.queued !== true && suggestedIds(queue, originalQueue, smartShuffle).has(track.id);
+  });
   const radioId = usePlayer(({ role, context }) => (context.type === "radio" && role !== "party" ? context.id : null));
   const canStartRadio = useCanStartRadio(track);
   const startRadio = useStartRadio();
@@ -225,10 +231,16 @@ function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
                 >
                   {track.artist.name}
                 </Link>
+                {isSuggestion && (
+                  <div className="mt-1 text-sm">
+                    <SuggestionMark />
+                  </div>
+                )}
                 <AudioQuality audio={track} compact />
                 <WaitingHint />
               </div>
               {track.temporary === true && <KeepButton track={track} />}
+              {isSuggestion && <KeepSuggestionButton track={track} large />}
               <LikeButton track={track} />
             </div>
             <div className="mt-5">

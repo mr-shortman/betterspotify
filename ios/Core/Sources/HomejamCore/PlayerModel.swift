@@ -28,6 +28,9 @@ public final class PlayerModel {
     public private(set) var context = PlayerContext()
     public private(set) var isPlaying = false
     public private(set) var shuffle = false
+    public private(set) var smartShuffle = false
+    /// Ids of the tracks the smart shuffle added.
+    public private(set) var suggested: Set<Int> = []
     public private(set) var repeatMode = RepeatMode.off
     public internal(set) var positionMs = 0
     public internal(set) var durationMs = 0
@@ -57,6 +60,16 @@ public final class PlayerModel {
         return end - index - 1
     }
 
+    /// What the shuffle button shows for this list.
+    public func shuffleMode(in context: PlayerContext) -> ShuffleMode {
+        ShuffleMode(shuffle: shuffle, smart: smartShuffle, in: context)
+    }
+
+    /// Whether the smart shuffle added this entry of the queue.
+    public func isSuggestion(at position: Int) -> Bool {
+        queue.indices.contains(position) && suggested.contains(queue[position].id) && !queued.contains(position)
+    }
+
     public var upcoming: ArraySlice<Track> { index + 1 < queue.count ? queue[max(0, index + 1)...] : [] }
 
     /// Everything the queue rules work on. Not for views: reading it depends on all of it.
@@ -71,6 +84,7 @@ public final class PlayerModel {
             state.isPlaying = isPlaying
             state.positionMs = positionMs
             state.shuffle = shuffle
+            state.smartShuffle = smartShuffle
             state.repeat = repeatMode
             state.seeks = seeks
             return state
@@ -84,6 +98,9 @@ public final class PlayerModel {
             if isPlaying != newValue.isPlaying { isPlaying = newValue.isPlaying }
             if positionMs != newValue.positionMs { positionMs = newValue.positionMs }
             if shuffle != newValue.shuffle { shuffle = newValue.shuffle }
+            if smartShuffle != newValue.smartShuffle { smartShuffle = newValue.smartShuffle }
+            let added = newValue.suggested
+            if suggested != added { suggested = added }
             if repeatMode != newValue.repeat { repeatMode = newValue.repeat }
             seeks = newValue.seeks
         }

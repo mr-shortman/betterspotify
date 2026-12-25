@@ -17,6 +17,8 @@ public struct Me: Codable, Hashable, Sendable {
     public var importPrivate: Bool?
     /// Whether the radios stand among the playlists. Missing in what older versions of the app stored.
     public var showRadios: Bool?
+    /// The smart shuffle adds one song after this many of the list. Older servers do not send it.
+    public var smartShuffleEvery: Int?
 }
 
 public struct Login: Codable, Sendable {
@@ -616,6 +618,8 @@ public struct PlayerSession: Codable, Hashable, Sendable {
     public var trackId: Int?
     public var context: PlayerContext
     public var shuffle: Bool
+    /// Only together with `shuffle`; older servers do not send it.
+    public var smartShuffle: Bool?
     public var `repeat`: RepeatMode
     public var isPlaying: Bool
     public var positionMs: Int

@@ -8,17 +8,19 @@ from __future__ import annotations
 
 import base64
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from homejam.models import Fingerprint, Track, get_server_state
-from homejam.sound import SoundHub, Vector
+from homejam.radio_rules import fuse
+from homejam.sound import SoundHub, Vector, Vectors
 from homejam.visibility import in_library
 
 AXES_FILE = Path(__file__).with_name("mood_axes.json")
@@ -48,6 +50,8 @@ MIN_LIKENESS = 1.0
 UNFIT = 0.6
 # Among only a few songs the standard scores say nothing.
 MIN_SONGS = 30
+# For a whole list of songs each of them suggests only its best ones.
+PER_SONG = 20
 
 
 @dataclass(frozen=True)
@@ -86,10 +90,45 @@ def companions(
     sound: SoundHub, db: Session, user_id: int, track: Track, mood: Mood = "same"
 ) -> Companions | None:
     """What the user has that goes with the track; None when no analyzer knows it or enough others."""
-    vectors = next((some for some in sound.vectors(db) if some.model.key == axes()[0]), None)
+    vectors = _vectors(sound, db)
     target = vectors.get(track.youtube_id) if vectors is not None else None
     if vectors is None or target is None:
         return None
+    songs = _songs(vectors, db, user_id)
+    return _companions(songs, track, target, mood) if songs is not None else None
+
+
+def fitting(sound: SoundHub, db: Session, user_id: int, tracks: Sequence[Track], most: int) -> list[int]:
+    """What the user has that goes with a list of songs, the best fit first; the first `most` that an analyzer
+    knows are asked. The songs of the list can be among them."""
+    vectors = _vectors(sound, db)
+    if vectors is None:
+        return []
+    known = [(track, target) for track in tracks if (target := vectors.get(track.youtube_id)) is not None]
+    songs = _songs(vectors, db, user_id) if known else None
+    if songs is None:
+        return []
+    ranks = {
+        track.id: {id_: rank for rank, id_ in enumerate(_companions(songs, track, target).tracks[:PER_SONG])}
+        for track, target in known[:most]
+    }
+    return fuse(ranks, dict.fromkeys(ranks, 1.0))
+
+
+def _vectors(sound: SoundHub, db: Session) -> Vectors | None:
+    return next((some for some in sound.vectors(db) if some.model.key == axes()[0]), None)
+
+
+@dataclass(frozen=True)
+class _Songs:
+    """The analyzed songs of a user, one row of the matrix each."""
+
+    rows: Sequence[Any]
+    matrix: Vector
+
+
+def _songs(vectors: Vectors, db: Session, user_id: int) -> _Songs | None:
+    """None when there are too few to compare."""
     # Only the songs of the user count, so the scores tell nothing about those of others.
     rows = [
         row
@@ -110,7 +149,11 @@ def companions(
     ]
     if len(rows) < MIN_SONGS:
         return None
-    matrix = vectors.matrix[[vectors.row_of[row.youtube_id] for row in rows]]
+    return _Songs(rows, vectors.matrix[[vectors.row_of[row.youtube_id] for row in rows]])
+
+
+def _companions(songs: _Songs, track: Track, target: Vector, mood: Mood = "same") -> Companions:
+    rows, matrix = songs.rows, songs.matrix
     _, sadness_axis, energy_axis = axes()
     likeness, _ = _standard(matrix, target)
     sadness, own_sadness = _standard(matrix, sadness_axis, target)

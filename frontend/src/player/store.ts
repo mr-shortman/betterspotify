@@ -16,8 +16,10 @@ import {
   readyOnly,
   shuffledContext,
   shuffleRest,
+  suggestedIds,
   withQueued,
   type QueueTrack,
+  type ShuffleMode,
 } from "./queue";
 
 /** Something the user should know about the active device; `key` tells repeated notices apart. */
@@ -39,6 +41,8 @@ export interface PlayerStoreState {
   durationMs: number;
   volume: number;
   shuffle: boolean;
+  /** Only together with `shuffle`. */
+  smartShuffle: boolean;
   repeat: RepeatMode;
   seekRequest: number | null;
   waitingForNetwork: boolean;
@@ -66,7 +70,9 @@ export interface PlayerStore extends PlayerStoreState {
   startRadio: (track: Track) => void;
   playNext: (tracks: Track[]) => void;
   addToQueue: (tracks: Track[]) => void;
-  toggleShuffle: () => void;
+  setShuffle: (mode: ShuffleMode) => void;
+  /** A suggestion of the smart shuffle was added to `list`; when that plays, the track is part of it from now on. */
+  acceptSuggestion: (trackId: number, list: PlayerContext) => void;
   cycleRepeat: () => void;
   moveInQueue: (from: number, to: number) => void;
   removeFromQueue: (index: number) => void;
@@ -106,6 +112,7 @@ const initialState: PlayerStoreState = {
   durationMs: 0,
   volume: 1,
   shuffle: false,
+  smartShuffle: false,
   repeat: "off",
   seekRequest: null,
   waitingForNetwork: false,
@@ -131,7 +138,8 @@ type SharedAction =
   | "startRadio"
   | "playNext"
   | "addToQueue"
-  | "toggleShuffle"
+  | "setShuffle"
+  | "acceptSuggestion"
   | "cycleRepeat"
   | "moveInQueue"
   | "removeFromQueue"
@@ -227,6 +235,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       durationMs: again ? get().durationMs : 0,
       seekRequest: again ? 0 : null,
       shuffle: shuffled !== null,
+      smartShuffle: shuffled !== null && state.smartShuffle,
       waitingForNetwork: false,
     });
   }),
@@ -242,6 +251,7 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
       context: { type: "radio", id: track.id },
       isPlaying: true,
       shuffle: false,
+      smartShuffle: false,
       // Otherwise the first song would never end.
       repeat: "off",
       waitingForNetwork: false,
@@ -253,25 +263,42 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
 
   addToQueue: shared("addToQueue", (tracks: Track[]) => set(enqueue(get(), queuedEnd(get().queue, get().index), tracks))),
 
-  toggleShuffle: shared("toggleShuffle", () => {
+  setShuffle: shared("setShuffle", (mode: ShuffleMode) => {
     const state = get();
+    const smart = mode === "smart";
+    if ((mode !== "off") === state.shuffle) {
+      if (smart) set({ smartShuffle: true });
+      return;
+    }
     // Only the context is shuffled, what is queued keeps its order and place.
     const end = queuedEnd(state.queue, state.index);
     if (!state.shuffle) {
       const next = [...state.queue.slice(0, end), ...contextOnly(state.queue.slice(end))];
-      set({ originalQueue: contextOnly(state.queue), shuffle: true, queue: shuffleRest(next, end - 1) });
+      const queue = shuffleRest(next, end - 1);
+      set({ originalQueue: contextOnly(state.queue), shuffle: true, smartShuffle: smart, queue });
       return;
     }
     const original = state.originalQueue ?? contextOnly(state.queue);
     const at = contextPosition(state.queue, state.index, original);
-    // A queued track that plays now is not part of the original order.
-    const isQueued = currentTrack(state)?.queued ?? false;
-    const queued = state.queue.slice(isQueued ? state.index : state.index + 1, end);
+    // A queued track or a suggestion that plays now is not part of the original order.
+    const current = currentTrack(state);
+    const isLoose = current !== null && (current.queued || !original.some((track) => track.id === current.id));
+    const queued = state.queue.slice(isLoose ? state.index : state.index + 1, end);
     set({
-      ...limitQueue(insertAfter(original, at, queued), isQueued ? at + 1 : at),
+      ...limitQueue(insertAfter(original, at, queued), isLoose ? at + 1 : at),
       originalQueue: null,
       shuffle: false,
+      smartShuffle: false,
     });
+  }),
+
+  acceptSuggestion: shared("acceptSuggestion", (trackId: number, list: PlayerContext) => {
+    const { queue, originalQueue, smartShuffle, context } = get();
+    if (context.type !== list.type || context.id !== list.id) return;
+    if (originalQueue === null || !suggestedIds(queue, originalQueue, smartShuffle).has(trackId)) return;
+    // The end is where the playlist has it, too.
+    const track = queue.find((item) => item.id === trackId) as Track;
+    set({ originalQueue: [...originalQueue, track].slice(-MAX_QUEUE) });
   }),
 
   cycleRepeat: shared("cycleRepeat", () => set({ repeat: nextRepeat(get().repeat) })),

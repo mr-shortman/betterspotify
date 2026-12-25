@@ -488,6 +488,7 @@ private fun Head(track: Track) {
 @Composable
 private fun Title(track: Track) {
     val account = LocalAccount.current
+    val suggested = account.player.isSuggestion(account.player.index)
     val ui = LocalUi.current
     val haptics = LocalHapticFeedback.current
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -498,9 +499,11 @@ private fun Title(track: Track) {
                     it.artist.name, Modifier.clip(Shapes.small).tap { ui.open(Route.Artist(it.artist.id)) }.padding(vertical = 4.dp),
                     role = Role.MUTED, lines = 1,
                 )
+                if (suggested) Label(text(R.string.suggestion), style = Type.small, role = Role.ACCENT, lines = 1)
             }
         }
         if (account.isBorrowed(track)) KeepButton(track, large = true)
+        if (suggested) KeepSuggestionButton(track, rememberPlayingList(), large = true)
         val liked = account.isLiked(track)
         val pop = remember { Animatable(1f) }
         LaunchedEffect(liked) {
@@ -587,7 +590,7 @@ private fun Controls() {
     val player = account.player
     val sync = account.sync
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        IconButton(Icons.Shuffle, text(R.string.shuffle), { sync.setShuffle(!player.shuffle) }, active = player.shuffle)
+        ShuffleButton(player.context)
         IconButton(Icons.SkipBackFilled, text(R.string.previous), sync::previous, size = 60.dp, glyph = 30.dp)
         PlayPause(Modifier.size(76.dp).ground(Role.ACCENT, Shapes.round), 32.dp, Role.ON_ACCENT)
         IconButton(Icons.SkipForwardFilled, text(R.string.next), sync::next, size = 60.dp, glyph = 30.dp)

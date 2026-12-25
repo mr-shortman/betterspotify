@@ -245,6 +245,17 @@ One session per user, one device that makes the sound, all others control it, li
 - **Shuffle is a switch that stays on** until the user switches it off, also when another context starts, and it works before anything
   plays. "Play" of a list then begins with any of its tracks; a tapped track begins and all others of the list follow mixed. Only a radio
   switches it off, because it begins with its own song and the server continues it in order.
+- **The apps shuffle by pure chance, and the server puts the order right** (`shuffle.py`, since 2026-12-25): what was heard in the last 14 days
+  tends to come later, and an artist does not follow itself if that can be avoided. So the music starts at once and without a
+  connection, and there is one copy of these rules instead of four. The new order comes as a second revision. The next track stays
+  unless it is of the same artist, because the app may have loaded it. Similar sound was left out on purpose: it would put alike songs in blocks.
+- **The smart shuffle is the third mode of the button** (`smart_shuffle.py`): the server adds a song of the library after every few of the list,
+  three unless the user sets another number (`smart_shuffle_every`). Only in playlists and the liked songs, because an album or
+  an artist is complete as it is; there the button has two modes. Nothing comes from outside, that is what the radio is for.
+  Some songs of the list are asked what goes with them (`mood.fitting`). Without an analyzer only the order is better.
+- **A suggestion has no mark of its own:** it is what is neither queued nor in `original_queue`. So it is gone when shuffle is switched off, except
+  while it plays. Whoever adds it to the list puts it into `original_queue` as well (`acceptSuggestion`, only in the apps).
+- **Suggestions come after the answer to the app,** because finding them takes a moment and must not hold the lock of the sessions.
 - **A play is counted once**, by the side that makes the sound; for speakers by the server.
 - **A play remembers its context** (`PlayHistory.context_type`), except for what the user queued. The app sends it, because a play without a
   connection arrives when something else is playing. For older apps the server looks at the session. Plays of a party have none.
@@ -334,7 +345,8 @@ shows it.
   store become commands. They name the entry they mean: two people who skip at once skip one song, and nobody overwrites the queue
   of the others.
 - **Tapping a song adds it** behind what others added and before the queue the host started with. It never replaces the queue.
-- **Shuffle, repeat and crossfade belong to the party** and begin as the host had them; the own settings stay. Shuffle and repeat follow the
+- **Shuffle, repeat and crossfade belong to the party** and begin as the host had them; the own settings stay. There is no smart shuffle, and
+  what the host heard lately does not count in the order, only the artists. Shuffle and repeat follow the
   rules of the own queue: what people added keeps its order and is not repeated. Only when nothing else is left it is, otherwise the
   buttons would do nothing in a party that began with an empty queue.
 - **The server plans every change of tracks in advance** (`PartyHub._plan`: next entry and overlap), because a speaker that hears of it

@@ -200,6 +200,7 @@ export class PartySync {
       positionMs: 0,
       durationMs: 0,
       shuffle: false,
+      smartShuffle: false,
       repeat: "off",
       seekRequest: null,
       waitingForNetwork: false,
@@ -495,11 +496,12 @@ export class PartySync {
     playNext: (tracks) => void this.add(tracks, true),
     addToQueue: (tracks) => void this.add(tracks),
     // The commands name the new state, so that two people who press at once do not cancel each other.
-    toggleShuffle: () => {
-      const on = !usePlayer.getState().shuffle;
+    setShuffle: (mode) => {
+      const on = mode !== "off";
       usePlayer.setState({ shuffle: on });
       void this.send({ type: "shuffle", on });
     },
+    acceptSuggestion: () => {},
     cycleRepeat: () => {
       const mode = nextRepeat(usePlayer.getState().repeat);
       usePlayer.setState({ repeat: mode });

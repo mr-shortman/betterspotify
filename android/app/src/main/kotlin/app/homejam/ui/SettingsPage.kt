@@ -44,6 +44,7 @@ import app.homejam.R
 import app.homejam.offline.DownloadStatus
 import app.homejam.offline.Downloads
 import app.homejam.offline.OfflineSource
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.put
 
@@ -88,6 +89,9 @@ fun SettingsPage() {
                 CrossfadeSetting(me.crossfadeS, text(R.string.crossfade_note), { seconds ->
                     account.change(me.copy(crossfadeS = seconds)) { put("crossfade_s", seconds) }
                 }, enabled = online)
+                SmartShuffleSetting(me.smartShuffleEvery) { every ->
+                    account.change(me.copy(smartShuffleEvery = every)) { put("smart_shuffle_every", every) }
+                }
             }
         }
         item("radio") {
@@ -233,6 +237,17 @@ fun CrossfadeSetting(seconds: Int, note: String, onSet: (Int) -> Unit, modifier:
             text = { Label("${it.toInt()} s", Modifier.widthIn(min = 36.dp), Type.second.tabular) },
         ) { onSet(it.toInt()) }
     }
+}
+
+/** How many songs of the list come between two suggestions. */
+@Composable
+private fun SmartShuffleSetting(every: Int, onSet: (Int) -> Unit) = Column {
+    Label(text(R.string.shuffle_smart), style = Type.title)
+    Label(text(R.string.smart_every_note), style = Type.second, role = Role.MUTED)
+    SettledSlider(
+        every.toFloat(), text(R.string.smart_every), 1f..10f, steps = 8,
+        text = { Label(plural(R.plurals.smart_every_songs, it.roundToInt()), Modifier.widthIn(min = 112.dp), Type.second.tabular) },
+    ) { onSet(it.roundToInt()) }
 }
 
 /** The picker of the system, without the clouds: songs must be readable without a connection. */

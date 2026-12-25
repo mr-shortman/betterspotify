@@ -4,6 +4,7 @@ import { useConnection } from "../lib/connection";
 import type { PlayerContext } from "../lib/types";
 import { clientTarget, FakePlayerServer, fakeTrack } from "../test/fakePlayerServer";
 import { readLocal, writeLocal } from "./persistence";
+import { suggestedIds } from "./queue";
 import { PlayerSync, REPORT_MS } from "./session";
 import { currentTrack, resetPlayer, usePlayer } from "./store";
 
@@ -100,6 +101,54 @@ describe("this page plays", () => {
     ]);
     player().addToQueue([fakeTrack(1)]);
     expect(queueIds()).toEqual([1, 4, 3, 1, 2]);
+  });
+
+  it("takes over the order of the server, and what the user did meanwhile runs on it", async () => {
+    await start();
+    player().setShuffle("on");
+    await settle();
+    // The server puts the order right with a second revision, and the user skips before that queue is here.
+    const patch = server.patch.bind(server);
+    server.patch = (body) => {
+      server.patch = patch;
+      patch(body);
+      queueMicrotask(() => player().next());
+      return server.change({ queue: [1, 4, 3, 2], queued: [], index: 0 });
+    };
+    player().playContext(tracks, 0, ctx);
+    await settle();
+    expect(queueIds()).toEqual([1, 4, 3, 2]);
+    expect(player().index).toBe(1);
+    expect(server.session).toMatchObject({ index: 1, track_id: 4, is_playing: true });
+    expect(currentTrack(player())?.id).toBe(4);
+  });
+
+  it("keeps what the user does while the first queue is loading", async () => {
+    server.change({ queue: [1, 2, 3], original_queue: null, index: 0 });
+    sync.start(7);
+    for (let step = 0; step < 100 && server.queueLoads === 0; step += 1) await Promise.resolve();
+    expect(server.queueLoads).toBe(1);
+    player().setShuffle("on");
+    await settle();
+    expect(server.session.shuffle).toBe(true);
+    expect(player().shuffle).toBe(true);
+  });
+
+  it("sends the smart shuffle and shows what the server added", async () => {
+    await start();
+    player().playContext(tracks.slice(0, 3), 0, { type: "liked", id: null });
+    player().setShuffle("smart");
+    await settle();
+    expect(server.session).toMatchObject({ shuffle: true, smart_shuffle: true });
+    server.change({ queue: [1, 2, 4, 3], queued: [], index: 0 });
+    sync.receive({ ...server.session });
+    await settle();
+    expect(player().smartShuffle).toBe(true);
+    expect([...suggestedIds(player().queue, player().originalQueue, true)]).toEqual([4]);
+    player().acceptSuggestion(4, { type: "liked", id: null });
+    await settle();
+    expect(server.originalQueue).toEqual([1, 2, 3, 4]);
+    expect(server.queue).toEqual([1, 2, 4, 3]);
   });
 
   it("only sends the fields that differ", async () => {

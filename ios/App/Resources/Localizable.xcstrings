@@ -231,6 +231,26 @@
         }
       }
     },
+    "A suggestion after %lld songs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach %lld Titeln ein Vorschlag"
+          }
+        }
+      }
+    },
+    "A suggestion after every song": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach jedem Titel ein Vorschlag"
+          }
+        }
+      }
+    },
     "A to Z": {
       "localizations": {
         "de": {
@@ -297,6 +317,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zur Party hinzufügen"
+          }
+        }
+      }
+    },
+    "Add to “%@”": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu „%@“ hinzufügen"
           }
         }
       }
@@ -1711,6 +1741,16 @@
         }
       }
     },
+    "Press shuffle twice in a playlist or in your liked songs: songs of your library that go with it are mixed in. That needs songs whose sound has been analyzed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drück in einer Playlist oder in den Lieblingssongs zweimal auf Zufallswiedergabe: Passende Titel aus deiner Bibliothek werden dazugemischt. Das geht nur mit Titeln, deren Klang analysiert ist."
+          }
+        }
+      }
+    },
     "Sadder": {
       "localizations": {
         "de": {
@@ -2801,6 +2841,16 @@
         }
       }
     },
+    "Smart Shuffle": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Shuffle"
+          }
+        }
+      }
+    },
     "Something went wrong.": {
       "localizations": {
         "de": {
@@ -2957,6 +3007,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Speicherort"
+          }
+        }
+      }
+    },
+    "Suggestion": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorschlag"
           }
         }
       }

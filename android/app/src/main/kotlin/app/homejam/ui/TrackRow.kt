@@ -190,11 +190,7 @@ fun PlayButtons(tracks: List<Track>, context: PlayerContext) {
         icon = if (plays) Icons.PauseFilled else Icons.PlayFilled,
         enabled = tracks.any(account.sync::isPlayable),
     )
-    // The same switch as in the player: it never starts or changes the track.
-    IconButton(
-        Icons.Shuffle, text(R.string.shuffle), { account.sync.setShuffle(!player.shuffle) }, ground = Role.RAISED,
-        active = player.shuffle,
-    )
+    ShuffleButton(context, Role.RAISED)
 }
 
 /** Keeps a list on the device. */

@@ -262,10 +262,11 @@ struct PlayButtons: View {
         .buttonStyle(MainButtonStyle())
         .accessibilityIdentifier("play-all")
         // The same switch as in the player: it never starts or changes the track.
-        Button { account.sync.setShuffle(!player.shuffle) } label: { Image(systemName: "shuffle") }
-            .buttonStyle(QuietButtonStyle(active: player.shuffle))
-            .accessibilityLabel("Shuffle")
-            .accessibilityAddTraits(player.shuffle ? .isSelected : [])
+        let mode = player.shuffleMode(in: context)
+        Button { account.sync.setShuffle(mode.next(in: context)) } label: { ShuffleSymbol(mode: mode) }
+            .buttonStyle(QuietButtonStyle(active: mode != .off))
+            .accessibilityLabel(mode.label)
+            .accessibilityAddTraits(mode == .off ? [] : .isSelected)
     }
 }
 
@@ -367,6 +368,7 @@ struct AddToPlaylist: View {
                 let result: AddedTracks = try await account.api.post(
                     "/api/playlists/\(list.id)/tracks", Body(trackIds: ids))
                 account.live.bump(["playlists"])
+                for id in ids { account.sync.acceptSuggestion(id, to: PlayerContext(type: "playlist", id: list.id)) }
                 account.toast = Toast(
                     text: result.added > 0
                         ? String(localized: "Added to “\(list.name)”")

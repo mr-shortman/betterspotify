@@ -300,6 +300,7 @@ def test_me_out_fields() -> None:
         import_private=False,
         analyze_private=False,
         show_radios=True,
+        smart_shuffle_every=3,
     )
     assert me.model_dump(mode="json") == {
         "id": 1,
@@ -314,6 +315,7 @@ def test_me_out_fields() -> None:
         "import_private": False,
         "analyze_private": False,
         "show_radios": True,
+        "smart_shuffle_every": 3,
     }
 
 
@@ -420,7 +422,7 @@ def test_startup_creates_spotify_schema(client: TestClient) -> None:
     with app_for(client).state.engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         columns = {row[1] for row in connection.execute(text("PRAGMA table_info(playlists)"))}
-    assert version == "0028"
+    assert version == "0029"
     assert "source_spotify_playlist_id" in columns
 
 
@@ -497,7 +499,7 @@ def test_upgrade_from_0001_preserves_data(tmp_path: Any) -> None:
             is None
         )
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0028"
+    assert version == "0029"
     engine.dispose()
 
 

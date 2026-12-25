@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Coroutine
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 
@@ -70,6 +70,8 @@ class PlayerSessionOut(BaseModel):
     track_id: int | None
     context: PlayerContext
     shuffle: bool
+    # Only together with `shuffle`: the server adds songs that go with the playlist or the liked songs.
+    smart_shuffle: bool
     repeat: RepeatMode
     is_playing: bool
     position_ms: int
@@ -100,6 +102,7 @@ class PlayerChanges(BaseModel):
     index: int = Field(default=-1, ge=-1)
     context: PlayerContext = PlayerContext()
     shuffle: bool = False
+    smart_shuffle: bool = False
     repeat: RepeatMode = "off"
     is_playing: bool = False
     position_ms: int = Field(default=0, ge=0, le=MAX_ID)
@@ -136,6 +139,7 @@ class ClaimState(BaseModel):
     index: int = Field(ge=-1)
     context: PlayerContext
     shuffle: bool
+    smart_shuffle: bool = False
     repeat: RepeatMode
 
 
@@ -184,6 +188,7 @@ class MoveIn(BaseModel):
 class ShuffleIn(BaseModel):
     type: Literal["shuffle"]
     on: bool
+    smart: bool = False
 
 
 class RepeatIn(BaseModel):
@@ -251,17 +256,27 @@ def get_queue(user: User = Depends(current_user), player: PlayerHub = Depends(ge
 
 @router.patch("", response_model=PlayerSessionOut)
 def patch_session(
-    body: PlayerPatch, user: User = Depends(current_user), player: PlayerHub = Depends(get_player)
+    body: PlayerPatch,
+    request: Request,
+    background: BackgroundTasks,
+    user: User = Depends(current_user),
+    player: PlayerHub = Depends(get_player),
 ) -> Any:
     changes = body.changes.model_dump(include=body.changes.model_fields_set)
+    background.add_task(request.app.state.smart_shuffle.fill, user.id)
     return player.patch(user.id, body.client_id, body.base_revision, changes, body.automatic)
 
 
 @router.post("/command", response_model=PlayerSessionOut)
 def command(
-    body: CommandIn, user: User = Depends(current_user), player: PlayerHub = Depends(get_player)
+    body: CommandIn,
+    request: Request,
+    background: BackgroundTasks,
+    user: User = Depends(current_user),
+    player: PlayerHub = Depends(get_player),
 ) -> Any:
     """Queue actions for apps without a queue logic of their own."""
+    background.add_task(request.app.state.smart_shuffle.fill, user.id)
     values = body.command.model_dump(by_alias=True)
     return player.command(user.id, body.client_id, body.command_id, values.pop("type"), values)
 

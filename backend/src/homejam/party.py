@@ -30,6 +30,7 @@ from homejam.events import Event, changed
 from homejam.models import Party as PartyRow
 from homejam.models import PlayHistory, Track, User, UserOutput, utcnow
 from homejam.party_speakers import PartySpeakers
+from homejam.shuffle import spread
 
 if TYPE_CHECKING:
     from homejam.player import PlayerHub, PlayerSession
@@ -918,13 +919,13 @@ class PartyHub:
             case "clear":
                 self._clear(party, values["part"])
             case "shuffle" if values["on"] != party.shuffle:
-                self._shuffle(party, values["on"])
+                self._shuffle(db, party, values["on"])
             case "repeat":
                 party.repeat = values["mode"]
             case "crossfade":
                 party.crossfade_s = values["seconds"]
 
-    def _shuffle(self, party: Party, on: bool) -> None:
+    def _shuffle(self, db: Session, party: Party, on: bool) -> None:
         """Mixes what is left of the queue of the host; what was added still comes first and in its order, as
         in the own queue. When only added songs are left, they are mixed. Off brings the order back."""
         party.shuffle = on
@@ -937,7 +938,10 @@ class PartyHub:
         start = party.added_end if party.added_end < len(party.queue) else party.index + 1
         rest = party.queue[start:]
         random.shuffle(rest)
-        party.queue[start:] = rest
+        # What the host heard lately says nothing about the others, so only the artists count.
+        artists = self.hub.artists_of(db, [entry.track_id for entry in party.queue])
+        last = artists.get(party.queue[start - 1].track_id) if start > 0 else None
+        party.queue[start:] = spread(rest, lambda entry: artists.get(entry.track_id), last)
 
     def _unshuffle(self, party: Party) -> None:
         def ordered(entries: list[Entry]) -> list[Entry]:

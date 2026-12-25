@@ -16,6 +16,7 @@ import app.homejam.net.CoverColor
 import app.homejam.net.KnownVersions
 import app.homejam.net.Me
 import app.homejam.net.PartyView
+import app.homejam.net.PlayerContext
 import app.homejam.net.PlayerSession
 import app.homejam.net.Playlist
 import app.homejam.net.Radio
@@ -54,8 +55,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /** A short message at the edge of the screen. */
 class Toast(val text: String, val action: ToastAction? = null)
@@ -480,7 +483,20 @@ class Account(private val app: App, me: Me) {
         setLiked(track.id, liked)
         attempt(undo = { setLiked(track.id, !liked) }) {
             api.send(if (liked) "PUT" else "DELETE", "/api/likes/${track.id}")
-            if (liked) setKept(track.id)
+            if (liked) {
+                setKept(track.id)
+                sync.acceptSuggestion(track.id, PlayerContext("liked"))
+            }
+        }
+    }
+
+    /** Takes a song of the smart shuffle into the playlist that plays. */
+    fun addSuggestion(track: Track, list: Playlist) {
+        attempt {
+            api.send("POST", "/api/playlists/${list.id}/tracks", buildJsonObject { putJsonArray("track_ids") { add(track.id) } })
+            sync.acceptSuggestion(track.id, PlayerContext("playlist", list.id))
+            live.bump("playlists")
+            say(R.string.suggestion_added, track.title, list.name)
         }
     }
 

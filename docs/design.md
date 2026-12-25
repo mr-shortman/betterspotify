@@ -115,7 +115,7 @@ With "reduce motion" in the system nothing moves; colors change at once.
    button for that reason.
 9. **Shuffle and repeat fill a circle with the accent color while they are on.** A colored icon alone is not enough: with gray
    covers the accent color is almost the text color. "Repeat one" also has a small 1 at the edge
-   of the circle.
+   of the circle, and the smart shuffle a sparkle. Its songs carry the same sparkle in the queue and one button that adds them to the list.
 
 10. **Swiping a track to the right adds it to the queue,** in all apps, only with a finger. The menu of the track can do the same.
     In the Android app swiping it to the left likes it, a finished import is swiped into the archive, and a row that can be removed

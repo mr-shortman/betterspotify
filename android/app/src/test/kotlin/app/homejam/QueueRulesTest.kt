@@ -7,6 +7,7 @@ import app.homejam.net.Repeat
 import app.homejam.net.Track
 import app.homejam.player.PlayState
 import app.homejam.player.QueueRules
+import app.homejam.player.ShuffleMode
 import kotlinx.serialization.Serializable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -26,6 +27,8 @@ class QueueRulesTest {
         val queued: List<Int>? = null,
         val index: Int? = null,
         val shuffle: Boolean? = null,
+        val smartShuffle: Boolean? = null,
+        val context: PlayerContext? = null,
         val repeat: Repeat? = null,
         val isPlaying: Boolean? = null,
         val positionMs: Long? = null,
@@ -39,6 +42,7 @@ class QueueRulesTest {
         val from: Int = -1,
         val to: Int = -1,
         val on: Boolean = false,
+        val smart: Boolean = false,
         val mode: Repeat = Repeat.OFF,
         val positionMs: Long = 0,
         val part: String = "all",
@@ -66,8 +70,8 @@ class QueueRulesTest {
         fun tracks(ids: List<Long>) = ids.map { track(it, it !in case.unready) }
         val start = PlayState(
             tracks(case.state.queue.orEmpty()), case.state.originalQueue?.let(::tracks), case.state.queued.orEmpty(),
-            case.state.index ?: -1, PlayerContext(), case.state.isPlaying == true, case.state.positionMs ?: 0,
-            case.state.shuffle == true, case.state.repeat ?: Repeat.OFF,
+            case.state.index ?: -1, case.state.context ?: PlayerContext(), case.state.isPlaying == true, case.state.positionMs ?: 0,
+            case.state.shuffle == true, case.state.repeat ?: Repeat.OFF, smartShuffle = case.state.smartShuffle == true,
         )
         val random = ArrayDeque(case.random)
         val rules = QueueRules { random.removeFirstOrNull() ?: 0.0 }
@@ -78,7 +82,10 @@ class QueueRulesTest {
             "play_next" -> rules.playNext(start, added)
             "add_to_queue" -> rules.addToQueue(start, added)
             "start_radio" -> rules.startRadio(start, added.single()).also { assertEquals(PlayerContext("radio", added.single().id), it.context) }
-            "shuffle" -> rules.setShuffle(start, command.on)
+            "shuffle" -> rules.setShuffle(
+                start, if (!command.on) ShuffleMode.OFF else if (command.smart) ShuffleMode.SMART else ShuffleMode.ON,
+            )
+            "accept_suggestion" -> rules.acceptSuggestion(start, added.single().id, command.context)
             "repeat" -> start.copy(repeat = command.mode)
             "remove" -> rules.remove(start, command.index)
             "move" -> rules.move(start, command.from, command.to)
@@ -101,6 +108,7 @@ class QueueRulesTest {
             assertEquals(case.name, it, state.shuffle)
             if (!it) assertNull(case.name, state.originalQueue)
         }
+        expected.smartShuffle?.let { assertEquals(case.name, it, state.smartShuffle) }
         expected.repeat?.let { assertEquals(case.name, it, state.repeat) }
         expected.isPlaying?.let { assertEquals(case.name, it, state.isPlaying) }
         expected.positionMs?.let { assertEquals(case.name, it, state.positionMs) }

@@ -259,6 +259,10 @@ describe("PlaylistPage header", () => {
     expect(shuffleButton.className).toContain("bg-accent");
 
     fireEvent.click(shuffleButton);
+    expect(usePlayer.getState().smartShuffle).toBe(true);
+    expect(shuffleButton.getAttribute("aria-label")).toBe("Smart Shuffle");
+
+    fireEvent.click(shuffleButton);
     state = usePlayer.getState();
     expect(state.shuffle).toBe(false);
     expect(state.index).toBe(1);

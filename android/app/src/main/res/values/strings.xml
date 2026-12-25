@@ -223,6 +223,16 @@
     <string name="next">Next track</string>
     <string name="previous">Previous track</string>
     <string name="shuffle">Shuffle</string>
+    <string name="shuffle_smart">Smart Shuffle</string>
+    <string name="suggestion">Suggestion</string>
+    <string name="suggestion_add">Add to “%1$s”</string>
+    <string name="suggestion_added">Added “%1$s” to “%2$s”</string>
+    <string name="smart_every">Songs until the next suggestion</string>
+    <plurals name="smart_every_songs">
+        <item quantity="one">after every song</item>
+        <item quantity="other">after %1$d songs</item>
+    </plurals>
+    <string name="smart_every_note">Press shuffle twice in a playlist or in your liked songs: songs of your library that go with it are mixed in. That needs songs whose sound has been analyzed.</string>
     <string name="repeat_off">Repeat: off</string>
     <string name="repeat_all">Repeat: all</string>
     <string name="repeat_one">Repeat: this song</string>

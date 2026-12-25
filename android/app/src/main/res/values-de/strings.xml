@@ -222,6 +222,16 @@
     <string name="next">Nächster Titel</string>
     <string name="previous">Vorheriger Titel</string>
     <string name="shuffle">Zufallswiedergabe</string>
+    <string name="shuffle_smart">Smart Shuffle</string>
+    <string name="suggestion">Vorschlag</string>
+    <string name="suggestion_add">Zu „%1$s“ hinzufügen</string>
+    <string name="suggestion_added">„%1$s“ zu „%2$s“ hinzugefügt</string>
+    <string name="smart_every">Titel bis zum nächsten Vorschlag</string>
+    <plurals name="smart_every_songs">
+        <item quantity="one">nach jedem Titel</item>
+        <item quantity="other">nach %1$d Titeln</item>
+    </plurals>
+    <string name="smart_every_note">Drück in einer Playlist oder in den Lieblingssongs zweimal auf Zufallswiedergabe: Passende Titel aus deiner Bibliothek werden dazugemischt. Das geht nur mit Titeln, deren Klang analysiert ist.</string>
     <string name="repeat_off">Wiederholen: aus</string>
     <string name="repeat_all">Wiederholen: alle</string>
     <string name="repeat_one">Wiederholen: dieser Titel</string>

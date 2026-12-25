@@ -23,7 +23,7 @@ from typing import Any, Literal, Protocol
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from homejam import queue_rules
+from homejam import queue_rules, shuffle
 from homejam.errors import AppError
 from homejam.events import Event, EventBus, Subscriber, changed
 from homejam.models import Device, PlayerState, Track, User, UserOutput, utcnow
@@ -52,6 +52,9 @@ RELEASE_AFTER_S = 600
 # A report this far from the expected position is passed on to the other clients at once.
 POSITION_TOLERANCE_MS = 2000
 MAX_ERRORS = 3
+
+# Where the smart shuffle adds songs. An album or an artist is complete as it is.
+SMART_CONTEXTS = ("playlist", "liked")
 
 TargetKind = Literal["client", "output"]
 Notice = Literal["target_lost", "taken_over", "play_blocked", "tracks_failed", "transfer_failed"]
@@ -172,6 +175,10 @@ class PlayerSession:
     index: int = -1
     context: dict[str, Any] = field(default_factory=lambda: {"type": None, "id": None})
     shuffle: bool = False
+    # Shuffle with songs of the library that go with the context (`smart_shuffle.py`).
+    smart_shuffle: bool = False
+    # The context or the mode is new, and the songs are not there yet.
+    wants_suggestions: bool = False
     repeat: str = "off"
     is_playing: bool = False
     # Position at `anchor_at`; it runs on from there while `is_playing` and `advancing`.
@@ -203,6 +210,15 @@ class PlayerSession:
         if self.index in self.queued:
             return None, None
         return self.context.get("type"), self.context.get("id")
+
+    @property
+    def takes_suggestions(self) -> bool:
+        return (
+            self.smart_shuffle
+            and self.original_queue is not None
+            and self.track_id is not None
+            and self.context.get("type") in SMART_CONTEXTS
+        )
 
     def position(self, now: float) -> int:
         position = self.position_ms
@@ -350,6 +366,7 @@ class PlayerHub:
         session.index = min(state.get("index", -1), len(session.queue) - 1)
         session.context = state.get("context") or session.context
         session.shuffle = bool(state.get("shuffle", False))
+        session.smart_shuffle = bool(state.get("smart_shuffle", False))
         session.repeat = state.get("repeat", "off")
         session.position_ms = state.get("position_ms", 0)
         gone = self._missing(db, user_id, session.queue + (session.original_queue or []))
@@ -404,6 +421,7 @@ class PlayerHub:
             "position_ms": session.position(self.clock()),
             "context": session.context,
             "shuffle": session.shuffle,
+            "smart_shuffle": session.smart_shuffle,
             "repeat": session.repeat,
             "queue_revision": session.queue_revision,
             "position_revision": session.position_revision,
@@ -448,6 +466,7 @@ class PlayerHub:
             "track_id": session.track_id,
             "context": session.context,
             "shuffle": session.shuffle,
+            "smart_shuffle": session.smart_shuffle,
             "repeat": session.repeat,
             "is_playing": session.is_playing,
             "position_ms": session.position(self.clock()),
@@ -776,13 +795,19 @@ class PlayerHub:
         """`correction` is a queue the caller does not know; the second revision makes it load that."""
         now = self.clock()
         before = _Playing(session.track_id, session.index, session.position(now), session.context)
+        old = self._queue_state(session)
         self._apply_changes(db, session, changes, now)
         session.ran_dry = automatic and not session.is_playing and session.index == len(session.queue) - 1
         # Pausing, another device and another playlist are no opinion on the song.
         self._left(db, session, before, skipped=not automatic and session.index > before.index)
+        is_mixed = self._is_mixed(old, before.context, session, changes)
+        if is_mixed:
+            correction = self._arranged(db, session)
         if correction:
             session.revision += 1
             self._correct_queue(session, correction)
+        if is_mixed or not old.smart_shuffle:
+            session.wants_suggestions = session.takes_suggestions
         if not automatic:
             session.last_action_at = now
         if session.is_playing and session.active is None:
@@ -845,6 +870,42 @@ class PlayerHub:
         self.outputs.apply(db, session)
         self.commit(db, session)
 
+    def _is_mixed(
+        self, old: QueueState, context: dict[str, Any], session: PlayerSession, changes: dict[str, Any]
+    ) -> bool:
+        """Whether an app has just shuffled the context: the switch was turned on, or a list started. Moving,
+        removing and going round change the queue as well, but do not start it with another context."""
+        if not session.shuffle or session.track_id is None:
+            return False
+        if not old.shuffle:
+            return True
+        starts = "queue" in changes and session.index == 0 and changes.get("position_ms") == 0
+        return starts and (session.context != context or self._queue_state(session).context != old.context)
+
+    def _arranged(self, db: Session, session: PlayerSession) -> dict[str, Any]:
+        weight = shuffle.weights(db, session.user_id, utcnow())
+        artists = self.artists_of(db, session.queue)
+        return queue_rules.arrange(
+            self._queue_state(session),
+            lambda track_ids, last: shuffle.mix(track_ids, last, artists, weight, self.random),
+            artists,
+        )
+
+    def artists_of(self, db: Session, track_ids: Iterable[int]) -> dict[int, int]:
+        rows = db.execute(select(Track.id, Track.artist_id).where(Track.id.in_(set(track_ids))))
+        return {track_id: artist_id for track_id, artist_id in rows}
+
+    def mix_in(self, db: Session, session: PlayerSession, suggestions: list[int], every: int) -> None:
+        """The songs of the smart shuffle. Called with the lock held; commits."""
+        artists = self.artists_of(db, [*session.queue, *suggestions])
+        changes = queue_rules.mix_in(self._queue_state(session), suggestions, every, artists)
+        if not changes:
+            return
+        session.revision += 1
+        self._correct_queue(session, changes)
+        self.outputs.apply(db, session)
+        self.commit(db, session)
+
     def _begin_again(self, session: PlayerSession, index: int) -> dict[str, Any]:
         """An app that goes round by itself only sends the index: the queue it does not know yet."""
         changes = queue_rules.begin_again(self._queue_state(session), index)
@@ -866,6 +927,7 @@ class PlayerHub:
             repeat=session.repeat,
             position_ms=session.position(self.clock()),
             queued=session.queued,
+            smart_shuffle=session.smart_shuffle,
         )
 
     def command(
@@ -912,7 +974,7 @@ class PlayerHub:
                 insert = queue_rules.play_next if name == "play_next" else queue_rules.add_to_queue
                 return insert(state, track_ids)
             case "shuffle":
-                return queue_rules.set_shuffle(state, values["on"], self.random)
+                return queue_rules.set_shuffle(state, values["on"], self.random, values["smart"])
             case "repeat":
                 return {"repeat": values["mode"]} if values["mode"] != session.repeat else {}
             case "move":
@@ -950,9 +1012,11 @@ class PlayerHub:
         session.notice = None
         session.notice_name = None
         session.errors = 0
-        for name in ("context", "shuffle", "repeat", "index"):
+        for name in ("context", "shuffle", "smart_shuffle", "repeat", "index"):
             if name in changes:
                 setattr(session, name, changes[name])
+        # An app that does not know the smart shuffle only switches shuffle off.
+        session.smart_shuffle = session.smart_shuffle and session.shuffle
         if "queue" in changes:
             session.queue = list(changes["queue"])
             # An app that does not know `queued` sends a queue without it.

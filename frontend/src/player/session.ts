@@ -50,6 +50,7 @@ interface Base {
   index?: number;
   context?: PlayerStoreState["context"];
   shuffle?: boolean;
+  smartShuffle?: boolean;
   repeat?: PlayerStoreState["repeat"];
   isPlaying?: boolean;
 }
@@ -84,6 +85,7 @@ function baseOf(state: PlayerStoreState, session: PlayerSession): Base {
     index: state.index,
     context: state.context,
     shuffle: state.shuffle,
+    smartShuffle: state.smartShuffle,
     repeat: state.repeat,
     isPlaying: state.isPlaying,
   };
@@ -105,6 +107,7 @@ function changesSince(base: Base, state: PlayerStoreState, positionMs: number | 
     changes.context = state.context;
   }
   if (base.shuffle !== state.shuffle) changes.shuffle = state.shuffle;
+  if (base.smartShuffle !== state.smartShuffle) changes.smart_shuffle = state.smartShuffle;
   if (base.repeat !== state.repeat) changes.repeat = state.repeat;
   if (base.isPlaying !== state.isPlaying) changes.is_playing = state.isPlaying;
   if (positionMs !== null) changes.position_ms = Math.round(positionMs);
@@ -386,6 +389,7 @@ export class PlayerSync {
       before.originalQueue !== after.originalQueue ||
       before.context !== after.context ||
       before.shuffle !== after.shuffle ||
+      before.smartShuffle !== after.smartShuffle ||
       before.repeat !== after.repeat ||
       before.isPlaying !== after.isPlaying
     );
@@ -732,9 +736,10 @@ export class PlayerSync {
       changes,
     });
     if (session.revision !== base.revision + 1) {
-      // The server dropped deleted tracks: the result is not what was sent.
+      // The server dropped deleted tracks or put a shuffled list in a better order: the result is not what was
+      // sent. What the user does until that queue is here has to run on it.
       this.base = { ...baseOf(state, session), queueRevision: null };
-      await this.apply(session);
+      await this.rebase(session, []);
       return;
     }
     this.adopt(state, session);
@@ -801,6 +806,7 @@ export class PlayerSync {
         index: state.index,
         context: state.context,
         shuffle: state.shuffle,
+        smart_shuffle: state.smartShuffle,
         repeat: state.repeat,
       },
     });
@@ -830,7 +836,8 @@ export class PlayerSync {
         this.needsLoad = true;
         return false;
       }
-      if (!force && this.phase === "synced" && this.pending.length > 0) {
+      // Tapped while the queue was loading, also at the start: that belongs on top of this session.
+      if (!force && this.pending.length > 0) {
         this.receive(session);
         return false;
       }
@@ -870,6 +877,7 @@ export class PlayerSync {
       index: session.index,
       context: session.context,
       shuffle: session.shuffle,
+      smartShuffle: session.smart_shuffle,
       repeat: session.repeat,
       isPlaying: session.is_playing,
       role,

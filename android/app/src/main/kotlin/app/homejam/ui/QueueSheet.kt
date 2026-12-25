@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.homejam.Account
 import app.homejam.R
+import app.homejam.net.Playlist
 import app.homejam.net.Track
 import app.homejam.player.PlayerRole
 import app.homejam.player.QueueRules
@@ -79,15 +80,16 @@ fun QueueSheet(onClose: () -> Unit) = Sheet(onClose, whole = true) {
         }
     }
     val queued = player.upcomingQueued
+    val playing = if (player.suggested.isEmpty()) null else rememberPlayingList()
     LazyColumn(Modifier.fillMaxSize(), list) {
         val now = shown.firstOrNull()
         if (now != null) {
             item("head-now") { QueueHead(text(R.string.now_playing), null) }
-            item(now.key) { QueueRow(now, reorder, Modifier.animateItem(), movable = false) }
+            item(now.key) { QueueRow(now, reorder, playing, Modifier.animateItem(), movable = false) }
         }
         val next = shown.drop(1)
-        section("head-queued", R.string.queue_yours, next.take(queued), reorder) { account.sync.clearUpcoming(QueueRules.Part.QUEUED) }
-        section("head-next", if (queued > 0) R.string.queue_then else R.string.queue_next_up, next.drop(queued), reorder) {
+        section("head-queued", R.string.queue_yours, next.take(queued), reorder, playing) { account.sync.clearUpcoming(QueueRules.Part.QUEUED) }
+        section("head-next", if (queued > 0) R.string.queue_then else R.string.queue_next_up, next.drop(queued), reorder, playing) {
             account.sync.clearUpcoming(QueueRules.Part.CONTEXT)
         }
         if (next.isEmpty()) {
@@ -97,10 +99,12 @@ fun QueueSheet(onClose: () -> Unit) = Sheet(onClose, whole = true) {
     }
 }
 
-private fun LazyListScope.section(key: String, title: Int, places: List<Place>, reorder: Reorder, clear: () -> Unit) {
+private fun LazyListScope.section(
+    key: String, title: Int, places: List<Place>, reorder: Reorder, playing: Playlist?, clear: () -> Unit,
+) {
     if (places.isEmpty()) return
     item(key) { QueueHead(text(title), clear, Modifier.animateItem()) }
-    items(places, Place::key) { QueueRow(it, reorder, Modifier.reorderable(this, reorder, it.key), movable = true) }
+    items(places, Place::key) { QueueRow(it, reorder, playing, Modifier.reorderable(this, reorder, it.key), movable = true) }
 }
 
 @Composable
@@ -115,19 +119,23 @@ private fun QueueHead(title: String, clear: (() -> Unit)?, modifier: Modifier = 
     }
 }
 
+/** [playing] is the playlist that a suggestion of the smart shuffle can be added to. */
 @Composable
-private fun QueueRow(place: Place, reorder: Reorder, modifier: Modifier, movable: Boolean) {
+private fun QueueRow(place: Place, reorder: Reorder, playing: Playlist?, modifier: Modifier, movable: Boolean) {
     val account = LocalAccount.current
     val ui = LocalUi.current
     val track = place.track
+    val suggested = account.player.isSuggestion(place.index)
+    val mark = if (suggested) text(R.string.suggestion) else null
     val remove = SwipeAction(Icons.X, text(R.string.remove), danger = true, dismisses = true) { account.sync.remove(place.index) }
         .takeIf { movable && reorder.key == null }
     SwipeRow(remove, remove, modifier) {
         ResultRow(
-            track.title, listOfNotNull(track.artist.name, place.by).joinToString(" · "), Modifier.padding(horizontal = 8.dp),
+            track.title, listOfNotNull(mark, track.artist.name, place.by).joinToString(" · "), Modifier.padding(horizontal = 8.dp),
             onLongClick = { ui.menu = TrackMenu(track) },
             onClick = { if (movable) account.sync.jump(place.index) else account.sync.toggle() },
             trailing = {
+                if (suggested) KeepSuggestionButton(track, playing)
                 if (movable) {
                     Glyph(
                         Icons.GripVertical, Role.MUTED, Modifier.grip(reorder, place.key).padding(14.dp), label = text(R.string.move),

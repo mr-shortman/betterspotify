@@ -90,6 +90,7 @@ describe("toPlayerState", () => {
       position_ms: 0,
       context: { type: "tracks", id: null },
       shuffle: false,
+      smart_shuffle: false,
       repeat: "off",
       volume: 0.8,
     });

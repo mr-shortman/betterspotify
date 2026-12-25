@@ -42,6 +42,7 @@ import app.homejam.player.LocalSession
 import app.homejam.player.PlayerModel
 import app.homejam.player.PlayerRole
 import app.homejam.player.PlayerSync
+import app.homejam.player.ShuffleMode
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job as Task
@@ -194,6 +195,35 @@ class ServerTest {
     }
 
     @Test
+    fun `the smart shuffle adds songs until it is switched off`() = runBlocking {
+        val token = login("smart")
+        val one = Phone(this, token)
+        val two = Phone(this, token)
+        one.startActive()
+        two.start()
+        val songs = tracks(one).take(8)
+        val liked = PlayerContext("liked")
+        one.sync.setShuffle(ShuffleMode.SMART)
+        one.sync.playContext(songs, 2, liked)
+        // Runs on whatever order the server has made of it.
+        one.sync.next()
+        one.waitUntil("suggestions") { one.model.suggested.size == 2 }
+        two.waitUntil("the same on the second app") { two.queueIds == one.queueIds && two.model.suggested == one.model.suggested }
+        assertEquals(ShuffleMode.SMART, two.model.shuffleMode(liked))
+        assertEquals(1, one.model.index)
+        assertTrue(one.model.suggested.none { id -> songs.any { it.id == id } })
+
+        val kept = two.model.suggested.first()
+        two.sync.acceptSuggestion(kept, liked)
+        one.waitUntil("one of them is kept") { one.model.suggested.size == 1 && kept !in one.model.suggested }
+        two.sync.setShuffle(ShuffleMode.OFF)
+        one.waitUntil("the other one is gone") { !one.model.shuffle && one.queueIds == songs.map(Track::id) + kept }
+        assertEquals(one.queueIds, two.queueIds)
+        two.stop()
+        one.stop()
+    }
+
+    @Test
     fun `one app plays, the other controls it`() = runBlocking {
         val token = login("control")
         val one = Phone(this, token)
@@ -209,10 +239,10 @@ class ServerTest {
         assertTrue(one.model.role == PlayerRole.LOCAL && one.sync.active)
         two.sync.next()
         one.waitUntil("next on the second app") { one.model.current?.id == songs[3].id }
-        two.sync.setShuffle(true)
+        two.sync.setShuffle(ShuffleMode.ON)
         one.waitUntil("shuffle") { one.model.shuffle && one.queueIds == two.queueIds }
         assertTrue(one.queueIds != songs.map(Track::id))
-        two.sync.setShuffle(false)
+        two.sync.setShuffle(ShuffleMode.OFF)
         one.waitUntil("shuffle off") { !one.model.shuffle }
         assertEquals(songs.map(Track::id), one.queueIds)
         val seeks = one.model.seeks
@@ -453,7 +483,7 @@ class ServerTest {
         two.waitUntil("moved") { two.queueIds.takeLast(2) == listOf(ids[2], ids[1]) }
         two.sync.remove(3)
         one.waitUntil("removed") { one.model.queue.size == 3 }
-        one.sync.setShuffle(true)
+        one.sync.setShuffle(ShuffleMode.ON)
         two.sync.setRepeat(Repeat.ALL)
         one.party.setCrossfade(5)
         two.waitUntil("the modes are the same for both") {

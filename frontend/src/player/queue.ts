@@ -1,4 +1,4 @@
-import type { PartyAddedBy, RepeatMode, Track } from "../lib/types";
+import type { ContextType, PartyAddedBy, RepeatMode, Track } from "../lib/types";
 
 /**
  * The queue is one list in the order it plays. `queued` marks the tracks the user put there; the others come from the
@@ -29,12 +29,48 @@ export function queuedEnd(queue: QueueTrack[], index: number): number {
   return end;
 }
 
-/** Where the context stands in its original order; -1 when nothing of it has played. */
+/**
+ * Where the context stands in its original order; -1 when nothing of it has played. Suggestions of the smart shuffle have
+ * no place in it.
+ */
 export function contextPosition(queue: QueueTrack[], index: number, original: Track[]): number {
-  const played = contextOnly(queue.slice(0, index + 1)).at(-1);
-  if (played === undefined) return -1;
-  const at = original.findIndex((track) => track.id === played.id);
-  return at >= 0 ? at : Math.min(index, original.length - 1);
+  const own = new Set(original.map((track) => track.id));
+  const played = queue.slice(0, index + 1).findLast((track) => !track.queued && own.has(track.id));
+  return original.findIndex((track) => track.id === played?.id);
+}
+
+/** Off, on, or with songs of the library that go with the list: these are added by the server. */
+export type ShuffleMode = "off" | "on" | "smart";
+
+/** An album or an artist is complete as it is. */
+function takesSuggestions(type: ContextType | null): boolean {
+  return type === "playlist" || type === "liked";
+}
+
+/** What the shuffle button shows for a list of this type. */
+export function shuffleMode(
+  { shuffle, smartShuffle }: { shuffle: boolean; smartShuffle: boolean },
+  type: ContextType | null,
+): ShuffleMode {
+  if (!shuffle) return "off";
+  return smartShuffle && takesSuggestions(type) ? "smart" : "on";
+}
+
+/** What the shuffle button switches to. */
+export function nextShuffle(mode: ShuffleMode, type: ContextType | null): ShuffleMode {
+  if (mode === "off") return "on";
+  return mode === "on" && takesSuggestions(type) ? "smart" : "off";
+}
+
+/** Ids of the tracks the smart shuffle added: neither queued nor part of the list. */
+export function suggestedIds(
+  queue: QueueTrack[],
+  original: Track[] | null,
+  smartShuffle: boolean,
+): ReadonlySet<number> {
+  if (!smartShuffle || original === null) return new Set();
+  const own = new Set(original.map((track) => track.id));
+  return new Set(queue.filter((track) => !track.queued && !own.has(track.id)).map((track) => track.id));
 }
 
 /**

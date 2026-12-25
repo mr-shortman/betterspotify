@@ -278,6 +278,7 @@ describe("the app in the offline mode", () => {
     import_private: false,
     analyze_private: false,
     show_radios: true,
+    smart_shuffle_every: 3,
   };
 
   function App() {
