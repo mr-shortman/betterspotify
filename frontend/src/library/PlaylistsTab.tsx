@@ -26,6 +26,7 @@ const messages = defineMessages({
     empty: "No playlists yet.",
     noMatches: "No matches.",
     noDownloads: "No downloaded playlists.",
+    played: "Last played",
     updated: "Last changed",
     created: "Created",
     name: "Name",
@@ -37,24 +38,31 @@ const messages = defineMessages({
     empty: "Noch keine Playlists.",
     noMatches: "Keine Treffer.",
     noDownloads: "Keine heruntergeladenen Playlists.",
+    played: "Zuletzt gehört",
     updated: "Zuletzt geändert",
     created: "Erstellt",
     name: "Name",
   },
 });
 
-type PlaylistSort = "updated" | "created" | "name";
+type PlaylistSort = "updated" | "played" | "created" | "name";
 
 const SORT_ORDERS = [
   { by: "updated", order: "desc" },
+  { by: "played", order: "desc" },
   { by: "created", order: "desc" },
   { by: "name", order: "asc" },
 ] as const;
 
+/** Playlists that were never heard come last in both directions, in the order of the server: last changed first. */
 function sortPlaylists(playlists: Playlist[], { by, order }: SortChoice<PlaylistSort>): Playlist[] {
   const direction = order === "asc" ? 1 : -1;
   return [...playlists].sort((a, b) => {
     if (by === "name") return direction * a.name.localeCompare(b.name);
+    if (by === "played") {
+      if (!a.last_played_at || !b.last_played_at) return Number(!a.last_played_at) - Number(!b.last_played_at);
+      return direction * (Date.parse(a.last_played_at) - Date.parse(b.last_played_at));
+    }
     const key = by === "updated" ? "updated_at" : "created_at";
     return direction * (Date.parse(a[key]) - Date.parse(b[key]));
   });
@@ -104,6 +112,7 @@ export function PlaylistsTab() {
         sort={sort.by}
         sorts={[
           { value: "updated", label: t("updated") },
+          { value: "played", label: t("played") },
           { value: "created", label: t("created") },
           { value: "name", label: t("name") },
         ]}

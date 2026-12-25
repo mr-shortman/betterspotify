@@ -157,6 +157,22 @@ private func radio(_ entries: [RadioEntry], seed: Track? = song(1)) -> Radio {
     #expect(SortChoice("", keys: keys) == SortChoice(.custom) && SortChoice("album asc", keys: keys).key == .custom)
 }
 
+@Test func sortingPlaylists() {
+    func list(_ id: Int, _ name: String, played: String?) -> Playlist {
+        Playlist(
+            id: id, name: name, description: "", visibility: "private", owner: UserRef(id: 1, username: "ada"), trackCount: 0,
+            durationS: 0, coverYoutubeIds: [], hasCustomCover: false, followed: false, isOwner: true, canAdd: true, canReorder: true,
+            createdAt: "2026-01-0\(id)T00:00:00Z", updatedAt: "2026-02-01T00:00:00Z", lastPlayedAt: played)
+    }
+    let lists = [
+        list(1, "Rock", played: nil), list(2, "Chill", played: "2026-02-01T00:00:00Z"), list(3, "Jazz", played: nil),
+        list(4, "Techno", played: "2026-02-02T00:00:00Z"),
+    ]
+    #expect(SortChoice(.played).sorted(lists).map(\.id) == [4, 2, 1, 3], "never heard ones last")
+    #expect(SortChoice("played asc", keys: [.updated, .played]).sorted(lists).map(\.id) == [2, 4, 1, 3])
+    #expect(SortChoice(.created).sorted(lists).map(\.id) == [4, 3, 2, 1])
+}
+
 @Test func offlinePlan() {
     var plan = OfflinePlan(userId: 1)
     plan.set(OfflineSource(id: OfflineSource.liked, name: "Liked", tracks: [track(1), track(2, ready: false)]))

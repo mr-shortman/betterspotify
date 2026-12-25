@@ -270,6 +270,16 @@ class PlaylistFollow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class PlaylistPlay(Base):
+    """When a user last heard a song out of a playlist. `PlayHistory` does not say where a song came from."""
+
+    __tablename__ = "playlist_plays"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    playlist_id: Mapped[int] = mapped_column(ForeignKey("playlists.id", ondelete="CASCADE"), primary_key=True)
+    played_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class Like(Base):
     __tablename__ = "likes"
 

@@ -63,8 +63,8 @@ def _played_at(value: datetime | None, now: datetime) -> datetime:
     return min(value, now)
 
 
-def _add_play(db: Session, user: User, play: HistoryIn, now: datetime) -> bool:
-    """False when the play is known already."""
+def _add_play(db: Session, user: User, play: HistoryIn, now: datetime) -> datetime | None:
+    """When it was heard, None when the play is known already."""
     played_at = _played_at(play.played_at, now)
     if play.played_at is not None:
         known = select(PlayHistory.id).where(
@@ -73,12 +73,12 @@ def _add_play(db: Session, user: User, play: HistoryIn, now: datetime) -> bool:
             PlayHistory.track_id == play.track_id,
         )
         if db.scalar(known.limit(1)) is not None:
-            return False
+            return None
     db.add(
         PlayHistory(user_id=user.id, track_id=play.track_id, played_at=played_at, played_ms=play.played_ms)
     )
     db.flush()
-    return True
+    return played_at
 
 
 def _player(request: Request) -> PlayerHub:
@@ -132,9 +132,10 @@ def create_history(
     track = get_visible_track(db, body.track_id, user.id)
     if body.played_ms < _play_threshold(track):
         raise AppError(400, "play_too_short", "Played time is below the counting threshold")
-    if _add_play(db, user, body, utcnow()):
+    played_at = _add_play(db, user, body, utcnow())
+    if played_at is not None:
         db.commit()
-        _player(request).plays_counted(user.id, [(body.track_id, body.played_ms)])
+        _player(request).plays_counted(user.id, [(body.track_id, body.played_ms, played_at)])
         publish_changed(request, "history", user.id)
 
 
@@ -153,12 +154,14 @@ def create_history_batch(
         for track in db.scalars(select(Track).where(Track.id.in_(track_ids), visible_to(user.id)))
     }
     now = utcnow()
-    added: list[tuple[int, int]] = []
+    added: list[tuple[int, int, datetime]] = []
     for play in body.plays:
         track = tracks.get(play.track_id)
-        counts = track is not None and play.played_ms >= _play_threshold(track)
-        if counts and _add_play(db, user, play, now):
-            added.append((play.track_id, play.played_ms))
+        if track is None or play.played_ms < _play_threshold(track):
+            continue
+        played_at = _add_play(db, user, play, now)
+        if played_at is not None:
+            added.append((play.track_id, play.played_ms, played_at))
     if added:
         db.commit()
         _player(request).plays_counted(user.id, added)

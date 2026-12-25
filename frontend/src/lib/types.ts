@@ -217,6 +217,8 @@ export interface Playlist {
   can_reorder: boolean;
   created_at: string;
   updated_at: string;
+  /** When this user last heard a song out of it, null: never. Missing in downloads from before 2026-12-25. */
+  last_played_at?: string | null;
 }
 
 export interface PlaylistEntry {

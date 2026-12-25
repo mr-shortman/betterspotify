@@ -87,6 +87,10 @@
     <string name="sort_artist">Artist</string>
     <string name="sort_album">Album</string>
     <string name="sort_duration">Length</string>
+    <string name="sort_changed">Last changed</string>
+    <string name="sort_played">Last played</string>
+    <string name="sort_created">Created</string>
+    <string name="sort_name">Name</string>
 
     <!-- Playlists -->
     <string name="new_playlist">New playlist</string>

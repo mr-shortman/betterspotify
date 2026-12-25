@@ -49,7 +49,7 @@ TrackIds = list[int]
 
 class PlayerContext(BaseModel):
     type: ContextType | None = None
-    id: int | None = None
+    id: int | None = Field(default=None, ge=0, le=MAX_ID)
 
 
 class TargetOut(BaseModel):

@@ -29,6 +29,7 @@ from homejam.events import Event, EventBus, Subscriber, changed
 from homejam.models import Device, PlayerState, Track, User, UserOutput, utcnow
 from homejam.outputs import TARGET_TYPES, OutputHub
 from homejam.party import PartyHub
+from homejam.playlists import playlist_heard
 from homejam.queue_rules import QueueState
 from homejam.schemas import utc_zulu
 from homejam.visibility import visible_to
@@ -792,18 +793,23 @@ class PlayerHub:
             skipped = skipped and session.context == before.context
             self.radio.left(db, session.user_id, before.track_id, before.position_ms, skipped)
 
-    def heard(self, db: Session, session: PlayerSession, track_id: int, played_ms: int) -> None:
+    def heard(
+        self, db: Session, session: PlayerSession, track_id: int, played_ms: int, played_at: datetime
+    ) -> None:
         """A play was counted. Called with the lock held; the caller commits."""
+        context_id = session.context.get("id")
         if self.radio is not None and session.context.get("type") == "radio":
             self.radio.heard(db, session.user_id, track_id, played_ms)
+        elif session.context.get("type") == "playlist" and context_id is not None:
+            playlist_heard(db, session.user_id, context_id, track_id, played_at)
 
-    def plays_counted(self, user_id: int, plays: Iterable[tuple[int, int]]) -> None:
-        """A device counted plays (track id, time). Only after the commit of the caller: whoever writes to the
-        database must not wait for the lock."""
+    def plays_counted(self, user_id: int, plays: Iterable[tuple[int, int, datetime]]) -> None:
+        """A device counted plays (track id, time heard, when). Only after the commit of the caller:
+        whoever writes to the database must not wait for the lock."""
         with self.lock, self.session_factory() as db:
             session = self.session(db, user_id)
-            for track_id, played_ms in plays:
-                self.heard(db, session, track_id, played_ms)
+            for track_id, played_ms, played_at in plays:
+                self.heard(db, session, track_id, played_ms, played_at)
             db.commit()
 
     def extend_context(self, db: Session, session: PlayerSession, track_ids: list[int]) -> None:

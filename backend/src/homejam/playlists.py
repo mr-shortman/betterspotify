@@ -15,6 +15,7 @@ from homejam.errors import AppError
 from homejam.models import (
     Playlist,
     PlaylistFollow,
+    PlaylistPlay,
     PlaylistTrack,
     Track,
     User,
@@ -56,6 +57,19 @@ def require_owner(playlist: Playlist, user: User) -> None:
 
 def touch(playlist: Playlist) -> None:
     playlist.updated_at = utcnow()
+
+
+def playlist_heard(db: Session, user_id: int, playlist_id: int, track_id: int, played_at: datetime) -> None:
+    """A play was counted while the playlist was playing. Songs the user queued in between are not from it.
+    The caller commits."""
+    if db.get(PlaylistTrack, (playlist_id, track_id)) is None:
+        return
+    play = db.get(PlaylistPlay, (user_id, playlist_id))
+    if play is None:
+        db.add(PlaylistPlay(user_id=user_id, playlist_id=playlist_id, played_at=played_at))
+        db.flush()
+    else:
+        play.played_at = max(play.played_at, played_at)
 
 
 def _entries(db: Session, playlist: Playlist) -> list[PlaylistTrack]:
@@ -207,6 +221,8 @@ class PlaylistOut(ApiModel):
     can_reorder: bool
     created_at: UtcDateTime
     updated_at: UtcDateTime
+    # By this user, None: never.
+    last_played_at: UtcDateTime | None
 
 
 class PlaylistEntryOut(ApiModel):
@@ -234,6 +250,12 @@ def playlist_outs(db: Session, playlists: Sequence[Playlist], user: User) -> lis
             )
         )
     )
+    last_plays = {
+        play.playlist_id: play.played_at
+        for play in db.scalars(
+            select(PlaylistPlay).where(PlaylistPlay.user_id == user.id, PlaylistPlay.playlist_id.in_(ids))
+        )
+    }
     rows = db.execute(
         select(
             PlaylistTrack.playlist_id,
@@ -271,6 +293,7 @@ def playlist_outs(db: Session, playlists: Sequence[Playlist], user: User) -> lis
             can_reorder=can_reorder(playlist, user),
             created_at=playlist.created_at,
             updated_at=playlist.updated_at,
+            last_played_at=last_plays.get(playlist.id),
         )
         for playlist in playlists
     ]

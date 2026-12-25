@@ -610,12 +610,13 @@ class OutputHub:
         if item.counted or track is None or item.heard_ms < _threshold_ms(track):
             return False
         item.counted = True
+        played_at = utcnow()
         db.add(
             PlayHistory(
-                user_id=session.user_id, track_id=track.id, played_at=utcnow(), played_ms=item.heard_ms
+                user_id=session.user_id, track_id=track.id, played_at=played_at, played_ms=item.heard_ms
             )
         )
-        self.hub.heard(db, session, track.id, item.heard_ms)
+        self.hub.heard(db, session, track.id, item.heard_ms, played_at)
         return True
 
 
