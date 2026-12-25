@@ -25,6 +25,7 @@ struct QueueCase: Decodable, CustomTestStringConvertible {
         var mode: RepeatMode?
         var positionMs: Int?
         var part: QueueRules.Part?
+        var context: PlayerContext?
     }
     struct Expected: Decodable {
         var queue: [Int]?
@@ -76,7 +77,8 @@ func queueCase(_ item: QueueCase) {
     let command = item.command
     let added = tracks(command.trackIds ?? [])
     switch command.type {
-    case "play_context": rules.playContext(&state, tracks: added, index: command.index ?? 0, context: PlayerContext())
+    case "play_context":
+        rules.playContext(&state, tracks: added, index: command.index ?? 0, context: command.context ?? PlayerContext())
     case "play_next": rules.playNext(&state, tracks: added)
     case "add_to_queue": rules.addToQueue(&state, tracks: added)
     case "start_radio":

@@ -66,7 +66,10 @@ class QueueRules(
 
     // --- filling the queue -------------------------------------------------------------------------------
 
-    /** What the user queued stays and plays after the first track of the new context. */
+    /**
+     * What the user queued stays and plays after the first track of the new context. Shuffle stays on: the track at [index]
+     * begins and all others follow in any order. Only a radio has its own order.
+     */
     fun playContext(state: PlayState, tracks: List<Track>, index: Int, context: PlayerContext): PlayState {
         val playable = tracks.filter(isPlayable)
         if (playable.isEmpty() && !online) return state
@@ -76,8 +79,20 @@ class QueueRules(
         val items = state.items
         val end = minOf(state.queuedEnd, items.size)
         val queued = items.subList(minOf(state.index + 1, end), end)
+        if (state.shuffle && context.type != PlayerContext.RADIO) {
+            val others = shuffled(playable.indices.filter { it != start }).take(maxOf(0, MAX_QUEUE - 1 - queued.size))
+            val order = if (playable.isEmpty()) emptyList() else listOf(start) + others
+            val mixed = insert(queued, context(order.map(playable::get)), 1)
+            return begin(state, mixed, if (mixed.isEmpty()) -1 else 0, order.sorted().map(playable::get)).copy(context = context)
+        }
         val all = insert(queued, context(playable), start + 1)
-        return begin(state, all, if (start < 0 && queued.isNotEmpty()) 0 else start).copy(context = context)
+        return begin(state, all, if (start < 0 && queued.isNotEmpty()) 0 else start, null).copy(context = context)
+    }
+
+    /** Where "Play" of a whole list begins: at its first track, or with shuffle at any. */
+    fun firstOf(state: PlayState, tracks: List<Track>): Int {
+        val positions = tracks.indices.filter { isPlayable(tracks[it]) }
+        return if (state.shuffle && positions.isNotEmpty()) positions[(random() * positions.size).toInt()] else 0
     }
 
     /**
@@ -104,14 +119,16 @@ class QueueRules(
     private fun enqueue(state: PlayState, tracks: List<Track>, at: Int): PlayState {
         val added = tracks.filter(Track::isReady).map { Item(it, true) }
         if (added.isEmpty()) return state
-        if (state.queue.isEmpty()) return begin(state, added, 0)
+        if (state.queue.isEmpty()) return begin(state, added, 0, if (state.shuffle) emptyList() else null)
         val (items, index) = limit(insert(added, state.items, at), state.index)
         return state.with(items, index)
     }
 
-    private fun begin(state: PlayState, items: List<Item>, index: Int): PlayState {
+    /** [original] is the order of the context when it is shuffled. */
+    private fun begin(state: PlayState, items: List<Item>, index: Int, original: List<Track>?): PlayState {
         val (kept, start) = limit(items, index)
-        return restart(state.with(kept, start).copy(originalQueue = null, shuffle = false, isPlaying = items.isNotEmpty()))
+        val next = state.with(kept, start)
+        return restart(next.copy(originalQueue = original, shuffle = original != null, isPlaying = items.isNotEmpty()))
     }
 
     // --- changing the queue ------------------------------------------------------------------------------
@@ -279,7 +296,7 @@ class QueueRules(
     }
 
     /** Fisher-Yates. */
-    private fun shuffled(items: List<Item>): List<Item> {
+    private fun <T> shuffled(items: List<T>): List<T> {
         val list = items.toMutableList()
         for (i in list.lastIndex downTo 1) {
             val other = (random() * (i + 1)).toInt()

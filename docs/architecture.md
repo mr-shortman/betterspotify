@@ -237,6 +237,9 @@ One session per user, one device that makes the sound, all others control it, li
   play right after the current track, before the context goes on, and stay when another context starts. Shuffle leaves them alone, and
   repeat does not play them again. It is one list in playing order so that speakers, which only know "next", play it
   correctly. A client that goes round and only sends the index gets it with an extra revision, in which the server dropped what was queued.
+- **Shuffle is a switch that stays on** until the user switches it off, also when another context starts, and it works before anything
+  plays. "Play" of a list then begins with any of its tracks; a tapped track begins and all others of the list follow mixed. Only a radio
+  switches it off, because it begins with its own song and the server continues it in order.
 - **A play is counted once**, by the side that makes the sound; for speakers by the server.
 - **A play remembers its context** (`PlayHistory.context_type`), except for what the user queued. The app sends it, because a play without a
   connection arrives when something else is playing. For older apps the server looks at the session. Plays of a party have none.

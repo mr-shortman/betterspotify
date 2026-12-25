@@ -266,6 +266,12 @@ public final class PlayerSync {
         record { $1.playContext(&$0, tracks: tracks, index: index, context: context) }
     }
 
+    /// "Play" of a whole list. The track is chosen here and not in the recorded action, which may run again on a newer
+    /// session and must not change to another track then.
+    public func playAll(_ tracks: [Track], context: PlayerContext) {
+        playContext(tracks, at: held ? 0 : rules.first(model.state, of: tracks), context: context)
+    }
+
     /// The songs that follow have to be asked for in a second request, see `Account.startRadio`. A party has no radio.
     public func startRadio(_ track: Track) {
         if held { return }

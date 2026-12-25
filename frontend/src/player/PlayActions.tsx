@@ -5,7 +5,7 @@ import { useConnection } from "../lib/connection";
 import type { PlayerContext, Track } from "../lib/types";
 import { useOffline } from "../offline/store";
 import { Button, IconButton } from "../ui/Button";
-import { currentTrack, usePlayer } from "./store";
+import { playAll, usePlayer } from "./store";
 
 const messages = defineMessages({
   en: { play: "Play", shuffle: "Shuffle", addToParty: "Add to party" },
@@ -14,10 +14,8 @@ const messages = defineMessages({
 
 export function PlayActions({ tracks, context }: { tracks: Track[]; context: PlayerContext }) {
   const t = useT(messages);
-  const playContext = usePlayer((state) => state.playContext);
   const toggleShuffle = usePlayer((state) => state.toggleShuffle);
   const shuffle = usePlayer((state) => state.shuffle);
-  const nothingPlays = usePlayer((state) => currentTrack(state) === null);
   const online = useConnection((state) => state.online);
   const available = useOffline((state) => state.available);
   const playable = tracks.filter((track) => track.status === "ready" && (online || available.has(track.youtube_id)));
@@ -39,7 +37,7 @@ export function PlayActions({ tracks, context }: { tracks: Track[]; context: Pla
         variant="primary"
         size="lg"
         disabled={playable.length === 0}
-        onClick={() => playContext(tracks, 0, context)}
+        onClick={() => playAll(tracks, context)}
       >
         <Play size={20} fill="currentColor" aria-hidden="true" />
         {t("play")}
@@ -48,7 +46,6 @@ export function PlayActions({ tracks, context }: { tracks: Track[]; context: Pla
         label={t("shuffle")}
         variant={shuffle ? "primary" : "tonal"}
         aria-pressed={shuffle}
-        disabled={nothingPlays}
         onClick={toggleShuffle}
       >
         <Shuffle size={20} aria-hidden="true" />

@@ -251,7 +251,7 @@ struct PlayButtons: View {
 
     @ViewBuilder private var buttons: some View {
         Button {
-            if isThis { account.sync.toggle() } else { account.sync.playContext(tracks, context: context) }
+            if isThis { account.sync.toggle() } else { account.sync.playAll(tracks, context: context) }
         } label: {
             if isThis && player.isPlaying {
                 Label("Pause", systemImage: "pause.fill")
@@ -266,7 +266,6 @@ struct PlayButtons: View {
             .buttonStyle(QuietButtonStyle(active: player.shuffle))
             .accessibilityLabel("Shuffle")
             .accessibilityAddTraits(player.shuffle ? .isSelected : [])
-            .disabled(player.current == nil)
     }
 }
 
