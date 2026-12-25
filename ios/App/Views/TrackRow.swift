@@ -84,11 +84,8 @@ struct TrackRow: View {
         .buttonStyle(.plain)
         .opacity(isPlayable ? 1 : 0.45)
         .contextMenu { menu }
-        .swipeActions(edge: .leading) {
-            Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward") { addToQueue() }
-                .tint(palette(.hover))
-                .disabled(!track.isReady)
-        }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) { queueSwipe }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) { queueSwipe }
         .sheet(isPresented: $addsToPlaylist) { AddToPlaylist(tracks: [track]) }
     }
 
@@ -114,6 +111,15 @@ struct TrackRow: View {
             PlayingBars(isPlaying: player.isPlaying).environment(\.palette, Palette(hue: palette.hue, tint: palette.tint, dark: true))
         }
         .clipShape(.rect(cornerRadius: 12))
+    }
+
+    /// A short swipe shows the button, a long one queues at once.
+    @ViewBuilder private var queueSwipe: some View {
+        if track.isReady {
+            Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward") { addToQueue() }
+                // The system draws the symbol white, which only the accent color of the light theme is dark enough for.
+                .tint(Palette(hue: palette.hue, tint: palette.tint, dark: false)(.accent))
+        }
     }
 
     private func addToQueue() {

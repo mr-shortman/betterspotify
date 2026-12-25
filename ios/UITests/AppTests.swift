@@ -217,6 +217,21 @@ final class AppTests: XCTestCase {
         tap("play-all")
         sleep(2)
         picture("07-playlist")
+        // A long swipe queues at once, a short one shows the button.
+        let added = app.staticTexts["Added to the queue"]
+        let queue = app.buttons["Add to queue"].firstMatch
+        for (from, near, far) in [(0.85, 0.6, 0.05), (0.15, 0.4, 0.95)] {
+            swipeRow("track-Glass Harbor", from: from, to: far)
+            XCTAssertTrue(added.waitForExistence(timeout: 10), "queued by a long swipe from \(from)")
+            wait("message gone") { !added.exists }
+            swipeRow("track-Glass Harbor", from: from, to: near)
+            XCTAssertTrue(queue.waitForExistence(timeout: 10), "button after a short swipe from \(from)")
+            XCTAssertFalse(added.exists, "a short swipe only shows the button")
+            if from > 0.5 { picture("31-queue-swipe") }
+            queue.tap()
+            XCTAssertTrue(added.waitForExistence(timeout: 10), "queued by the button")
+            wait("message gone") { !added.exists }
+        }
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Albums"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Slow Neon"].waitForExistence(timeout: 40))
@@ -225,6 +240,17 @@ final class AppTests: XCTestCase {
         app.staticTexts["Slow Neon"].firstMatch.tap()
         sleep(2)
         picture("09-album")
+    }
+
+    /// Drags a row sideways and lets go without a throw; `from` and `to` are parts of the width of the screen.
+    private func swipeRow(_ id: String, from: Double, to: Double, line: UInt = #line) {
+        let row = app.buttons[id].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "\(id) is missing", line: line)
+        let window = app.windows.firstMatch
+        let height = row.frame.midY / window.frame.height
+        window.coordinate(withNormalizedOffset: CGVector(dx: from, dy: height)).press(
+            forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: to, dy: height)),
+            withVelocity: .default, thenHoldForDuration: 0.3)
     }
 
     /// Opens a menu and taps an entry. A slow simulator may lose a tap while a page still slides in; the log says how

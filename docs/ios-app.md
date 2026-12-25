@@ -110,6 +110,8 @@ The simulator cannot show these:
       coming back shows no message that it was not reachable
 - [ ] Radio, started in the app and on another device: it plays on with a locked screen while the server adds songs, and "next" works
 - [ ] Several radios in the library: go on with an older one, swipe one away, start it again, and switch the list off in the settings
+- [ ] Swipe a track in a list to the left and to the right: a little shows the button of the queue, far queues at once; on a page with a
+      way back the swipe to the right does not leave the page
 - [ ] Folder for the downloads: choose one in "On My iPhone", then in iCloud Drive and on a USB drive; the songs move, play in flight mode
       and are still found after a restart; pull the drive; let a download end with a locked screen
 - [ ] AirPlay and Bluetooth
