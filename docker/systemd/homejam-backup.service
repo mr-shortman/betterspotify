@@ -1,0 +1,16 @@
+# See README.md, "Backups". Adapt the paths.
+[Unit]
+Description=Backup of Homejam
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE and, if the data is not in /opt/homejam/data, HOMEJAM_DATA
+EnvironmentFile=/etc/homejam-backup.env
+Environment=RESTIC_CACHE_DIR=/var/cache/homejam-backup
+CacheDirectory=homejam-backup
+CacheDirectoryMode=0700
+ExecStart=/opt/homejam/scripts/backup.sh
+Nice=10
+IOSchedulingClass=idle

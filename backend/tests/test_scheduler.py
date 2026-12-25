@@ -12,7 +12,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from homejam.backup import prune_backups, run_backup
+from homejam import backup as backup_module
+from homejam.backup import main, prune_backups, run_backup, write_latest
 from homejam.config import Settings
 from homejam.errors import AppError
 from homejam.models import Invite, UserSession, get_server_state, set_server_state, utcnow
@@ -73,6 +74,50 @@ def test_prune_backups_deletes_the_oldest_by_name(tmp_path: Path) -> None:
     assert {path.name for path in deleted} == {"homejam-2026-12-01.db", "homejam-2026-12-02.db"}
     remaining = sorted(path.name for path in backups.glob("homejam-*.db"))
     assert remaining == [f"homejam-2026-12-{day:02d}.db" for day in range(3, 10)]
+
+
+def test_latest_snapshot_is_replaced_and_survives_the_daily_pruning(
+    admin_client: TestClient, settings: Settings
+) -> None:
+    engine = app_for(admin_client).state.engine
+    latest = write_latest(engine, settings)
+    with db_session(admin_client) as db:
+        create_user(db, "alice")
+    assert write_latest(engine, settings) == latest == settings.backups_dir / "latest.db"
+    connection = sqlite3.connect(latest)
+    try:
+        assert ("alice",) in connection.execute("SELECT username FROM users").fetchall()
+        # A single file: nothing of it may be in a -wal file that is not copied.
+        assert connection.execute("PRAGMA journal_mode").fetchone() == ("delete",)
+    finally:
+        connection.close()
+    assert prune_backups(settings.backups_dir, keep=0) == []
+    assert [path.name for path in settings.backups_dir.iterdir()] == ["latest.db"]
+
+
+def test_failed_snapshot_keeps_the_last_one(
+    admin_client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = app_for(admin_client).state.engine
+    latest = write_latest(engine, settings)
+    before = latest.read_bytes()
+    monkeypatch.setattr(
+        backup_module, "_snapshot", lambda _engine, target: target.write_bytes(b"no database")
+    )
+    with pytest.raises(sqlite3.DatabaseError):
+        write_latest(engine, settings)
+    assert latest.read_bytes() == before
+    assert [path.name for path in settings.backups_dir.iterdir()] == ["latest.db"]
+
+
+def test_backup_command_does_not_invent_a_database(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.data_dir = tmp_path / "wrong"
+    monkeypatch.setattr(backup_module, "get_settings", lambda: settings)
+    with pytest.raises(SystemExit, match="no database"):
+        main()
+    assert not settings.data_dir.exists()
 
 
 def test_tick_runs_backup_when_last_backup_is_old(admin_client: TestClient, settings: Settings) -> None:
