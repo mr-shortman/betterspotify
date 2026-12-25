@@ -66,8 +66,11 @@ why. Names, fields and limits are in the code; when this document and the code d
 
 - **One process, on purpose.** Active device, presence, reports, topic versions, preview caches and rate limits are in memory, and the
   event bus is in-process. Several workers would break all of them. Blocking work (yt-dlp, ffmpeg) runs in threads.
-- **Files are sent without a database connection** (`files.send_file`). A player reads a song as slowly as it plays, and there are only
-  15 connections: a few open streams would stop everything, also the imports.
+- **Files are sent without a database connection** (`files.send_file`). A player reads a song as slowly as it plays, and
+  would keep an open connection for that long.
+- **The number of database connections has no limit** (`db.make_engine`). A request keeps the one of its login while it waits for the
+  lock of the player, and whoever has the lock needs one too: with 15 connections, 15 waiting requests stopped the server for 30 s.
+  `limit_concurrency` of the web server is the limit. Still nobody may wait for the lock with uncommitted writes: SQLite has one writer.
 - **Jobs are in the database.** After a restart `downloading` and `processing` items are queued again.
 - **A cover has an id of its own** (`Track.cover_id`, `track_covers.py`): the `youtube_id` for the picture that came with the audio, a
   hash of the content for an uploaded or loaded one. So a new picture is a new address, and no cache, download or player shows the old
