@@ -1331,6 +1331,16 @@
         }
       }
     },
+    "Joins the queue as soon as it is downloaded": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kommt in die Warteschlange, sobald der Titel geladen ist"
+          }
+        }
+      }
+    },
     "Keep": {
       "localizations": {
         "de": {

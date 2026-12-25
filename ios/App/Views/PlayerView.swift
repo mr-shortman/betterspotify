@@ -174,14 +174,7 @@ struct PlayerView: View {
             Spacer()
             if let track = player.current {
                 Menu {
-                    TrackMenu(
-                        track: track, addToPlaylist: { addsToPlaylist = true },
-                        addToQueue: {
-                            account.sync.addToQueue([track])
-                            // A party answers itself.
-                            if player.role == .party { return }
-                            account.toast = Toast(text: String(localized: "Added to the queue"))
-                        })
+                    TrackMenu(track: track, addToPlaylist: { addsToPlaylist = true })
                 } label: {
                     Image(systemName: "ellipsis").font(.title3).frame(width: 44, height: 44).contentShape(.rect)
                 }

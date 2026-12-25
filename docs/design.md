@@ -120,6 +120,9 @@ With "reduce motion" in the system nothing moves; colors change at once.
 10. **Swiping a track to the right adds it to the queue,** in all apps, only with a finger. The menu of the track can do the same.
     In the Android app swiping it to the left likes it, a finished import is swiped into the archive, and a row that can be removed
     (queue, downloads, radios) is swiped away. The mark behind the row takes the accent color, with a tick for the finger, once letting go is enough.
+    In the iOS app a long swipe queues in both directions and a short one shows the button. To the left it stands next to what fits
+    the place: "Remove" in an own playlist, "Keep" for a new song of a radio, "Import" for one of YouTube Music, otherwise "Like".
+    A song that is not in the library yet is imported and joins the queue when it is downloaded.
     In the player a swipe to the side changes the track, on the cover of the large one and anywhere on the small one: to the left the
     next one, to the right always the one before, never the beginning of the same track.
 11. **Without a connection a page shows what is on the device** and disables what needs the server. The banner says whether the

@@ -446,6 +446,45 @@ final class Account {
         return job
     }
 
+    // MARK: Queue
+
+    /// Songs that join the queue when they are downloaded.
+    private var waitsForQueue: Set<Int> = []
+
+    func addToQueue(_ tracks: [Track]) {
+        sync.addToQueue(tracks)
+        // A party answers itself.
+        if player.role == .party { return }
+        toast = Toast(text: String(localized: "Added to the queue"))
+    }
+
+    /// A song of which only the id is known. When it is still being downloaded, it joins the queue afterwards.
+    func addToQueue(trackId id: Int) async {
+        guard waitsForQueue.insert(id).inserted else { return }
+        defer { waitsForQueue.remove(id) }
+        var said = false
+        while let track: Track = await fetch("/api/tracks/\(id)") {
+            if track.isReady { return addToQueue([track]) }
+            if track.status == "failed" {
+                toast = Toast(text: String(localized: "Could not be downloaded"))
+                return
+            }
+            if !said { toast = Toast(text: String(localized: "Joins the queue as soon as it is downloaded")) }
+            said = true
+            guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+        }
+    }
+
+    /// A song of YouTube Music; the library gets it first when it does not have it yet.
+    func addToQueue(_ song: YtMusicTrack, undo: @escaping @MainActor () -> Void) {
+        attempt {
+            if let id = song.existingTrackId { return await self.addToQueue(trackId: id) }
+            guard let link = song.link else { return }
+            let job = try await self.startImport("/api/import", ImportBody(url: link, mode: "video"))
+            if let id = job.items.first?.trackId { await self.addToQueue(trackId: id) }
+        } undo: { undo() }
+    }
+
     // MARK: Likes
 
     func isLiked(_ track: Track) -> Bool { likes[track.id] ?? track.liked }
