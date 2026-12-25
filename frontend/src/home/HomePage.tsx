@@ -1,4 +1,4 @@
-/** Home page: the current track to go on with, shortcuts on phones, then the rows; empty rows stay hidden. */
+/** Home page: what was heard last, what is new, and suggestions; empty rows stay hidden. */
 import { useQuery } from "@tanstack/react-query";
 import { Heart, Pause, Play, Search } from "lucide-react";
 import { Link, useNavigate } from "react-router";
@@ -17,18 +17,17 @@ import { coverId } from "../tracks/coverId";
 import { Button } from "../ui/Button";
 import { Logo } from "../ui/Logo";
 import { Row } from "../ui/Row";
+import { ForYou } from "./ForYou";
 import { greetingKey } from "./greeting";
+import { RecentArtists, RecentRow } from "./RecentRows";
 import { TrackCard } from "./TrackCard";
-import { TrackLine } from "./TrackLine";
 
 const messages = defineMessages({
   en: {
     morning: "Good morning",
     afternoon: "Good afternoon",
     evening: "Good evening",
-    recentlyPlayed: "Recently played",
     recentlyAdded: "Recently added",
-    rediscover: "Haven't heard in a while",
     all: "All",
     liked: "Liked songs",
     playingFrom: "Playing from {name}",
@@ -47,9 +46,7 @@ const messages = defineMessages({
     morning: "Guten Morgen",
     afternoon: "Guten Tag",
     evening: "Guten Abend",
-    recentlyPlayed: "Zuletzt gehört",
     recentlyAdded: "Neu dazugekommen",
-    rediscover: "Lange nicht gehört",
     all: "Alle",
     liked: "Lieblingssongs",
     playingFrom: "Läuft gerade aus {name}",
@@ -66,7 +63,6 @@ const messages = defineMessages({
   },
 });
 
-const RECENT_LINES = 6;
 const SHORTCUTS = 5;
 
 function Hero({ track }: { track: Track }) {
@@ -172,15 +168,9 @@ export function HomePage() {
     playContext(tracks, index, { type: "tracks", id: null });
   }
 
-  function cards(tracks: Track[]) {
-    return tracks.map((item, index) => (
-      <TrackCard key={item.id} track={item} onPlay={() => playRow(tracks, index)} />
-    ));
-  }
-
   const empty =
     data !== undefined &&
-    [data.recently_played, data.recently_added, data.playlists, data.rediscover].every((row) => row.length === 0);
+    [data.recent, data.recently_added, data.playlists, data.rediscover].every((row) => row.length === 0);
 
   if (empty) {
     return (
@@ -206,31 +196,21 @@ export function HomePage() {
           {errorMessage(home.error, locale)}
         </p>
       )}
+      {data && <RecentArtists artists={data.recent_artists} />}
       {track && <Hero track={track} />}
       {home.isPending && <HomeSkeleton />}
       {data && (
         <>
           <Shortcuts playlists={data.playlists} />
-          {data.rediscover.length > 0 && <Row title={t("rediscover")}>{cards(data.rediscover)}</Row>}
+          <RecentRow items={data.recent} onPlay={playRow} />
           {data.recently_added.length > 0 && (
             <Row title={t("recentlyAdded")} all={{ to: "/library/tracks", label: t("all") }}>
-              {cards(data.recently_added)}
+              {data.recently_added.map((item, index) => (
+                <TrackCard key={item.id} track={item} onPlay={() => playRow(data.recently_added, index)} />
+              ))}
             </Row>
           )}
-          {data.recently_played.length > 0 && (
-            <section>
-              <h2 className="mb-2">{t("recentlyPlayed")}</h2>
-              <ul className="grid grid-cols-1 gap-x-6 xl:grid-cols-2">
-                {data.recently_played.slice(0, RECENT_LINES).map((item, index) => (
-                  <TrackLine
-                    key={item.id}
-                    track={item}
-                    onPlay={() => playRow(data.recently_played, index)}
-                  />
-                ))}
-              </ul>
-            </section>
-          )}
+          <ForYou data={data} onPlay={playRow} />
         </>
       )}
     </div>

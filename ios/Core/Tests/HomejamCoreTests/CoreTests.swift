@@ -226,7 +226,7 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
     transport.error = .offlineMode
     await outbox.send(Play(trackId: 7, playedMs: 30000))
     time += 60
-    await outbox.send(Play(trackId: 8, playedMs: 30000))
+    await outbox.send(Play(trackId: 8, playedMs: 30000), from: PlayerContext(type: "liked"))
     await outbox.sendWaiting()
     #expect(saved.map(\.trackId) == [7, 8])
     #expect(saved[0].playedAt == "1970-01-12T13:46:40.000Z")
@@ -237,6 +237,8 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
     await again.sendWaiting()
     #expect(transport.sent.map(\.path) == ["/api/history/batch"])
     #expect(transport.sent[0].body.contains("\"played_at\""))
+    #expect(transport.sent[0].body.components(separatedBy: "\"context\"").count == 2)
+    #expect(transport.sent[0].body.contains("\"type\":\"liked\""))
     #expect(saved.isEmpty)
     transport.error = APIError(status: 404, code: "track_not_found")
     await again.send(Play(trackId: 9, playedMs: 30000))
@@ -269,6 +271,23 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
     #expect(try read("/api/artists/9", as: ArtistDetail.self).tracks.map(\.id) == [3])
     #expect(try read("/api/search?q=beyonce%20halo&limit=8", as: SearchResult.self).tracks.map(\.id) == [3])
     #expect(try read("/api/home", as: HomeData.self).recentlyAdded.count == 3)
+    let album = Album(id: 5, title: "Opera", artist: ArtistRef(id: 5, name: "Queen"), trackCount: 2)
+    let elsewhere = Album(id: 77, title: "Elsewhere", artist: ArtistRef(id: 77, name: "Nobody"), trackCount: 2)
+    let (halo, missing) = (song(3, "Halo", album: nil), song(2, "Not here", album: 5))
+    let last = HomeData(
+        recent: [
+            RecentItem(type: "album", album: elsewhere), RecentItem(type: "album", album: album), RecentItem(type: "liked"),
+            RecentItem(type: "track", track: missing), RecentItem(type: "track", track: halo),
+            RecentItem(type: "radio", radio: RadioRef(seedTrackId: 3, seed: halo)),
+        ],
+        recentArtists: [RecentArtist(id: 9, name: "Beyoncé"), RecentArtist(id: 77, name: "Nobody")],
+        similar: [SimilarRow(seed: missing, tracks: [missing, halo]), SimilarRow(seed: halo, tracks: [missing])],
+        albums: [elsewhere, album], radioSongs: [halo])
+    let home = try read("/api/home", last: String(decoding: try Json.encode(last), as: UTF8.self), as: HomeData.self)
+    #expect(home.recent.map(\.id) == ["album-5", "track-3"])
+    #expect(home.recentArtists.map(\.id) == [9])
+    #expect(home.similar.map { $0.tracks.map(\.id) } == [[3]])
+    #expect(home.albums == [album] && home.radioSongs.isEmpty)
     #expect(try read("/api/likes", last: "[]", as: [Track].self).isEmpty)
     #expect(library.answer("/api/likes", last: nil) == nil)
     #expect(library.answer("/api/party/users", last: nil) == nil)

@@ -73,10 +73,25 @@ public struct OfflineLibrary {
     /// The rows of the last visit, as far as they are here.
     func home(_ last: HomeData?) -> HomeData {
         let here = Set(tracks.map(\.id))
+        let lists = Set(playlists.map(\.id))
+        let albums = Set(albums.map(\.id))
+        let artists = Set(tracks.map(\.artist.id))
+        let hasLiked = sources.contains { $0.id == OfflineSource.liked }
+        func only(_ tracks: [Track]?) -> [Track] { (tracks ?? []).filter { here.contains($0.id) } }
+        // A radio needs the server.
+        func opens(_ item: RecentItem) -> Bool {
+            if let list = item.playlist { return lists.contains(list.id) }
+            if let album = item.album { return albums.contains(album.id) }
+            if let track = item.track { return here.contains(track.id) }
+            return item.type == RecentItem.liked && hasLiked
+        }
+        let similar = (last?.similar ?? []).map { SimilarRow(seed: $0.seed, tracks: only($0.tracks)) }
         return HomeData(
-            recentlyPlayed: (last?.recentlyPlayed ?? []).filter { here.contains($0.id) },
-            recentlyAdded: page(["limit": "20"])?.items ?? [], playlists: playlists,
-            rediscover: (last?.rediscover ?? []).filter { here.contains($0.id) })
+            recent: (last?.recent ?? []).filter(opens),
+            recentArtists: (last?.recentArtists ?? []).filter { artists.contains($0.id) },
+            recentlyAdded: page(["limit": "20"])?.items ?? [], playlists: playlists, rediscover: only(last?.rediscover),
+            similar: similar.filter { !$0.tracks.isEmpty },
+            albums: (last?.albums ?? []).filter { albums.contains($0.id) }, unheard: only(last?.unheard))
     }
 
     /// The answer to `path`; `last` is what the server said last. Playlists and liked songs stay as they were, with

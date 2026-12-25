@@ -118,7 +118,10 @@ class Account(private val app: App, me: Me) {
         settings = { SoundSettings(this.me.normalizeVolume, this.me.crossfadeS * 1000L) },
         isDownloaded = downloads::has,
         onMissingFile = downloads::lost,
-        onCount = { play -> scope.launch { plays.send(play) } },
+        onCount = { play ->
+            val source = player.source.takeIf { player.current?.id == play.trackId }
+            scope.launch { plays.send(play, source) }
+        },
         onRelease = ::letGo,
     )
     private val versions = KnownVersions()

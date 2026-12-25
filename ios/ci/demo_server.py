@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
 import uvicorn
 from fastapi import FastAPI
+from sqlalchemy import select
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_user
 
@@ -31,6 +32,7 @@ from homejam.cover_color import set_cover_color
 from homejam.main import create_app
 from homejam.models import Like, PlayHistory, Playlist, PlaylistTrack, Track, utcnow
 from homejam.ratelimit import RateLimiter
+from homejam.visibility import in_library
 from homejam.ytmusic import (
     YtmAlbum,
     YtmArtist,
@@ -192,7 +194,7 @@ def seed(app: FastAPI) -> None:
                 name=name,
                 description=description,
                 visibility=visibility,
-                created_at=now,
+                created_at=now - timedelta(days=30),
                 updated_at=now,
             )
             db.add(playlist)
@@ -209,10 +211,26 @@ def seed(app: FastAPI) -> None:
                 )
         for age, track in enumerate([tracks[13], tracks[1], tracks[5], tracks[10]]):
             db.add(Like(user_id=user.id, track_id=track.id, created_at=now - timedelta(minutes=age)))
-        for age, track in enumerate([tracks[5], tracks[14], tracks[2], tracks[9], tracks[18], tracks[0]]):
+        # Of today, so the suggestions, which wait for the end of the day, begin with yesterday.
+        plays = [
+            (0, tracks[5], ("playlist", 2)),
+            (1, tracks[14], ("album", tracks[14].album_id)),
+            (2, tracks[2], ("liked", None)),
+            (3, tracks[9], ("playlist", 1)),
+            (4, tracks[18], ("search", None)),
+            (28, tracks[0], ("playlist", 3)),
+            (29, tracks[5], ("album", tracks[5].album_id)),
+            (30, tracks[10], ("tracks", None)),
+        ]
+        for hours, track, (context_type, context_id) in plays:
             db.add(
                 PlayHistory(
-                    user_id=user.id, track_id=track.id, played_at=now - timedelta(hours=age), played_ms=30000
+                    user_id=user.id,
+                    track_id=track.id,
+                    played_at=now - timedelta(hours=hours),
+                    played_ms=30000,
+                    context_type=context_type,
+                    context_id=context_id,
                 )
             )
         catalog.reindex_tracks(db, [track.id for track in tracks])
@@ -325,6 +343,12 @@ class DemoMusic:
         return YtmArtist(channel_id=channel_id, name="Mira Falk", releases=releases, truncated=False)
 
 
+def similar(db, user_id: int, track: Track, limit: int) -> list[int]:
+    """In place of the fingerprints: every other song."""
+    others = select(Track.id).where(Track.id != track.id, Track.id % 2 == track.id % 2, in_library(user_id))
+    return list(db.scalars(others.order_by(Track.id).limit(limit)))
+
+
 class FailsOnce:
     """Refuses the first request for the playlists of others from every client: the app has to try again."""
 
@@ -361,6 +385,7 @@ def main() -> None:
     )
     app.state.login_limiter = RateLimiter(limit=10_000)
     app.state.ytmusic = DemoMusic()
+    app.state.sound.similar = similar
     app.state.downloader = FakeDownloader(delay_s=1)
     albums = (track for album in DemoMusic.albums for track in album.tracks)
     for song in (*albums, *DemoMusic.fitting, *DemoMusic.more):

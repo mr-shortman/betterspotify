@@ -46,6 +46,9 @@ public final class PlayerModel {
 
     public var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
 
+    /// Where the current track came from; nil when the user queued it.
+    public var source: PlayerContext? { queued.contains(index) ? nil : context }
+
     /// How many of `upcoming` the user queued; they come first.
     public var upcomingQueued: Int {
         let positions = Set(queued)

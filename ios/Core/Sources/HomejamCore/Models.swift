@@ -392,14 +392,64 @@ public struct HistoryEntry: Codable, Hashable, Sendable {
     public var playedAt: String
 }
 
+/// Something the user heard last, grouped by where it came from. The field with the name of the type is set; liked songs
+/// have none.
+public struct RecentItem: Codable, Hashable, Identifiable, Sendable {
+    public static let liked = "liked"
+
+    public var type: String
+    public var playlist: Playlist?
+    public var album: Album?
+    public var radio: RadioRef?
+    public var track: Track?
+
+    public var id: String {
+        "\(type)-\(playlist?.id ?? album?.id ?? radio?.id ?? track?.id ?? 0)"
+    }
+}
+
+/// With the cover of the song that was heard last.
+public struct RecentArtist: Codable, Hashable, Identifiable, Sendable {
+    public var id: Int
+    public var name: String
+    public var coverId: String?
+}
+
+/// What sounds like a song the user heard.
+public struct SimilarRow: Codable, Hashable, Identifiable, Sendable {
+    public var seed: Track
+    public var tracks: [Track]
+
+    public var id: Int { seed.id }
+}
+
 public struct HomeData: Codable, Hashable, Sendable {
-    public var recentlyPlayed: [Track]
-    public var recentlyAdded: [Track]
-    public var playlists: [Playlist]
-    public var rediscover: [Track]
+    public var recent: [RecentItem] = []
+    public var recentArtists: [RecentArtist] = []
+    public var recentlyAdded: [Track] = []
+    public var playlists: [Playlist] = []
+    public var rediscover: [Track] = []
+    public var similar: [SimilarRow] = []
+    /// Of the library, but not heard for a month.
+    public var albums: [Album] = []
+    public var unheard: [Track] = []
+    /// Good songs to begin a radio with.
+    public var radioSongs: [Track] = []
 
     public var isEmpty: Bool {
-        recentlyPlayed.isEmpty && recentlyAdded.isEmpty && playlists.isEmpty && rediscover.isEmpty
+        recent.isEmpty && recentlyAdded.isEmpty && playlists.isEmpty && rediscover.isEmpty
+    }
+}
+
+extension HomeData {
+    /// A server from before 2026-12-25 only has some of the rows.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        func row<T: Decodable>(_ key: CodingKeys) throws -> [T] { try values.decodeIfPresent([T].self, forKey: key) ?? [] }
+        self.init(
+            recent: try row(.recent), recentArtists: try row(.recentArtists), recentlyAdded: try row(.recentlyAdded),
+            playlists: try row(.playlists), rediscover: try row(.rediscover), similar: try row(.similar),
+            albums: try row(.albums), unheard: try row(.unheard), radioSongs: try row(.radioSongs))
     }
 }
 

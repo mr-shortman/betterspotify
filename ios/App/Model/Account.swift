@@ -171,7 +171,8 @@ final class Account {
     }
 
     func count(_ play: Play) {
-        Task { await plays.send(play) }
+        let source = player.current?.id == play.trackId ? player.source : nil
+        Task { await plays.send(play, from: source) }
     }
 
     /// The answer of this device to a request that cannot reach the server.

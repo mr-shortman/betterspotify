@@ -37,9 +37,9 @@ describe("plays without a connection", () => {
   it("wait with their time and arrive later in one request", async () => {
     vi.useFakeTimers({ now: new Date("2026-05-01T10:00:00Z"), toFake: ["Date"] });
     useConnection.setState({ online: false, offlineMode: true });
-    await sendPlay(1, play(7));
+    await sendPlay(1, play(7), null);
     vi.setSystemTime(new Date("2026-05-01T10:05:00Z"));
-    await sendPlay(1, play(8));
+    await sendPlay(1, play(8), null);
     expect(waiting().map((entry) => entry.played_at)).toEqual(["2026-05-01T10:00:00.000Z", "2026-05-01T10:05:00.000Z"]);
     await sendWaitingPlays(1);
     expect(waiting()).toHaveLength(2);
@@ -52,7 +52,7 @@ describe("plays without a connection", () => {
 
   it("stay when the server fails, and go when it refuses them for good", async () => {
     answer = () => new Response(null, { status: 503 });
-    await sendPlay(1, play(7));
+    await sendPlay(1, play(7), null);
     await sendWaitingPlays(1);
     expect(waiting()).toHaveLength(1);
     answer = () => new Response(null, { status: 422 });
@@ -62,7 +62,7 @@ describe("plays without a connection", () => {
 
   it("are not kept when the play itself was wrong", async () => {
     answer = () => new Response(null, { status: 404 });
-    await sendPlay(1, play(7));
+    await sendPlay(1, play(7), null);
     expect(waiting()).toHaveLength(0);
   });
 
@@ -70,7 +70,7 @@ describe("plays without a connection", () => {
     const old = Array.from({ length: MAX_WAITING }, (_, id) => ({ ...play(id), played_at: `t${id}` }));
     localStorage.setItem(KEY, JSON.stringify(old));
     useConnection.setState({ online: false, offlineMode: true });
-    await sendPlay(1, play(99999));
+    await sendPlay(1, play(99999), null);
     expect(waiting()).toHaveLength(MAX_WAITING);
     expect(waiting().at(-1)?.track_id).toBe(99999);
     expect(waiting()[0]?.track_id).toBe(1);

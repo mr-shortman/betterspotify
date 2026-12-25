@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { useConnection } from "../lib/connection";
 import { sendPlay, sendWaitingPlays } from "./playOutbox";
+import type { PlayerContext } from "../lib/types";
 import { currentTrack, usePlayer } from "./store";
 
 /** A play to post once it reached the threshold: `POST /api/history`. */
@@ -9,6 +10,9 @@ export type Play = {
   track_id: number;
   played_ms: number;
 };
+
+/** The home page groups the plays by it; null for what the user queued. */
+export type PlaySource = PlayerContext | null;
 
 /** A play counts at 30 s or 50 % of the track, whichever comes first. */
 export const MIN_PLAY_MS = 30000;
@@ -98,7 +102,7 @@ export function usePlayHistory(userId: number | null): void {
       }
       if (!state.isPlaying) return;
       const play = tracker.onTime(state.positionMs);
-      if (play !== null) void sendPlay(userId, play);
+      if (play !== null) void sendPlay(userId, play, track.queued ? null : state.context);
     });
   }, [userId]);
 }

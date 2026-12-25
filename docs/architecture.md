@@ -44,8 +44,14 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Spotify imports are reviewed before anything is downloaded.** They are playlists and artists without a later re-sync. Links end at 500
   tracks, CSV files have no limit.
 - **Archiving, stopping and deleting an import never deletes a loaded song.** Only songs that never loaded go with it.
-- **The radio is the only recommendation** (decided 2026-12-23, before that they were not wanted): it begins with a song somebody
+- **Only the radio brings songs from outside** (decided 2026-12-23, before that recommendations were not wanted): it begins with a song somebody
   chose. YouTube Music suggests what follows, never what others on this server hear, because that would tell what they hear.
+- **The home page suggests only what is in the library** (`suggestions.py`, 2026-12-25), and only from what this user hears and likes, never
+  from what others do. The rows stay the same all day: plays count from the next day on, and chance follows from the day and the id.
+  Otherwise the page would change under the finger, because it is loaded again after every play.
+- **What was heard last is a place, not a song:** the playlist, album or radio the music came from (`home.py`). A song without one counts for
+  its album; of loose songs at most three in a row are shown, so an evening with the shuffled library does not push out the rest. Plays from the
+  page of an artist only show in the row of the artists.
 - **Songs of a radio are borrowed.** They belong only to the listener, are in no list and disappear after 48 hours. A like, a playlist
   or "Keep" makes them normal songs, private or shared like an import. Nothing comes into the shared library by itself.
 - **What somebody skips in a radio is only for them,** also hidden from admins, and can be deleted in the settings.
@@ -229,6 +235,8 @@ One session per user, one device that makes the sound, all others control it, li
   repeat does not play them again. It is one list in playing order so that speakers, which only know "next", play it
   correctly. A client that goes round and only sends the index gets it with an extra revision, in which the server dropped what was queued.
 - **A play is counted once**, by the side that makes the sound; for speakers by the server.
+- **A play remembers its context** (`PlayHistory.context_type`), except for what the user queued. The app sends it, because a play without a
+  connection arrives when something else is playing. For older apps the server looks at the session. Plays of a party have none.
 - **No gaps between tracks.** A browser needs up to 100 ms from `play()` to the first sound, and `ended` comes after the last one. So the
   web app starts the next track that much earlier in its second element and learns the time from every start (`player/gapless.ts`). Media3 and
   the `AVQueuePlayer` do it by themselves. The PWA on an iPhone (one element) and speakers of a bridge still have a gap.

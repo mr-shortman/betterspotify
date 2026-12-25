@@ -135,7 +135,7 @@ describe("usePlayHistory", () => {
     expect(posts).toHaveLength(0);
     usePlayer.getState().setPosition(30000);
     await flush();
-    expect(posts).toMatchObject([{ track_id: 1, played_ms: 30000 }]);
+    expect(posts).toMatchObject([{ track_id: 1, played_ms: 30000, context: ctx }]);
     usePlayer.getState().setPosition(60000);
     await flush();
     expect(posts).toHaveLength(1);

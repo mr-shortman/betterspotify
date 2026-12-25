@@ -295,6 +295,10 @@ class PlayHistory(Base):
     track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"))
     played_at: Mapped[datetime] = mapped_column(DateTime)
     played_ms: Mapped[int] = mapped_column(Integer)
+    # Where it came from, like the context of the player session (without a foreign key: the playlist may be
+    # deleted). Empty for what the user queued, for parties and for plays from before 2026-12-25.
+    context_type: Mapped[str | None] = mapped_column(String)
+    context_id: Mapped[int | None] = mapped_column(Integer)
 
 
 class PlayerState(Base):

@@ -371,6 +371,16 @@
         }
       }
     },
+    "Albums for today": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alben für heute"
+          }
+        }
+      }
+    },
     "All songs of the radio stay in your library, also the skipped ones. What is still missing is downloaded. The radio itself stays as it is.": {
       "localizations": {
         "de": {
@@ -487,6 +497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Es können höchstens %lld Veröffentlichungen auf einmal importiert werden."
+          }
+        }
+      }
+    },
+    "Because you heard “%@”": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weil du „%@“ gehört hast"
           }
         }
       }
@@ -1001,6 +1021,16 @@
         }
       }
     },
+    "For you": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für dich"
+          }
+        }
+      }
+    },
     "Fork": {
       "localizations": {
         "de": {
@@ -1037,6 +1067,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vom Cover"
+          }
+        }
+      }
+    },
+    "From your library, new every day": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus deiner Bibliothek, jeden Tag neu"
           }
         }
       }
@@ -1871,6 +1911,16 @@
         }
       }
     },
+    "Not heard yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht gehört"
+          }
+        }
+      }
+    },
     "Not possible in offline mode.": {
       "localizations": {
         "de": {
@@ -2361,6 +2411,16 @@
         }
       }
     },
+    "Recently heard artists": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuletzt gehörte Künstler"
+          }
+        }
+      }
+    },
     "Recently played": {
       "localizations": {
         "de": {
@@ -2797,6 +2857,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Party starten"
+          }
+        }
+      }
+    },
+    "Start a radio": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Radio starten"
           }
         }
       }

@@ -34,7 +34,7 @@ const messages = defineMessages({
 });
 
 /** The cover of the song it began with; the mark tells it from a playlist. */
-function RadioCover({ radio, small = false }: { radio: RadioRef; small?: boolean }) {
+export function RadioCover({ radio, small = false }: { radio: Pick<RadioRef, "seed">; small?: boolean }) {
   return (
     <span className={`relative block ${small ? "size-9 shrink-0" : "h-full w-full"}`}>
       <Cover

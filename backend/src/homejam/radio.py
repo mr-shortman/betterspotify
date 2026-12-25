@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal, Protocol
+from typing import Literal
 
 from pydantic import BaseModel
 from sqlalchemy import delete, func, or_, select
@@ -50,6 +50,7 @@ from homejam.playlists import add_tracks
 from homejam.radio_rules import AHEAD, SIZE, RadioEntry, artist_key, plan
 from homejam.radio_rules import select as select_songs
 from homejam.schemas import ApiModel, TrackOut, track_outs
+from homejam.suggestions import SimilarSongs
 from homejam.uploads import LibrarySongs, Song
 from homejam.visibility import in_library, keep_track, remember_radio_song, usable_tracks, visible_to
 from homejam.ytmusic import YtmRadioSong, YtMusicClient, YtMusicError
@@ -163,10 +164,6 @@ class RadioRefOut(ApiModel):
 
     seed_track_id: int
     seed: TrackOut
-
-
-class SimilarSongs(Protocol):
-    def similar(self, db: Session, user_id: int, track: Track, limit: int) -> list[int] | None: ...
 
 
 class RadioHub:
