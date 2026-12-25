@@ -1,16 +1,22 @@
 """Runtime configuration from environment variables."""
 
 import ipaddress
+import os
 import re
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # `openssl rand -hex 32` makes 64.
 MIN_SECRET_LENGTH = 32
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+class ConfigError(RuntimeError):
+    """A setting is missing or wrong; the message is meant for the person who runs the server."""
 
 
 class Settings(BaseSettings):
@@ -22,6 +28,8 @@ class Settings(BaseSettings):
     max_parallel_uploads: int = 2
     # Operator-controlled local inputs. Never accept filesystem paths from a client.
     import_folder: Path | None = None
+    import_user: str | None = None
+    # The former way to name the owner, still valid.
     import_user_id: int | None = Field(default=None, gt=0)
     import_private: bool = True
     import_scan_seconds: int = Field(default=60, ge=5)
@@ -106,11 +114,49 @@ class Settings(BaseSettings):
         return self.public_url.lower().startswith("https://")
 
     @property
+    def only_local(self) -> bool:
+        """Opened on the computer of the server itself, to try it out. Browsers trust it without HTTPS."""
+        return urlsplit(self.public_url).hostname in LOCAL_HOSTS
+
+    @property
     def secret_is_weak(self) -> bool:
         """Too short, or one of the example values (they are all shorter)."""
         return len(self.session_secret.strip()) < MIN_SECRET_LENGTH
 
 
+def check_settings(settings: Settings) -> None:
+    if settings.require_https and not settings.secure_cookies and not settings.only_local:
+        raise ConfigError(
+            f"PUBLIC_URL is {settings.public_url}, but has to be the https:// address that users open. "
+            "Only http://localhost works without HTTPS"
+        )
+    if settings.secure_cookies and settings.secret_is_weak:
+        raise ConfigError(
+            f"SESSION_SECRET needs at least {MIN_SECRET_LENGTH} random characters, "
+            "for example from `openssl rand -hex 32`"
+        )
+
+
+def check_data_dir(settings: Settings) -> None:
+    """Docker creates a missing folder on the host as root. SQLite only says that it cannot open a file."""
+    folder = settings.data_dir
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ConfigError(f"The data folder {folder} cannot be created: {exc.strerror}") from exc
+    for path, mode in ((folder, os.R_OK | os.W_OK | os.X_OK), (settings.db_path, os.R_OK | os.W_OK)):
+        if path.exists() and not os.access(path, mode):
+            uid, gid = os.getuid(), os.getgid()
+            raise ConfigError(
+                f"{path} belongs to user {path.stat().st_uid}, but the server runs as user {uid} "
+                f"and has to write there. On the host: sudo chown -R {uid}:{gid} <data folder>"
+            )
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    try:
+        return Settings()
+    except ValidationError as exc:
+        problems = [f"{'.'.join(map(str, e['loc'])).upper()}: {e['msg']}" for e in exc.errors()]
+        raise ConfigError("; ".join(problems)) from None

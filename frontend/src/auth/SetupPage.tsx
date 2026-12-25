@@ -1,7 +1,7 @@
 /** First-run setup page: creates the first user, which becomes the admin. */
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Navigate, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { AuthLayout } from "./AuthLayout";
@@ -39,7 +39,9 @@ export function SetupPage() {
   const status = useAuthStatus();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
+  // The link in the log and from setup.sh brings the code behind the #.
+  const { hash } = useLocation();
+  const [code, setCode] = useState(hash.slice(1));
 
   const setup = useMutation({
     mutationFn: (credentials: { username: string; password: string; code: string }) =>

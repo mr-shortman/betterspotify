@@ -94,12 +94,23 @@ class Scanner:
 
     @property
     def enabled(self) -> bool:
-        return self.settings.import_folder is not None and self.settings.import_user_id is not None
+        named = self.settings.import_user or self.settings.import_user_id
+        return self.settings.import_folder is not None and bool(named)
+
+    def is_owner(self, user: User) -> bool:
+        if self.settings.import_user:
+            return user.username == self.settings.import_user
+        return user.id == self.settings.import_user_id
+
+    def _owner_id(self, db: Session) -> int | None:
+        if self.settings.import_user:
+            return db.scalar(select(User.id).where(User.username == self.settings.import_user))
+        return db.scalar(select(User.id).where(User.id == self.settings.import_user_id))
 
     async def run(self) -> None:
         if not self.enabled:
             if self.settings.import_folder:
-                logger.warning("Set IMPORT_USER_ID to enable automatic imports")
+                logger.warning("Set IMPORT_USER to enable automatic imports")
             return
         try:
             while True:
@@ -112,11 +123,12 @@ class Scanner:
             self.stop.set()
 
     def scan(self) -> None:
-        owner, folder = self.settings.import_user_id, self.settings.import_folder
-        if not owner or not folder:
+        folder = self.settings.import_folder
+        if not folder or not self.enabled:
             return
         with self.sessions() as db:
-            if db.get(User, owner) is None:
+            owner = self._owner_id(db)
+            if owner is None:
                 logger.warning("Automatic import user not found")
                 return
             # One query for the entire tree. A scan with no changes needs no sessions per song.

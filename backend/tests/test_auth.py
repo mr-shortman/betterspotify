@@ -75,13 +75,17 @@ def test_setup_code_is_logged_only_without_an_account(
     app: FastAPI, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     logged: list[str] = []
-    monkeypatch.setattr(setup_code.logger, "warning", lambda text, *args: logged.append(text % args))
+    monkeypatch.setattr(
+        setup_code.logger,
+        "warning",
+        lambda text, *args, extra: logged.append(f"{text % args} {extra['setup_link']}"),
+    )
     code = app.state.setup_code
-    code.announce(app.state.sessionmaker)
+    code.announce(app.state.sessionmaker, "http://testserver")
     assert len(logged) == 1
-    assert code.value in logged[0]
+    assert logged[0].endswith(f": {code.value} http://testserver/setup#{code.value}")
     assert _setup(client).status_code == 201
-    code.announce(app.state.sessionmaker)
+    code.announce(app.state.sessionmaker, "http://testserver")
     assert len(logged) == 1
 
 

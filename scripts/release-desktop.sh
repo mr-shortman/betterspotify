@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds the desktop app for Linux and publishes it as a release on GitHub. The AppImage updates itself from there, and the
-# release is also a repository of pacman.
+# Builds the desktop app for Linux and Windows and publishes it as a release on GitHub. The AppImage updates itself from there,
+# and the release is also a repository of pacman. The installer for Windows is not signed and has no updates.
 # Usage: scripts/release-desktop.sh [--dry-run]     --dry-run builds and signs, but publishes nothing
 # Before: increase the version in desktop/package.json, commit, push. Needs `gh auth login` once and the secret key of
 # desktop/homejam.asc.
@@ -16,7 +16,7 @@ version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' desktop/package.json)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "No usable version in desktop/package.json: '$version'"
 tag=desktop-$version
 
-for tool in gpg repo-add docker; do command -v "$tool" >/dev/null || fail "$tool is missing (package pacman, gnupg or docker)"; done
+for tool in gpg repo-add docker wine; do command -v "$tool" >/dev/null || fail "$tool is missing (package pacman, gnupg, docker or wine)"; done
 key=$(gpg --show-keys --with-colons desktop/homejam.asc | awk -F: '$1 == "fpr" { print $10; exit }')
 gpg --list-secret-keys "$key" >/dev/null 2>&1 || fail "The secret key $key of desktop/homejam.asc is not on this computer"
 
@@ -35,11 +35,12 @@ cd desktop
 rm -rf release
 pnpm install --frozen-lockfile --prefer-offline --silent
 pnpm run package
+pnpm run package:win
 
 out=release/publish
 package=homejam-$version-1-x86_64.pkg.tar.xz
 mkdir "$out"
-cp release/Homejam-x86_64.AppImage release/latest-linux.yml "release/$package" homejam.asc "$out"
+cp release/Homejam-x86_64.AppImage release/Homejam-Setup.exe release/latest-linux.yml "release/$package" homejam.asc "$out"
 cd "$out"
 gpg --batch --yes --local-user "$key" --detach-sign "$package"
 repo-add --quiet --sign --key "$key" homejam.db.tar.gz "$package"
@@ -56,6 +57,6 @@ if $dry_run; then
   exit 0
 fi
 # Only visible once all files are there.
-gh release create "$tag" ./* --repo "$repo" --target "$(git rev-parse HEAD)" --latest --title "Homejam $version for Linux" \
-  --notes "AppImage: updates itself. Arch Linux: see \"Desktop app\" in the README for the pacman repository."
+gh release create "$tag" ./* --repo "$repo" --target "$(git rev-parse HEAD)" --latest --title "Homejam $version for Linux and Windows" \
+  --notes "Linux: \`./setup.sh apps computer\`, or the AppImage, which updates itself. Windows: Homejam-Setup.exe, not signed, so choose \"More info\" → \"Run anyway\"."
 echo "Published $version"

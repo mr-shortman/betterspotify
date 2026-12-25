@@ -7,6 +7,7 @@ import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import type { Invite } from "../lib/types";
+import { QrCode } from "../party/QrCode";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 
@@ -15,6 +16,7 @@ const messages = defineMessages({
     heading: "Invites",
     create: "Create invite",
     inviteLink: "Invite link",
+    qr: "QR code of the invite link",
     copy: "Copy",
     copied: "Copied.",
     copyFallback: "Press Ctrl+C to copy",
@@ -26,6 +28,7 @@ const messages = defineMessages({
     heading: "Einladungen",
     create: "Einladung erstellen",
     inviteLink: "Einladungslink",
+    qr: "QR-Code des Einladungslinks",
     copy: "Kopieren",
     copied: "Kopiert.",
     copyFallback: "Strg+C zum Kopieren drücken",
@@ -126,6 +129,7 @@ export function InvitesSection() {
               {t("copyFallback")}
             </p>
           )}
+          <QrCode value={newInvite.url} label={t("qr")} className="mt-4 w-full max-w-48" />
         </div>
       )}
       {invites.isPending && <Spinner />}

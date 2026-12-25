@@ -124,6 +124,10 @@ def test_folder_review_is_separate_and_resumes_after_restart(
     assert c.get("/api/uploads?automatic=true").json() == []
     assert other.get("/api/quality").json()["scanner"] is None
     os.utime(fresh, (0, 0))
+    # The owner by name, as `.env` has it since setup.sh.
+    settings.import_user, settings.import_user_id = "admin", None
+    assert c.get("/api/quality").json()["scanner"] is not None
+    assert other.get("/api/quality").json()["scanner"] is None
     scan.scan()
     scan = scanner(app, settings, c)
     scan.scan()

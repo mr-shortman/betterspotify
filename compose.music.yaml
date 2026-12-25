@@ -1,8 +1,7 @@
-# Add to COMPOSE_FILE for automatic imports from a read-only folder on the host.
+# Add to COMPOSE_FILE for automatic imports from a read-only folder on the host. IMPORT_USER in .env names the owner.
 services:
   homejam:
     environment:
-      IMPORT_USER_ID: ${IMPORT_USER_ID:?Set the numeric account id for automatic imports}
       IMPORT_FOLDER: /inbox
     volumes:
       - type: bind

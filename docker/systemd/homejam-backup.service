@@ -1,4 +1,4 @@
-# See README.md, "Backups". Adapt the paths.
+# See docs/server.md, "Backups". `./setup.sh backup nightly` adapts the paths.
 [Unit]
 Description=Backup of Homejam
 Wants=network-online.target

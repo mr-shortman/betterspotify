@@ -182,6 +182,12 @@ describe("SetupPage", () => {
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/login"));
   });
 
+  it("takes the setup code from the link in the log", async () => {
+    mockFetch({ "GET /api/auth/status": () => ({ setup_required: true }) });
+    renderWithProviders(<AppWithProbe />, { route: "/setup#0123abcd" });
+    expect(((await screen.findByLabelText("Setup code")) as HTMLInputElement).value).toBe("0123abcd");
+  });
+
   it("creates the account and enters the app", async () => {
     let setupDone = false;
     mockFetch({

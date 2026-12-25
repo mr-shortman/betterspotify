@@ -1,5 +1,5 @@
-# Puts the server on the internet with HTTPS (README, "On the internet"):
-#   docker compose -f compose.yaml -f compose.caddy.yaml up -d --build
+# Puts the server on the internet with HTTPS (docs/server.md, "On the internet"). In .env:
+#   COMPOSE_FILE=compose.yaml:compose.caddy.yaml
 services:
   caddy:
     image: caddy:2.11-alpine

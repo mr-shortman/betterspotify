@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from homejam import api, paths
-from homejam.config import MIN_SECRET_LENGTH, Settings, get_settings
+from homejam.config import Settings, check_settings, get_settings
 from homejam.db import make_engine, make_sessionmaker
 from homejam.downloader import YtDlpDownloader
 from homejam.errors import install_error_handlers
@@ -79,13 +79,7 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
-    if settings.require_https and not settings.secure_cookies:
-        raise RuntimeError("Set PUBLIC_URL to the external https:// address of the server")
-    if settings.secure_cookies and settings.secret_is_weak:
-        raise RuntimeError(
-            f"SESSION_SECRET needs at least {MIN_SECRET_LENGTH} random characters when PUBLIC_URL is https, "
-            "for example from `openssl rand -hex 32`"
-        )
+    check_settings(settings)
     setup_logging(settings.log_level)
 
     @asynccontextmanager
@@ -93,7 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.events.bind_loop(asyncio.get_running_loop())
         app.state.bridge_events.bind_loop(asyncio.get_running_loop())
         upgrade_to_head(app.state.engine)
-        app.state.setup_code.announce(app.state.sessionmaker)
+        app.state.setup_code.announce(app.state.sessionmaker, settings.public_url)
         app.state.player.start()
         app.state.radio.load()
         app.state.worker.recover()

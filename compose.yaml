@@ -1,9 +1,11 @@
+# The server. `./setup.sh` writes the .env for this file and those that extend it, by hand: docs/server.md.
 services:
   homejam:
+    # Only for `docker compose build`: without it Compose downloads the finished image.
     build:
       context: .
       dockerfile: docker/Dockerfile
-    image: homejam:latest
+    image: ghcr.io/mr-shortman/homejam:${HOMEJAM_VERSION:-latest}
     restart: unless-stopped
     # A bridge or analyzer can share the Compose .env. Keep its credentials out of the server.
     environment:
@@ -17,6 +19,7 @@ services:
       TRUSTED_PROXIES: "${TRUSTED_PROXIES-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}"
       MAX_PARALLEL_DOWNLOADS:
       MAX_PARALLEL_UPLOADS:
+      IMPORT_USER:
       IMPORT_USER_ID:
       IMPORT_PRIVATE:
       IMPORT_SCAN_SECONDS:
@@ -29,9 +32,9 @@ services:
       LOG_LEVEL:
     ports:
       # Only this computer: from outside the way leads through the proxy with HTTPS. Docker opens ports past ufw.
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${HOMEJAM_PORT:-8000}:8000"
     volumes:
-      - ./data:/data
+      - ${HOMEJAM_DATA:-./data}:/data
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777

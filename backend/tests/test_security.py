@@ -24,7 +24,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from homejam import __main__ as server
 from homejam import api, security
 from homejam.api.party_guest import guest_token
-from homejam.config import Settings
+from homejam.config import ConfigError, Settings, check_data_dir, get_settings
 from homejam.errors import AppError
 from homejam.logging_setup import JsonFormatter, WithoutQuery
 from homejam.main import MAX_BODY_BYTES, create_app
@@ -134,8 +134,38 @@ def test_public_url_is_one_origin(url: str) -> None:
 
 def test_production_requires_https(settings: Settings) -> None:
     settings.require_https = True
-    with pytest.raises(RuntimeError, match="PUBLIC_URL"):
+    with pytest.raises(ConfigError, match="PUBLIC_URL"):
         create_app(settings)
+
+
+@pytest.mark.parametrize("url", ["http://localhost:8000", "http://127.0.0.1:8000", "http://[::1]:8000"])
+def test_trying_it_out_on_the_own_computer_needs_no_https(settings: Settings, url: str) -> None:
+    settings.require_https = True
+    settings.public_url = url
+    create_app(settings)
+
+
+def test_a_data_folder_of_root_is_explained(settings: Settings) -> None:
+    settings.data_dir.mkdir()
+    settings.data_dir.chmod(0o500)
+    try:
+        with pytest.raises(ConfigError, match=r"sudo chown -R \d+:\d+"):
+            check_data_dir(settings)
+    finally:
+        settings.data_dir.chmod(0o700)
+    check_data_dir(settings)
+
+
+def test_the_server_says_in_one_line_what_is_wrong(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PUBLIC_URL", "music.example.com")
+    monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: pytest.fail("started"))
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(SystemExit, match=r"Homejam cannot start\. PUBLIC_URL: .*HTTP\(S\) origin"):
+            server.main()
+    finally:
+        get_settings.cache_clear()
 
 
 @pytest.mark.parametrize("proxies", ["*", "0.0.0.0/0", "::/0", "127.0.0.1,typo"])

@@ -38,6 +38,8 @@ win:
   icon: ../frontend/public/icons/icon-512.png
 nsis:
   include: installer.nsh
+  # Without the version: the download in the README has a fixed address.
+  artifactName: ${productName}-Setup.${ext}
 pacman:
   # As pacman names packages, so that its tools for the cache know it.
   artifactName: homejam-${version}-1-x86_64.pkg.tar.xz

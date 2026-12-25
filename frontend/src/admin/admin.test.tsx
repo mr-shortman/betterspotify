@@ -180,6 +180,7 @@ describe("AdminPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create invite" }));
 
     const input = (await screen.findByLabelText("Invite link")) as HTMLInputElement;
+    expect(screen.getByRole("img", { name: "QR code of the invite link" })).toBeTruthy();
     expect(input.value).toBe("https://music.example/register?token=tok123");
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("https://music.example/register?token=tok123"));
