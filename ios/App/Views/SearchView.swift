@@ -1,45 +1,54 @@
 import HomejamCore
 import SwiftUI
 
-/// One field for the library, YouTube Music and links.
+/// One field for the library, YouTube and links; and a second way that searches by the sound.
 struct SearchView: View {
     @Environment(Account.self) private var account
     @State private var text = ""
     @State private var query = ""
     @State private var library: SearchResult?
+    @State private var bySound = false
 
-    private struct Key: Hashable { var query: String, changes: Int, online: Bool }
+    private struct Key: Hashable { var query: String, changes: Int, online: Bool, bySound: Bool }
 
     private var isLink: Bool { query.hasPrefix("http://") || query.hasPrefix("https://") }
 
     var body: some View {
-        Group {
-            if query.isEmpty {
-                ContentUnavailableView(
-                    "Search", systemImage: "magnifyingglass",
-                    description: Text("Find music in the library and on YouTube Music, or paste a link."))
+        List {
+            if isLink {
+                LinkImport(url: query)
             } else {
-                List {
-                    if isLink {
-                        LinkImport(url: query)
+                Picker("Search", selection: $bySound) {
+                    Text("By name").tag(false)
+                    Text("By sound").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("search-by")
+                .plainRow()
+                if bySound {
+                    SoundResults(query: query) { text = $0 }
+                } else if query.isEmpty {
+                    ContentUnavailableView(
+                        "Search", systemImage: "magnifyingglass",
+                        description: Text("Find music in the library and on YouTube, or paste a link."))
+                    .plainRow()
+                } else {
+                    if let library, !library.isEmpty { LibraryResults(result: library) }
+                    if account.connectivity.online {
+                        OnlineResults(query: query)
                     } else {
-                        if let library, !library.isEmpty { LibraryResults(result: library) }
-                        if account.connectivity.online {
-                            MusicResults(query: query)
-                        } else {
-                            Text("YouTube Music can only be searched with a connection.").style(.second).plainRow()
-                        }
+                        Text("YouTube can only be searched with a connection.").style(.second).plainRow()
                     }
                 }
-                .listStyle(.plain)
-                .scrollDismissesKeyboard(.immediately)
             }
         }
+        .listStyle(.plain)
+        .scrollDismissesKeyboard(.immediately)
         .buttonStyle(.plain)
         .page()
         .navigationTitle("Search")
         .toolbar { MainToolbar() }
-        .searchable(text: $text, prompt: "Songs, artists or a link")
+        .searchable(text: $text, prompt: bySound ? Text("Describe what you want to hear") : Text("Songs, artists or a link"))
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
         .task(id: text) {
@@ -47,8 +56,8 @@ struct SearchView: View {
             try? await Task.sleep(for: .milliseconds(text.isEmpty ? 0 : 350))
             if !Task.isCancelled { query = text.trimmingCharacters(in: .whitespacesAndNewlines) }
         }
-        .task(id: Key(query: query, changes: account.live.count(["library"]), online: account.connectivity.online)) {
-            guard !query.isEmpty, !isLink else { return library = nil }
+        .task(id: Key(query: query, changes: account.live.count(["library"]), online: account.connectivity.online, bySound: bySound)) {
+            guard !query.isEmpty, !isLink, !bySound else { return library = nil }
             if let found: SearchResult = await account.fetch("/api/search?q=\(escaped(query))&limit=8") {
                 library = found
             }
@@ -93,6 +102,168 @@ private struct LibraryResults: View {
     }
 }
 
+/// Songs of the library that fit a description, the best first. Nothing of it leaves the server.
+private struct SoundResults: View {
+    let query: String
+    let choose: (String) -> Void
+    @Environment(Account.self) private var account
+    @Environment(\.palette) private var palette
+    @State private var result: SoundSearchResult?
+    @State private var error: String?
+    @State private var busy = false
+    /// Scrolling back to the first row starts its task again.
+    @State private var loadedFor: String?
+
+    private struct Key: Hashable { var query: String, online: Bool }
+
+    /// Shorter texts describe nothing.
+    private var isReady: Bool { query.count >= 3 && account.connectivity.online }
+
+    private static var examples: [String] {
+        [
+            String(localized: "Driving alone at night in the rain"), String(localized: "Angry street rap with a hard bass"),
+            String(localized: "Calm acoustic guitar at a campfire"), String(localized: "Fast techno for a party"),
+        ]
+    }
+
+    var body: some View {
+        // This row is always there, because it holds the task.
+        VStack(alignment: .leading, spacing: 8) {
+            if !account.connectivity.online {
+                Text("The search by sound needs a connection.")
+            } else if !isReady {
+                Text("Describe what you want to hear: a mood, a place, instruments, a genre. The songs of your library that fit best come first.")
+            } else if let error {
+                Text(error)
+            } else if let note {
+                Text(note)
+            } else if busy && result == nil {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        .style(.second)
+        .foregroundStyle(palette(.muted))
+        .plainRow()
+        .task(id: Key(query: query, online: account.connectivity.online)) { await load() }
+        if account.connectivity.online && !isReady {
+            Text("For example").style(.section).padding(.top, 14).plainRow().accessibilityAddTraits(.isHeader)
+            ForEach(Self.examples, id: \.self) { example in
+                Button { choose(example) } label: {
+                    Label(example, systemImage: "waveform").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .plainRow()
+            }
+        }
+        if isReady, error == nil, let tracks = result?.tracks {
+            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                TrackRow(track: track) {
+                    account.sync.playContext(tracks, at: index, context: PlayerContext(type: "search"))
+                }
+                .plainRow()
+            }
+        }
+    }
+
+    private var note: LocalizedStringKey? {
+        guard let result else { return nil }
+        switch result.status {
+        case "not_analyzed":
+            return "No song has been analyzed yet. An admin can add an analyzer in the web app that listens to the songs."
+        case "not_ready":
+            return "The songs are being analyzed. The search by sound starts as soon as the analyzer has brought the part that understands texts."
+        case "off": return "The search by sound is switched off on this server."
+        default: return result.tracks.isEmpty ? "Nothing found." : nil
+        }
+    }
+
+    private func load() async {
+        guard isReady, loadedFor != query else { return }
+        busy = true
+        error = nil
+        do {
+            // Every search computes on the server, so it starts when the sentence is probably finished.
+            try await Task.sleep(for: .milliseconds(400))
+            result = try await account.load("/api/search/sound?limit=50&q=\(escaped(String(query.prefix(300))))")
+            loadedFor = query
+            busy = false
+        } catch is CancellationError {
+        } catch {
+            self.error = errorText(error)
+            busy = false
+        }
+    }
+}
+
+/// What is not in the library yet. The device remembers whether the user prefers regular YouTube, which has videos that
+/// YouTube Music does not know.
+private struct OnlineResults: View {
+    let query: String
+    @AppStorage("searchSource") private var source = "ytmusic"
+
+    var body: some View {
+        HStack {
+            Text(source == "youtube" ? "On YouTube" : "On YouTube Music").style(.section).accessibilityAddTraits(.isHeader)
+            Spacer()
+            PrivateSwitch()
+        }
+        .padding(.top, 14)
+        .plainRow()
+        Picker("Search on", selection: $source) {
+            Text(verbatim: "YouTube Music").tag("ytmusic")
+            Text(verbatim: "YouTube").tag("youtube")
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("search-source")
+        .plainRow()
+        if source == "youtube" { VideoResults(query: query) } else { MusicResults(query: query) }
+    }
+}
+
+private struct VideoResults: View {
+    let query: String
+    @Environment(Account.self) private var account
+    @Environment(\.palette) private var palette
+    @State private var videos: [YoutubeVideo]?
+    @State private var error: String?
+    /// Scrolling back to the first row starts its task again.
+    @State private var loadedFor: String?
+
+    var body: some View {
+        // This row is always there, because it holds the task.
+        Group {
+            if let error {
+                Text(error).style(.second).foregroundStyle(palette(.muted))
+            } else if videos == nil || loadedFor != query {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if videos?.isEmpty == true {
+                Text("Nothing found.").style(.second).foregroundStyle(palette(.muted))
+            } else {
+                Text("A tap on a video opens it on YouTube.").style(.second).foregroundStyle(palette(.muted))
+            }
+        }
+        .plainRow()
+        .task(id: query) { await load() }
+        if let videos, error == nil {
+            ForEach(videos, id: \.youtubeId) { video in
+                MusicTrackRow(song: video.song, page: URL(string: "https://www.youtube.com/watch?v=\(video.youtubeId)")).plainRow()
+            }
+        }
+    }
+
+    private func load() async {
+        guard loadedFor != query else { return }
+        error = nil
+        do {
+            // This one asks YouTube, so it waits a little longer for the user to finish.
+            try await Task.sleep(for: .milliseconds(300))
+            videos = try await account.api.get("/api/youtube/search?q=\(escaped(String(query.prefix(200))))")
+            loadedFor = query
+        } catch is CancellationError {
+        } catch { self.error = errorText(error) }
+    }
+}
+
 private struct MusicResults: View {
     let query: String
     @Environment(Account.self) private var account
@@ -105,18 +276,22 @@ private struct MusicResults: View {
 
     var body: some View {
         Group {
-            // In a list the task belongs to a single row: on the group every row would start its own.
-            HStack {
-                Text("On YouTube Music").style(.section).accessibilityAddTraits(.isHeader)
-                Spacer()
-                PrivateSwitch()
+            // In a list the task belongs to a single row, which is therefore always there: on the group every row would
+            // start its own.
+            Group {
+                if let error {
+                    Text(error).style(.second).foregroundStyle(palette(.muted))
+                } else if busy {
+                    ProgressView().frame(maxWidth: .infinity)
+                } else if result?.isEmpty == true {
+                    Text("Nothing found.").style(.second).foregroundStyle(palette(.muted))
+                } else {
+                    Color.clear.frame(height: 1).accessibilityHidden(true)
+                }
             }
-            .padding(.top, 14)
             .plainRow()
             .task(id: query) { await load() }
-            if let error { Text(error).style(.second).foregroundStyle(palette(.muted)).plainRow() }
             if let result, error == nil {
-                if result.isEmpty { Text("Nothing found.").style(.second).foregroundStyle(palette(.muted)).plainRow() }
                 if !result.artists.isEmpty { MusicArtists(artists: result.artists).plainRow() }
                 ForEach(Array(result.songs.prefix(8).enumerated()), id: \.offset) { _, song in
                     MusicTrackRow(song: song).plainRow()
@@ -133,7 +308,6 @@ private struct MusicResults: View {
                     .plainRow()
                 }
             }
-            if busy { ProgressView().frame(maxWidth: .infinity).plainRow() }
         }
     }
 
@@ -213,9 +387,13 @@ struct ResultRow<Picture: View>: View {
     }
 }
 
-/// A song of YouTube Music with a button that imports it. Swiped like any other song it joins the queue, which imports it as well.
+/// A song of YouTube Music, or a video, with a button that imports it. Swiped like any other song it joins the queue, which
+/// imports it as well.
 struct MusicTrackRow: View {
     let song: YtMusicTrack
+    /// Where to look at it first.
+    var page: URL?
+    @Environment(\.openURL) private var openURL
     @Environment(Account.self) private var account
     @Environment(\.palette) private var palette
     @State private var requested = false
@@ -224,7 +402,8 @@ struct MusicTrackRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ResultRow(title: song.title, second: song.artists.joined(separator: ", ")) { ForeignCover(url: song.thumbnailUrl) }
+            let row = ResultRow(title: song.title, second: song.artists.joined(separator: ", ")) { ForeignCover(url: song.thumbnailUrl) }
+            if let page { Button { openURL(page) } label: { row }.accessibilityHint("Opens YouTube") } else { row }
             if let seconds = song.durationS {
                 Text(verbatim: duration(ms: seconds * 1000)).style(.second).monospacedDigit().foregroundStyle(palette(.muted))
             }

@@ -32,12 +32,10 @@ struct KeepSuggestionButton: View {
     var body: some View {
         if let list {
             Button { account.addSuggestion(track, to: list) } label: { symbol("text.badge.plus") }
-                .disabled(!account.connectivity.online)
                 .accessibilityLabel("Add to “\(list.name)”")
                 .accessibilityIdentifier("keep-suggestion")
         } else if player.context.type == "liked", !hasHeart {
             Button { account.toggleLike(track) } label: { symbol("heart") }
-                .disabled(!account.connectivity.online)
                 .accessibilityLabel("Like")
                 .accessibilityIdentifier("keep-suggestion")
         }

@@ -15,7 +15,7 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS } from "@dnd-kit/utilities";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { defineMessages, useT } from "../i18n";
-import { api } from "../lib/api";
+import { useSubmitChange } from "../offline/sendChanges";
 import { restrictToVerticalAxis } from "../lib/dndModifiers";
 import type { PlaylistDetail, PlaylistEntry, Track } from "../lib/types";
 import { TrackTable, type TrackRowProps } from "../tracks/TrackTable";
@@ -135,10 +135,9 @@ export interface PlaylistReorder {
  */
 export function usePlaylistReorder(playlistId: number): PlaylistReorder {
   const queryClient = useQueryClient();
+  const submit = useSubmitChange();
   const mutation = useMutation({
-    mutationFn: async (trackIds: number[]) => {
-      await api.patch<void>(`/api/playlists/${playlistId}/tracks/order`, { track_ids: trackIds });
-    },
+    mutationFn: (trackIds: number[]) => submit({ type: "order", playlist_id: playlistId, track_ids: trackIds }),
     onMutate: async (trackIds) => {
       await queryClient.cancelQueries({ queryKey: ["playlist", playlistId] });
       const previous = queryClient.getQueryData<PlaylistDetail>(["playlist", playlistId]);

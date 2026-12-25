@@ -21,6 +21,9 @@ final class Account {
     let downloads: Downloads
     let party: PartySync
     private let plays: PlayOutbox
+    /// Likes and changes of playlists, also those that wait for a connection.
+    let changes: ChangeOutbox
+    @ObservationIgnored private var sendsChanges: Task<Void, Never>?
     /// The switch is on its way: saying goodbye to the server takes a moment.
     private(set) var goesOffline = false
     /// Newer than what the loaded lists say.
@@ -52,6 +55,10 @@ final class Account {
         answers = AnswerCache()
         let playFile = PlayFile(userId: login.user.id)
         plays = PlayOutbox(transport: api, waiting: playFile.read(), save: playFile.write)
+        let changeFile = ChangeFile(userId: login.user.id)
+        changes = ChangeOutbox(
+            transport: api, me: UserRef(id: login.user.id, username: login.user.username), stored: changeFile.read(),
+            isOnline: { connectivity.online }, save: changeFile.write)
         let downloads = Downloads(api: api, userId: login.user.id, paused: offlineMode)
         self.downloads = downloads
         images = ImageStore(api: api, downloads: downloads)
@@ -66,6 +73,8 @@ final class Account {
         let sound = SoundSession()
         engine = AudioEngine(account: self, sound: sound)
         speaker = PartySound(account: self, sound: sound)
+        changes.onWaiting = { [weak self] in self?.sendChanges() }
+        changes.onSent = { [weak self] in self?.changesSent(refused: $0) }
         party.onTimeline = { [weak self] in self?.speaker.set($0) }
         party.onMessage = { [weak self] in self?.toast = Toast(text: partyText($0)) }
         stream = ServerStream(
@@ -87,6 +96,7 @@ final class Account {
             self.live.bump(LiveData.all)
             self.engine.connectionIsBack()
             self.downloads.refresh()
+            self.sendChanges()
             Task { await self.plays.sendWaiting() }
         }
         player.onChange { [weak self] in self?.playerChanged() }
@@ -100,10 +110,12 @@ final class Account {
         network.start(queue: .main)
         farewell = sayGoodbye()
         sync.start(streamed: true)
+        sendChanges()
         Task { await plays.sendWaiting() }
     }
 
     func close() {
+        sendsChanges?.cancel()
         network.cancel()
         stream.stop()
         party.stop()
@@ -176,9 +188,45 @@ final class Account {
     }
 
     /// The answer of this device to a request that cannot reach the server.
-    func offlineAnswer<T: Decodable>(_ path: String) -> T? {
-        OfflineLibrary(plan: downloads.plan, stored: Set(downloads.stored.keys))
-            .answer(path, last: answers[path]).flatMap { try? Json.decode(T.self, from: $0) }
+    func offlineAnswer(_ path: String) -> Data? {
+        OfflineLibrary(plan: downloads.plan, stored: Set(downloads.stored.keys)).answer(path, last: answers[path])
+    }
+
+    /// What a page shows for an answer: it contains what the user changed and the server does not know yet.
+    func shown<T: Decodable>(_ path: String, _ answer: Data?) throws -> T {
+        guard let complete = changes.complete(path, answer) else { throw APIError(status: 404, code: "playlist_not_found") }
+        return try Json.decode(T.self, from: complete)
+    }
+
+    /// A page of a list, from this device when there is no connection.
+    func load<T: Decodable>(_ path: String) async throws -> T {
+        if !connectivity.online, let answer = offlineAnswer(path) { return try shown(path, answer) }
+        return try shown(path, try await api.send("GET", path))
+    }
+
+    // MARK: Changes without a connection
+
+    /// Until everything has arrived, or there is no connection.
+    private func sendChanges() {
+        guard sendsChanges == nil else { return }
+        sendsChanges = Task {
+            while changes.isWaiting && connectivity.online && !Task.isCancelled {
+                await changes.sendWaiting()
+                if !changes.isWaiting { break }
+                await connectivity.check()
+                try? await Task.sleep(for: .seconds(30))
+            }
+            sendsChanges = nil
+        }
+    }
+
+    private func changesSent(refused: Int) {
+        if refused > 0 {
+            toast = Toast(text: String(localized: "Changes from the time without a connection that were not possible any more: \(refused)"))
+        }
+        live.bump(LiveData.all)
+        // Now the server knows what the downloaded lists contain.
+        downloads.refresh()
     }
 
     // MARK: Device
@@ -377,11 +425,11 @@ final class Account {
     }
 
     func change(
-        theme: String? = nil, color: String? = nil, normalizeVolume: Bool? = nil, showRadios: Bool? = nil,
+        theme: String? = nil, color: String? = nil, normalizeVolume: Bool? = nil, showRadios: Bool? = nil, crossfadeS: Int? = nil,
         smartShuffleEvery: Int? = nil
     ) {
         struct Body: Encodable {
-            var theme: String?, color: String?, normalizeVolume: Bool?, showRadios: Bool?, smartShuffleEvery: Int?
+            var theme: String?, color: String?, normalizeVolume: Bool?, showRadios: Bool?, crossfadeS: Int?, smartShuffleEvery: Int?
         }
         let before = me
         if let theme { me.theme = theme }
@@ -389,11 +437,12 @@ final class Account {
         if let normalizeVolume { me.normalizeVolume = normalizeVolume }
         if let showRadios { me.showRadios = showRadios }
         if let smartShuffleEvery { me.smartShuffleEvery = smartShuffleEvery }
+        if let crossfadeS { me.crossfadeS = crossfadeS }
         attempt {
             self.setMe(try await self.api.patch(
                 "/api/me",
                 Body(
-                    theme: theme, color: color, normalizeVolume: normalizeVolume, showRadios: showRadios,
+                    theme: theme, color: color, normalizeVolume: normalizeVolume, showRadios: showRadios, crossfadeS: crossfadeS,
                     smartShuffleEvery: smartShuffleEvery)))
         } undo: { self.me = before }
     }
@@ -508,19 +557,20 @@ final class Account {
         let liked = !isLiked(track)
         setLiked(track.id, liked)
         attempt {
-            try await self.api.run(liked ? "PUT" : "DELETE", "/api/likes/\(track.id)")
+            try await self.changes.like(track, liked)
             if liked {
                 self.setKept(track.id)
                 self.sync.acceptSuggestion(track.id, to: PlayerContext(type: "liked", id: nil))
             }
+            // The server does not tell of what it does not know yet.
+            if self.changes.isWaiting { self.live.bump(["likes"]) }
         } undo: { self.setLiked(track.id, !liked) }
     }
 
     /// Takes a song of the smart shuffle into the playlist that plays.
     func addSuggestion(_ track: Track, to list: Playlist) {
-        struct Body: Encodable { var trackIds: [Int] }
         attempt(success: "Added to “\(list.name)”") {
-            let _: AddedTracks = try await self.api.post("/api/playlists/\(list.id)/tracks", Body(trackIds: [track.id]))
+            try await self.changes.add(track, to: list.id)
             self.sync.acceptSuggestion(track.id, to: PlayerContext(type: "playlist", id: list.id))
             self.live.bump(["playlists"])
         }
@@ -628,11 +678,11 @@ final class Account {
     /// For parts of a page: tries again until it is there or nobody waits for it any more.
     func fetch<T: Decodable>(_ path: String) async -> T? {
         for pause in Self.pauses {
-            if !connectivity.online, let answer: T = offlineAnswer(path) { return answer }
+            if !connectivity.online, let answer = offlineAnswer(path) { return try? shown(path, answer) }
             // The view asks again when the connection is back.
             if connectivity.offlineMode { return nil }
             do {
-                return try await api.get(path)
+                return try shown(path, try await api.send("GET", path))
             } catch let error as APIError where error.isTemporary {
                 guard (try? await Task.sleep(for: pause)) != nil else { return nil }
             } catch {
@@ -704,6 +754,27 @@ struct SessionFile: Sendable {
 
     func write(_ session: LocalSession) {
         queue.async { [url] in try? Json.encode(session).write(to: url, options: .atomic) }
+    }
+}
+
+/// Likes and changes of playlists that wait for a connection. In the folder that another server does not get.
+struct ChangeFile: Sendable {
+    private let url: URL
+
+    init(userId: Int) {
+        url = Files.folder("sessions").appending(path: "changes-\(userId).json")
+    }
+
+    func read() -> StoredChanges {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(StoredChanges.self, from: $0) } ?? StoredChanges()
+    }
+
+    func write(_ changes: StoredChanges) {
+        if changes.isEmpty {
+            try? FileManager.default.removeItem(at: url)
+        } else {
+            try? JSONEncoder().encode(changes).write(to: url, options: .atomic)
+        }
     }
 }
 

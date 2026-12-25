@@ -8,10 +8,10 @@ import { CrossfadeControl } from "../player/CrossfadeControl";
 
 const messages = defineMessages({
   en: {
-    hint: "The next song fades in while the current one fades out. Has no effect on iPhone/iPad and speakers.",
+    hint: "The next song fades in while the current one fades out. Has no effect in the browser of an iPhone or iPad and on Chromecast, Sonos and DLNA speakers.",
   },
   de: {
-    hint: "Der nächste Titel wird eingeblendet, während der aktuelle ausklingt. Hat auf iPhone/iPad und Lautsprechern keine Wirkung.",
+    hint: "Der nächste Titel wird eingeblendet, während der aktuelle ausklingt. Wirkt nicht im Browser von iPhone und iPad und nicht auf Chromecast, Sonos und DLNA.",
   },
 });
 

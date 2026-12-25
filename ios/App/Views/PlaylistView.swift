@@ -25,7 +25,8 @@ struct PlaylistView: View {
         Loaded(path: "/api/playlists/\(id)", topics: ["playlists", "library", "likes"]) { (list: PlaylistDetail) in
             let entries = shown(list)
             let tracks = entries.map(\.track)
-            let context = PlayerContext(type: "playlist", id: id)
+            // The server would refuse one that it does not know yet.
+            let context = list.id < 0 ? PlayerContext() : PlayerContext(type: "playlist", id: list.id)
             List {
                 ListHead(
                     title: list.name, second: list.isOwner ? nil : "By \(list.owner.username)", note: list.description,
@@ -68,8 +69,11 @@ struct PlaylistView: View {
                 if list.canReorder { EditButton() }
                 Menu("More", systemImage: "ellipsis") {
                     if list.isOwner { Button("Edit details", systemImage: "pencil") { edits = true } }
-                    Button("Fork playlist", systemImage: "arrow.triangle.branch") { forks = true }
-                    Button("Merge playlists", systemImage: "arrow.triangle.merge") { merges = true }
+                    Group {
+                        Button("Fork playlist", systemImage: "arrow.triangle.branch") { forks = true }
+                        Button("Merge playlists", systemImage: "arrow.triangle.merge") { merges = true }
+                    }
+                    .disabled(!account.connectivity.online)
                     if list.isOwner {
                         Divider()
                         Button("Delete playlist", systemImage: "trash", role: .destructive) { deletes = true }
@@ -92,7 +96,7 @@ struct PlaylistView: View {
     }
 
     private func open(_ result: Playlist) {
-        if result.id != id { navigator.open(.playlist(result.id)) }
+        if result.id != account.changes.real(id) { navigator.open(.playlist(result.id)) }
     }
 
     private func shown(_ list: PlaylistDetail) -> [PlaylistEntry] {
@@ -115,12 +119,10 @@ struct PlaylistView: View {
         .accessibilityLabel(list.followed ? "Unfollow" : "Follow")
     }
 
-    private struct Tracks: Encodable { var trackIds: [Int] }
-
     private func remove(_ ids: [Int]) {
         removed.formUnion(ids)
         account.attempt {
-            try await account.api.run("DELETE", "/api/playlists/\(id)/tracks", Tracks(trackIds: ids))
+            for track in ids { try await account.changes.remove(track, from: id) }
             account.live.bump(["playlists"])
         } undo: { removed.subtract(ids) }
     }
@@ -130,14 +132,14 @@ struct PlaylistView: View {
         ids.move(fromOffsets: from, toOffset: to)
         order = ids
         account.attempt { [ids] in
-            try await account.api.run("PATCH", "/api/playlists/\(id)/tracks/order", Tracks(trackIds: ids))
+            try await account.changes.order(id, ids)
             account.live.bump(["playlists"])
         } undo: { order = nil }
     }
 
     private func delete() {
         account.attempt {
-            try await account.api.run("DELETE", "/api/playlists/\(id)")
+            try await account.changes.delete(id)
             account.live.bump(["playlists"])
             dismiss()
         }
@@ -198,19 +200,20 @@ struct PlaylistForm: View {
     }
 
     private func save() {
-        struct Body: Encodable { var name: String, description: String, visibility: String }
         busy = true
-        let body = Body(
-            name: name.trimmingCharacters(in: .whitespaces), description: note, visibility: visibility)
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
         Task {
             do {
-                let result: Playlist =
-                    if let list { try await account.api.patch("/api/playlists/\(list.id)", body) } else {
-                        try await account.api.post("/api/playlists", body)
-                    }
-                account.live.bump(["playlists"])
-                dismiss()
-                created(result)
+                if let list {
+                    try await account.changes.edit(list.id, name: trimmed, description: note, visibility: visibility)
+                    account.live.bump(["playlists"])
+                    dismiss()
+                } else {
+                    let made = try await account.changes.create(name: trimmed, description: note, visibility: visibility)
+                    account.live.bump(["playlists"])
+                    dismiss()
+                    created(made)
+                }
             } catch {
                 self.error = errorText(error)
                 busy = false

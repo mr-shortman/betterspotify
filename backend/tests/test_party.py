@@ -644,11 +644,11 @@ def test_calibration_ends_by_itself(player: Player, alice: Page, tracks: list[in
     assert code(response) == (409, "no_party_speaker")
 
 
-def kitchen_party(player: Player, page: Page, queue: list[int]) -> tuple[FakeBridge, str]:
+def kitchen_party(player: Player, page: Page, queue: list[int], **values: Any) -> tuple[FakeBridge, str]:
     """A party that plays only on the speaker of the bridge."""
     bridge = FakeBridge(player, page.http)
     bridge.connect()
-    bridge.outputs(output())
+    bridge.outputs(output(**values))
     kitchen = add_kitchen(page.http)
     page.play(queue)
     start(page)
@@ -695,6 +695,60 @@ def test_a_bridge_speaker_follows_the_timeline(player: Player, alice: Page, trac
     advance(player, 200)
     [load] = bridge.commands()
     assert (load["action"], load["track"]["id"]) == ("load", tracks[1])
+
+
+def test_a_bridge_speaker_that_fades_goes_on_by_itself(
+    player: Player, alice: Page, tracks: list[int]
+) -> None:
+    bridge, _kitchen = kitchen_party(player, alice, tracks[:3], follows=True, fades=True)
+    alice.do("crossfade", seconds=10)
+    assert alice.party["overlap_ms"] == 10_000
+    commands = bridge.commands()
+    load, following = commands[0], commands[-1]
+    assert (following["action"], following["play_id"], following["fade_ms"]) == (
+        "next",
+        load["play_id"],
+        10_000,
+    )
+    assert following["following"]["track"]["id"] == tracks[1]
+    second = following["following"]["play_id"]
+
+    # A little early, on time, and the report of the old track arrives late: nothing is loaded or corrected.
+    advance(player, 189)
+    bridge.report(second, "playing", 0)
+    assert bridge.commands() == []
+    advance(player, 1)
+    [following] = bridge.commands()
+    assert (following["action"], following["play_id"]) == ("next", second)
+    assert following["following"]["track"]["id"] == tracks[2]
+    bridge.report(load["play_id"], "playing", 190_000)
+    advance(player, 5)
+    bridge.report(second, "playing", 5000)
+    assert bridge.commands() == []
+
+    # It did not go on by itself: it gets the track of the timeline.
+    advance(player, 185)
+    assert bridge.commands() == []
+    bridge.report(second, "ended", 200_000)
+    [load] = bridge.commands()
+    assert (load["action"], load["track"]["id"]) == ("load", tracks[2])
+
+
+def test_a_party_paused_between_two_tracks_of_a_speaker(
+    player: Player, alice: Page, tracks: list[int]
+) -> None:
+    bridge, _kitchen = kitchen_party(player, alice, tracks[:2], follows=True)
+    second = bridge.commands()[-1]["following"]["play_id"]
+    advance(player, 199)
+    alice.do("pause")
+    assert [command["action"] for command in bridge.commands()] == ["pause"]
+    bridge.report(second, "playing", 0)
+    [stop] = bridge.commands()
+    assert (stop["action"], stop["play_id"]) == ("stop", second)
+    alice.do("play")
+    [load, _following] = bridge.commands()
+    assert (load["action"], load["track"]["id"]) == ("load", tracks[0])
+    assert load["position_ms"] == pytest.approx(199_000, abs=1000)
 
 
 def test_a_bridge_speaker_that_somebody_else_takes(

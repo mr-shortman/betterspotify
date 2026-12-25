@@ -71,7 +71,7 @@ function AddSuggestion({ track, large }: { track: Track; large: boolean }) {
   function handleAdd() {
     // The button is gone with the mark, so only the promise is sure to answer.
     add
-      .mutateAsync({ playlistId: id, trackId: track.id, wanted: true })
+      .mutateAsync({ playlistId: id, track, wanted: true })
       .then(() => toast(t("added", { title: track.title, name })))
       .catch((error: unknown) => toast(errorMessage(error, locale)));
   }

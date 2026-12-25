@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from html import escape
 
 from homejam_bridge.outputs.base import Media, Status
 
 # A renderer that stops this close to the end has finished the track; positions are only polled.
 END_TOLERANCE_MS = 5000
+KNOWN_TRACKS = 5
 
 
 def didl(media: Media, url: str, cover_url: str, mime: str) -> str:
@@ -44,18 +46,43 @@ def parse_clock_time(value: str | None) -> int | None:
 
 
 class TransportTracker:
-    """Turns the polled states of one loaded track into a `Status`."""
+    """Turns the polled states of the loaded track, and of the one that follows it, into a `Status`."""
 
     def __init__(self, media: Media, position_ms: int) -> None:
-        self._secret = media.secret
+        self.media = media
+        # What the renderer goes on with by itself.
+        self.following: Media | None = None
+        # Everything it was told; it may begin one while the next is on its way to it.
+        self._told: list[Media] = []
+        # It still has to be told.
+        self.untold = False
         self.duration_ms = media.duration_ms
         self.position_ms = position_ms
         self.started = False
         # The renderer stopped in the middle: it can only go on by loading the track again.
         self.interrupted = False
 
-    def update(self, state: str, uri: str | None, position_ms: int | None) -> Status:
-        if uri and self._secret not in uri:
+    def follow(self, media: Media | None) -> None:
+        self.untold = media is not None or self.following is not None
+        self.following = media
+        if media is not None:
+            self._told = [*self._told, media][-KNOWN_TRACKS:]
+
+    def goes_on_with(self, uris: Sequence[str | None]) -> Media | None:
+        return next((media for media in self._told if any(uri and media.secret in uri for uri in uris)), None)
+
+    def update(self, state: str, uris: Sequence[str | None], position_ms: int | None) -> Status:
+        """`uris` are those of the current track; renderers differ in where they show it."""
+        known = [uri for uri in uris if uri]
+        following = self.goes_on_with(known)
+        if following is not None:
+            self.media, self.following, self._told = following, None, []
+            self.untold = False
+            self.duration_ms = self.media.duration_ms
+            self.position_ms = 0
+            self.started = True
+            self.interrupted = False
+        if known and not any(self.media.secret in uri for uri in known):
             return Status.TAKEN_OVER if self.started else Status.LOADING
         if state == "PLAYING":
             self.started = True

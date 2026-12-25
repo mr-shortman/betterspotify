@@ -17,6 +17,7 @@ from urllib.parse import quote
 
 from homejam_bridge.config import SNAPSERVER_BUFFER_MS
 from homejam_bridge.outputs.base import FINAL, Media, Output, OutputError, Snapshot, Status
+from homejam_bridge.outputs.mixer import remember, source_of
 from homejam_bridge.outputs.pcm import SAMPLE_FORMAT, PcmStream
 
 logger = logging.getLogger(__name__)
@@ -268,6 +269,7 @@ class Snapserver:
 
 class SnapcastOutput(Output):
     kind = "snapcast"
+    follows = fades = True
 
     def __init__(self, server: Snapserver, client_id: str) -> None:
         super().__init__(f"snapcast:{client_id}", client_id, "Snapcast")
@@ -276,7 +278,7 @@ class SnapcastOutput(Output):
         self._client_name = client_id
         self._stream: PcmStream | None = None
         self._stream_id: str | None = None
-        self._duration_ms: int | None = None
+        self._durations: dict[str, int | None] = {}
         self._idle: asyncio.TimerHandle | None = None
         self._releasing: set[asyncio.Task[None]] = set()
         self.update()
@@ -304,13 +306,19 @@ class SnapcastOutput(Output):
             stream = PcmStream(lambda: self.wake(), self._server.buffer_ms)
             await stream.open(self._server.address)
             self._stream = stream
-        self._duration_ms = media.duration_ms
+        self._durations = {media.secret: media.duration_ms}
         try:
             await self._attach(self._stream)
         except OutputError:
             self._release_later()
             raise
-        await self._stream.load(media.m4a_url(None), min(media.gain_db or 0.0, 0.0), position_ms)
+        await self._stream.load(source_of(media), position_ms)
+
+    async def prepare(self, media: Media | None, fade_ms: int) -> None:
+        stream = self._loaded()
+        if media is not None:
+            remember(self._durations, media.secret, media.duration_ms, stream.heard[0])
+        await stream.set_next(source_of(media) if media is not None else None, fade_ms)
 
     def _loaded(self) -> PcmStream:
         if self._stream is None:
@@ -359,7 +367,8 @@ class SnapcastOutput(Output):
         elif group.stream_id != self._stream_id:
             await self._release()
             return Snapshot(Status.TAKEN_OVER, volume=group.volume)
-        return Snapshot(stream.status, stream.position_ms, self._duration_ms, group.volume)
+        secret, position_ms = stream.heard
+        return Snapshot(stream.status, position_ms, self._durations.get(secret), group.volume, secret)
 
     # --- the stream on snapserver ---------------------------------------------------------------------
 

@@ -11,6 +11,7 @@ import { registrationQuery, useDeviceName } from "../lib/device";
 import { FolderAccessBanner } from "../offline/DownloadPlace";
 import { OfflineToasts } from "../offline/OfflineToasts";
 import { useOfflineMode } from "../offline/mode";
+import { useWaitingChanges } from "../offline/sendChanges";
 import { useOfflineSync } from "../offline/sync";
 import { useCrossfade } from "../player/crossfade";
 import { useAudioEngine } from "../player/engine";
@@ -63,6 +64,7 @@ export function AppLayout() {
   useDropImport();
   usePlayerPersistence(me.data?.id ?? null);
   usePlayHistory(me.data?.id ?? null);
+  useWaitingChanges(me.data?.id ?? null);
   useOfflineSync(me.data?.id ?? null);
   useOfflineMode();
 

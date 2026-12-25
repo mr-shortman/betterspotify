@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy.orm import Session
 
 from homejam.models import Track
-from homejam.outputs import NORMALIZED_KINDS, OutputItem, ReportStatus
+from homejam.outputs import NORMALIZED_KINDS, Offer, OutputItem, ReportStatus, track_out
 
 if TYPE_CHECKING:
     from homejam.party import Party, PartyHub
@@ -26,6 +26,8 @@ SETTLE_S = 20
 TOLERANCE_MS = 700
 MAX_CORRECTIONS = 3
 MAX_LEAD_MS = 8000
+# A speaker that changes tracks by itself does so this much earlier or later than the timeline at most.
+CHANGE_WITHIN_S = 5
 
 
 class PartySpeakers:
@@ -41,6 +43,7 @@ class PartySpeakers:
             item = self.outputs.items.get(int(speaker.id)) if speaker.kind == "output" else None
             if item is not None and item.party_id == party.id:
                 self._drive(db, party, item)
+                self._offer_next(db, party, item)
 
     def _drive(self, db: Session, party: Party, item: OutputItem) -> None:
         entry = party.current
@@ -54,7 +57,8 @@ class PartySpeakers:
         if item.play_id is None and same_line:
             return  # It has reached the end, or cannot play the track.
         if item.play_id is None or item.entry != entry.id:
-            self._load(db, party, item, entry.id, entry.track_id)
+            if not self._goes_on(party, item, entry.id):
+                self._load(db, party, item, entry.id, entry.track_id)
         elif not same_line:
             item.position_revision = party.line
             item.corrections = 0
@@ -72,23 +76,53 @@ class PartySpeakers:
         item.position_revision = party.line
         item.corrections = 0
         item.loading = True
+        item.offers = []
+        item.previous_play_id = None
         self._sent(item)
-        normalize = item.kind in NORMALIZED_KINDS and self.party_hub.hub.normalizes(db, party.host_id)
         self.outputs._send(
             item,
             "load",
             item.play_id,
-            track={
-                "id": track.id,
-                "youtube_id": track.youtube_id,
-                "title": track.title,
-                "artist": track.artist.name,
-                "album": track.album.title if track.album is not None else None,
-                "duration_ms": party.duration_ms,
-                "gain_db": track.gain_db if normalize else None,
-            },
+            track=track_out(track, party.duration_ms, self._normalizes(db, party, item)),
             position_ms=self._position(party, item.load_lead_ms),
         )
+
+    def _normalizes(self, db: Session, party: Party, item: OutputItem) -> bool:
+        return item.kind in NORMALIZED_KINDS and self.party_hub.hub.normalizes(db, party.host_id)
+
+    def _offer_next(self, db: Session, party: Party, item: OutputItem) -> None:
+        """What the speaker goes on with by itself. One that cannot fade has to cut when the others do, which
+        only a new track does."""
+        if not item.follows or item.play_id is None:
+            return
+        offer = Offer(secrets.token_hex(8), None, 0, party.line)
+        index = party.find(party.next_entry_id) if party.next_entry_id is not None else None
+        if index is not None and (item.fades or party.overlap_ms == 0):
+            entry = party.queue[index]
+            track = db.get(Track, entry.track_id)
+            if track is not None:
+                duration_ms = self.party_hub.duration_ms(db, track.id)
+                offer.track = track_out(track, duration_ms, self._normalizes(db, party, item))
+                offer.fade_ms = round(party.overlap_ms)
+                offer.entry = entry.id
+        self.outputs.offer(item, offer)
+
+    def _goes_on(self, party: Party, item: OutputItem, entry_id: int) -> bool:
+        """The timeline reached the next track, and the speaker changes to it at about the same time."""
+        offer = item.offers[-1] if item.offers else None
+        if item.play_id is None or offer is None or offer.entry != entry_id or offer.track is None:
+            return False
+        by_itself = party.raw_position(self.party_hub.hub.clock()) < CHANGE_WITHIN_S * 1000
+        if offer.position_revision != party.line or not by_itself:
+            return False
+        item.previous_play_id = item.play_id
+        item.play_id = offer.play_id
+        item.offers = []
+        item.entry = entry_id
+        item.corrections = 0
+        item.loading = False
+        self._sent(item)
+        return True
 
     def _seek(self, party: Party, item: OutputItem) -> None:
         item.loading = False
@@ -101,11 +135,36 @@ class PartySpeakers:
     def _sent(self, item: OutputItem) -> None:
         item.last_report_at = self.party_hub.hub.clock()
 
-    def report(self, db: Session, item: OutputItem, status: ReportStatus, position_ms: int) -> None:
+    def report(
+        self, db: Session, item: OutputItem, play_id: str, status: ReportStatus, position_ms: int
+    ) -> bool:
+        """Whether the report is about something the party told the speaker to play."""
         party = self._party(item)
-        if party is None:
-            return
         since = self.party_hub.hub.clock() - item.last_report_at
+        early = any(offer.play_id == play_id for offer in item.offers)
+        late = play_id == item.previous_play_id
+        current = party.current if party is not None and party.is_playing else None
+        if (early or late) and current is None:
+            # Paused in the moment between two tracks: the caller stops it, and "play" loads the right one.
+            item.play_id = None
+            item.entry = -1
+            item.offers = []
+            item.previous_play_id = None
+        elif party is not None and current is not None:
+            ended = status in ("ended", "error")
+            if early and party.ends_at - self.party_hub.hub.clock() < CHANGE_WITHIN_S and not ended:
+                return True
+            if late and since < CHANGE_WITHIN_S and not ended:
+                return True
+            if early or late:
+                # It did not go on, or with something else than the party.
+                self._load(db, party, item, current.id, current.track_id)
+                self._offer_next(db, party, item)
+                return True
+        if play_id != item.play_id:
+            return False
+        if party is None:
+            return True
         if status in ("ended", "error"):
             # The timeline goes on by itself; the next entry loads the next track.
             item.play_id = None
@@ -115,6 +174,7 @@ class PartySpeakers:
             self.party_hub.output_gone(db, item.id)
         elif status == "playing" and party.is_playing and since >= CHECK_AFTER_S:
             self._correct(party, item, position_ms - party.raw_position(self.party_hub.hub.clock()))
+        return True
 
     def _correct(self, party: Party, item: OutputItem, error_ms: float) -> None:
         if abs(error_ms) <= TOLERANCE_MS or item.corrections >= MAX_CORRECTIONS:
@@ -152,5 +212,8 @@ class PartySpeakers:
         item.entry = -1
         item.play_id = None
         item.playing = False
+        item.offers = []
+        item.previous_play_id = None
         if party is not None:
             self._drive(db, party, item)
+            self._offer_next(db, party, item)

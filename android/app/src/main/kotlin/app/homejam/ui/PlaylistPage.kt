@@ -26,6 +26,7 @@ import app.homejam.net.Playlist
 import app.homejam.net.PlaylistDetail
 import app.homejam.net.PlaylistEntry
 import app.homejam.net.PlaylistMerge
+import app.homejam.net.Track
 import app.homejam.net.request
 import app.homejam.offline.OfflineSource
 import java.io.IOException
@@ -81,24 +82,28 @@ fun PlaylistPage(id: Long) = Loaded<PlaylistDetail>("/api/playlists/$id", "playl
         if (place != null) left.sortedBy { place[it.track.id] ?: Int.MAX_VALUE } else sorted(left, sort)
     }
     val tracks = remember(entries) { entries.map(PlaylistEntry::track) }
-    val context = PlayerContext("playlist", id)
-    val body = { ids: List<Long> -> buildJsonObject { put("track_ids", JsonArray(ids.map(::JsonPrimitive))) } }
+    // The server would refuse one that it does not know yet.
+    val context = if (playlist.id < 0) PlayerContext() else PlayerContext("playlist", playlist.id)
 
     val removedText = text(R.string.removed_from, playlist.name)
-    fun remove(track: Long) {
-        removed = removed + track
-        account.attempt(undo = { removed = removed - track }) {
-            account.api.send("DELETE", "/api/playlists/$id/tracks", body(listOf(track)))
+    fun remove(track: Track) {
+        removed = removed + track.id
+        account.attempt(undo = { removed = removed - track.id }) {
+            account.changes.remove(id, track.id)
+            account.live.bump("playlists")
             // The place is lost, but a swipe by mistake can be taken back.
             account.toast = Toast(removedText, ToastAction(R.string.undo) {
-                account.attempt { account.api.send("POST", "/api/playlists/$id/tracks", body(listOf(track))) }
+                account.attempt {
+                    account.changes.add(id, track)
+                    account.live.bump("playlists")
+                }
             })
         }
     }
 
     val list = rememberLazyListState()
     val reorder = rememberReorder(list)
-    val movable = playlist.canReorder && sort == "custom" && online && entries.size > 1
+    val movable = playlist.canReorder && sort == "custom" && entries.size > 1
     SideEffect {
         reorder.canMove = { it is Long }
         reorder.move = { from, to ->
@@ -113,7 +118,8 @@ fun PlaylistPage(id: Long) = Loaded<PlaylistDetail>("/api/playlists/$id", "playl
         reorder.drop = {
             order?.let { ids ->
                 account.attempt(undo = { order = null }) {
-                    account.api.send("PATCH", "/api/playlists/$id/tracks/order", body(ids))
+                    account.changes.order(id, ids)
+                    account.live.bump("playlists")
                 }
             }
         }
@@ -163,7 +169,7 @@ fun PlaylistPage(id: Long) = Loaded<PlaylistDetail>("/api/playlists/$id", "playl
         itemsIndexed(entries, { _, entry -> entry.track.id }) { index, entry ->
             TrackRow(
                 entry.track, if (movable) Modifier.reorderable(this, reorder, entry.track.id) else Modifier.animateItem(),
-                remove = if (entry.canRemove) ({ remove(entry.track.id) }) else null,
+                remove = if (entry.canRemove) ({ remove(entry.track) }) else null,
                 trailing = if (!movable) null else ({
                     Glyph(
                         Icons.GripVertical, Role.MUTED, Modifier.grip(reorder, entry.track.id).padding(12.dp), 20.dp,
@@ -177,10 +183,10 @@ fun PlaylistPage(id: Long) = Loaded<PlaylistDetail>("/api/playlists/$id", "playl
     val close = { dialog = null }
     when (dialog) {
         PlaylistDialog.MENU -> Sheet(close) {
-            if (playlist.isOwner) MenuItem(Icons.Pencil, text(R.string.edit_details), { dialog = PlaylistDialog.EDIT }, online)
+            if (playlist.isOwner) MenuItem(Icons.Pencil, text(R.string.edit_details), { dialog = PlaylistDialog.EDIT })
             MenuItem(Icons.ListPlus, text(R.string.merge), { dialog = PlaylistDialog.MERGE }, online && tracks.isNotEmpty())
             MenuItem(Icons.GitFork, text(R.string.fork), { dialog = PlaylistDialog.FORK }, online)
-            if (playlist.isOwner) MenuItem(Icons.Trash2, text(R.string.delete_playlist), { dialog = PlaylistDialog.DELETE }, online, danger = true)
+            if (playlist.isOwner) MenuItem(Icons.Trash2, text(R.string.delete_playlist), { dialog = PlaylistDialog.DELETE }, danger = true)
         }
         PlaylistDialog.EDIT -> PlaylistForm(playlist, close)
         PlaylistDialog.FORK -> ForkPlaylist(playlist, close)
@@ -189,7 +195,7 @@ fun PlaylistPage(id: Long) = Loaded<PlaylistDetail>("/api/playlists/$id", "playl
             text(R.string.delete_playlist_title, playlist.name), text(R.string.delete_playlist_text), text(R.string.delete), close, danger = true,
         ) {
             account.attempt {
-                account.api.send("DELETE", "/api/playlists/$id")
+                account.changes.delete(id)
                 account.live.bump("playlists")
                 ui.back()
             }

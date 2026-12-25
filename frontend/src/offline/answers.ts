@@ -15,6 +15,7 @@ import type {
   RecentItem,
   SearchResult,
   Track,
+  TrackPlaylist,
 } from "../lib/types";
 import { filterByText } from "../lib/text";
 import type { OfflineSource } from "./files";
@@ -93,9 +94,10 @@ export class DownloadedLibrary {
       position,
       added_by: null,
       added_at: track.added_at,
-      can_remove: false,
+      // Who added a song to a playlist of somebody else is not known here.
+      can_remove: source.playlist?.is_owner ?? false,
     }));
-    return { ...source.playlist, can_reorder: false, entries };
+    return { ...source.playlist, entries };
   }
 
   /** Downloaded albums as the server described them, others from the tracks that are here. */
@@ -209,12 +211,27 @@ export class DownloadedLibrary {
   }
 }
 
+/** `GET /api/tracks/{id}/playlists`, as far as this device knows what the playlists contain. */
+async function playlistsWith(trackId: number): Promise<TrackPlaylist[] | undefined> {
+  const playlists = (await offlineAnswer("/api/playlists?scope=library")) as Playlist[] | undefined;
+  if (playlists === undefined) return undefined;
+  const result: TrackPlaylist[] = [];
+  for (const { id } of playlists) {
+    const detail = (await offlineAnswer(`/api/playlists/${id}`)) as PlaylistDetail | undefined;
+    const entry = detail?.entries.find(({ track }) => track.id === trackId);
+    if (entry) result.push({ playlist_id: id, can_remove: entry.can_remove });
+  }
+  return result;
+}
+
 /** `undefined` when this device cannot answer. */
 export async function offlineAnswer(path: string): Promise<unknown> {
   // The layout begins to load the downloads after the first page has already asked.
   await Promise.resolve();
   await waitForOffline();
   const { sources, available, userId } = useOffline.getState();
+  const ofTrack = /^\/api\/tracks\/(\d+)\/playlists$/.exec(path);
+  if (ofTrack !== null) return playlistsWith(Number(ofTrack[1]));
   const library = new DownloadedLibrary(sources, available, userId);
   const url = new URL(path, "http://localhost");
   const [, resource, id] = /^\/api\/(\w+)(?:\/(\d+))?$/.exec(url.pathname) ?? [];

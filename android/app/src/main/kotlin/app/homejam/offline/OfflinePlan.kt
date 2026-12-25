@@ -27,6 +27,9 @@ data class OfflineSource(
 ) {
     val isSingle: Boolean get() = key.startsWith("track:")
 
+    /** A playlist that the server does not know yet, see `Changes.kt`. */
+    val isLocal: Boolean get() = key.startsWith("playlist:-")
+
     /** Asks the server what it contains now; an empty list of a single track means that the track is gone. */
     suspend fun refreshed(transport: Transport): OfflineSource {
         val id = key.substringAfter(':')
@@ -47,9 +50,9 @@ data class OfflineSource(
         get() = playlist?.run {
             PlaylistDetail(
                 id, name, description, visibility, owner, trackCount, durationS, coverYoutubeIds, hasCustomCover, followed,
-                isOwner, canAdd = false, canReorder = false, updatedAt = updatedAt,
+                isOwner, canAdd, canReorder, updatedAt = updatedAt,
                 createdAt = createdAt, lastPlayedAt = lastPlayedAt,
-                entries = tracks.mapIndexed { position, track -> PlaylistEntry(track, position) },
+                entries = tracks.mapIndexed { position, track -> PlaylistEntry(track, position, canRemove = isOwner) },
             )
         }
 

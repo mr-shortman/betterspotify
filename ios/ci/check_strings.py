@@ -8,7 +8,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1] / "App"
 CALLS = (
     r"Text|Button|Label|Section|Toggle|Picker|TextField|SecureField|Tab|Menu|Link|LabeledContent|ContentUnavailableView|"
-    r"String\(localized:|\.navigationTitle|\.confirmationDialog|\.accessibilityLabel|ResultHead|shelf|section|link|field|offer|head|\.alert"
+    r"String\(localized:|\.navigationTitle|\.confirmationDialog|\.accessibilityLabel|\.accessibilityHint|ResultHead|shelf|section|link|field|offer|head|\.alert"
 )
 STRING = r'"((?:[^"\\]|\\\((?:[^()]|\([^()]*\))*\)|\\.)*)"'
 PATTERNS = [

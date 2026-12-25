@@ -102,10 +102,16 @@ describe("right-click menu of a playlist", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("only plays without a connection", () => {
+  it("plays and changes own playlists without a connection", () => {
     useConnection.setState({ online: false });
     open();
     const enabled = screen.getAllByRole<HTMLButtonElement>("menuitem").filter((item) => !item.disabled);
-    expect(enabled.map((item) => item.textContent)).toEqual(["Play", "Add to queue"]);
+    expect(enabled.map((item) => item.textContent)).toEqual([
+      "Play",
+      "Add to queue",
+      "Edit",
+      "Share",
+      "Delete",
+    ]);
   });
 });

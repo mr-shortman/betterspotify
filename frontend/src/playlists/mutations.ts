@@ -2,6 +2,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { Playlist } from "../lib/types";
+import { useSubmitChange } from "../offline/sendChanges";
 
 export function useFollowPlaylist() {
   const queryClient = useQueryClient();
@@ -17,8 +18,9 @@ export function useFollowPlaylist() {
 
 export function useDeletePlaylist() {
   const queryClient = useQueryClient();
+  const submit = useSubmitChange();
   return useMutation({
-    mutationFn: (id: number) => api.delete<void>(`/api/playlists/${id}`),
+    mutationFn: (id: number) => submit({ type: "delete", playlist_id: id }),
     onSuccess: (_, id) => {
       queryClient.removeQueries({ queryKey: ["playlist", id] });
       void queryClient.invalidateQueries({ queryKey: ["playlists"] });

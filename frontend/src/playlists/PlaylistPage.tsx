@@ -1,11 +1,12 @@
 /** Playlist page: cover, info and track list; owners edit, delete and reorder, others can follow, all can sort and fork. */
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams } from "react-router";
+import { Navigate, useNavigate, useParams } from "react-router";
 import { GitFork, ListX, Merge, MoreHorizontal, Pencil, Share2 } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
+import { useConnection } from "../lib/connection";
 import { formatDuration } from "../lib/format";
 import type { PlaylistDetail, Track } from "../lib/types";
 import { ListTools } from "../library/ListTools";
@@ -13,6 +14,8 @@ import { SortOrderButton } from "../library/SortOrderButton";
 import { PlayActions } from "../player/PlayActions";
 import { currentTrack, usePlayer } from "../player/store";
 import { DownloadButton } from "../offline/DownloadButton";
+import { useSubmitChange } from "../offline/sendChanges";
+import { playlistContext, useWaiting } from "../offline/waitingChanges";
 import { Button, IconButton } from "../ui/Button";
 import { DetailHeader } from "../ui/DetailHeader";
 import { ConfirmDialog } from "../ui/Dialog";
@@ -84,6 +87,10 @@ const messages = defineMessages({
 export function PlaylistPage() {
   const { id } = useParams<{ id: string }>();
   const playlistId = Number(id);
+  // Made on this device: the server gives it its real id.
+  const madeId = useWaiting((state) => state.ids[id ?? ""]);
+  const submit = useSubmitChange();
+  const online = useConnection((state) => state.online);
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const navigate = useNavigate();
@@ -117,14 +124,14 @@ export function PlaylistPage() {
   const deletePlaylist = useDeletePlaylist();
 
   const removeEntry = useMutation({
-    mutationFn: (trackId: number) =>
-      api.delete<void>(`/api/playlists/${playlistId}/tracks`, { track_ids: [trackId] }),
+    mutationFn: (trackId: number) => submit({ type: "remove", playlist_id: playlistId, track_id: trackId }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["playlist", playlistId] });
       void queryClient.invalidateQueries({ queryKey: ["playlists"] });
     },
   });
 
+  if (madeId !== undefined) return <Navigate to={`/playlists/${madeId}`} replace />;
   if (detailQuery.isPending) {
     return (
       <div className="page">
@@ -146,7 +153,7 @@ export function PlaylistPage() {
     detail.visibility === "private" ? t("private") : detail.visibility === "shared" ? t("shared") : t("collaborative");
 
   function playFromRow(_track: Track, index: number) {
-    playContext(tracks, index, { type: "playlist", id: playlistId });
+    playContext(tracks, index, playlistContext(playlistId));
   }
 
   function canRemove(trackId: number): boolean {
@@ -173,8 +180,8 @@ export function PlaylistPage() {
   };
   const menuItems: MenuItem[] = [
     ...(detail.is_owner ? [editItem] : []),
-    { label: t("fork"), icon: <GitFork size={16} aria-hidden="true" />, onSelect: () => setForkOpen(true) },
-    { label: t("merge"), icon: <Merge size={16} aria-hidden="true" />, onSelect: () => setMergeOpen(true) },
+    { label: t("fork"), icon: <GitFork size={16} aria-hidden="true" />, onSelect: () => setForkOpen(true), disabled: !online },
+    { label: t("merge"), icon: <Merge size={16} aria-hidden="true" />, onSelect: () => setMergeOpen(true), disabled: !online },
   ];
 
   return (
@@ -185,7 +192,7 @@ export function PlaylistPage() {
         title={detail.name}
         actions={
           <>
-            <PlayActions tracks={tracks} context={{ type: "playlist", id: playlistId }} />
+            <PlayActions tracks={tracks} context={playlistContext(playlistId)} />
             <DownloadButton
               source={{
                 key: `playlist:${playlistId}`,

@@ -35,6 +35,9 @@ class Snapshot:
     position_ms: int = 0
     duration_ms: int | None = None
     volume: float | None = None
+    # `Media.secret` of the track it is about; None: the loaded one. Another one than before means that the
+    # output went on to the track it was prepared for.
+    secret: str | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,9 @@ class Output(ABC):
     kind: str
     # Seconds between two calls of `poll` while a track is loaded.
     poll_interval = 1.0
+    # It goes on to the prepared track by itself, and lets two tracks overlap.
+    follows = False
+    fades = False
 
     def __init__(self, external_id: str, name: str, model: str | None = None, is_group: bool = False) -> None:
         self.external_id = external_id
@@ -80,6 +86,9 @@ class Output(ABC):
     @abstractmethod
     async def load(self, media: Media, position_ms: int) -> None:
         """Replace whatever plays and start at the position."""
+
+    async def prepare(self, media: Media | None, fade_ms: int) -> None:  # noqa: B027
+        """What follows the loaded track by itself; None: nothing. Only called when `follows`."""
 
     @abstractmethod
     async def play(self) -> None: ...
@@ -110,4 +119,6 @@ class Output(ABC):
             "model": self.model[:200] if self.model else None,
             "is_group": self.is_group,
             "volume": self.volume,
+            "follows": self.follows,
+            "fades": self.fades,
         }

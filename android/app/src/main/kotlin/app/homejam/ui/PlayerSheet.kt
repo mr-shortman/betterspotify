@@ -521,7 +521,7 @@ private fun Title(track: Track) {
                 scaleX = pop.value
                 scaleY = pop.value
             },
-            glyph = 26.dp, role = if (liked) Role.ACCENT else Role.TEXT, enabled = account.connectivity.online,
+            glyph = 26.dp, role = if (liked) Role.ACCENT else Role.TEXT,
         )
     }
 }

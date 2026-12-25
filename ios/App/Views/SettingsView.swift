@@ -2,6 +2,37 @@ import HomejamCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Whether songs overlap, and for how long; also in a party.
+struct CrossfadeSetting: View {
+    let seconds: Int
+    var note: LocalizedStringKey?
+    let change: (Int) -> Void
+    @Environment(\.palette) private var palette
+    /// While the finger is on the slider.
+    @State private var chosen: Double?
+
+    var body: some View {
+        Toggle(isOn: Binding { seconds > 0 } set: { change($0 ? 5 : 0) }) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Crossfade songs").font(note == nil ? nil : TextStyle.title.font)
+                if let note { Text(note).style(.second).foregroundStyle(palette(.muted)) }
+            }
+        }
+        .accessibilityIdentifier("crossfade")
+        if seconds > 0 {
+            HStack(spacing: 12) {
+                Slider(value: Binding { chosen ?? Double(seconds) } set: { chosen = $0 }, in: 1...12, step: 1) { editing in
+                    guard !editing, let value = chosen else { return }
+                    chosen = nil
+                    change(Int(value))
+                }
+                .accessibilityLabel("Length of the crossfade")
+                Text(verbatim: "\(Int(chosen ?? Double(seconds))) s").style(.second).monospacedDigit()
+            }
+        }
+    }
+}
+
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(Account.self) private var account
@@ -61,6 +92,13 @@ struct SettingsView: View {
                 }
                 .listRowBackground(palette(.raised))
             }
+            Section {
+                CrossfadeSetting(seconds: account.me.crossfadeS ?? 0) { account.change(crossfadeS: $0) }
+                    .disabled(!account.connectivity.online)
+            } footer: {
+                Text("The end of a song and the beginning of the next one sound together.").foregroundStyle(palette(.muted))
+            }
+            .listRowBackground(palette(.raised))
             Section {
                 Toggle(
                     "Show radios among the playlists",

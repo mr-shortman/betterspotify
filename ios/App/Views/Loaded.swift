@@ -48,23 +48,25 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
     /// After trouble with the connection it tries again by itself, except when the user pulled the page down.
     private func load(retries: Bool = true) async {
         let key = key
+        // A playlist made on this device has another id meanwhile, or the server does not know it yet.
+        let real = account.changes.realPath(path)
+        if account.changes.isLocal(real) {
+            show(nil, as: real, key)
+            return
+        }
         if value?.path != path {
             error = nil
-            if let old = account.answers[path], let decoded = try? Json.decode(Value.self, from: old) {
-                value = (path, decoded)
-            }
+            if let old = account.answers[real], let decoded: Value = try? account.shown(real, old) { value = (path, decoded) }
         }
         for pause in Account.pauses {
-            if !account.connectivity.online, let answer: Value = account.offlineAnswer(path) {
-                value = (path, answer)
-                error = nil
-                loaded = key
+            if !account.connectivity.online, let answer = account.offlineAnswer(real) {
+                show(answer, as: real, key)
                 return
             }
             do {
-                let data = try await account.api.send("GET", path)
-                let decoded = try Json.decode(Value.self, from: data)
-                account.answers[path] = data
+                let data = try await account.api.send("GET", real)
+                let decoded: Value = try account.shown(real, data)
+                account.answers[real] = data
                 guard !Task.isCancelled else { return }
                 value = (path, decoded)
                 error = nil
@@ -81,6 +83,22 @@ struct Loaded<Value: Decodable & Sendable, Content: View>: View {
                 guard (try? await Task.sleep(for: pause)) != nil else { return }
             }
         }
+    }
+}
+
+extension Loaded {
+    /// Something this device answers itself; nil when only the waiting changes know it.
+    private func show(_ answer: Data?, as path: String, _ key: Key) {
+        do {
+            let decoded: Value = try account.shown(path, answer)
+            value = (self.path, decoded)
+            error = nil
+        } catch {
+            // Deleted on this device.
+            value = nil
+            self.error = error
+        }
+        loaded = key
     }
 }
 
@@ -132,6 +150,7 @@ func errorText(_ error: Error) -> String {
         String(localized: "This radio does not exist any more. Choose “Go to radio” in the menu of its track to start it again.")
     case "radio_full":
         String(localized: "Many songs of this radio are still waiting. Hear some of them before you add more.")
+    case "sound_search_failed": String(localized: "The search by sound does not work right now. Try again later.")
     case "radio_private_file": String(localized: "There is no radio for private files, because their titles are not sent to YouTube.")
     case "track_not_ready": String(localized: "This track is not ready yet.")
     case "nothing_to_retry": String(localized: "Nothing to retry.")

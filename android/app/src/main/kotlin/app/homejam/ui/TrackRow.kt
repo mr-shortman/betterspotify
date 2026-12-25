@@ -68,7 +68,7 @@ fun TrackRow(
         account.toggleLike(track)
     }
     val menu = { ui.menu = TrackMenu(track, remove) }
-    SwipeRow(queue.takeIf { playable }, like.takeIf { account.connectivity.online }, modifier) {
+    SwipeRow(queue.takeIf { playable }, like, modifier) {
         Row(
             Modifier.fillMaxWidth().clip(Shapes.card)
                 .tap(onLongClick = menu) { if (playable) if (current) account.sync.toggle() else play() }
@@ -218,7 +218,7 @@ fun DownloadButton(source: OfflineSource) {
                 if (downloads.waitsForWifi) account.say(R.string.download_waits, source.name)
             }
         },
-        ground = Role.RAISED, active = done, enabled = done || (account.connectivity.online && source.tracks.isNotEmpty()),
+        ground = Role.RAISED, active = done, enabled = done || (account.connectivity.online && source.tracks.isNotEmpty() && !source.isLocal),
     )
 }
 

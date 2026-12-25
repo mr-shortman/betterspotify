@@ -20,6 +20,8 @@ IDLE_POLL_S = 30.0
 LOAD_TIMEOUT_S = 30.0
 VOLUME_STEP = 0.005
 FINAL_ATTEMPTS = 3
+# So many tracks named in advance are remembered: the output may begin one while the next is on its way to it.
+KNOWN_NEXT = 8
 
 Command = dict[str, Any]
 Report = dict[str, Any]
@@ -40,6 +42,10 @@ class Channel:
         self._task: asyncio.Task[None] | None = None
         self._media: Media | None = None
         self._play_id: str | None = None
+        # What may follow by itself, the newest last, with its play id.
+        self._following: list[tuple[Media, str]] = []
+        # The last one and its crossfade, until the output plays and can be told.
+        self._to_prepare: tuple[Media | None, int] | None = None
         self._loaded_at = 0.0
         self._last = Snapshot(None)
         self._reported_at = 0.0
@@ -107,6 +113,12 @@ class Channel:
                         await self._report(self._last)
             elif action == "load":
                 await self._load(command)
+            elif action == "next":
+                # The output may have gone on already; then this is about a track that is over.
+                await self._poll()
+                if command["play_id"] == self._play_id and self.loaded:
+                    self._follow(command)
+                    await self._prepare()
             elif action == "volume":
                 await self.output.set_volume(command["volume"])
             elif command.get("play_id") != self._play_id:
@@ -133,9 +145,15 @@ class Channel:
 
     async def _load(self, command: Command) -> None:
         self._release()
-        track = command["track"]
+        self._media = self._media_of(command["track"])
+        self._play_id = command["play_id"]
+        self._last = Snapshot(Status.LOADING)
+        self._loaded_at = self.clock()
+        await self.output.load(self._media, command.get("position_ms") or 0)
+
+    def _media_of(self, track: dict[str, Any]) -> Media:
         secret = self._audio.publish(track["id"], track["youtube_id"])
-        self._media = Media(
+        return Media(
             audio=self._audio,
             secret=secret,
             track_id=track["id"],
@@ -146,14 +164,48 @@ class Channel:
             duration_ms=track["duration_ms"],
             gain_db=track["gain_db"],
         )
-        self._play_id = command["play_id"]
-        self._last = Snapshot(Status.LOADING)
-        self._loaded_at = self.clock()
-        await self.output.load(self._media, command.get("position_ms") or 0)
 
-    def _release(self) -> None:
+    def _follow(self, command: Command) -> None:
+        following = command["following"]
+        media = None
+        if self._following:
+            self._audio.retire(self._following[-1][0].secret)
+        if following is not None:
+            media = self._media_of(following["track"])
+            self._following = [*self._following, (media, following["play_id"])][-KNOWN_NEXT:]
+        self._to_prepare = media, command["fade_ms"]
+
+    async def _prepare(self) -> None:
+        """Speakers only take the next track while they play one."""
+        if self._to_prepare is None or self._last.status not in (Status.PLAYING, Status.PAUSED):
+            return
+        (media, fade_ms), self._to_prepare = self._to_prepare, None
+        try:
+            await self.output.prepare(media, fade_ms)
+        except OutputError as error:
+            # Then it stops at the end, and the server loads the next one.
+            logger.info("%s does not take the next track: %s", self.output.name, error)
+
+    def _went_on(self, secret: str) -> None:
+        """The output began another track by itself. When it is not the one it should, the server notices."""
+        known = next((entry for entry in self._following if entry[0].secret == secret), None)
+        if known is None:
+            return
         if self._media is not None:
             self._audio.retire(self._media.secret)
+        for media, _ in self._following:
+            if media.secret != secret:
+                self._audio.retire(media.secret)
+        self._media, self._play_id = known
+        self._following = []
+        self._to_prepare = None
+
+    def _release(self) -> None:
+        for media in (self._media, *(media for media, _ in self._following)):
+            if media is not None:
+                self._audio.retire(media.secret)
+        self._following = []
+        self._to_prepare = None
         self._media = None
         self._play_id = None
         self._last = Snapshot(None)
@@ -178,6 +230,9 @@ class Channel:
             if self._volume_changed(snapshot.volume):
                 await self._report(Snapshot(None, volume=snapshot.volume))
             return
+        if snapshot.secret is not None and self._media is not None and snapshot.secret != self._media.secret:
+            self._went_on(snapshot.secret)
+            force = True
         if snapshot.status is None or snapshot.status is Status.LOADING:
             if self._last.status is Status.LOADING and self.clock() - self._loaded_at > LOAD_TIMEOUT_S:
                 logger.warning("%s did not start within %s s", self.output.name, LOAD_TIMEOUT_S)
@@ -192,6 +247,7 @@ class Channel:
         if force or due or changed or jumped:
             self._last = snapshot
             await self._report(snapshot)
+        await self._prepare()
 
     def _expected_ms(self) -> int:
         """Where the track should be according to the last report."""

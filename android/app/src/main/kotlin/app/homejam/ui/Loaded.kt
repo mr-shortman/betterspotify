@@ -34,27 +34,39 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.serializer
 
-/** The answer to a GET request, kept up to date. */
-class Answer<T>(private val account: Account, private val path: String, private val serializer: KSerializer<T>) {
+/** The answer to a GET request, kept up to date. It contains what the user changed and the server does not know yet. */
+class Answer<T>(private val account: Account, private val asked: String, private val serializer: KSerializer<T>) {
     @Suppress("UNCHECKED_CAST")
-    var value by mutableStateOf(account.answers.values.get(path) as T?)
+    var value by mutableStateOf(account.answers.values.get(asked) as T?)
         private set
     var error by mutableStateOf<IOException?>(null)
         private set
 
-    private suspend fun take(text: String) {
-        val new = withContext(Dispatchers.Default) { decode(serializer, text) }
+    private suspend fun take(path: String, text: String?) {
+        val new = withContext(Dispatchers.Default) {
+            decode(serializer, account.changes.complete(path, text) ?: throw ApiException(404, "playlist_not_found"))
+        }
         if (new != value) value = new
         error = null
-        account.answers.values.put(path, new as Any)
+        account.answers.values.put(asked, new as Any)
     }
 
     /** At once what was there last time, then the current one. After trouble with the connection it tries again by itself. */
     suspend fun load(again: Boolean) {
+        val path = account.changes.realPath(asked)
+        if (account.changes.isLocal(path)) {
+            try {
+                take(path, null)
+            } catch (e: ApiException) {
+                value = null
+                error = e
+            }
+            return
+        }
         if (value == null) {
             account.answers.read(path)?.let {
                 try {
-                    take(it)
+                    take(path, it)
                 } catch (_: ApiException) {
                     // Of an older version of the app.
                 }
@@ -64,11 +76,20 @@ class Answer<T>(private val account: Account, private val path: String, private 
         while (true) {
             if (!account.connectivity.online) {
                 val here = account.offlineAnswer(path)
-                if (here != null) return take(here)
+                if (here != null) {
+                    try {
+                        return take(path, here)
+                    } catch (e: ApiException) {
+                        // Deleted on this device.
+                        value = null
+                        error = e
+                        return
+                    }
+                }
             }
             try {
                 val text = account.api.send("GET", path)
-                take(text)
+                take(path, text)
                 account.answers.write(path, text)
                 return
             } catch (e: IOException) {

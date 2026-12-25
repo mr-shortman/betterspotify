@@ -582,4 +582,50 @@ struct ServerTests {
         try await one.api.run("DELETE", "/api/likes/\(songs[4].id)")
         await two.waitUntil("likes changed") { two.topics.contains("likes") }
     }
+
+    @Test func changesWithoutAConnectionReachTheServer() async throws {
+        let one = Phone("One", token: try await login("likes"))
+        let songs = try await tracks(one)
+        let me: Me = try await one.api.get("/api/auth/me")
+        var online = false
+        let changes = ChangeOutbox(transport: one.api, me: UserRef(id: me.id, username: me.username), isOnline: { online })
+        let made = try await changes.create(name: "Made offline", description: "On the train")
+        for song in songs[0..<3] { try await changes.add(song, to: made.id) }
+        try await changes.order(made.id, [songs[2].id, songs[0].id, songs[1].id])
+        try await changes.remove(songs[0].id, from: made.id)
+        try await changes.edit(made.id, name: "Train", description: "", visibility: "private")
+        try await changes.like(songs[5], true)
+
+        func playlist() async throws -> PlaylistDetail {
+            let path = changes.realPath("/api/playlists/\(made.id)")
+            let answer = changes.isLocal(path) ? nil : try await one.api.send("GET", path)
+            return try Json.decode(PlaylistDetail.self, from: try #require(changes.complete(path, answer)))
+        }
+        let before = try await playlist()
+        #expect(before.tracks.map(\.id) == [songs[2].id, songs[1].id])
+        online = true
+        await changes.sendWaiting()
+        #expect(!changes.isWaiting)
+        let after = try await playlist()
+        // The same as without the connection, apart from what only the server knows.
+        #expect(after.id > 0 && after.name == before.name && after.name == "Train")
+        #expect(after.tracks.map(\.id) == before.tracks.map(\.id))
+        #expect(after.trackCount == before.trackCount && after.durationS == before.durationS)
+        #expect(after.isOwner == before.isOwner && after.canReorder == before.canReorder)
+        let likes: [Track] = try await one.api.get("/api/likes")
+        #expect(likes.first?.id == songs[5].id)
+        try await changes.like(songs[5], false)
+        try await changes.delete(made.id)
+        await #expect(throws: APIError(status: 404, code: "playlist_not_found", message: "Playlist not found")) { _ = try await playlist() }
+    }
+
+    @Test func searchesOnYouTubeAndBySound() async throws {
+        let one = Phone("One", token: try await login("likes"))
+        let videos: [YoutubeVideo] = try await one.api.get("/api/youtube/search?q=live")
+        #expect(videos.allSatisfy { $0.song.link != nil })
+        let found: SoundSearchResult = try await one.api.get("/api/search/sound?limit=50&q=\(escaped("rainy evening"))")
+        #expect(["ready", "not_analyzed", "not_ready", "off"].contains(found.status))
+        let song = try #require(try await tracks(one).first)
+        let _: SimilarTracks = try await one.api.get("/api/tracks/\(song.id)/similar")
+    }
 }

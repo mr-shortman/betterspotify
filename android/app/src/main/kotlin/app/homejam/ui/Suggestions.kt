@@ -45,14 +45,13 @@ fun rememberPlayingList(): Playlist? {
 fun KeepSuggestionButton(track: Track, list: Playlist?, large: Boolean = false) {
     val account = LocalAccount.current
     val size = if (large) 46.dp else 44.dp
-    val online = account.connectivity.online
     if (list != null) {
         IconButton(
             Icons.ListPlus, text(R.string.suggestion_add, list.name), { account.addSuggestion(track, list) }, size = size,
-            glyph = if (large) 26.dp else 20.dp, enabled = online,
+            glyph = if (large) 26.dp else 20.dp,
         )
     } else if (account.player.context.type == "liked" && !large) {
         // The large player has a heart of its own.
-        IconButton(Icons.Heart, text(R.string.track_like), { account.toggleLike(track) }, size = size, glyph = 20.dp, enabled = online)
+        IconButton(Icons.Heart, text(R.string.track_like), { account.toggleLike(track) }, size = size, glyph = 20.dp)
     }
 }

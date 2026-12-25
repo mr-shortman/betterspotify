@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from typing import Any, TypeVar
 from uuid import UUID
@@ -36,6 +37,10 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 CONNECT_TIMEOUT_S = 15
+# The receiver loads the next track this long before the end of the current one.
+PRELOAD_S = 20
+# Between two tracks of its queue the receiver may be idle for a moment.
+CHANGE_WITHIN_S = 3
 
 
 async def _call[T](function: Callable[[], T]) -> T:
@@ -47,6 +52,7 @@ async def _call[T](function: Callable[[], T]) -> T:
 
 class CastOutput(Output, MediaStatusListener, CastStatusListener, ConnectionStatusListener):
     kind = "cast"
+    follows = True
 
     def __init__(self, cast: Any) -> None:
         info = cast.cast_info
@@ -65,6 +71,13 @@ class CastOutput(Output, MediaStatusListener, CastStatusListener, ConnectionStat
         self._failed = False
         self._paused = False
         self._position_ms = 0
+        # What the receiver goes on with, the item of its queue, and whether it still has to be told.
+        self._following: Media | None = None
+        # All of them by address: it may begin one while the next is on its way to it.
+        self._told: dict[str, Media] = {}
+        self._following_item: int | None = None
+        self._untold = False
+        self._finished_at: float | None = None
         cast.register_status_listener(self)
         cast.register_connection_listener(self)
         cast.media_controller.register_status_listener(self)
@@ -95,28 +108,90 @@ class CastOutput(Output, MediaStatusListener, CastStatusListener, ConnectionStat
         await _call(lambda: self._cast.disconnect(timeout=5))
 
     async def load(self, media: Media, position_ms: int) -> None:
-        speaker: str = self._cast.cast_info.host
         self._media = media
-        self._url = media.m4a_url(speaker)
+        self._url = self._address(media)
         self._started = self._failed = self._paused = False
         self._position_ms = position_ms
-        metadata: dict[str, Any] = {
-            "metadataType": METADATA_TYPE_MUSICTRACK,
-            "title": media.title,
-            "artist": media.artist,
-            "images": [{"url": media.cover_url(speaker)}],
-        }
-        if media.album:
-            metadata["albumName"] = media.album
+        # A new track is a new queue.
+        self._following = self._following_item = self._finished_at = None
+        self._untold = False
+        self._told = {}
         await _call(
             lambda: self._cast.media_controller.play_media(
                 self._url,
                 "audio/mp4",
                 current_time=position_ms / 1000,
                 stream_type=STREAM_TYPE_BUFFERED,
-                metadata=metadata,
+                metadata=self._metadata(media),
             )
         )
+
+    def _address(self, media: Media) -> str:
+        return media.m4a_url(self._cast.cast_info.host)
+
+    def _metadata(self, media: Media) -> dict[str, Any]:
+        metadata: dict[str, Any] = {
+            "metadataType": METADATA_TYPE_MUSICTRACK,
+            "title": media.title,
+            "artist": media.artist,
+            "images": [{"url": media.cover_url(self._cast.cast_info.host)}],
+        }
+        if media.album:
+            metadata["albumName"] = media.album
+        return metadata
+
+    async def prepare(self, media: Media | None, fade_ms: int) -> None:
+        self._untold = media is not None or self._following is not None
+        self._following = media
+
+    async def _tell_following(self) -> None:
+        """PyChromecast itself can only add to the queue without loading in advance."""
+        self._untold = False
+        media, item = self._following, self._following_item
+        self._following_item = None
+        if item is not None:
+            await self._send({"type": "QUEUE_REMOVE", "itemIds": [item]})
+        if media is None:
+            return
+        url = self._address(media)
+        self._told[url] = media
+        info = {
+            "contentId": url,
+            "contentType": "audio/mp4",
+            "streamType": STREAM_TYPE_BUFFERED,
+            "metadata": self._metadata(media),
+        }
+        entry = {"media": info, "autoplay": True, "startTime": 0, "preloadTime": PRELOAD_S}
+
+        def answered(_sent: bool, answer: dict[str, Any] | None) -> None:
+            for status in (answer or {}).get("status") or []:
+                for known in status.get("items") or []:
+                    if known.get("media", {}).get("contentId") == url:
+                        self._following_item = known.get("itemId")
+
+        await self._send({"type": "QUEUE_INSERT", "items": [entry]}, answered)
+
+    async def _send(self, message: dict[str, Any], answered: Callable[..., None] | None = None) -> None:
+        controller = self._cast.media_controller
+        message["mediaSessionId"] = controller.status.media_session_id
+        try:
+            await _call(
+                lambda: controller.send_message(message, inc_session_id=True, callback_function=answered)
+            )
+        except OutputError as error:
+            # Then it stops at the end, and the server loads the next track.
+            logger.info("%s does not take the next track: %s", self.name, error)
+
+    def _went_on(self) -> None:
+        """The receiver began the next item of its queue."""
+        url = self._cast.media_controller.status.content_id
+        following = self._told.get(url or "")
+        if following is None:
+            return
+        self._media, self._url, self._told = following, url, {}
+        self._position_ms = 0
+        self._following = self._following_item = self._finished_at = None
+        self._untold = False
 
     def _has_track(self) -> bool:
         return self._cast.media_controller.status.content_id == self._url and self._url is not None
@@ -134,7 +209,9 @@ class CastOutput(Output, MediaStatusListener, CastStatusListener, ConnectionStat
         if self._playable() or self._media is None:
             await _call(lambda: self._cast.media_controller.play())
         else:
+            following = self._following
             await self.load(self._media, self._position_ms)
+            await self.prepare(following, 0)
 
     async def pause(self) -> None:
         await _call(lambda: self._cast.media_controller.pause())
@@ -157,7 +234,8 @@ class CastOutput(Output, MediaStatusListener, CastStatusListener, ConnectionStat
         await _call(lambda: self._cast.set_volume(volume))
 
     async def stop(self) -> None:
-        self._media = self._url = None
+        self._media = self._url = self._following = None
+        self._told = {}
         # Never close the app of somebody else.
         if self._cast.app_id == APP_MEDIA_RECEIVER:
             await _call(lambda: self._cast.quit_app())
@@ -169,12 +247,17 @@ class CastOutput(Output, MediaStatusListener, CastStatusListener, ConnectionStat
         volume = self._cast.status.volume_level if self._cast.status is not None else None
         if self._url is None:
             return Snapshot(None, volume=volume)
+        self._went_on()
         result = self._status(status)
+        if self._untold and result is Status.PLAYING:
+            await self._tell_following()
         if result is Status.PLAYING or (result is Status.PAUSED and self._playable()):
             self._position_ms = round((status.adjusted_current_time or 0) * 1000)
         self._paused = result is Status.PAUSED
         duration = round(status.duration * 1000) if status.duration else None
-        return Snapshot(result, self._position_ms, duration, volume)
+        return Snapshot(
+            result, self._position_ms, duration, volume, self._media.secret if self._media else None
+        )
 
     def _status(self, status: MediaStatus) -> Status:
         if self._failed:
@@ -194,6 +277,11 @@ class CastOutput(Output, MediaStatusListener, CastStatusListener, ConnectionStat
             return Status.PAUSED
         if status.player_state == MEDIA_PLAYER_STATE_BUFFERING:
             return Status.PLAYING if self._started else Status.LOADING
+        if status.idle_reason == "FINISHED" and self._following is not None and not self._untold:
+            now = time.monotonic()
+            self._finished_at = self._finished_at or now
+            if now - self._finished_at < CHANGE_WITHIN_S:
+                return Status.PLAYING
         reasons = {
             "FINISHED": Status.ENDED,
             "ERROR": Status.ERROR,

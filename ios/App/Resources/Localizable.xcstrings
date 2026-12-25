@@ -231,6 +231,16 @@
         }
       }
     },
+    "A tap on a video opens it on YouTube.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Tipp auf ein Video öffnet es bei YouTube."
+          }
+        }
+      }
+    },
     "A suggestion after %lld songs": {
       "localizations": {
         "de": {
@@ -471,6 +481,16 @@
         }
       }
     },
+    "Angry street rap with a hard bass": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wütender Straßenrap mit hartem Bass"
+          }
+        }
+      }
+    },
     "Anonymous guest": {
       "localizations": {
         "de": {
@@ -561,6 +581,36 @@
         }
       }
     },
+    "By name": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Name"
+          }
+        }
+      }
+    },
+    "By sound": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Klang"
+          }
+        }
+      }
+    },
+    "Calm acoustic guitar at a campfire": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruhige Akustikgitarre am Lagerfeuer"
+          }
+        }
+      }
+    },
     "Cancel": {
       "localizations": {
         "de": {
@@ -597,6 +647,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Server wechseln?"
+          }
+        }
+      }
+    },
+    "Changes from the time without a connection that were not possible any more: %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Änderungen aus der Zeit ohne Verbindung, die nicht mehr möglich waren: %lld"
           }
         }
       }
@@ -821,6 +881,26 @@
         }
       }
     },
+    "Describe what you want to hear": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beschreibe, was du hören willst"
+          }
+        }
+      }
+    },
+    "Describe what you want to hear: a mood, a place, instruments, a genre. The songs of your library that fit best come first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beschreibe, was du hören willst: eine Stimmung, einen Ort, Instrumente, ein Genre. Die Titel deiner Bibliothek, die am besten passen, stehen oben."
+          }
+        }
+      }
+    },
     "Description": {
       "localizations": {
         "de": {
@@ -897,6 +977,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Downloads bleiben auf diesem Gerät."
+          }
+        }
+      }
+    },
+    "Driving alone at night in the rain": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachts allein im Regen Auto fahren"
           }
         }
       }
@@ -1011,12 +1101,22 @@
         }
       }
     },
-    "Find music in the library and on YouTube Music, or paste a link.": {
+    "Fast techno for a party": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finde Musik in der Bibliothek und auf YouTube Music, oder füge einen Link ein."
+            "value": "Schneller Techno für eine Party"
+          }
+        }
+      }
+    },
+    "Find music in the library and on YouTube, or paste a link.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finde Musik in der Bibliothek und auf YouTube, oder füge einen Link ein."
           }
         }
       }
@@ -1047,6 +1147,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Für alle in der Party. Lautsprecher wie Chromecast oder Sonos können nicht überblenden."
+          }
+        }
+      }
+    },
+    "For example": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Beispiel"
           }
         }
       }
@@ -1737,6 +1847,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mehr"
+          }
+        }
+      }
+    },
+    "No other song has been analyzed yet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wurde noch kein anderer Titel analysiert."
+          }
+        }
+      }
+    },
+    "No song has been analyzed yet. An admin can add an analyzer in the web app that listens to the songs.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wurde noch kein Titel analysiert. Ein Admin kann in der Web-App einen Analyzer hinzufügen, der die Titel anhört."
+          }
+        }
+      }
+    },
+    "On YouTube": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf YouTube"
+          }
+        }
+      }
+    },
+    "Opens YouTube": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet YouTube"
           }
         }
       }
@@ -2661,6 +2811,16 @@
         }
       }
     },
+    "Search on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suchen auf"
+          }
+        }
+      }
+    },
     "Searching for the songs. Go on in the web app.": {
       "localizations": {
         "de": {
@@ -2911,6 +3071,16 @@
         }
       }
     },
+    "Sounds similar": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klingt ähnlich"
+          }
+        }
+      }
+    },
     "Speakers": {
       "localizations": {
         "de": {
@@ -3101,6 +3271,16 @@
         }
       }
     },
+    "The end of a song and the beginning of the next one sound together.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Ende eines Titels und der Anfang des nächsten klingen zusammen."
+          }
+        }
+      }
+    },
     "The folder cannot be reached. Connect the drive or choose another place.": {
       "localizations": {
         "de": {
@@ -3241,12 +3421,52 @@
         }
       }
     },
+    "The search by sound does not work right now. Try again later.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Klangsuche funktioniert gerade nicht. Versuch es später noch einmal."
+          }
+        }
+      }
+    },
+    "The search by sound is switched off on this server.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Klangsuche ist auf diesem Server ausgeschaltet."
+          }
+        }
+      }
+    },
+    "The search by sound needs a connection.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Klangsuche braucht eine Verbindung."
+          }
+        }
+      }
+    },
     "The server remembers which songs of the radio you heard, skipped or kept, so that they do not come again for two weeks. Nobody else can see that, not even admins.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Der Server merkt sich, welche Titel des Radios du gehört, übersprungen oder behalten hast, damit sie zwei Wochen lang nicht noch einmal kommen. Das sieht sonst niemand, auch kein Admin."
+          }
+        }
+      }
+    },
+    "The songs are being analyzed. The search by sound starts as soon as the analyzer has brought the part that understands texts.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Titel werden gerade analysiert. Die Klangsuche geht, sobald der Analyzer den Teil gebracht hat, der Texte versteht."
           }
         }
       }
@@ -3507,6 +3727,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dieser Server ist dafür zu alt."
+          }
+        }
+      }
+    },
+    "This song has not been analyzed yet. Try again later.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Titel wurde noch nicht analysiert. Versuch es später noch einmal."
           }
         }
       }
@@ -3781,12 +4011,12 @@
         }
       }
     },
-    "YouTube Music can only be searched with a connection.": {
+    "YouTube can only be searched with a connection.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube Music lässt sich nur mit Verbindung durchsuchen."
+            "value": "YouTube kann nur mit Verbindung durchsucht werden."
           }
         }
       }

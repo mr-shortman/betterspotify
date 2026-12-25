@@ -4,6 +4,11 @@ import Foundation
 public struct UserRef: Codable, Hashable, Sendable {
     public var id: Int
     public var username: String
+
+    public init(id: Int, username: String) {
+        self.id = id
+        self.username = username
+    }
 }
 
 public struct Me: Codable, Hashable, Sendable {
@@ -19,6 +24,8 @@ public struct Me: Codable, Hashable, Sendable {
     public var showRadios: Bool?
     /// The smart shuffle adds one song after this many of the list. Older servers do not send it.
     public var smartShuffleEvery: Int?
+    /// 0 is off. Missing in what older versions of the app stored.
+    public var crossfadeS: Int?
 }
 
 public struct Login: Codable, Sendable {
@@ -190,10 +197,11 @@ public struct PlaylistEntry: Codable, Hashable, Identifiable, Sendable {
 
     public var id: Int { track.id }
 
-    init(track: Track, position: Int = 0, addedAt: String = "") {
+    init(track: Track, position: Int = 0, addedAt: String = "", canRemove: Bool = false) {
         self.track = track
         self.position = position
         self.addedAt = addedAt
+        self.canRemove = canRemove
     }
 }
 
@@ -391,6 +399,37 @@ public struct YtMusicSearchResult: Codable, Hashable, Sendable {
     public var artists: [YtMusicArtistRef]
 
     public var isEmpty: Bool { songs.isEmpty && albums.isEmpty && artists.isEmpty }
+}
+
+/// A video of regular YouTube, which has no artists.
+public struct YoutubeVideo: Codable, Hashable, Sendable {
+    public var youtubeId: String
+    public var title: String
+    public var channel: String
+    public var durationS: Int?
+    public var thumbnailUrl: String?
+    public var existingTrackId: Int?
+
+    /// It is imported and queued like a song of YouTube Music.
+    public var song: YtMusicTrack {
+        YtMusicTrack(
+            youtubeId: youtubeId, title: title, artists: channel.isEmpty ? [] : [channel], durationS: durationS,
+            thumbnailUrl: thumbnailUrl, existingTrackId: existingTrackId)
+    }
+}
+
+/// `GET /api/search/sound`: songs of the library that fit a description, the best first.
+public struct SoundSearchResult: Codable, Hashable, Sendable {
+    /// `ready`, `not_analyzed`, `not_ready` or `off`.
+    public var status: String
+    public var tracks: [Track]
+}
+
+/// `GET /api/tracks/{id}/similar`.
+public struct SimilarTracks: Codable, Hashable, Sendable {
+    /// Whether the song itself was analyzed.
+    public var analyzed: Bool
+    public var items: [Track]
 }
 
 public struct HistoryEntry: Codable, Hashable, Sendable {

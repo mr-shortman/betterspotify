@@ -415,6 +415,6 @@ describe("NewPlaylistDialog", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "My mix" } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/playlists/9"));
-    expect(postedBody).toEqual({ name: "My mix" });
+    expect(postedBody).toMatchObject({ name: "My mix", visibility: "private" });
   });
 });

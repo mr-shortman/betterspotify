@@ -19,16 +19,20 @@ import app.homejam.net.PartyView
 import app.homejam.net.PlayerContext
 import app.homejam.net.PlayerSession
 import app.homejam.net.Playlist
+import app.homejam.net.PlaylistDetail
 import app.homejam.net.Radio
 import app.homejam.net.ServerStream
 import app.homejam.net.SourceAudio
 import app.homejam.net.StreamEvent
 import app.homejam.net.SyncEvent
 import app.homejam.net.Track
+import app.homejam.net.TrackPlaylist
+import app.homejam.net.UserRef
 import app.homejam.net.escaped
 import app.homejam.net.get
 import app.homejam.net.isTemporary
 import app.homejam.net.request
+import app.homejam.offline.ChangeOutbox
 import app.homejam.offline.OfflineLibrary
 import app.homejam.party.PartyMessage
 import app.homejam.party.PartyPlayer
@@ -55,10 +59,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 
 /** A short message at the edge of the screen. */
 class Toast(val text: String, val action: ToastAction? = null)
@@ -89,6 +91,12 @@ class Account(private val app: App, me: Me) {
     private val sessionFile = File(app.sessions, "${me.id}.json")
     private val plays = PlayOutbox(File(app.filesDir, "plays.json"), { this.me.id }, { path, body -> api.send("POST", path, body) })
     private val clock: () -> Long = SystemClock::elapsedRealtime
+
+    /** Likes and changes of playlists. In a folder that another server does not get. */
+    val changes = ChangeOutbox(
+        File(app.sessions, "changes-${me.id}.json"), UserRef(me.id, me.username), api, { connectivity.online }, ::sendChanges, ::changesSent,
+    )
+    private var sendsChanges: Job? = null
 
     val sync = PlayerSync(
         model = player,
@@ -153,11 +161,13 @@ class Account(private val app: App, me: Me) {
             stream.wake()
             live.bump(LiveData.ALL)
             downloads.refresh()
+            sendChanges()
             scope.launch { plays.sendWaiting() }
         }
         network.registerDefaultNetworkCallback(networkCallback)
         farewell = sayGoodbye()
         sync.start(streamed = true)
+        sendChanges()
         scope.launch { plays.sendWaiting() }
     }
 
@@ -352,7 +362,40 @@ class Account(private val app: App, me: Me) {
     /** What this device can answer to a request that does not reach the server. */
     suspend fun offlineAnswer(path: String): String? {
         val plan = downloads.plan ?: return null
+        TRACK_PLAYLISTS.matchEntire(path)?.let { return playlistsWith(it.groupValues[1].toLong()) }
         return OfflineLibrary(plan, downloads.stored.keys).answer(path, answers.read(path))
+    }
+
+    /** The playlists that have a song, as far as this device knows what they contain. */
+    private suspend fun playlistsWith(track: Long): String? {
+        val lists = ApiJson.decodeFromString<List<Playlist>>(offlineAnswer(LIBRARY_LISTS) ?: return null)
+        val found = lists.mapNotNull { list ->
+            val entries = offlineAnswer("/api/playlists/${list.id}")?.let { ApiJson.decodeFromString<PlaylistDetail>(it).entries }
+            entries?.find { it.track.id == track }?.let { TrackPlaylist(list.id, it.canRemove) }
+        }
+        return ApiJson.encodeToString(found)
+    }
+
+    // --- changes without a connection ----------------------------------------------------------------------
+
+    /** Until everything has arrived, or there is no connection. */
+    private fun sendChanges() {
+        if (sendsChanges?.isActive == true) return
+        sendsChanges = scope.launch {
+            while (changes.waiting.isNotEmpty() && connectivity.online) {
+                changes.sendWaiting()
+                if (changes.waiting.isEmpty()) break
+                connectivity.check()
+                delay(MAX_PAUSE_MS)
+            }
+        }
+    }
+
+    private fun changesSent(refused: Int) {
+        if (refused > 0) toast = Toast(app.resources.getQuantityString(R.plurals.changes_refused, refused, refused))
+        live.bump(LiveData.ALL)
+        // Now the server knows what the downloaded lists contain.
+        downloads.refresh()
     }
 
     // --- events --------------------------------------------------------------------------------------------
@@ -482,18 +525,20 @@ class Account(private val app: App, me: Me) {
         val liked = !isLiked(track)
         setLiked(track.id, liked)
         attempt(undo = { setLiked(track.id, !liked) }) {
-            api.send(if (liked) "PUT" else "DELETE", "/api/likes/${track.id}")
+            changes.like(track, liked)
             if (liked) {
                 setKept(track.id)
                 sync.acceptSuggestion(track.id, PlayerContext("liked"))
             }
+            // The server does not tell of what it does not know yet.
+            if (changes.waiting.isNotEmpty()) live.bump("likes")
         }
     }
 
     /** Takes a song of the smart shuffle into the playlist that plays. */
     fun addSuggestion(track: Track, list: Playlist) {
         attempt {
-            api.send("POST", "/api/playlists/${list.id}/tracks", buildJsonObject { putJsonArray("track_ids") { add(track.id) } })
+            changes.add(list.id, track)
             sync.acceptSuggestion(track.id, PlayerContext("playlist", list.id))
             live.bump("playlists")
             say(R.string.suggestion_added, track.title, list.name)
@@ -626,11 +671,11 @@ class Account(private val app: App, me: Me) {
     suspend inline fun <reified T> fetch(path: String): T? {
         var pause = FIRST_PAUSE_MS
         while (true) {
-            if (!connectivity.online) offlineAnswer(path)?.let { return ApiJson.decodeFromString<T>(it) }
+            if (!connectivity.online) offlineAnswer(path)?.let { return ApiJson.decodeFromString<T>(changes.complete(path, it)!!) }
             // Whoever waits asks again when the connection is back.
             if (connectivity.offlineMode) return null
             try {
-                return api.get<T>(path)
+                return ApiJson.decodeFromString<T>(changes.complete(path, api.send("GET", path))!!)
             } catch (e: IOException) {
                 if (!e.isTemporary) return null
             }
@@ -689,6 +734,8 @@ class Account(private val app: App, me: Me) {
         const val FIRST_PAUSE_MS = 2000L
         private const val UNKNOWN = "?"
         const val MAX_PAUSE_MS = 30_000L
+        private const val LIBRARY_LISTS = "/api/playlists?scope=library"
+        private val TRACK_PLAYLISTS = Regex("/api/tracks/(\\d+)/playlists")
         private const val TABLET_DP = 600
         private const val SLEEP_MS = 8000L
         private const val RELEASE_MS = 600_000L

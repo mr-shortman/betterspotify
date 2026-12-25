@@ -1346,6 +1346,14 @@ class PlayerHub:
         self.enter(db, session, now)
         self._left(db, session, before, skipped=False)
 
+    def tracks_in_a_row(self, db: Session, session: PlayerSession) -> tuple[Track | None, Track | None]:
+        """The current track and the one an output goes on with after it."""
+        if session.track_id is None:
+            return None, None
+        index = self._next_index(db, session, repeat_one=True)
+        following = db.get(Track, session.queue[index]) if index is not None else None
+        return db.get(Track, session.track_id), following
+
     def _next_index(self, db: Session, session: PlayerSession, repeat_one: bool) -> int | None:
         if repeat_one and session.repeat == "one":
             return session.index

@@ -16,6 +16,7 @@ class FakeOutput(Output):
         super().__init__(external_id, name)
         self.calls: list[Any] = []
         self.media: Media | None = None
+        self.following: Media | None = None
         self.snapshot = Snapshot(None, volume=0.5)
         self.fail: Exception | None = None
 
@@ -28,6 +29,10 @@ class FakeOutput(Output):
         self.media = media
         self._called("load", media.track_id, position_ms)
         self.snapshot = Snapshot(Status.PLAYING, position_ms, 200_000, 0.5)
+
+    async def prepare(self, media: Media | None, fade_ms: int) -> None:
+        self.following = media
+        self._called("prepare", media.track_id if media is not None else None, fade_ms)
 
     async def play(self) -> None:
         self._called("play")

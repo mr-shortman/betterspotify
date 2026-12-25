@@ -171,3 +171,55 @@ def test_the_volume_of_an_idle_speaker_is_reported(audio: AudioServer) -> None:
         assert setup.reports[-1]["volume"] == 0.9
 
     channel_test(audio, test)
+
+
+def next_command(play_id: str, following: str | None, track_id: int = 6, fade_ms: int = 0) -> dict[str, Any]:
+    track = load_command(track_id=track_id)["track"]
+    return {
+        "external_id": "kitchen",
+        "action": "next",
+        "play_id": play_id,
+        "following": None if following is None else {"play_id": following, "track": track},
+        "fade_ms": fade_ms,
+    }
+
+
+def test_going_on_to_the_next_track(audio: AudioServer) -> None:
+    async def test(setup: Setup) -> None:
+        output = setup.output
+        setup.channel.put(load_command("p1"))
+        setup.channel.put(next_command("p1", "p2", 6, 4000))
+        await until(lambda: ("prepare", 6, 4000) in output.calls)
+        first, second = output.media, output.following
+        assert first is not None and second is not None
+        output.snapshot = Snapshot(Status.PLAYING, 300, 100_000, 0.5, second.secret)
+        await until(lambda: setup.states()[-1] == ("p2", "playing", 300))
+        entry = audio.lookup(first.secret)
+        assert entry is not None and entry.expires_at is not None
+        # What was meant for the track before does nothing.
+        setup.channel.put({"action": "pause", "play_id": "p1"})
+        setup.channel.put(next_command("p1", "p3"))
+        setup.channel.put({"action": "pause", "play_id": "p2"})
+        await until(lambda: output.calls[-1] == "pause")
+        assert output.calls == [("load", 5, 0), ("prepare", 6, 4000), "pause"]
+        output.snapshot = Snapshot(Status.ENDED, secret=second.secret)
+        await until(lambda: setup.states()[-1] == ("p2", "ended", 0))
+
+    channel_test(audio, test)
+
+
+def test_the_output_begins_a_track_that_was_replaced_meanwhile(audio: AudioServer) -> None:
+    async def test(setup: Setup) -> None:
+        output = setup.output
+        setup.channel.put(load_command("p1"))
+        setup.channel.put(next_command("p1", "p2"))
+        await until(lambda: output.following is not None)
+        old = output.following
+        assert old is not None
+        setup.channel.put(next_command("p1", "p3", 7))
+        setup.channel.put(next_command("p1", None))
+        await until(lambda: output.calls[-1] == ("prepare", None, 0))
+        output.snapshot = Snapshot(Status.PLAYING, 0, 100_000, 0.5, old.secret)
+        await until(lambda: setup.states()[-1][:2] == ("p2", "playing"))
+
+    channel_test(audio, test)

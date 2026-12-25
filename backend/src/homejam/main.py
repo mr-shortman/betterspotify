@@ -7,6 +7,7 @@ import importlib
 import pkgutil
 import shutil
 import threading
+from collections import OrderedDict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -165,6 +166,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.account_limiter = RateLimiter(limit=ACCOUNT_LIMIT, window_s=ACCOUNT_WINDOW_S)
     app.state.setup_code = SetupCode()
     app.state.events = EventBus()
+    app.state.made_playlists = OrderedDict()
     publish_on_commit(app.state.sessionmaker, app.state.events)
     # Commands for bridges; here a "user id" is the id of a bridge.
     app.state.bridge_events = EventBus()
