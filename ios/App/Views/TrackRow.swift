@@ -370,7 +370,7 @@ struct AddToPlaylist: View {
                     if try await account.changes.add(track, to: list.id) { isNew = true }
                 }
                 account.live.bump(["playlists"])
-                for id in ids { account.sync.acceptSuggestion(id, to: PlayerContext(type: "playlist", id: list.id)) }
+                for track in tracks { account.sync.acceptSuggestion(track.id, to: PlayerContext(type: "playlist", id: list.id)) }
                 account.toast = Toast(
                     text: isNew
                         ? String(localized: "Added to “\(list.name)”")
