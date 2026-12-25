@@ -65,9 +65,15 @@ cd backend && uv run python ../ios/ci/demo_server.py /tmp/demo   # server with i
 SERVER=http://localhost:8000 ios/test-core.sh      # also two apps against this server
 ```
 
-The workflow `.github/workflows/ios.yml` runs with every push to `feature/ios-app` and `develop` that touches `ios/`. It builds
-the `.ipa`, tests the core on Linux and the app in simulators on two Macs (ARM ones are not always available), and puts the
-screenshots into `ios/screenshots/`. Errors stand at the commit.
+Two workflows on GitHub. Errors stand at the commit.
+
+| Workflow | Runs | Does |
+|---|---|---|
+| "iOS app", `ios.yml` | with every push to `develop` and `feature/ios-app` that touches `ios/` | builds the `.ipa`, tests the core on Linux |
+| "iOS UI tests", `ios-ui.yml` | only by hand | uses the app in simulators on two or three Macs (ARM ones are not always available), takes screenshots |
+
+By hand means the button "Run workflow" in GitHub → Actions, or `git push origin <branch>:feature/ios-app`. Only the push also puts the
+screenshots into `ios/screenshots/`, as a commit on `feature/ios-app`; otherwise they are artifacts of the run.
 
 ## 5. Installation
 
