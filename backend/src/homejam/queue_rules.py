@@ -85,18 +85,27 @@ def _context_position(state: QueueState, original: list[int]) -> int:
     return at if at >= 0 else min(state.index, len(original) - 1)
 
 
-def _start(entries: list[Entry], index: int) -> Changes:
+def _start(entries: list[Entry], index: int, original: list[int] | None) -> Changes:
+    """`original` is the order of the context when it is shuffled."""
     entries, index = _limit(entries, index)
     return _changes(entries, index) | {
-        "original_queue": None,
-        "shuffle": False,
+        "original_queue": original,
+        "shuffle": original is not None,
         "is_playing": bool(entries),
         "position_ms": 0,
     }
 
 
-def play_context(state: QueueState, track_ids: list[int], index: int, ready: set[int]) -> Changes:
-    """What the user queued stays and plays after the first track of the new context."""
+def play_context(
+    state: QueueState,
+    track_ids: list[int],
+    index: int,
+    ready: set[int],
+    rand: Callable[[], float] = random.random,
+    radio: bool = False,
+) -> Changes:
+    """What the user queued stays and plays after the first track of the new context. Shuffle stays on: the
+    track at `index` begins and all others follow in any order. Only a radio has its own order."""
     clicked = track_ids[index] if 0 <= index < len(track_ids) else None
     playable = [track_id for track_id in track_ids if track_id in ready]
     start = _find(playable, clicked)
@@ -104,8 +113,14 @@ def play_context(state: QueueState, track_ids: list[int], index: int, ready: set
         start = min(max(index, 0), len(playable) - 1)
     queued = state.entries[state.index + 1 : state.queued_end]
     context: list[Entry] = [(track_id, False) for track_id in playable]
+    if state.shuffle and not radio:
+        others = _shuffled([position for position in range(len(context)) if position != start], rand)
+        order = [start, *others[: max(0, MAX_QUEUE - 1 - len(queued))]] if context else []
+        entries = [*(context[position] for position in order[:1]), *queued]
+        entries += [context[position] for position in order[1:]]
+        return _start(entries, 0 if entries else -1, [playable[position] for position in sorted(order)])
     entries = [*context[: start + 1], *queued, *context[start + 1 :]]
-    return _start(entries, 0 if start < 0 and queued else start)
+    return _start(entries, 0 if start < 0 and queued else start, None)
 
 
 def _enqueue(state: QueueState, at: int, track_ids: list[int]) -> Changes:
@@ -113,7 +128,7 @@ def _enqueue(state: QueueState, at: int, track_ids: list[int]) -> Changes:
         return {}
     added: list[Entry] = [(track_id, True) for track_id in track_ids]
     if not state.queue:
-        return _start(added, 0)
+        return _start(added, 0, [] if state.shuffle else None)
     entries = state.entries
     return _changes(*_limit([*entries[:at], *added, *entries[at:]], state.index))
 
@@ -174,7 +189,7 @@ def set_shuffle(state: QueueState, on: bool, rand: Callable[[], float] = random.
     return _changes(restored, index) | {"original_queue": None, "shuffle": False}
 
 
-def _shuffled(entries: list[Entry], rand: Callable[[], float]) -> list[Entry]:
+def _shuffled[T](entries: list[T], rand: Callable[[], float]) -> list[T]:
     """Fisher-Yates."""
     entries = list(entries)
     for i in range(len(entries) - 1, 0, -1):

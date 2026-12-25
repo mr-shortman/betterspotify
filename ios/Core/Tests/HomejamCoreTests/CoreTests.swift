@@ -192,6 +192,26 @@ private func radio(_ entries: [RadioEntry], seed: Track? = song(1)) -> Radio {
     #expect(model.upcomingQueued == 0)
 }
 
+@Test func playBeginsWithAnyPlayableTrackWhenShuffleIsOn() {
+    let rules = QueueRules(random: { 0.5 })
+    let tracks = [track(1, ready: false), track(2), track(3), track(4)]
+    var state = PlayState()
+    #expect(rules.first(state, of: tracks) == 0)
+    state.shuffle = true
+    #expect(rules.first(state, of: tracks) == 2)
+    #expect(rules.first(state, of: []) == 0)
+}
+
+@Test func aLongListIsShuffledAsAWhole() {
+    var state = PlayState()
+    state.shuffle = true
+    QueueRules().playContext(&state, tracks: (1...3000).map { track($0) }, index: 1500, context: PlayerContext())
+    let ids = state.queue.map(\.id)
+    #expect(state.current?.id == 1501 && ids.count == 1000)
+    #expect(ids.contains { $0 > 2500 } && ids.contains { $0 < 500 })
+    #expect(state.originalQueue?.map(\.id) == ids.sorted())
+}
+
 @Test func withoutConnectionOnlyDownloadedTracksPlay() {
     let rules = QueueRules(online: false, isPlayable: { [1, 4].contains($0.id) })
     var state = PlayState()

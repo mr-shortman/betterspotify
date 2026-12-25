@@ -64,7 +64,7 @@ interface ModeButtonProps {
   /** Small mark at the edge of the circle. */
   badge?: string | undefined;
   large: boolean;
-  disabled: boolean;
+  disabled?: boolean;
   onClick: () => void;
 }
 
@@ -116,7 +116,6 @@ export function TransportControls({ large = false }: { large?: boolean }) {
         active={shuffle}
         large={large}
         onClick={toggleShuffle}
-        disabled={disabled}
       />
       <IconButton label={t("previous")} onClick={previous} disabled={disabled}>
         <SkipBack size={size} fill="currentColor" aria-hidden="true" />

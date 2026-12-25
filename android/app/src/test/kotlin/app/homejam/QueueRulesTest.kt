@@ -42,6 +42,7 @@ class QueueRulesTest {
         val mode: Repeat = Repeat.OFF,
         val positionMs: Long = 0,
         val part: String = "all",
+        val context: PlayerContext = PlayerContext(),
     )
 
     @Serializable
@@ -73,7 +74,7 @@ class QueueRulesTest {
         val command = case.command
         val added = tracks(command.trackIds)
         val state = when (command.type) {
-            "play_context" -> rules.playContext(start, added, command.index, PlayerContext())
+            "play_context" -> rules.playContext(start, added, command.index, command.context)
             "play_next" -> rules.playNext(start, added)
             "add_to_queue" -> rules.addToQueue(start, added)
             "start_radio" -> rules.startRadio(start, added.single()).also { assertEquals(PlayerContext("radio", added.single().id), it.context) }
@@ -108,6 +109,24 @@ class QueueRulesTest {
     private fun QueueRules(random: () -> Double) = QueueRules(online = true, isPlayable = Track::isReady, random = random)
 
     private val offline = QueueRules(online = false, isPlayable = { it.id in setOf(1L, 4L) })
+
+    @Test
+    fun `play begins with any playable track when shuffle is on`() {
+        val tracks = listOf(track(1, ready = false), track(2), track(3), track(4))
+        val rules = QueueRules { 0.5 }
+        assertEquals(0, rules.firstOf(PlayState(), tracks))
+        assertEquals(2, rules.firstOf(PlayState(shuffle = true), tracks))
+        assertEquals(0, rules.firstOf(PlayState(shuffle = true), emptyList()))
+    }
+
+    @Test
+    fun `a long list is shuffled as a whole`() {
+        val state = QueueRules().playContext(PlayState(shuffle = true), (1L..3000).map(::track), 1500, PlayerContext())
+        assertEquals(1501L, state.current?.id)
+        assertEquals(1000, state.queue.size)
+        assertTrue(state.queue.any { it.id > 2500 } && state.queue.any { it.id < 500 })
+        assertEquals(state.queue.map(Track::id).sorted(), state.originalQueue?.map(Track::id))
+    }
 
     @Test
     fun `only downloaded tracks play without a connection`() {

@@ -128,7 +128,7 @@ def test_shared_queue_cases(client: TestClient, player: Player, a: Browser, case
     ids = dict(enumerate(tracks, start=1))
     numbers = {track_id: number for number, track_id in ids.items()}
     state = case["state"]
-    if state["queue"]:
+    if state["queue"] or state["shuffle"]:
         original = state["original_queue"]
         response = a.patch(
             queue=[ids[n] for n in state["queue"]],
@@ -161,9 +161,10 @@ def test_shared_queue_cases(client: TestClient, player: Player, a: Browser, case
 
     session = response.json()
     queue = a.http.get("/api/player/queue").json()
+    original = queue["original_queue"]
     result = session | {
         "queue": [numbers[i] for i in queue["queue"]],
-        "original_queue": [numbers[i] for i in queue["original_queue"]] if queue["original_queue"] else None,
+        "original_queue": original and [numbers[i] for i in original],
         "queued": queue["queued"],
     }
     assert {name: result[name] for name in case["expected"]} == case["expected"]

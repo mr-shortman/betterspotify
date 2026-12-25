@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useConnection } from "../lib/connection";
-import type { RepeatMode, Track } from "../lib/types";
+import type { PlayerContext, RepeatMode, Track } from "../lib/types";
 import { fakeTrack } from "../test/fakePlayerServer";
 import { queuedPositions, withQueued } from "./queue";
 import { resetPlayer, usePlayer } from "./store";
@@ -22,7 +22,7 @@ interface Case {
   };
   unready?: number[];
   random?: number[];
-  command: { type: string; track_ids?: number[]; index?: number; from?: number; to?: number; mode?: RepeatMode; position_ms?: number; part?: "queued" | "context" };
+  command: { type: string; track_ids?: number[]; index?: number; from?: number; to?: number; mode?: RepeatMode; position_ms?: number; part?: "queued" | "context"; context?: PlayerContext };
   expected: Record<string, unknown>;
 }
 
@@ -35,7 +35,7 @@ function run({ command }: Case, tracks: (ids: number[]) => Track[]): void {
   const added = tracks(command.track_ids ?? []);
   switch (command.type) {
     case "play_context":
-      return player.playContext(added, command.index ?? 0, { type: "tracks", id: null });
+      return player.playContext(added, command.index ?? 0, command.context ?? { type: "tracks", id: null });
     case "play_next":
       return player.playNext(added);
     case "add_to_queue":

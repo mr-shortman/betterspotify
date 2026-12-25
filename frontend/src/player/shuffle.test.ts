@@ -1,8 +1,8 @@
 /** Task 035: shuffle and repeat semantics, queue reordering and removal. */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerContext, Track } from "../lib/types";
 import { moveItem, shuffleRest } from "./queue";
-import { currentTrack, resetPlayer, usePlayer } from "./store";
+import { currentTrack, playAll, resetPlayer, usePlayer } from "./store";
 
 function track(id: number, overrides: Partial<Track> = {}): Track {
   return {
@@ -114,12 +114,36 @@ describe("toggleShuffle", () => {
     expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 3, 2]);
   });
 
-  it("turns shuffle off when a new context starts", () => {
-    usePlayer.getState().playContext([track(1), track(2)], 0, ctx);
+  it("shuffles a long list as a whole", () => {
     usePlayer.getState().toggleShuffle();
-    usePlayer.getState().playContext([track(3), track(4)], 0, ctx);
+    const tracks = Array.from({ length: 3000 }, (_, position) => track(position + 1));
+    usePlayer.getState().playContext(tracks, 1500, ctx);
+    const { queue, index, originalQueue, shuffle } = usePlayer.getState();
+    const ids = queue.map((item) => item.id);
+    expect([shuffle, index, ids[0], ids.length]).toEqual([true, 0, 1501, 1000]);
+    expect(ids.some((id) => id > 2500) && ids.some((id) => id < 500)).toBe(true);
+    expect(originalQueue?.map((item) => item.id)).toEqual([...ids].sort((a, b) => a - b));
+  });
+});
+
+describe("playAll", () => {
+  const tracks = [track(1), track(2), track(3), track(4)];
+
+  it("begins with the first track without shuffle", () => {
+    playAll(tracks, ctx);
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([1, 2, 3, 4]);
     expect(usePlayer.getState().shuffle).toBe(false);
-    expect(usePlayer.getState().originalQueue).toBeNull();
+  });
+
+  it("begins with any track when shuffle is on", () => {
+    usePlayer.getState().toggleShuffle();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    playAll(tracks, ctx);
+    vi.restoreAllMocks();
+    const { queue, index, shuffle } = usePlayer.getState();
+    expect(queue[index]?.id).toBe(3);
+    expect(queue.map((item) => item.id).sort()).toEqual([1, 2, 3, 4]);
+    expect(shuffle).toBe(true);
   });
 });
 

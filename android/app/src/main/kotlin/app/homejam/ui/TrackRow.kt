@@ -186,14 +186,14 @@ fun PlayButtons(tracks: List<Track>, context: PlayerContext) {
     val plays = same && player.isPlaying
     MainButton(
         text(if (plays) R.string.pause else R.string.play),
-        { if (same) account.sync.toggle() else account.sync.playContext(tracks, 0, context) },
+        { if (same) account.sync.toggle() else account.sync.playAll(tracks, context) },
         icon = if (plays) Icons.PauseFilled else Icons.PlayFilled,
         enabled = tracks.any(account.sync::isPlayable),
     )
     // The same switch as in the player: it never starts or changes the track.
     IconButton(
         Icons.Shuffle, text(R.string.shuffle), { account.sync.setShuffle(!player.shuffle) }, ground = Role.RAISED,
-        active = player.shuffle, enabled = player.current != null,
+        active = player.shuffle,
     )
 }
 

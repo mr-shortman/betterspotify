@@ -14,6 +14,7 @@ import {
   nextRepeat,
   queuedEnd,
   readyOnly,
+  shuffledContext,
   shuffleRest,
   withQueued,
   type QueueTrack,
@@ -56,6 +57,10 @@ export interface PlayerStoreState {
 }
 
 export interface PlayerStore extends PlayerStoreState {
+  /**
+   * Shuffle stays on: the track at `startIndex` begins and all others follow in any order. Only a radio has its own order.
+   * To play a list as a whole see `playAll`.
+   */
   playContext: (tracks: Track[], startIndex: number, context: PlayerContext) => void;
   /** The radio of a track begins with the track; when it plays already it goes on where it is. */
   startRadio: (track: Track) => void;
@@ -180,12 +185,11 @@ function enqueue(state: PlayerStoreState, at: number, tracks: Track[]): Partial<
   if (state.queue.length > 0) return limitQueue(insertAfter(state.queue, at - 1, added), state.index);
   return {
     queue: limitQueue(added, 0).queue,
-    originalQueue: null,
+    originalQueue: state.shuffle ? [] : null,
     index: 0,
     positionMs: 0,
     durationMs: 0,
     isPlaying: true,
-    shuffle: false,
     waitingForNetwork: false,
   };
 }
@@ -204,22 +208,25 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
     // What the user queued stays and plays after the first track of the new context.
     const state = get();
     const queued = state.queue.slice(state.index + 1, queuedEnd(state.queue, state.index));
+    const shuffled =
+      state.shuffle && context.type !== "radio" ? shuffledContext(playable, start, MAX_QUEUE - queued.length) : null;
+    const first = shuffled ? Math.min(start, 0) : start;
     const { queue, index } = limitQueue(
-      insertAfter(playable, start, queued),
-      start < 0 && queued.length > 0 ? 0 : start,
+      insertAfter(shuffled?.queue ?? playable, first, queued),
+      first < 0 && queued.length > 0 ? 0 : first,
     );
     // The engine only loads another track; the one that is loaded has to go back to its beginning.
     const again = queue[index] !== undefined && queue[index].id === currentTrack(get())?.id;
     set({
       queue,
-      originalQueue: null,
+      originalQueue: shuffled?.original ?? null,
       index,
       context,
       isPlaying: queue.length > 0,
       positionMs: 0,
       durationMs: again ? get().durationMs : 0,
       seekRequest: again ? 0 : null,
-      shuffle: false,
+      shuffle: shuffled !== null,
       waitingForNetwork: false,
     });
   }),
@@ -516,6 +523,17 @@ export const usePlayer = create<PlayerStore>()((set, get) => ({
   setDuration: (ms) => set({ durationMs: ms }),
   consumeSeek: () => set({ seekRequest: null }),
 }));
+
+/**
+ * "Play" of a whole list: from its beginning, or with shuffle from any track. The track is chosen here and not in
+ * `playContext`, which may run again on a newer session and must not change to another track then.
+ */
+export function playAll(tracks: Track[], context: PlayerContext): void {
+  const { shuffle, role, playContext } = usePlayer.getState();
+  const positions = [...tracks.keys()].filter((position) => isPlayable(tracks[position] as Track));
+  const random = shuffle && role !== "party" ? positions[Math.floor(Math.random() * positions.length)] : undefined;
+  playContext(tracks, random ?? 0, context);
+}
 
 function withoutFirst(tracks: Track[], id: number): Track[] {
   const at = tracks.findIndex((track) => track.id === id);

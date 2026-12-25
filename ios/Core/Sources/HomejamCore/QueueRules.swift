@@ -77,7 +77,8 @@ public struct QueueRules {
 
     // MARK: Filling the queue
 
-    /// What the user queued stays and plays after the first track of the new context.
+    /// What the user queued stays and plays after the first track of the new context. Shuffle stays on: the track at
+    /// `index` begins and all others follow in any order. Only a radio has its own order.
     public func playContext(_ state: inout PlayState, tracks: [Track], index: Int, context: PlayerContext) {
         let playable = tracks.filter(isPlayable)
         if playable.isEmpty && !online { return }
@@ -89,9 +90,21 @@ public struct QueueRules {
         let entries = state.entries
         let end = min(state.queuedEnd, entries.count)
         let queued = Array(entries[min(state.index + 1, end)..<end])
-        let all = insert(queued, into: Self.context(playable), at: start + 1)
-        begin(&state, all, start < 0 && !queued.isEmpty ? 0 : start)
         state.context = context
+        if state.shuffle && context.type != PlayerContext.radio {
+            let others = shuffled(playable.indices.filter { $0 != start }).prefix(max(0, Self.maxQueue - 1 - queued.count))
+            let order: [Int] = playable.isEmpty ? [] : [start] + others
+            let mixed = insert(queued, into: Self.context(order.map { playable[$0] }), at: 1)
+            return begin(&state, mixed, mixed.isEmpty ? -1 : 0, original: order.sorted().map { playable[$0] })
+        }
+        let all = insert(queued, into: Self.context(playable), at: start + 1)
+        begin(&state, all, start < 0 && !queued.isEmpty ? 0 : start, original: nil)
+    }
+
+    /// Where "Play" of a whole list begins: at its first track, or with shuffle at any.
+    public func first(_ state: PlayState, of tracks: [Track]) -> Int {
+        let positions = tracks.indices.filter { isPlayable(tracks[$0]) }
+        return state.shuffle && !positions.isEmpty ? positions[Int(random() * Double(positions.count))] : 0
     }
 
     /// The radio of a track begins with the track; when it plays already it goes on where it is. The server adds the songs
@@ -122,16 +135,17 @@ public struct QueueRules {
     private func enqueue(_ state: inout PlayState, _ tracks: [Track], at position: Int) {
         let added = tracks.filter(\.isReady).map { Entry(track: $0, queued: true) }
         if added.isEmpty { return }
-        if state.queue.isEmpty { return begin(&state, added, 0) }
+        if state.queue.isEmpty { return begin(&state, added, 0, original: state.shuffle ? [] : nil) }
         let (entries, index) = Self.limit(insert(added, into: state.entries, at: position), state.index)
         state.set(entries, index: index)
     }
 
-    private func begin(_ state: inout PlayState, _ entries: [Entry], _ index: Int) {
+    /// `original` is the order of the context when it is shuffled.
+    private func begin(_ state: inout PlayState, _ entries: [Entry], _ index: Int, original: [Track]?) {
         let (kept, start) = Self.limit(entries, index)
         state.set(kept, index: start)
-        state.originalQueue = nil
-        state.shuffle = false
+        state.originalQueue = original
+        state.shuffle = original != nil
         state.isPlaying = !entries.isEmpty
         restart(&state)
     }
@@ -320,7 +334,7 @@ public struct QueueRules {
     }
 
     /// Fisher-Yates.
-    private func shuffled(_ entries: [Entry]) -> [Entry] {
+    private func shuffled<T>(_ entries: [T]) -> [T] {
         var entries = entries
         for i in stride(from: entries.count - 1, to: 0, by: -1) {
             entries.swapAt(i, Int(random() * Double(i + 1)))

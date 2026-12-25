@@ -9,7 +9,7 @@ import { api } from "../lib/api";
 import { useConnection } from "../lib/connection";
 import type { Playlist, PlaylistDetail, Track } from "../lib/types";
 import { isPlayable } from "../offline/playable";
-import { usePlayer } from "../player/store";
+import { playAll, usePlayer } from "../player/store";
 import { ConfirmDialog } from "../ui/Dialog";
 import { ContextMenu, type MenuItem, type MenuPoint } from "../ui/Menu";
 import { useToast } from "../ui/Toast";
@@ -114,9 +114,7 @@ function PlaylistMenu({ playlist, point, onClose }: PlaylistMenuProps) {
   }
 
   function play() {
-    void withTracks((tracks) =>
-      usePlayer.getState().playContext(tracks, 0, { type: "playlist", id: playlist.id }),
-    );
+    void withTracks((tracks) => playAll(tracks, { type: "playlist", id: playlist.id }));
   }
 
   function addToQueue() {

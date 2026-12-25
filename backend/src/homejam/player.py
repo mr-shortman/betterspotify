@@ -897,7 +897,14 @@ class PlayerHub:
         match name:
             case "play_context":
                 ready = self._ready(db, session.user_id, values["track_ids"])
-                changes = queue_rules.play_context(state, values["track_ids"], values["index"], ready)
+                changes = queue_rules.play_context(
+                    state,
+                    values["track_ids"],
+                    values["index"],
+                    ready,
+                    self.random,
+                    radio=values["context"]["type"] == "radio",
+                )
                 return changes | {"context": values["context"]}
             case "play_next" | "add_to_queue":
                 ready = self._ready(db, session.user_id, values["track_ids"])

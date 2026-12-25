@@ -285,11 +285,18 @@ describe("PlaylistPage header", () => {
     expect(shuffleButton.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("cannot switch shuffle while nothing is loaded", async () => {
-    mockFetch({ "GET /api/playlists/1": () => detail(1, [entry(track(1)), entry(track(2))]) });
+  it("starts shuffled when shuffle was switched on before", async () => {
+    mockFetch({ "GET /api/playlists/1": () => detail(1, [entry(track(1)), entry(track(2)), entry(track(3))]) });
     renderPage();
     await screen.findByText("Song 1");
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Shuffle" }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Shuffle" }));
+    vi.spyOn(Math, "random").mockReturnValue(0.9);
+    fireEvent.click(screen.getAllByRole("button", { name: "Play" })[0]!);
+    vi.restoreAllMocks();
+    const state = usePlayer.getState();
+    expect(state.queue[state.index]?.id).toBe(3);
+    expect(state.shuffle).toBe(true);
+    expect(screen.getByRole("button", { name: "Shuffle" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("shows the owner actions and visibility hints in German", async () => {

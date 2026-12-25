@@ -92,6 +92,17 @@ export function shuffleRest<T>(list: T[], index: number, random: () => number = 
 
 /** The server keeps at most this many tracks per queue. */
 export const MAX_QUEUE = 1000;
+
+/**
+ * A context that starts shuffled: the track at `start` and then all others in any order, at most `room` tracks.
+ * `original` has the same tracks in the order of the context.
+ */
+export function shuffledContext<T>(tracks: T[], start: number, room: number): { queue: T[]; original: T[] } {
+  const others = shuffleRest([...tracks.keys()].filter((position) => position !== start), -1);
+  const order = tracks.length > 0 ? [start, ...others.slice(0, Math.max(0, room - 1))] : [];
+  const at = (position: number) => tracks[position] as T;
+  return { queue: order.map(at), original: [...order].sort((a, b) => a - b).map(at) };
+}
 const KEEP_BEFORE = 100;
 
 /** A queue that is too long keeps up to 100 tracks before the current one and what fits after it. */
