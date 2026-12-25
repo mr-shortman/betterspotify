@@ -1,10 +1,10 @@
 """The radios of every user: a song, and then music that fits. Of several radios only the one that plays goes
 on.
 
-YouTube Music suggests the songs, `radio_rules` picks from them, and the worker loads a few in advance. What
-is ready goes to the end of the context of the player session, as long as that context is the radio. The
-loaded songs are temporary tracks: private, in no list, and deleted some time later unless the user keeps
-them (`visibility.keep_track`).
+YouTube Music suggests the songs, for the first one and for others that go with it (`mood.py`).
+`radio_rules` picks from them, and the worker loads a few in advance. What is ready goes to the end of the
+context of the player session, as long as that context is the radio. The loaded songs are temporary tracks:
+private, in no list, and deleted some time later unless the user keeps them (`visibility.keep_track`).
 
 `RadioHub` shares the lock of `PlayerHub`. Requests to YouTube and the comparison with the library happen
 outside of it."""
@@ -14,16 +14,16 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal, Protocol
+from typing import Literal
 
 from pydantic import BaseModel
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
-from homejam import catalog
+from homejam import catalog, mood
 from homejam.config import Settings
 from homejam.downloader import BLOCK_CODES, Downloader, DownloadError
 from homejam.errors import AppError
@@ -45,11 +45,24 @@ from homejam.models import (
     User,
     utcnow,
 )
+from homejam.mood import Companions, Mood
 from homejam.player import PlayerHub, PlayerSession
 from homejam.playlists import add_tracks
-from homejam.radio_rules import AHEAD, SIZE, RadioEntry, artist_key, plan
+from homejam.radio_rules import (
+    AHEAD,
+    DISLIKED,
+    SIZE,
+    SKIPS,
+    Opinions,
+    RadioEntry,
+    artist_key,
+    fuse,
+    plan,
+    sort_waiting,
+)
 from homejam.radio_rules import select as select_songs
 from homejam.schemas import ApiModel, TrackOut, track_outs
+from homejam.sound import SoundHub
 from homejam.uploads import LibrarySongs, Song
 from homejam.visibility import in_library, keep_track, remember_radio_song, usable_tracks, visible_to
 from homejam.ytmusic import YtmRadioSong, YtMusicClient, YtMusicError
@@ -77,6 +90,13 @@ PAUSE_S = 600.0
 MAX_ENTRIES = 300
 # Radios of one user; a new one more takes the place of a hidden one or of the oldest.
 MAX_RADIOS = 10
+# YouTube is also asked for what fits songs that go with the first one, and songs the user heard.
+MAX_COMPANIONS = 3
+MAX_HEARD = 2
+SEED_WEIGHT = 1.0
+# YouTube Music knows little about an upload without an album, and nothing about the mood the user wants.
+WEAK_SEED_WEIGHT = 0.3
+OTHER_WEIGHT = 0.5
 
 Notice = Literal["youtube_blocked", "youtube_unavailable", "no_match", "no_songs"]
 
@@ -88,6 +108,8 @@ class RadioSeed(BaseModel):
     title: str
     artist: str
     duration_s: int | None
+    # It is an official song, about which YouTube Music knows what people hear next to it.
+    official: bool = True
 
     @property
     def entry(self) -> RadioEntry:
@@ -99,13 +121,32 @@ class RadioSeed(BaseModel):
         )
 
 
+class RadioSource(BaseModel):
+    """A video whose radio is asked for."""
+
+    youtube_id: str
+    weight: float
+    # Where the suggestions go on.
+    next: tuple[str, str | None] | None = None
+    # So many songs it has suggested.
+    count: int = 0
+
+
 class RadioState(BaseModel):
     """What is stored of a radio."""
 
     seed: RadioSeed
     entries: list[RadioEntry] = []
-    # Where the suggestions go on.
-    next: tuple[str, str | None] | None = None
+    sources: list[RadioSource] = []
+    mood: Mood = "same"
+    # What was found before the user chose the mood has a smaller place.
+    mood_place: int = 0
+    # Songs skipped one after the other.
+    skips: int = 0
+    # Other songs are wanted instead of those that wait.
+    renewing: bool = False
+    # Videos that waited while the user skipped the songs before them.
+    rejected: list[str] = []
     # The first suggestions are there, or there are none.
     started: bool = False
     # The user asked for another round.
@@ -148,6 +189,11 @@ class RadioOut(ApiModel):
     starting: bool
     # Another round the user asked for is being looked for.
     extending: bool
+    # So are other songs, after the user chose a mood or skipped several.
+    renewing: bool
+    mood: Mood
+    # Somebody listened to the first song and to enough others, so that a mood can be chosen.
+    has_moods: bool
     # So many of its songs, the first one included, are not in the library of the user.
     unkept: int
     notice: Notice | None
@@ -165,10 +211,6 @@ class RadioRefOut(ApiModel):
     seed: TrackOut
 
 
-class SimilarSongs(Protocol):
-    def similar(self, db: Session, user_id: int, track: Track, limit: int) -> list[int] | None: ...
-
-
 class RadioHub:
     """`clock` and `now` are attributes tests replace. The functions that return a client are called every
     time, so that tests can replace the clients as well."""
@@ -182,7 +224,7 @@ class RadioHub:
         *,
         music: Callable[[], YtMusicClient],
         downloader: Callable[[], Downloader],
-        sound: SimilarSongs,
+        sound: SoundHub,
         wake_worker: Callable[[], None],
     ) -> None:
         self._settings = settings
@@ -230,7 +272,7 @@ class RadioHub:
         """A radio of somebody who hears something else: nothing to do, also not in the database."""
         session = self._player.sessions.get(radio.user_id)
         loading = any(entry.state == "loading" for entry in radio.state.entries)
-        wanted = radio.state.extending or not radio.state.started
+        wanted = radio.state.extending or radio.state.renewing or not radio.state.started
         return not wanted and not loading and (session is None or not _is_current(radio, session))
 
     def _tick(self, radio: RunningRadio) -> None:
@@ -244,13 +286,16 @@ class RadioHub:
             session = self._player.session(db, radio.user_id)
             waiting = [entry for entry in state.entries if entry.state == "waiting"]
             # After "Keep all" many are loading or in the queue already: those have to play first.
-            coming = sum(entry.state in ("loading", "ready") and not entry.queued for entry in state.entries)
+            coming = sum(
+                entry.state in ("loading", "ready") and not entry.queued and not entry.stale
+                for entry in state.entries
+            )
             coming += len(session.queue) - session.index - 1
             left = len(waiting) + max(0, coming - AHEAD)
             few = left < REFILL_BELOW or _is_makeshift(state, waiting)
             wanted = not state.started or (_is_listening(radio, session) and few)
         # Who asks for more does not wait: during a block the client of YouTube Music asks for nothing anyway.
-        if state.extending or (wanted and self.clock() >= radio.ask_after):
+        if state.extending or state.renewing or (wanted and self.clock() >= radio.ask_after):
             self._find_songs(radio)
         with self._lock, self._session_factory() as db:
             if self._exists(radio):
@@ -288,6 +333,8 @@ class RadioHub:
             title=track.title,
             artist=track.artist.name,
             duration_s=track.duration_s,
+            # What was searched for is a good match.
+            official=video_id is None or track.album_id is not None,
         )
         with self._lock, self._session_factory() as own:
             if self._player.party.of_user(user.id) is not None:
@@ -333,6 +380,22 @@ class RadioHub:
         with self._lock:
             radio = self._get(user.id, seed_track_id)
             radio.state.hidden = hidden
+            self._save(db, radio)
+            db.commit()
+
+    def set_mood(self, db: Session, user: User, seed_track_id: int, wanted: Mood) -> None:
+        """Other songs take the place of all that have not played yet, with the next tick."""
+        with self._lock:
+            radio = self._get(user.id, seed_track_id)
+            track = db.get(Track, seed_track_id)
+            if wanted != "same" and (track is None or not mood.is_known(db, track)):
+                raise AppError(409, "radio_no_moods", "Nobody has listened to the song yet")
+            state = radio.state
+            if state.mood == wanted:
+                return
+            state.mood = wanted
+            state.mood_place = _next_place(state.entries)
+            state.renewing, state.skips, state.rejected = True, 0, []
             self._save(db, radio)
             db.commit()
 
@@ -382,12 +445,7 @@ class RadioHub:
         there = {track.id: track for track in rows}
         for track in there.values():
             keep_track(db, track, user.import_private)
-        entries = [
-            entry
-            for entry in radio.state.entries
-            # Deleted after it was played.
-            if entry.state != "failed" and not (entry.queued and entry.track_id not in there)
-        ]
+        entries = [entry for entry in radio.state.entries if _is_shown(entry, there)]
         self._import(db, user, radio, [entry for entry in entries if entry.track_id not in there], playlist)
         self._save(db, radio)
         track_ids = [entry.track_id for entry in entries if entry.track_id is not None]
@@ -457,12 +515,8 @@ class RadioHub:
             state = self._get(user.id, seed_track_id).state.model_copy(deep=True)
         ids = {entry.track_id for entry in state.entries if entry.track_id is not None}
         tracks = self._tracks(db, user, ids | {seed_track_id})
-        entries = [
-            entry
-            for entry in state.entries
-            # Deleted after it was played.
-            if entry.state != "failed" and not (entry.queued and entry.track_id not in tracks)
-        ]
+        entries = [entry for entry in state.entries if _is_shown(entry, tracks)]
+        seed = db.get(Track, seed_track_id)
         # Those that are loading are not in `tracks` yet, but may have been kept already.
         kept = set(
             db.scalars(select(Track.id).where(Track.id.in_(ids | {seed_track_id}), in_library(user.id)))
@@ -474,6 +528,9 @@ class RadioHub:
             artist=state.seed.artist,
             starting=not state.started,
             extending=state.extending,
+            renewing=state.renewing,
+            mood=state.mood,
+            has_moods=seed is not None and mood.is_known(db, seed),
             unkept=unkept + (seed_track_id in tracks and seed_track_id not in kept),
             notice=state.notice,
             hidden=state.hidden,
@@ -500,6 +557,7 @@ class RadioHub:
             for radio in self.radios.get(user_id, {}).values():
                 for entry in radio.state.entries:
                     entry.result = None
+                radio.state.skips, radio.state.rejected = 0, []
                 self._save(db, radio)
             db.commit()
 
@@ -533,9 +591,18 @@ class RadioHub:
         )
         if entry is None:
             return
+        is_news = entry.result is None and result is not None
         entry.result = entry.result or result
         if entry.result is None:
             return
+        if is_news:
+            state = radio.state
+            state.skips = state.skips + 1 if result == "skipped" else 0
+            if state.skips >= SKIPS:
+                state.renewing, state.skips = True, 0
+                waiting = [e.youtube_id for e in state.entries if e.state == "waiting" and not e.queued]
+                state.rejected = [*state.rejected, *waiting][-MAX_ENTRIES:]
+            state.entries = sort_waiting(state.entries)
         remember_radio_song(
             db, user_id, entry.youtube_id, entry.result, played_ms, radio.state.seed.youtube_id
         )
@@ -544,13 +611,18 @@ class RadioHub:
     # --- suggestions --------------------------------------------------------------------------------------
 
     def _find_songs(self, radio: RunningRadio) -> None:
-        """Ask YouTube Music for the next round, or take songs of the library when it does not answer."""
-        state = radio.state.model_copy(deep=True)
+        """Ask YouTube Music for the next round, or take songs of the library when it does not answer. With
+        `renewing` the round takes the place of what waits."""
+        with self._lock:
+            state = radio.state.model_copy(deep=True)
         user_id, seed, used = radio.user_id, state.seed, state.entries
+        renewing, extending = state.renewing, state.extending and not state.renewing
+        if renewing:
+            used = [e for e in used if e.queued or e.result is not None or e.state == "loading"]
         found: list[RadioEntry] = []
         notice: Notice | None = None
         wait_s = 0.0
-        enough, pages = (SIZE, MAX_PAGES_MORE) if state.extending else (ENOUGH, MAX_PAGES)
+        enough, pages = (SIZE, MAX_PAGES_MORE) if extending else (ENOUGH, MAX_PAGES)
         with self._session_factory() as db:
             since = self.now() - RECENT
             recent = set(
@@ -559,38 +631,35 @@ class RadioHub:
                         RadioFeedback.user_id == user_id, RadioFeedback.updated_at >= since
                     )
                 )
-            )
+            ) | set(state.rejected)
+            track = db.get(Track, seed.track_id)
+            fitting = mood.companions(self._sound, db, user_id, track, state.mood) if track else None
             try:
                 if seed.youtube_id is None:
                     seed.youtube_id = self._search_seed(seed)
-                if seed.youtube_id is None:
+                state.sources = _sources(state, fitting)
+                if not state.sources:
                     notice = "no_match"
                 else:
-                    music = self._music()
                     for _ in range(pages):
-                        page = (
-                            music.radio(seed.youtube_id)
-                            if state.next is None
-                            else music.radio_page(state.next)
-                        )
-                        state.next = page.next
-                        candidates = self._entries(db, user_id, page.songs)
-                        size = SIZE - len(found) if state.extending else SIZE
+                        candidates = self._suggestions(db, user_id, state, fitting)
+                        size = SIZE - len(found) if extending else SIZE
                         found += select_songs(seed.entry, candidates, [*used, *found], recent, size=size)
                         # At the end of the suggestions a new request brings others.
-                        if len(found) >= enough or (page.next is None and not state.extending):
+                        is_end = all(source.next is None for source in state.sources)
+                        if len(found) >= enough or (is_end and not extending):
                             break
             except YtMusicError as exc:
                 logger.warning("No suggestions for the radio of user %s: %s", user_id, exc.detail)
                 notice = "youtube_blocked" if exc.code == "ytmusic_rate_limited" else "youtube_unavailable"
                 # The place in the list may be what YouTube does not like any more.
-                state.next, wait_s = None, RETRY_S
+                state.sources, wait_s = [], RETRY_S
             except DownloadError as exc:
                 logger.warning("The radio of user %s cannot search for its song: %s", user_id, exc.detail)
                 notice = "youtube_blocked" if exc.code == "ytmusic_rate_limited" else "youtube_unavailable"
                 wait_s = RETRY_S
-            if not found and not any(entry.state in ("waiting", "loading") for entry in used):
-                library = self._library_songs(db, user_id, seed, sound_only=notice == "no_match")
+            if not found and not any(entry.state in ("waiting", "loading") for entry in state.entries):
+                library = self._library_songs(db, user_id, seed, fitting, sound_only=notice == "no_match")
                 found = select_songs(seed.entry, library, used, recent, mostly_new=False)
             if not found and notice is None:
                 notice = "no_songs"
@@ -603,19 +672,85 @@ class RadioHub:
             if not self._exists(radio):
                 return
             current = radio.state
+            if current.mood != state.mood:
+                # The next tick looks for the other one.
+                return
             current.seed.youtube_id = seed.youtube_id
+            if renewing:
+                current.renewing = False
+                if found:
+                    self._drop_waiting(db, radio)
             kept = current.entries
             if found and notice is None and _is_makeshift(current, kept):
                 kept = [entry for entry in kept if entry.state != "waiting"]
+            there = {entry.youtube_id for entry in kept}
+            found = [entry for entry in found if entry.youtube_id not in there]
+            for place, entry in enumerate(found, start=_next_place(kept)):
+                entry.place = place
             current.entries = [*kept, *found][-MAX_ENTRIES:]
-            current.next = state.next
+            current.sources = state.sources
             current.started = True
-            if state.extending:
+            if extending:
                 current.extending = False
             current.notice = notice
             radio.ask_after = self.clock() + wait_s
             self._save(db, radio)
             db.commit()
+
+    def _suggestions(
+        self, db: Session, user_id: int, state: RadioState, fitting: Companions | None
+    ) -> list[RadioEntry]:
+        """One more page of every source as one list, without songs of the library that sound like something
+        else. A source that YouTube has nothing for is left out, unless it is the last one."""
+        music = self._music()
+        songs: dict[str, YtmRadioSong] = {}
+        ranks: dict[str, dict[str, int]] = {}
+        for source in list(state.sources):
+            try:
+                page = (
+                    music.radio(source.youtube_id) if source.next is None else music.radio_page(source.next)
+                )
+            except YtMusicError as exc:
+                if exc.code == "ytmusic_rate_limited" or len(state.sources) == 1:
+                    raise
+                logger.info("No suggestions for %s: %s", source.youtube_id, exc.detail)
+                state.sources.remove(source)
+                continue
+            ranks[source.youtube_id] = {}
+            for rank, song in enumerate(page.songs, start=source.count):
+                video_id = song.track.youtube_id or ""
+                songs.setdefault(video_id, song)
+                ranks[source.youtube_id].setdefault(video_id, rank)
+            source.next = page.next
+            source.count += len(page.songs)
+        opinions = Opinions(state.entries)
+        weights = {
+            source.youtube_id: source.weight * opinions.of_source(source.youtube_id)
+            for source in state.sources
+        }
+        entries = self._entries(db, user_id, [songs[video_id] for video_id in fuse(ranks, weights)])
+        for entry in entries:
+            entry.sources = [source for source, videos in ranks.items() if entry.youtube_id in videos]
+        unfit = fitting.unfit if fitting is not None else frozenset()
+        return [entry for entry in entries if entry.track_id not in unfit]
+
+    def _drop_waiting(self, db: Session, radio: RunningRadio) -> None:
+        """Before other songs come: only what has played stays. What is in the queue already goes when the
+        first of the others is loaded, so that there is no silence."""
+        self._forget_queued(db, radio)
+        session = self._player.session(db, radio.user_id)
+        is_current = _is_current(radio, session)
+        coming = _coming(session) if is_current else set()
+        kept = []
+        for entry in radio.state.entries:
+            in_queue = entry.queued and is_current
+            if entry.result is None and entry.state != "failed":
+                if entry.state == "loading" or (in_queue and entry.track_id in coming):
+                    entry.stale = True
+                elif not in_queue:
+                    continue
+            kept.append(entry)
+        radio.state.entries = kept
 
     def _search_seed(self, seed: RadioSeed) -> str | None:
         """The video of a song that did not come from YouTube; None when no result is good enough, because a
@@ -660,12 +795,14 @@ class RadioHub:
         return entries
 
     def _library_songs(
-        self, db: Session, user_id: int, seed: RadioSeed, *, sound_only: bool
+        self, db: Session, user_id: int, seed: RadioSeed, fitting: Companions | None, *, sound_only: bool
     ) -> list[RadioEntry]:
         """What the library has instead: songs that sound alike, or else songs of the artist and liked
         ones."""
         track = db.get(Track, seed.track_id)
         ids = self._sound.similar(db, user_id, track, 100) if track is not None else None
+        if fitting is not None:
+            ids = list(dict.fromkeys([*fitting.tracks, *(ids or [])]))
         if ids is None and not sound_only:
             same_artist = Track.artist_id == track.artist_id if track is not None else Track.id.is_(None)
             liked = select(Like.track_id).where(Like.user_id == user_id)
@@ -705,10 +842,11 @@ class RadioHub:
         if self._take_from_queue(radio, session):
             self._save(db, radio)
             db.commit()
-        entries = radio.state.entries
-        upcoming = len(session.queue) - session.index - 1
+        old = self._look_at_stale(radio, session)
+        entries = [entry for entry in radio.state.entries if not entry.stale]
+        upcoming = len(session.queue) - session.index - 1 - len(old)
         can_load = _is_listening(radio, session) and self.clock() >= radio.load_after
-        step = plan(entries, upcoming, self._last_artist(db, radio, session), can_load)
+        step = plan(entries, upcoming, self._last_artist(db, radio, session, old), can_load)
         if not step.append and not step.load:
             return
 
@@ -737,12 +875,25 @@ class RadioHub:
         if not step.append and not loading:
             return
         _sort_as_played(radio.state, step.append)
+        if new_ids:
+            radio.state.entries = [e for e in radio.state.entries if not (e.stale and e.track_id in old)]
         self._save(db, radio)
         db.commit()
         if loading:
             self._wake_worker()
         if new_ids:
-            self._player.extend_context(db, session, new_ids)
+            self._player.extend_context(db, session, new_ids, old)
+
+    def _look_at_stale(self, radio: RunningRadio, session: PlayerSession) -> set[int]:
+        """The tracks in the queue that new songs shall replace. Those that play in the meantime count as
+        songs of the radio again, and those that left the queue in another way are gone."""
+        coming, queue = _coming(session), set(session.queue)
+        state = radio.state
+        state.entries = [e for e in state.entries if not (e.stale and e.queued and e.track_id not in queue)]
+        for entry in state.entries:
+            if entry.stale and entry.queued and entry.track_id not in coming:
+                entry.stale = False
+        return {e.track_id for e in radio.state.entries if e.stale and e.queued and e.track_id is not None}
 
     def _take_from_queue(self, radio: RunningRadio, session: PlayerSession) -> bool:
         """An app that goes on with a radio puts what is there into the queue itself."""
@@ -757,10 +908,15 @@ class RadioHub:
         _sort_as_played(radio.state, found)
         return bool(found)
 
-    def _last_artist(self, db: Session, radio: RunningRadio, session: PlayerSession) -> str | None:
-        if not session.queue:
+    def _last_artist(
+        self, db: Session, radio: RunningRadio, session: PlayerSession, old: Collection[int]
+    ) -> str | None:
+        """Of the end of the queue, without the songs that will be replaced."""
+        played = max(0, session.index + 1)
+        queue = [*session.queue[:played], *(id_ for id_ in session.queue[played:] if id_ not in old)]
+        if not queue:
             return None
-        last = session.queue[-1]
+        last = queue[-1]
         entry = next((entry for entry in radio.state.entries if entry.track_id == last), None)
         if entry is not None:
             return artist_key(entry)
@@ -844,6 +1000,10 @@ class RadioHub:
                 entry.state, entry.track_id = "failed", None
                 continue
             self._delete_jobs(db, [track.id])
+            if entry.stale:
+                # Something else is wanted meanwhile.
+                entry.state, entry.track_id = "failed", None
+                continue
             if track.status == "ready":
                 entry.state = "ready"
                 if track.temporary_until is None:
@@ -984,6 +1144,58 @@ def _add_items(db: Session, job: ImportJob, songs: Sequence[tuple[RadioEntry, Tr
         )
     db.flush()
     refresh_job(job)
+
+
+def _is_shown(entry: RadioEntry, there: Collection[int]) -> bool:
+    """Not what failed, what was deleted after it was played, and what will be replaced."""
+    return (
+        entry.state != "failed"
+        and not entry.stale
+        and not (entry.queued and (entry.track_id is None or entry.track_id not in there))
+    )
+
+
+def _next_place(entries: Sequence[RadioEntry]) -> int:
+    return max((entry.place for entry in entries), default=0) + 1
+
+
+def _coming(session: PlayerSession) -> set[int]:
+    """What follows the current song and was not queued by the user."""
+    queued = set(session.queued)
+    start = session.index + 1
+    return {id_ for at, id_ in enumerate(session.queue[start:], start=start) if at not in queued}
+
+
+def _sources(state: RadioState, fitting: Companions | None) -> list[RadioSource]:
+    """Whose radios are asked for: the first song, songs of the library that go with it, and what the user
+    heard last. Those that suggested mostly what was skipped are left out."""
+    opinions = Opinions(state.entries)
+    seed = state.seed
+    is_strong = seed.official and state.mood == "same"
+    companions = [
+        video
+        for video in (fitting.videos if fitting is not None else [])
+        if opinions.of_source(video) >= DISLIKED
+    ]
+    heard = [
+        entry.youtube_id
+        for entry in state.entries
+        # Without a source it is a song of the library, whose id can be made up.
+        if entry.result == "heard" and entry.sources and entry.place >= state.mood_place
+    ]
+    weights: dict[str, float] = {}
+    if seed.youtube_id is not None:
+        weights[seed.youtube_id] = SEED_WEIGHT if is_strong else WEAK_SEED_WEIGHT
+    for video in [*companions[:MAX_COMPANIONS], *heard[-MAX_HEARD:]]:
+        weights.setdefault(video, OTHER_WEIGHT)
+    # After the user went another way everything begins anew, because every request brings other songs.
+    known = {} if state.renewing else {source.youtube_id: source for source in state.sources}
+    return [
+        source.model_copy(update={"weight": weight})
+        if (source := known.get(video)) is not None
+        else RadioSource(youtube_id=video, weight=weight)
+        for video, weight in weights.items()
+    ]
 
 
 def _is_makeshift(state: RadioState, entries: Sequence[RadioEntry]) -> bool:

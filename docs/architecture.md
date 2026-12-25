@@ -332,7 +332,7 @@ shows it.
 - **The iOS app follows with its own port** (`PartySync.swift`, `PartySound.swift`, see [ios-app.md](ios-app.md)). It does not tick when speakers are
   matched by ear: it is silent meanwhile, and only has the slider.
 
-## 6. Radio (`radio.py`, `radio_rules.py`)
+## 6. Radio (`radio.py`, `radio_rules.py`, `mood.py`)
 
 - **The app plays the song, the server adds the rest.** A browser only starts the sound inside the tap, so the app plays the song at
   once with the context `radio` (its id is the track) and asks for the radio in a second request. The server only touches the queue
@@ -352,8 +352,22 @@ shows it.
   that is already there therefore always follows the current one, even if it was suggested later. If the queue ends all the same, the
   music goes on by itself when the next song arrives.
 - **An own file has no id that YouTube knows,** so its song is searched first, with the rules of the Spotify matches. Without a good
-  match there is no radio: one for another song would be worse. Private files are never searched, because their titles would leave the
-  server.
+  match only the songs of the library that go with it are asked for, and without those there is no radio: one for another song would be
+  worse. Private files are never searched, because their titles would leave the server.
+- **YouTube is asked for several songs, not only for the first one** (since 2026-12-25). About a little known remix it knows nothing: the radio of
+  a sad techno edit was full of party remixes. So it is also asked for the radios of three songs of the library that go with the
+  first one, and of the last two that the user heard in this radio. What several of them suggest comes first. The first song counts most,
+  but little if it has no album (then YouTube Music hardly knows it) or if the user chose another mood.
+- **Sound alone is not enough for that.** The fingerprints of MuQ-MuLan hear the genre: next to sad techno they put party techno, too. Two
+  directions among the same fingerprints, happy to sad and calm to hard, tell the mood apart. They are made of texts once
+  (`scripts/mood-axes.py`) and are part of the code, so the server loads no model for them. The genre stays first, because with more
+  weight on the mood sad techno became dark rap. The vectors of the descriptions did not help: next to the sad song they put a party song.
+- **Radio songs are not analyzed before they play.** That would need a computer that always runs (decided 2026-12-25). So their mood is only as
+  good as the songs YouTube was asked for. Songs of the library are known, and what sounds like something else is left out.
+- **Skipping works through where a song came from,** because nobody has listened to it: songs of the same artist and of the same source
+  move back, and after a song that was heard forward. After three skipped songs in a row, and after another mood was chosen,
+  all that waits is replaced. What is in the queue already leaves it only when the first new song is there, so there is no silence.
+- **A mood can only be chosen when an analyzer knows the first song** and at least 30 others. Otherwise the apps do not show the choice.
 - **What users uploaded to YouTube is left out:** there the uploader stands in the place of the artist.
 - **The same title counts as the same song,** also by another artist: a cover cannot be told from another song with this name.
 - **The same hits come back in every second radio,** hence everything that was heard or skipped in one stays away for 14 days, not only

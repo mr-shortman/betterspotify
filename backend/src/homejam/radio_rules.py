@@ -2,7 +2,7 @@
 
 import re
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Literal
@@ -18,6 +18,14 @@ PER_ARTIST = 2
 PER_SEED_ARTIST = 3
 # So many songs are ready or loading after the current one.
 AHEAD = 3
+# So many songs skipped one after the other: the radio is on the wrong track.
+SKIPS = 3
+# How much the first places count compared with being suggested by several sources.
+RANK_BASE = 30
+# How far the songs at the front move when the user likes or skips something alike.
+PLACE_BASE = 10
+# What is liked less than this suggests nothing more: skipped twice and never heard.
+DISLIKED = 0.6
 # Recordings of one song are about the same length.
 SAME_LENGTH_S = 8
 
@@ -40,6 +48,56 @@ class RadioEntry(BaseModel):
     # It has been handed to the player.
     queued: bool = False
     result: Literal["heard", "skipped"] | None = None
+    # The videos whose radios suggested it.
+    sources: list[str] = []
+    # Where it stood when it was found, before the opinions of the user moved it.
+    place: int = 0
+    # Still in the queue, until songs that fit better are there.
+    stale: bool = False
+
+
+class Opinions:
+    """What the user thinks of the songs so far, for each artist and each source."""
+
+    def __init__(self, entries: Sequence[RadioEntry]) -> None:
+        self._heard: Counter[tuple[str, str]] = Counter()
+        self._skipped: Counter[tuple[str, str]] = Counter()
+        for entry in entries:
+            if entry.result is not None:
+                counter = self._heard if entry.result == "heard" else self._skipped
+                counter.update({("artist", artist_key(entry)), *(("source", id_) for id_ in entry.sources)})
+
+    def _liking(self, kind: str, key: str) -> float:
+        """Between 0 and 2, and 1 when nothing is known."""
+        heard, skipped = self._heard[kind, key], self._skipped[kind, key]
+        return 2 * (heard + 1) / (heard + skipped + 2)
+
+    def of_source(self, source: str) -> float:
+        return self._liking("source", source)
+
+    def of(self, entry: RadioEntry) -> float:
+        sources = [self.of_source(source) for source in entry.sources]
+        return self._liking("artist", artist_key(entry)) * (sum(sources) / len(sources) if sources else 1)
+
+
+def fuse(ranks: Mapping[str, Mapping[str, int]], weights: Mapping[str, float]) -> list[str]:
+    """One list out of those of several sources, given as the rank of each video per source. What several
+    suggest comes first."""
+    scores: dict[str, float] = {}
+    for source, videos in ranks.items():
+        for video, rank in videos.items():
+            scores[video] = scores.get(video, 0) + weights[source] / (RANK_BASE + rank)
+    return sorted(scores, key=lambda video: -scores[video])
+
+
+def sort_waiting(entries: Sequence[RadioEntry]) -> list[RadioEntry]:
+    """What the user liked brings songs of the same artist and source forward, what was skipped moves them
+    back. Only songs that wait change their places."""
+    opinions = Opinions(entries)
+    waiting = [entry for entry in entries if entry.state == "waiting" and not entry.queued]
+    first = min((entry.place for entry in waiting), default=0)
+    order = iter(sorted(waiting, key=lambda entry: (entry.place - first + PLACE_BASE) / opinions.of(entry)))
+    return [next(order) if entry.state == "waiting" and not entry.queued else entry for entry in entries]
 
 
 @lru_cache(maxsize=4096)

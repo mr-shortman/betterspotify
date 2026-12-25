@@ -135,6 +135,8 @@ With "reduce motion" in the system nothing moves; colors change at once.
 14. **A song that will disappear says so and is kept with one tap:** songs of the radio are marked as new on its page, and "Keep"
    stands next to them and in the full-screen player, not only in the menu. What counts for the whole radio ("Keep all", "Make a
    playlist") stands in its head, and "More songs" at the end of its list, where somebody notices that it ends.
+   What the radio sounds like compared with its song ("Sadder", "Calmer", …) is a row of chips below the head. It changes at once, and the
+   songs follow.
    Radios stand between the liked songs and the playlists, with the cover of their song and a radio mark on it. In the phone apps one
    is swiped away to hide it, its page has a button for that as well. Hiding asks nothing, because starting it again brings it back.
 15. **A new version of the Android app** stands on top of the home page until it is installed or hidden, and always in the settings.

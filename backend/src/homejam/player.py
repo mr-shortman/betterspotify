@@ -15,7 +15,7 @@ import secrets
 import threading
 import time
 from collections import defaultdict, deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol
@@ -806,10 +806,16 @@ class PlayerHub:
                 self.heard(db, session, track_id, played_ms)
             db.commit()
 
-    def extend_context(self, db: Session, session: PlayerSession, track_ids: list[int]) -> None:
-        """The radio has more songs. When the music waits for them, it goes on. Called with the lock held;
-        commits."""
-        changes = queue_rules.extend_context(self._queue_state(session), track_ids)
+    def extend_context(
+        self,
+        db: Session,
+        session: PlayerSession,
+        track_ids: list[int],
+        instead_of: Collection[int] = (),
+    ) -> None:
+        """The radio has more songs, some of them in the place of others that have not played yet. When the
+        music waits for them, it goes on. Called with the lock held; commits."""
+        changes = queue_rules.extend_context(self._queue_state(session), track_ids, instead_of)
         if not changes:
             return
         now = self.clock()

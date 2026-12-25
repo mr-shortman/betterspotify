@@ -1661,6 +1661,56 @@
         }
       }
     },
+    "Sadder": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trauriger"
+          }
+        }
+      }
+    },
+    "Happier": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fröhlicher"
+          }
+        }
+      }
+    },
+    "Calmer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruhiger"
+          }
+        }
+      }
+    },
+    "Harder": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Härter"
+          }
+        }
+      }
+    },
+    "Like the song": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie der Titel"
+          }
+        }
+      }
+    },
     "More songs": {
       "localizations": {
         "de": {

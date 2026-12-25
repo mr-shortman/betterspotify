@@ -461,6 +461,9 @@ export interface RadioEntry {
   track: Track | null;
 }
 
+/** What a radio sounds like compared with the song it began with. */
+export type RadioMood = "same" | "sadder" | "happier" | "calmer" | "harder";
+
 /** `GET /api/radios/{seed_track_id}`; `GET /api/radio` is the one that plays, else the last one started, or null. */
 export interface Radio {
   /** The track it began with; also the id of the player context. */
@@ -471,6 +474,11 @@ export interface Radio {
   starting: boolean;
   /** So are the ones the user asked for with "More songs". */
   extending: boolean;
+  /** So are other songs, after the user chose a mood or skipped several. */
+  renewing: boolean;
+  mood: RadioMood;
+  /** The song was analyzed, so that a mood can be chosen. */
+  has_moods: boolean;
   /** So many songs, the first one included, are not in the library of the user. */
   unkept: number;
   notice: "youtube_blocked" | "youtube_unavailable" | "no_match" | "no_songs" | null;

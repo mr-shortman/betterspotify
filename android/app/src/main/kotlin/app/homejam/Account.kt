@@ -555,6 +555,12 @@ class Account(private val app: App, me: Me) {
         live.bump("radio")
     }
 
+    /** Other songs take the place of those that wait; the server tells when they are there. */
+    fun setRadioMood(radio: Radio, mood: String, undo: () -> Unit): Job = attempt(undo) {
+        api.send("PATCH", radio.path, buildJsonObject { put("mood", mood) })
+        live.bump("radio")
+    }
+
     /** All songs of a radio; the server downloads those that are not there yet. */
     fun keepRadio(radio: Radio): Job = attempt {
         val after: Radio = api.request("POST", "${radio.path}/keep")

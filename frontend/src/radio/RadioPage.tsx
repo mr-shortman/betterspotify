@@ -7,12 +7,13 @@ import { useMe } from "../auth/useMe";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { useConnection } from "../lib/connection";
-import type { Radio, RadioEntry, Track } from "../lib/types";
+import type { Radio, RadioEntry, RadioMood, Track } from "../lib/types";
 import { currentTrack, usePlayer } from "../player/store";
 import { Cover } from "../tracks/Cover";
 import { coverId } from "../tracks/coverId";
 import { TrackMenu } from "../tracks/TrackMenu";
 import { Button } from "../ui/Button";
+import { Chips } from "../ui/Chips";
 import { DetailHeader } from "../ui/DetailHeader";
 import { Spinner } from "../ui/Spinner";
 import { Thumbnail } from "../ytmusic/Thumbnail";
@@ -25,6 +26,7 @@ import {
   useKeepRadio,
   useKeepTrack,
   useRadio,
+  useRadioMood,
 } from "./actions";
 import { RadioPlaylistDialog } from "./RadioPlaylistDialog";
 
@@ -44,6 +46,12 @@ const messages = defineMessages({
     keepAll: "Keep all",
     makePlaylist: "Make a playlist",
     more: "More songs",
+    mood: "Mood",
+    same: "Like the song",
+    sadder: "Sadder",
+    happier: "Happier",
+    calmer: "Calmer",
+    harder: "Harder",
     hide: "Hide from playlists",
     show: "Show in playlists",
     youtube_blocked: "YouTube is limiting the server right now. Until that is over, the radio plays songs of the library.",
@@ -66,6 +74,12 @@ const messages = defineMessages({
     keepAll: "Alle behalten",
     makePlaylist: "Zur Playlist machen",
     more: "Mehr Songs",
+    mood: "Stimmung",
+    same: "Wie der Song",
+    sadder: "Trauriger",
+    happier: "Fröhlicher",
+    calmer: "Ruhiger",
+    harder: "Härter",
     hide: "Bei Playlists ausblenden",
     show: "Bei Playlists anzeigen",
     youtube_blocked: "YouTube bremst den Server gerade aus. Solange spielt das Radio Songs aus der Bibliothek.",
@@ -74,6 +88,8 @@ const messages = defineMessages({
     no_songs: "Gerade gibt es nichts Neues, was passt.",
   },
 });
+
+const MOODS: RadioMood[] = ["same", "sadder", "happier", "calmer", "harder"];
 
 export function RadioPage() {
   const t = useT(messages);
@@ -164,11 +180,13 @@ function RadioView({ radio }: { radio: Radio }) {
         <p>{seed ? <ArtistLink artist={seed.artist} /> : radio.artist}</p>
         <p className="text-sm">{t("note")}</p>
       </DetailHeader>
+      {radio.has_moods && <Moods radio={radio} />}
       {radio.notice !== null && (
         <p className="max-w-2xl rounded-2xl bg-surface-raised px-4 py-3 text-sm" role="status">
           {t(radio.notice)}
         </p>
       )}
+      {radio.renewing && !radio.starting && <Looking />}
       {entries.length > 0 && (
         <ul>
           {entries.map((entry) => (
@@ -176,15 +194,38 @@ function RadioView({ radio }: { radio: Radio }) {
           ))}
         </ul>
       )}
-      {radio.starting && (
-        <p className="flex items-center gap-3 text-text-muted" role="status">
-          <Spinner />
-          {t("starting")}
-        </p>
-      )}
+      {radio.starting && <Looking />}
       {!radio.starting && <MoreSongs radio={radio} />}
       {makesPlaylist && <RadioPlaylistDialog radio={radio} onClose={() => setMakesPlaylist(false)} />}
     </>
+  );
+}
+
+function Looking() {
+  const t = useT(messages);
+  return (
+    <p className="flex items-center gap-3 text-text-muted" role="status">
+      <Spinner />
+      {t("starting")}
+    </p>
+  );
+}
+
+/** What the songs sound like, compared with the first one. */
+function Moods({ radio }: { radio: Radio }) {
+  const t = useT(messages);
+  const online = useConnection((state) => state.online);
+  const choose = useRadioMood(radio.seed_track_id);
+  // At once, without waiting for the server.
+  const mood = choose.isPending ? choose.variables : radio.mood;
+  return (
+    <Chips
+      label={t("mood")}
+      value={mood}
+      options={MOODS.map((value) => ({ value, label: t(value) }))}
+      onChange={(value) => choose.mutate(value)}
+      disabled={!online}
+    />
   );
 }
 
