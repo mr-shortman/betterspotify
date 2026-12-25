@@ -4,7 +4,7 @@
   "description": "Desktop app for a Homejam server",
   "homepage": "https://github.com/mr-shortman/homejam",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "main": "dist/main.js",
   "desktopName": "homejam.desktop",
