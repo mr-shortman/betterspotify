@@ -584,7 +584,7 @@ struct ServerTests {
     }
 
     @Test func changesWithoutAConnectionReachTheServer() async throws {
-        let one = Phone("One", token: try await login("likes"))
+        let one = Phone("One", token: try await login("changes"))
         let songs = try await tracks(one)
         let me: Me = try await one.api.get("/api/auth/me")
         var online = false

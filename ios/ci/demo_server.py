@@ -169,6 +169,7 @@ def seed(app: FastAPI) -> None:
             "offline",
             "mode",
             "likes",
+            "changes",
             "tap",
             "sleep",
             "host",
