@@ -2,6 +2,7 @@
 name = "homejam"
 version = "0.1.0"
 description = "Self-hosted music streaming with YouTube links as the source"
+license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",

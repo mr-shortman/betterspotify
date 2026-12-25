@@ -3,6 +3,7 @@
   "productName": "Homejam",
   "description": "Desktop app for a Homejam server",
   "homepage": "https://github.com/mr-shortman/homejam",
+  "license": "MIT",
   "private": true,
   "version": "0.3.1",
   "type": "module",

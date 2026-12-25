@@ -107,5 +107,12 @@ The server writes a snapshot of its database every day, but next to the music on
 - [docs/development.md](docs/development.md): run it from the source, checks, images, releases
 - [docs/architecture.md](docs/architecture.md): how it works and why · [docs/design.md](docs/design.md): look
 
+## License
+
+[MIT](LICENSE). Not part of it, with licenses of their own: the code of MOSS-Music in the analyzer
+([Apache 2.0](analyzer/src/homejam_analyzer/moss_music/LICENSE)), the font Instrument Sans
+([OFL 1.1](android/app/src/main/assets/InstrumentSans-OFL.txt)), and the packages, programs and models that Homejam downloads or its images
+and apps contain. The model MuQ-MuLan of the [search by sound](docs/sound-search.md) is for non-commercial use only.
+
 > Legal note: downloading YouTube content violates YouTube's terms of service and can be relevant under copyright law.
 > Run Homejam exclusively for private use in a closed circle, and give accounts only to people you know.
