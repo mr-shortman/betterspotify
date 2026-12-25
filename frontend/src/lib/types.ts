@@ -92,15 +92,10 @@ export interface Recording {
 }
 
 export interface ScanStatus {
-  folder: boolean;
-  drive: boolean;
   private: boolean;
   scanning: boolean;
   last_scan: string | null;
   skipped: number;
-  disc: "idle" | "reading" | "done" | "error";
-  track: number;
-  total: number;
 }
 
 export interface QualityPageData {
@@ -302,17 +297,32 @@ export interface Upload {
   year: number | null;
   duration_s: number;
   created_at: string;
-  /** The song as the library already has it. */
-  existing_track: (AudioDetails & {
-    youtube_id?: string;
-    id: number;
-    title: string;
-    artist: string;
-    album: string | null;
-    duration_s: number | null;
-    uploaded: boolean;
-    private: boolean;
-  }) | null;
+  existing_track: ExistingSong | null;
+}
+
+/** A new song as the library already has it. */
+export interface ExistingSong extends AudioDetails {
+  youtube_id?: string;
+  id: number;
+  title: string;
+  artist: string;
+  album: string | null;
+  duration_s: number | null;
+  uploaded: boolean;
+  private: boolean;
+}
+
+/** An edition of an album that MusicBrainz knows for a CD, with the songs of this disc. */
+export interface DiscRelease {
+  id: string;
+  title: string;
+  artist: string;
+  date: string | null;
+  country: string | null;
+  disambiguation: string | null;
+  disc: number;
+  has_cover: boolean;
+  tracks: { title: string; artist: string; recording_id: string }[];
 }
 
 export interface UploadImportResult {

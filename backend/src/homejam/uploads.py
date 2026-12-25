@@ -284,6 +284,7 @@ class Song:
     artist: str
     duration_s: int
     source_id: str
+    recording_id: str | None = None
 
 
 class LibrarySongs:
@@ -299,7 +300,7 @@ class LibrarySongs:
         wanted = {key for upload in uploads for key in _artist_keys(upload.artist)}
         artists = db.execute(select(Artist.id, Artist.name)).all()
         ids = [artist_id for artist_id, name in artists if _artist_keys(name) & wanted]
-        recordings = {item.recording_id for item in uploads if isinstance(item, Upload) and item.recording_id}
+        recordings = {item.recording_id for item in uploads if item.recording_id}
         sources = {item.source_id for item in uploads if isinstance(item, Upload)}
         query = select(Track).where(
             or_(Track.artist_id.in_(ids), Track.recording_id.in_(recordings), Track.youtube_id.in_(sources)),
@@ -332,7 +333,7 @@ class LibrarySongs:
             for track in self._tracks.get((title, artist), ())
             if track.youtube_id != upload.source_id and difference(track) <= SAME_SONG_TOLERANCE_S
         }
-        if isinstance(upload, Upload) and upload.recording_id:
+        if upload.recording_id:
             found = {key: t for key, t in found.items() if not t.recording_id}
             for t in self._recordings.get(upload.recording_id, []):
                 if t.youtube_id != upload.source_id and difference(t) <= SAME_SONG_TOLERANCE_S:
@@ -342,9 +343,7 @@ class LibrarySongs:
             found.values(),
             key=lambda track: (
                 track.status == "failed",
-                isinstance(upload, Upload)
-                and bool(upload.recording_id)
-                and track.recording_id != upload.recording_id,
+                bool(upload.recording_id) and track.recording_id != upload.recording_id,
                 track.private_to is None,
                 difference(track),
                 track.id,

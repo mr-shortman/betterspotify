@@ -1,7 +1,8 @@
 /** Downloads (`/import`): add links, then what needs the user, what is loading and what is done. */
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, Archive, FileMusic, Plus } from "lucide-react";
+import { AudioLines, Archive, Disc3, FileMusic, Plus } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
+import { unfinished, useRipper } from "../cd/ripper";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { Button } from "../ui/Button";
@@ -35,6 +36,10 @@ const messages = defineMessages({
     ownMusic: "Own music",
     uploaded: "Songs uploaded, not imported yet: {count}",
     review: "Review",
+    cd: "Import a CD",
+    cdActive: "{album}: {done} of {total}",
+    cdStopped: "{album}: stopped at {done} of {total}",
+    show: "Show",
   },
   de: {
     quality: "Audioqualität",
@@ -54,6 +59,10 @@ const messages = defineMessages({
     ownMusic: "Eigene Musik",
     uploaded: "Songs hochgeladen, noch nicht importiert: {count}",
     review: "Prüfen",
+    cd: "CD einlesen",
+    cdActive: "{album}: {done} von {total}",
+    cdStopped: "{album}: angehalten bei {done} von {total}",
+    show: "Anzeigen",
   },
 });
 
@@ -112,6 +121,30 @@ function UploadsRow({ count }: { count: number }) {
   );
 }
 
+/** The CD that is being read, as long as something of it is missing. */
+function CdRow() {
+  const t = useT(messages);
+  const { rip, active, states } = useRipper();
+  if (rip === null) return null;
+  const left = unfinished(rip, states).length;
+  if (left === 0) return null;
+  const total = rip.songs.length;
+  return (
+    <div className="card flex items-center gap-3">
+      <Disc3 size={20} aria-hidden="true" className="shrink-0" />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">{t("cd")}</p>
+        <p className="truncate text-sm text-text-muted">
+          {t(active ? "cdActive" : "cdStopped", { album: rip.album || "CD", done: total - left, total })}
+        </p>
+      </div>
+      <Link to="/import/cd" className="chip">
+        {t("show")}
+      </Link>
+    </div>
+  );
+}
+
 export function ImportPage() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
@@ -162,6 +195,7 @@ export function ImportPage() {
 
       {formOpen && <LinkForm key={url} initial={url} onDone={() => setSearchParams({}, { replace: true })} />}
 
+      <CdRow />
       {pending && <Spinner />}
       {[jobsQuery, spotifyQuery].map(
         (query, index) =>

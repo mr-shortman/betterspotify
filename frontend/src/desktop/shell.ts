@@ -3,6 +3,35 @@ import { useEffect } from "react";
 import { useLocale } from "../i18n";
 import { currentTrack, usePlayer } from "../player/store";
 
+export type CdState =
+  | { state: "disc"; id: string; seconds: number[] }
+  | { state: "empty" | "no_drive" | "no_tools" | "no_access" | "unsupported" };
+
+export interface CdTags {
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist: string;
+  date: string;
+  disc: string;
+  recordingId: string;
+}
+
+/** Reads audio CDs, one song after the other. */
+export interface CdDrive {
+  getState: () => Promise<CdState>;
+  /** The song as a FLAC file. */
+  read: (
+    disc: string,
+    number: number,
+    tags: CdTags,
+    cover: Uint8Array | null,
+  ) => Promise<{ file: Uint8Array<ArrayBuffer> } | { error: "read_failed" | "disc_changed" | "cancelled" | "busy" }>;
+  cancel: () => void;
+  /** `done` goes from 0 to 1. */
+  onProgress: (callback: (number: number, done: number) => void) => () => void;
+}
+
 /** Mirror of `desktop/src/preload.cts`. */
 export interface DesktopShell {
   getAutostart: () => Promise<boolean>;
@@ -15,6 +44,8 @@ export interface DesktopShell {
   restart?: () => void;
   /** Whether it lets the page keep the downloads in a folder; missing in older ones. */
   canChooseFolder?: boolean;
+  /** Missing in older shells and on Windows. */
+  cd?: CdDrive;
   /** What the tray shows. */
   setState: (state: {
     locale: string;

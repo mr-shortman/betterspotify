@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import electronUpdater from "electron-updater";
 import { app, BrowserWindow, ipcMain, net, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { HIDDEN_FLAG, LinuxAutostart, WindowsAutostart, type Autostart } from "./autostart.js";
+import { CdReader } from "./cd.js";
 import { addTextFieldMenu, setAppMenu } from "./menu.js";
 import { localeFrom, texts, type Locale } from "./messages.js";
 import { adoptAutostart, adoptUserData } from "./oldName.js";
@@ -190,6 +191,29 @@ function start(): void {
     showTexts();
   });
 
+  // Only on Linux: for Windows there are no programs in the package.
+  const cd =
+    process.platform === "linux"
+      ? new CdReader({
+          tools: join(process.resourcesPath, "tools"),
+          temporary: app.getPath("temp"),
+          device: process.env.HOMEJAM_CD,
+          onProgress: (number, done) => {
+            if (isFrom(settings.get().server, contents.getURL())) contents.send("desktop:cd-progress", number, done);
+          },
+        })
+      : null;
+  ipcMain.handle("desktop:cd-state", (event) => (fromServer(event) && cd !== null ? cd.getState() : { state: "no_drive" }));
+  ipcMain.handle("desktop:cd-read", (event, disc: unknown, number: unknown, tags: unknown, cover: unknown) =>
+    fromServer(event) && cd !== null ? cd.read(disc, number, tags, cover) : { error: "read_failed" },
+  );
+  ipcMain.on("desktop:cd-cancel", (event) => {
+    if (fromServer(event)) cd?.cancel();
+  });
+  // The page that waited for the song is gone.
+  contents.on("did-navigate", () => cd?.cancel());
+  contents.on("render-process-gone", () => cd?.cancel());
+
   contents.on("did-fail-load", (_event, code, _description, url, isMainFrame) => {
     const { server } = settings.get();
     if (isMainFrame && code !== ERR_ABORTED && server !== null && isFrom(server, url)) waitForServer(server);
@@ -232,6 +256,7 @@ function start(): void {
   });
   app.on("before-quit", () => {
     quitting = true;
+    cd?.cancel();
   });
   // Windows shuts down or the user logs out: neither "close" nor "before-quit" come by themselves.
   window.on("session-end", () => {

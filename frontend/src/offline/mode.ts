@@ -5,6 +5,7 @@
  * (`pwaCaching.ts`) loads things on its own and is told here.
  */
 import { useEffect } from "react";
+import { useRipper } from "../cd/ripper";
 import { useUploader } from "../import/uploader";
 import { OFFLINE_MODE_KEY, setOfflineMode, useConnection } from "../lib/connection";
 import { partyOf, partySync, useParty } from "../party/sync";
@@ -50,6 +51,7 @@ async function run(on: boolean): Promise<void> {
   setOfflineMode(true);
   stopDownloads();
   useUploader.getState().interrupt();
+  useRipper.getState().interrupt();
 }
 
 export function switchOfflineMode(on: boolean): Promise<void> {

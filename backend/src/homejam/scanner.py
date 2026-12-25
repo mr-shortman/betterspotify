@@ -1,32 +1,27 @@
-"""Poll operator-selected inputs in a thread. Import only our own new files, never a user's waiting batch."""
+"""Poll the folder of the operator in a thread. Import only our own new files, never those of a user."""
 
 import asyncio
 import hashlib
 import logging
 import os
 import stat
-import subprocess
-import tempfile
 import threading
 import time
-import wave
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from homejam import cds, media, paths
+from homejam import paths
 from homejam.config import Settings
 from homejam.db import begin_write
 from homejam.errors import AppError
 from homejam.events import EventPublisher, changed, track_event
 from homejam.importer import job_event
 from homejam.models import ScanEntry, Upload, User, utcnow
-from homejam.musicbrainz import MusicBrainz
 from homejam.schemas import UtcDateTime
 from homejam.uploads import MAX_FILE_BYTES, add_upload, import_uploads
 from homejam.worker import Worker
@@ -76,15 +71,10 @@ class Incoming:
 
 
 class ScanStatus(BaseModel):
-    folder: bool
-    drive: bool
     private: bool
     scanning: bool = False
     last_scan: UtcDateTime | None = None
     skipped: int = 0
-    disc: Literal["idle", "reading", "done", "error"] = "idle"
-    track: int = 0
-    total: int = 0
 
 
 class Scanner:
@@ -94,27 +84,21 @@ class Scanner:
         sessions: sessionmaker[Session],
         events: EventPublisher,
         worker: Worker,
-        music: MusicBrainz,
     ) -> None:
         self.settings = settings
         self.sessions = sessions
         self.events = events
         self.worker = worker
-        self.music = music
         self.stop = threading.Event()
-        self.status = ScanStatus(
-            folder=bool(settings.import_folder),
-            drive=bool(settings.cd_device),
-            private=settings.import_private,
-        )
+        self.status = ScanStatus(private=settings.import_private)
 
     @property
     def enabled(self) -> bool:
-        return (self.status.drive or self.status.folder) and self.settings.import_user_id is not None
+        return self.settings.import_folder is not None and self.settings.import_user_id is not None
 
     async def run(self) -> None:
         if not self.enabled:
-            if self.status.folder or self.status.drive:
+            if self.settings.import_folder:
                 logger.warning("Set IMPORT_USER_ID to enable automatic imports")
             return
         try:
@@ -128,8 +112,8 @@ class Scanner:
             self.stop.set()
 
     def scan(self) -> None:
-        owner = self.settings.import_user_id
-        if not owner:
+        owner, folder = self.settings.import_user_id, self.settings.import_folder
+        if not owner or not folder:
             return
         with self.sessions() as db:
             if db.get(User, owner) is None:
@@ -145,22 +129,7 @@ class Scanner:
         self.status.scanning = True
         self.status.skipped = 0
         try:
-            if self.settings.cd_device:
-                try:
-                    self._disc(owner, self.settings.cd_device, known)
-                except (
-                    OSError,
-                    ValueError,
-                    EOFError,
-                    wave.Error,
-                    media.MediaError,
-                    AppError,
-                    subprocess.TimeoutExpired,
-                ):
-                    self.status.disc = "error"
-                    logger.warning("CD import failed, check the device and cdparanoia")
-            if self.settings.import_folder:
-                self._folder(owner, self.settings.import_folder, known)
+            self._folder(owner, folder, known)
         finally:
             self.status.last_scan = utcnow()
             self.status.scanning = False
@@ -312,56 +281,3 @@ class Scanner:
         # Linux allows names that are no UTF-8, the database does not.
         shown = os.fsencode(path.relative_to(root)).decode("utf-8", "replace")
         return Incoming(key, signature, target, Path(shown).name, shown)
-
-    def _disc(self, owner: int, device: Path, known: dict[str, str]) -> None:
-        if not device.is_block_device():
-            raise OSError("No CD drive")
-        disc = cds.query(device)
-        if not disc:
-            self.status.disc = "idle"
-            self.status.total = self.status.track = 0
-            return
-        self.status.total = len(disc.sectors)
-        self.status.disc = "reading"
-        album = None
-        failed = False
-        for number, length in enumerate(disc.sectors, 1):
-            if self.stop.is_set():
-                return
-            self.status.track = number
-            key = f"cd:{disc.id}:{number}"
-            if known.get(key) == disc.id:
-                continue
-            if album is None:
-                album = []
-                if self.settings.cd_musicbrainz:
-                    try:
-                        album = self.music.disc(disc.id, self.status.total)
-                    except AppError:
-                        logger.warning("Could not identify the CD, importing by track number")
-            tags = (
-                album[number - 1]
-                if album
-                else {
-                    "title": f"Track {number:02d} ({disc.id[:8]})",
-                    "album": f"Audio CD {disc.id[:8]}",
-                }
-            )
-            if not paths.has_space(self.settings, 2 * length * 2352):
-                raise OSError("No space for the next track")
-            with tempfile.TemporaryDirectory(dir=paths.tmp_dir(self.settings)) as tmp:
-                try:
-                    file = cds.read_track(device, Path(tmp), number, length, tags, self.stop)
-                except (OSError, EOFError, wave.Error, media.MediaError):
-                    if self.stop.is_set() or cds.query(device) != disc:
-                        raise
-                    # A scratch should not prevent later tracks from being read.
-                    failed = True
-                    logger.warning("CD track %s failed verification", number)
-                    continue
-                if cds.query(device) != disc:
-                    raise OSError("Disc changed during read")
-                # On its own: a disc takes long, and a finished track can be heard while the next one is read.
-                if self._accept(owner, [Incoming(key, disc.id, file, file.name, key)]):
-                    failed = True
-        self.status.disc = "error" if failed else "done"

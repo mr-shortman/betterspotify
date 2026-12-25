@@ -1,7 +1,8 @@
 /** Own music (`/import/files`): choose files, check what was read from them, import. */
 import { useRef, useState } from "react";
-import { FileMusic, FolderOpen, Trash2 } from "lucide-react";
+import { Disc3, FileMusic, FolderOpen, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router";
+import { desktopShell } from "../desktop/shell";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { isTouchDevice } from "../lib/platform";
@@ -32,6 +33,8 @@ const messages = defineMessages({
     quality: "Audio quality",
     hint: "MP3, FLAC, M4A, OGG, WAV and more, up to 1 GB per file. Everyone on this server can hear imported songs, except private ones.",
     dropHint: "You can also drop files and folders anywhere in the app.",
+    cdHint: "The desktop app for Linux also imports audio CDs.",
+    cd: "Import a CD",
     chooseFiles: "Choose files",
     chooseFolder: "Choose folder",
     existing: "Already in the library",
@@ -59,6 +62,8 @@ const messages = defineMessages({
     quality: "Audioqualität",
     hint: "MP3, FLAC, M4A, OGG, WAV und mehr, bis 1 GB pro Datei. Importierte Songs können alle auf diesem Server hören, private nur du.",
     dropHint: "Du kannst Dateien und Ordner auch irgendwo in der App ablegen.",
+    cdHint: "Audio-CDs liest die Desktop-App für Linux ein.",
+    cd: "CD einlesen",
     chooseFiles: "Dateien wählen",
     chooseFolder: "Ordner wählen",
     existing: "Schon in der Bibliothek",
@@ -91,6 +96,7 @@ export function UploadPage() {
   const uploading = useUploader((state) => state.active);
   const addFiles = useAddFiles();
   const uploads = useUploads();
+  const readsCds = desktopShell()?.cd !== undefined;
   const start = useImportUploads();
   const discard = useDeleteUpload();
   const files = useRef<HTMLInputElement>(null);
@@ -150,7 +156,7 @@ export function UploadPage() {
 
       <section className="space-y-3">
         <p className="text-text-muted">
-          {t("hint")} {!isTouchDevice() && t("dropHint")}
+          {t("hint")} {!isTouchDevice() && t("dropHint")} {!isTouchDevice() && !readsCds && t("cdHint")}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button variant={all.length === 0 ? "primary" : "secondary"} onClick={() => files.current?.click()}>
@@ -161,6 +167,12 @@ export function UploadPage() {
             <Button onClick={() => folder.current?.click()}>
               <FolderOpen size={18} aria-hidden="true" />
               {t("chooseFolder")}
+            </Button>
+          )}
+          {readsCds && (
+            <Button onClick={() => navigate("/import/cd")}>
+              <Disc3 size={18} aria-hidden="true" />
+              {t("cd")}
             </Button>
           )}
           {all.length > 0 && (

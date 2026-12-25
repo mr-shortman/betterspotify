@@ -3,7 +3,7 @@
 # Homejam
 
 Self-hosted Spotify-style music streaming for a household or circle of friends. Search YouTube Music and download songs,
-albums or whole artists, upload your music, watch a local folder or import audio CDs. The server keeps original files and
+albums or whole artists, upload your music, watch a local folder or import audio CDs with the desktop app. The server keeps original files and
 streams FLAC or AAC to the browser, installable PWA, desktop and phone apps. Private songs are only visible to their owner.
 How it works and why: [docs/architecture.md](docs/architecture.md). Look: [docs/design.md](docs/design.md). For coding agents:
 [AGENTS.md](AGENTS.md).
@@ -200,13 +200,10 @@ Environment variables of the server, in `.env`:
 | `DATA_DIR` | `./data` (image: `/data`) | Database, audio, covers, backups |
 | `MAX_PARALLEL_DOWNLOADS` | `2` | Downloads at the same time |
 | `MAX_PARALLEL_UPLOADS` | `2` | Own music files converted at the same time, besides the downloads |
-| `IMPORT_USER_ID` | unset | Numeric account id for both automatic inputs. Required when either is enabled |
+| `IMPORT_USER_ID` | unset | Numeric account id that owns the automatic imports. Required with `IMPORT_FOLDER` |
 | `IMPORT_FOLDER` | unset | Absolute music directory outside the data directory. With Compose, the host path for `compose.music.yaml` |
 | `IMPORT_PRIVATE` | `true` | Add automatic imports privately. Set to `false` for shared imports |
-| `IMPORT_SCAN_SECONDS` | `60` | Delay after a scan until the next folder and CD check, minimum 5 seconds |
-| `CD_DEVICE` | unset | Linux CD drive. With `compose.cd.yaml` the host device defaults to `/dev/sr0` |
-| `CD_GROUP` | unset | Compose CD overlay only, numeric group id with read access to the drive |
-| `CD_MUSICBRAINZ` | `false` | Look up disc IDs on MusicBrainz to tag CD tracks |
+| `IMPORT_SCAN_SECONDS` | `60` | Delay after a scan until the next one, minimum 5 seconds |
 | `MIN_FREE_SPACE_MB` | `512` | Free space in MiB to leave when accepting audio, models and downloads |
 | `YTDLP_UPDATES` | `false` | Only for a writable installation outside Docker with uv and a supervisor. Enables daily and admin-triggered in-place upgrades |
 | `DOWNLOAD_PAUSE_S` | `7` | Minimum seconds between two download starts on average (after a rest three start at once), `0` = no pause. Guards against YouTube's limit. While the server has to use the slower way to YouTube, the pause is half as long again |
@@ -234,7 +231,7 @@ mastered. Re-encoding a low-quality source cannot recover missing detail.
 **Find recording** sends the ISRC to [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API), or the title and artist when
 there is no ISRC or MusicBrainz does not know it.
 Check the results and link the appropriate recording. You can remove a link later. The server reads embedded recording IDs
-without a network request. CD lookup is a separate opt-in. Audio stays on the server during identification.
+without a network request. Audio stays on the server during identification.
 
 New imports keep the original file, a compatibility AAC copy, and a tag-free FLAC stream for supported lossless sources.
 Allow space for all three plus temporary files. With FLAC inputs the original and the stream are typically similar in size.
@@ -242,35 +239,37 @@ Web, desktop, Android and iOS prefer FLAC for regular online playback when suppo
 Offline downloads, party playback and speakers continue to use the compatibility stream. Back up the entire data directory,
 including audio, separately from the automatic database backups.
 
-### Automatic folder and CD imports
+### Audio CDs
+
+The **desktop app for Linux** reads a CD in the drive of its computer: insert it and open **Downloads → Add → Import a CD**. The
+server sends the ID of the disc to MusicBrainz and loads the cover from the Cover Art Archive. Check the details, choose the
+songs and start. Every finished song is uploaded as FLAC and can be heard while the next one is read. Songs that the library has are
+replaced unless they are lossless already; that is decided per song before the start. A song with a read error is left out and can be
+tried again.
+
+The pacman package installs `cd-paranoia` and `flac`, the AppImage contains them. When the app says that the user may not read the
+drive, add them to the group of `/dev/sr0`, usually `optical` or `cdrom`. CDs that begin with data are not supported.
+
+### Automatic folder imports
 
 Automatic imports are off by default. Sign in as the intended owner and open `/api/auth/me` on the same host to find the
 numeric `id`. Set `IMPORT_USER_ID` to that value. New songs are private by default. A possible replacement goes to
-**Downloads → Audio quality** for review. The owner's quality page also shows the last scan and CD progress.
+**Downloads → Audio quality** for review. The owner's quality page also shows the last scan.
 
-- **Folder** — Set `IMPORT_FOLDER` to a dedicated, readable directory on the server, outside `DATA_DIR`. Homejam checks
-  subdirectories, ignores hidden entries and symlinks, and copies stable files up to 1 GiB. Finish large transfers under a
-  temporary extension, then rename them into place. Removing a file from this folder leaves the library intact. Unchanged
-  files stay skipped across restarts, including after a deletion or a skipped proposal. Touch a file to scan it again.
-  Files without readable audio are named in the server log and skipped until they change.
-- **Audio CDs** — For a native Linux installation, install the optional `cdparanoia`, give the service user read access
-  to the drive and set `CD_DEVICE` (for example `/dev/sr0`). Insert an audio CD. A read that skips a sector or ends early
-  is rejected and retried on the next scan. Completed tracks are remembered. Set `CD_MUSICBRAINZ=true` to send the disc ID
-  for album and recording tags. With no match or no network, tracks are named by disc and track number.
+Set `IMPORT_FOLDER` to a dedicated, readable directory on the server, outside `DATA_DIR`. Homejam checks
+subdirectories, ignores hidden entries and symlinks, and copies stable files up to 1 GiB. Finish large transfers under a
+temporary extension, then rename them into place. Removing a file from this folder leaves the library intact. Unchanged
+files stay skipped across restarts, including after a deletion or a skipped proposal. Touch a file to scan it again.
+Files without readable audio are named in the server log and skipped until they change.
 
-For **Docker Compose**, append `:compose.music.yaml`, `:compose.cd.yaml` or both to the current `COMPOSE_FILE` in `.env`.
-The folder overlay mounts `IMPORT_FOLDER` read-only. The CD overlay includes `cdparanoia` in the image and passes through
-one drive. Set `CD_GROUP` to the output of `stat -c %g /dev/sr0` for that drive. A Linux example with both inputs and the
-bundled Traefik proxy follows. Replace the owner, folder, group and proxy with your installation's values.
+For **Docker Compose**, append `:compose.music.yaml` to the current `COMPOSE_FILE` in `.env`. It mounts `IMPORT_FOLDER` read-only.
+An example with the bundled Traefik proxy follows. Replace the owner, folder and proxy with your installation's values.
 
 ```dotenv
-COMPOSE_FILE=compose.yaml:compose.traefik.yaml:compose.music.yaml:compose.cd.yaml
+COMPOSE_FILE=compose.yaml:compose.traefik.yaml:compose.music.yaml
 IMPORT_USER_ID=1
 IMPORT_FOLDER=/srv/music
 IMPORT_PRIVATE=true
-CD_DEVICE=/dev/sr0
-CD_GROUP=24
-CD_MUSICBRAINZ=false
 ```
 
 Run `docker compose up -d --build homejam` after changes. For a native installation, restart the server.
@@ -311,7 +310,7 @@ For development, `pnpm start` runs it from the source. To build it yourself:
 
 ```sh
 cd desktop && pnpm install
-pnpm run package          # AppImage and pacman package in desktop/release/
+pnpm run package          # AppImage and pacman package in desktop/release/ (needs Docker for the programs that read CDs)
 pnpm run package:win      # on Linux too (needs Wine): installer for Windows, Homejam-*.exe
 ```
 

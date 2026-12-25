@@ -1,7 +1,8 @@
 /** "New": the ways to more music besides the search. */
 import { useRef, useState, type ReactNode } from "react";
-import { FileMusic, FileText, Link2, Plus, type LucideIcon } from "lucide-react";
+import { Disc3, FileMusic, FileText, Link2, Plus, type LucideIcon } from "lucide-react";
 import { useNavigate } from "react-router";
+import { desktopShell } from "../desktop/shell";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { NewPlaylistDialog } from "../playlists/NewPlaylistDialog";
@@ -17,6 +18,8 @@ const messages = defineMessages({
     linkHint: "YouTube, YouTube Music or a Spotify playlist",
     files: "Upload own music",
     filesHint: "Audio files or whole folders from this device",
+    cd: "Import a CD",
+    cdHint: "From the drive of this computer, in lossless quality",
     csv: "Upload Spotify CSV",
     csvHint: "For private playlists and Liked Songs, exported for example with Exportify",
   },
@@ -28,6 +31,8 @@ const messages = defineMessages({
     linkHint: "YouTube, YouTube Music oder eine Spotify-Playlist",
     files: "Eigene Musik hochladen",
     filesHint: "Audiodateien oder ganze Ordner von diesem Gerät",
+    cd: "CD einlesen",
+    cdHint: "Aus dem Laufwerk dieses Computers, in verlustfreier Qualität",
     csv: "Spotify-CSV hochladen",
     csvHint: "Für private Playlists und Lieblingssongs, exportiert zum Beispiel mit Exportify",
   },
@@ -97,6 +102,17 @@ export function AddDialog({ open, onClose }: { open: boolean; onClose: () => voi
               navigate("/import/files");
             }}
           />
+          {desktopShell()?.cd !== undefined && (
+            <Choice
+              icon={Disc3}
+              title={t("cd")}
+              hint={t("cdHint")}
+              onClick={() => {
+                onClose();
+                navigate("/import/cd");
+              }}
+            />
+          )}
           <Choice
             icon={FileText}
             title={t("csv")}

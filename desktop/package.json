@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "start": "pnpm build && electron .",
-    "package": "pnpm build && electron-builder --linux --publish never",
+    "tools": "docker build --quiet --output tools/bin tools",
+    "package": "pnpm build && pnpm run tools && electron-builder --linux pacman --publish never && electron-builder --linux AppImage --config electron-builder.appimage.yml --publish never",
     "package:win": "pnpm build && electron-builder --win --publish never"
   },
   "devDependencies": {

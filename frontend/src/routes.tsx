@@ -9,6 +9,7 @@ import { AdminPage } from "./admin/AdminPage";
 import { AlbumPage } from "./albums/AlbumPage";
 import { ArtistPage } from "./artists/ArtistPage";
 import { AppLayout } from "./layout/AppLayout";
+import { CdPage } from "./cd/CdPage";
 import { ArchivePage } from "./import/ArchivePage";
 import { ImportPage } from "./import/ImportPage";
 import { SpotifyReviewPage } from "./import/SpotifyReviewPage";
@@ -59,6 +60,7 @@ export const routes: RouteObject[] = [
           { path: "import/archive", element: <ArchivePage /> },
           { path: "import/quality", element: <QualityPage /> },
           { path: "import/files", element: <UploadPage /> },
+          { path: "import/cd", element: <CdPage /> },
           { path: "import/spotify/:id", element: <SpotifyReviewPage /> },
           { path: "settings/:section?", element: <SettingsPage /> },
           {
