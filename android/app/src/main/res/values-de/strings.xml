@@ -442,6 +442,10 @@
         <item quantity="one">%1$d Titel</item>
         <item quantity="other">%1$d Titel</item>
     </plurals>
+    <plurals name="changes_refused">
+        <item quantity="one">Eine Änderung aus der Zeit ohne Verbindung war nicht mehr möglich</item>
+        <item quantity="other">%d Änderungen aus der Zeit ohne Verbindung waren nicht mehr möglich</item>
+    </plurals>
     <plurals name="party_added_many">
         <item quantity="one">%1$d Titel ist in der Party-Warteschlange</item>
         <item quantity="other">%1$d Titel sind in der Party-Warteschlange</item>

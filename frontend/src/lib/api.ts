@@ -2,6 +2,7 @@
 import { noteAnswer } from "./cachedAnswers";
 import { clientId } from "./clientId";
 import { offlineAnswer } from "../offline/answers";
+import { isLocalPath, realPath, withWaiting } from "../offline/waitingChanges";
 import { checkConnection, useConnection } from "./connection";
 
 export class ApiError extends Error {
@@ -101,13 +102,24 @@ async function send<T>(
 }
 
 /** No answer, or only the error page of a proxy: the server itself gives every error a code. */
-function isUnreachable(error: unknown): boolean {
+export function isUnreachable(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;
   return error.status === 0 || (error.code === "http_error" && error.status >= 502 && error.status <= 504);
 }
 
-/** Without a connection the downloads of this device answer, as far as they can. */
-async function get<T>(path: string): Promise<T> {
+/**
+ * Without a connection the downloads of this device answer, as far as they can. What the user changed meanwhile is in every
+ * answer, also in one of a server that does not know it yet.
+ */
+async function get<T>(asked: string): Promise<T> {
+  const path = realPath(asked);
+  const answer = isLocalPath(path) ? undefined : await answerOf<T>(path);
+  const complete = withWaiting(path, answer);
+  if (complete === undefined) throw new ApiError(404, "playlist_not_found", "This playlist does not exist any more");
+  return complete;
+}
+
+async function answerOf<T>(path: string): Promise<T> {
   try {
     const answer = await request<T>("GET", path);
     // The offline mode came on meanwhile: the page has to show the downloads.

@@ -11,7 +11,7 @@ import requests
 import soco
 from soco.exceptions import SoCoException
 
-from homejam_bridge.outputs.base import Media, Output, OutputError, Snapshot
+from homejam_bridge.outputs.base import Media, Output, OutputError, Snapshot, Status
 from homejam_bridge.outputs.transport import TransportTracker, clock_time, didl, parse_clock_time
 
 logger = logging.getLogger(__name__)
@@ -35,11 +35,11 @@ def group_name(zone: Any) -> tuple[str, bool]:
 
 class SonosOutput(Output):
     kind = "sonos"
+    follows = True
 
     def __init__(self, zone: Any, name: str, model: str | None, is_group: bool) -> None:
         super().__init__(zone.uid, name, model, is_group)
         self._zone = zone
-        self._media: Media | None = None
         self._tracker: TransportTracker | None = None
 
     def _coordinator(self) -> Any:
@@ -47,11 +47,8 @@ class SonosOutput(Output):
         return group.coordinator if group is not None and group.coordinator is not None else self._zone
 
     async def load(self, media: Media, position_ms: int) -> None:
-        self._media = media
         self._tracker = TransportTracker(media, position_ms)
-        speaker: str = self._zone.ip_address
-        url = media.m4a_url(speaker)
-        metadata = didl(media, url, media.cover_url(speaker), "audio/mp4")
+        url, metadata = self._address(media)
 
         def start() -> None:
             coordinator = self._coordinator()
@@ -69,10 +66,31 @@ class SonosOutput(Output):
 
         await _call(start)
 
+    def _address(self, media: Media) -> tuple[str, str]:
+        speaker: str = self._zone.ip_address
+        url = media.m4a_url(speaker)
+        return url, didl(media, url, media.cover_url(speaker), "audio/mp4")
+
+    async def prepare(self, media: Media | None, fade_ms: int) -> None:
+        if self._tracker is not None:
+            self._tracker.follow(media)
+
+    async def _tell_following(self, tracker: TransportTracker) -> None:
+        tracker.untold = False
+        url, metadata = self._address(tracker.following) if tracker.following is not None else ("", "")
+        arguments = [("InstanceID", 0), ("NextURI", url), ("NextURIMetaData", metadata)]
+        try:
+            await _call(lambda: self._coordinator().avTransport.SetNextAVTransportURI(arguments))
+        except OutputError as error:
+            # Then it stops at the end, and the server loads the next track.
+            logger.info("%s does not take the next track: %s", self.name, error)
+
     async def play(self) -> None:
-        tracker, media = self._tracker, self._media
-        if tracker is not None and media is not None and tracker.interrupted:
-            await self.load(media, tracker.position_ms)
+        tracker = self._tracker
+        if tracker is not None and tracker.interrupted:
+            following = tracker.following
+            await self.load(tracker.media, tracker.position_ms)
+            await self.prepare(following, 0)
             return
         await _call(lambda: self._coordinator().play())
 
@@ -100,7 +118,7 @@ class SonosOutput(Output):
         return group is not None and len(group.members) > 1
 
     async def stop(self) -> None:
-        self._media = self._tracker = None
+        self._tracker = None
         await _call(lambda: self._coordinator().stop())
 
     async def poll(self) -> Snapshot:
@@ -118,9 +136,11 @@ class SonosOutput(Output):
         volume = level / 100
         if tracker is None:
             return Snapshot(None, volume=volume)
-        status = tracker.update(state, track.get("uri"), parse_clock_time(track.get("position")))
+        status = tracker.update(state, [track.get("uri")], parse_clock_time(track.get("position")))
+        if tracker.untold and status is Status.PLAYING:
+            await self._tell_following(tracker)
         duration = parse_clock_time(track.get("duration")) or tracker.duration_ms
-        return Snapshot(status, tracker.position_ms, duration, volume)
+        return Snapshot(status, tracker.position_ms, duration, volume, tracker.media.secret)
 
 
 async def discover_sonos(known: dict[str, SonosOutput]) -> dict[str, SonosOutput]:

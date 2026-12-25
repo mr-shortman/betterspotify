@@ -34,6 +34,9 @@ class OutputIn(BaseModel):
     model: str | None = Field(default=None, max_length=200)
     is_group: bool = False
     volume: float | None = Field(default=None, ge=0, le=1)
+    # Whether it goes on to the next track by itself, and lets two tracks overlap. Older bridges do neither.
+    follows: bool = False
+    fades: bool = False
 
 
 class ReportIn(BaseModel):

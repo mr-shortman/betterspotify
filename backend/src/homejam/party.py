@@ -29,6 +29,7 @@ from homejam.errors import AppError
 from homejam.events import Event, changed
 from homejam.models import Party as PartyRow
 from homejam.models import PlayHistory, Track, User, UserOutput, utcnow
+from homejam.outputs import crossfade_ms
 from homejam.party_speakers import PartySpeakers
 
 if TYPE_CHECKING:
@@ -323,7 +324,7 @@ class PartyHub:
 
     # --- timeline ------------------------------------------------------------------------------------
 
-    def _duration_ms(self, db: Session, track_id: int) -> int:
+    def duration_ms(self, db: Session, track_id: int) -> int:
         track = db.get(Track, track_id)
         if track is None:
             return UNKNOWN_DURATION_MS
@@ -352,8 +353,8 @@ class PartyHub:
         current = party.current
         index = self._next_index(db, party, automatic=True)
         following = party.queue[index] if index is not None else None
-        # The speakers of a bridge cannot fade: alone they play every track to its end.
-        crossfade_s = party.crossfade_s if _has_page(party) else 0
+        # Not every speaker of a bridge can fade: alone they play every track to its end.
+        crossfade_s = party.crossfade_s if self._fades(party) else 0
         key = (current and current.id, following and following.id, party.line, crossfade_s, party.duration_ms)
         if key == party.planned_for:
             return
@@ -363,13 +364,18 @@ class PartyHub:
         if current is None or following is None or following.track_id == current.track_id or crossfade_s == 0:
             return
         # The same length as `crossfadeMs` in `player/crossfade.ts`, at most what is left of the track.
-        shorter = min(party.duration_ms, self._duration_ms(db, following.track_id))
+        shorter = min(party.duration_ms, self.duration_ms(db, following.track_id))
         if position_ms is None:
             # Not before the common start, or the fade would begin while everybody still loads.
             position_ms = max(0.0, party.raw_position(max(self.hub.clock(), party.sounds_at)))
         left = party.duration_ms - position_ms
-        length = min(crossfade_s * 1000, shorter / 3, left)
+        length = min(crossfade_ms(crossfade_s, shorter, None), left)
         party.overlap_ms = length if length >= MIN_FADE_MS else 0
+
+    def _fades(self, party: Party) -> bool:
+        items = self.hub.outputs.items
+        outputs = [items.get(int(speaker.id)) for speaker in party.speakers if speaker.kind == "output"]
+        return _has_page(party) or any(item is not None and item.fades for item in outputs)
 
     def _go_round(self, party: Party, index: int) -> int:
         """The queue begins again at `index`; returns the new index. What was added has played and is dropped,
@@ -392,7 +398,7 @@ class PartyHub:
         party.waiting = False
         party.heard_ms = 0
         party.counted = False
-        party.duration_ms = self._duration_ms(db, party.queue[index].track_id)
+        party.duration_ms = self.duration_ms(db, party.queue[index].track_id)
         played = index - KEPT_PLAYED
         if played > 0:
             del party.queue[:played]

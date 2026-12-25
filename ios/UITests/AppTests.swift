@@ -334,6 +334,14 @@ final class AppTests: XCTestCase {
         wait("imported by the button of the swipe") { !self.app.buttons["import-Salt"].exists }
         sleep(1)
         picture("10-search")
+        app.buttons["YouTube"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["On YouTube"].waitForExistence(timeout: 20), "searches regular YouTube")
+        app.buttons["YouTube Music"].firstMatch.tap()
+        app.swipeDown(velocity: .fast)
+        app.buttons["By sound"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["On YouTube Music"].waitForNonExistence(timeout: 20), "only the library is searched")
+        picture("33-search-sound")
+        app.buttons["By name"].firstMatch.tap()
         // A link: the preview stays, and the import starts.
         field.tap()
         field.buttons.firstMatch.tap()

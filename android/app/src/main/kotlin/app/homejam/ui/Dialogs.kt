@@ -39,10 +39,8 @@ import app.homejam.ringtone.Ringtones
 import java.io.IOException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 
 /** Everything that opens above the pages and the player. */
 @Composable
@@ -118,9 +116,9 @@ private fun ColumnScope.TrackMenuItems(menu: TrackMenu) {
         val liked = account.isLiked(track)
         MenuItem(
             if (liked) Icons.HeartFilled else Icons.Heart, text(if (liked) R.string.track_unlike else R.string.track_like),
-            then { account.toggleLike(track) }, online,
+            then { account.toggleLike(track) },
         )
-        MenuItem(Icons.ListPlus, text(R.string.track_playlists), then { ui.playlistsOf = track }, online)
+        MenuItem(Icons.ListPlus, text(R.string.track_playlists), then { ui.playlistsOf = track })
         val source = OfflineSource.track(track.id)
         if (account.downloads.plan?.contains(source) == true) {
             MenuItem(Icons.CircleX, text(R.string.remove_download), then { account.downloads.remove(source) })
@@ -135,7 +133,7 @@ private fun ColumnScope.TrackMenuItems(menu: TrackMenu) {
                 online && track.isReady,
             )
         }
-        menu.remove?.let { MenuItem(Icons.ListX, text(R.string.remove_from_playlist), then(it), online) }
+        menu.remove?.let { MenuItem(Icons.ListX, text(R.string.remove_from_playlist), then(it)) }
         MenuLine()
         MenuItem(Icons.User, text(R.string.go_to_artist), { ui.open(Route.Artist(track.artist.id)) })
         track.album?.takeIf { !borrowed }?.let { MenuItem(Icons.Disc3, text(R.string.go_to_album), { ui.open(Route.Album(it.id)) }) }
@@ -174,9 +172,7 @@ private fun PlaylistsOfTrack(track: Track, onClose: () -> Unit) {
     fun set(list: Playlist, on: Boolean) {
         chosen[list.id] = on
         account.attempt(undo = { chosen.remove(list.id) }) {
-            account.api.send(if (on) "POST" else "DELETE", "/api/playlists/${list.id}/tracks", buildJsonObject {
-                putJsonArray("track_ids") { add(track.id) }
-            })
+            if (on) account.changes.add(list.id, track) else account.changes.remove(list.id, track.id)
             account.live.bump("playlists")
         }
     }
@@ -212,7 +208,7 @@ private fun PlaylistsOfTrack(track: Track, onClose: () -> Unit) {
 
 /** Makes a playlist or changes its details. */
 @Composable
-fun PlaylistForm(list: PlaylistDetail?, onClose: () -> Unit, onSaved: (Playlist) -> Unit = {}) {
+fun PlaylistForm(list: PlaylistDetail?, onClose: () -> Unit, onMade: (Playlist) -> Unit = {}) {
     val account = LocalAccount.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -227,16 +223,14 @@ fun PlaylistForm(list: PlaylistDetail?, onClose: () -> Unit, onSaved: (Playlist)
         error = null
         scope.launch {
             try {
-                val saved: Playlist = account.api.request(
-                    if (list == null) "POST" else "PATCH", if (list == null) "/api/playlists" else "/api/playlists/${list.id}",
-                    buildJsonObject {
-                        put("name", name.trim())
-                        put("description", note.trim())
-                        put("visibility", visibility)
-                    },
-                )
-                account.live.bump("playlists")
-                onSaved(saved)
+                if (list == null) {
+                    val made = account.changes.create(name.trim(), note.trim(), visibility)
+                    account.live.bump("playlists")
+                    onMade(made)
+                } else {
+                    account.changes.edit(list.id, name.trim(), note.trim(), visibility)
+                    account.live.bump("playlists")
+                }
                 onClose()
             } catch (e: IOException) {
                 error = context.errorText(e)

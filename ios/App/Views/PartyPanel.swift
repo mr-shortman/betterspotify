@@ -22,8 +22,6 @@ struct PartyPanel: View {
     @State private var asksEnd = false
     @State private var asksGuests = false
     @State private var offset = 0.0
-    /// While the slider moves.
-    @State private var crossfade: Double?
 
     private enum Sheet: String, Identifiable {
         case invite, share
@@ -143,24 +141,9 @@ struct PartyPanel: View {
     @ViewBuilder private func music(_ seconds: Int) -> some View {
         head("Music")
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding { seconds > 0 } set: { account.party.setCrossfade(seconds: $0 ? 5 : 0) }) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Crossfade songs").style(.title)
-                    Text("For everybody in the party. Speakers such as Chromecast or Sonos cannot fade.")
-                        .style(.second).foregroundStyle(palette(.muted))
-                }
-            }
-            if seconds > 0 {
-                HStack(spacing: 12) {
-                    Slider(value: Binding { crossfade ?? Double(seconds) } set: { crossfade = $0 }, in: 1...12, step: 1) { editing in
-                        guard !editing, let chosen = crossfade else { return }
-                        crossfade = nil
-                        account.party.setCrossfade(seconds: Int(chosen))
-                    }
-                    .accessibilityLabel("Length of the crossfade")
-                    Text(verbatim: "\(Int(crossfade ?? Double(seconds))) s").style(.second).monospacedDigit()
-                }
-            }
+            CrossfadeSetting(
+                seconds: seconds, note: "For everybody in the party. Speakers such as Chromecast or Sonos cannot fade."
+            ) { account.party.setCrossfade(seconds: $0) }
         }
         .plainRow()
     }

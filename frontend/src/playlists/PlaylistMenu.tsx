@@ -9,6 +9,7 @@ import { api } from "../lib/api";
 import { useConnection } from "../lib/connection";
 import type { Playlist, PlaylistDetail, Track } from "../lib/types";
 import { isPlayable } from "../offline/playable";
+import { playlistContext } from "../offline/waitingChanges";
 import { playAll, usePlayer } from "../player/store";
 import { ConfirmDialog } from "../ui/Dialog";
 import { ContextMenu, type MenuItem, type MenuPoint } from "../ui/Menu";
@@ -114,7 +115,7 @@ function PlaylistMenu({ playlist, point, onClose }: PlaylistMenuProps) {
   }
 
   function play() {
-    void withTracks((tracks) => playAll(tracks, { type: "playlist", id: playlist.id }));
+    void withTracks((tracks) => playAll(tracks, playlistContext(playlist.id)));
   }
 
   function addToQueue() {
@@ -152,13 +153,11 @@ function PlaylistMenu({ playlist, point, onClose }: PlaylistMenuProps) {
             label: t("edit"),
             icon: <Pencil size={16} aria-hidden="true" />,
             onSelect: () => setDialog("name"),
-            disabled: !online,
           },
           {
             label: t("share"),
             icon: <Share2 size={16} aria-hidden="true" />,
             onSelect: () => setDialog("visibility"),
-            disabled: !online,
           },
         ]
       : [
@@ -193,7 +192,6 @@ function PlaylistMenu({ playlist, point, onClose }: PlaylistMenuProps) {
             icon: <Trash2 size={16} aria-hidden="true" />,
             danger: true,
             onSelect: () => setDialog("delete"),
-            disabled: !online,
           },
         ] satisfies MenuItem[])
       : []),

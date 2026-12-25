@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from collections import OrderedDict
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Path, Request, UploadFile
@@ -40,6 +41,8 @@ from homejam.security import MAX_LIST_BYTES, LoginFirstRoute, current_user
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"], route_class=LoginFirstRoute)
 MAX_ID = 2**63 - 1
+# Of playlists that were made lately, only in memory: the second try comes soon after the first.
+MAX_KNOWN_KEYS = 1000
 Visibility = Literal["private", "shared", "collaborative"]
 PlaylistName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 PlaylistId = Annotated[int, Field(ge=0, le=MAX_ID)]
@@ -60,6 +63,8 @@ class PlaylistCreate(BaseModel):
     name: str
     description: str = ""
     visibility: Visibility = "private"
+    # An app that got no answer sends the same one again.
+    key: str | None = Field(default=None, min_length=1, max_length=64)
 
     @field_validator("name")
     @classmethod
@@ -134,6 +139,10 @@ def create_playlist(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> PlaylistOut:
+    made: OrderedDict[tuple[int, str], int] = request.app.state.made_playlists
+    known = db.get(Playlist, made.get((user.id, body.key), -1)) if body.key is not None else None
+    if known is not None and known.owner_id == user.id:
+        return playlist_outs(db, [known], user)[0]
     now = utcnow()
     playlist = Playlist(
         owner_id=user.id,
@@ -145,6 +154,10 @@ def create_playlist(
     )
     db.add(playlist)
     db.commit()
+    if body.key is not None:
+        made[user.id, body.key] = playlist.id
+        while len(made) > MAX_KNOWN_KEYS:
+            made.popitem(last=False)
     publish_playlist(request, playlist)
     return playlist_outs(db, [playlist], user)[0]
 

@@ -87,7 +87,7 @@ function OpenDialog({ onClose, track }: Omit<AddToPlaylistDialogProps, "open">) 
     // An answer that is on its way does not know this change yet.
     await queryClient.cancelQueries({ queryKey: membersKey });
     try {
-      await setInPlaylist.mutateAsync({ playlistId, trackId: track.id, wanted });
+      await setInPlaylist.mutateAsync({ playlistId, track, wanted });
       queryClient.setQueryData<TrackPlaylist[]>(membersKey, (current = []) => {
         const others = current.filter((entry) => entry.playlist_id !== playlistId);
         return wanted ? [...others, { playlist_id: playlistId, can_remove: true }] : others;

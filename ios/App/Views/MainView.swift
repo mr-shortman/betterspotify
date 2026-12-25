@@ -5,6 +5,8 @@ enum Route: Hashable {
     case playlist(Int), album(Int), artist(Int), liked, tracks, artists, albums
     /// With the track it began with.
     case radio(Int)
+    /// Songs that sound like this one.
+    case similar(Int)
     case musicAlbum(String), musicArtist(String)
     case imports, importDetail(Int), settings
 }
@@ -98,6 +100,7 @@ struct MainView: View {
                 case .artists: ArtistsView()
                 case .albums: AlbumsView()
                 case .radio(let id): RadioView(id: id)
+                case .similar(let id): SimilarView(id: id)
                 case .musicAlbum(let id): MusicAlbumView(id: id)
                 case .musicArtist(let id): MusicArtistView(id: id)
                 case .imports: ImportsView()

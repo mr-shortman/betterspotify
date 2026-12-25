@@ -14,7 +14,7 @@ from async_upnp_client.exceptions import UpnpError
 from async_upnp_client.profiles.dlna import DmrDevice
 from async_upnp_client.search import async_search
 
-from homejam_bridge.outputs.base import Media, Output, OutputError, Snapshot
+from homejam_bridge.outputs.base import Media, Output, OutputError, Snapshot, Status
 from homejam_bridge.outputs.transport import TransportTracker, didl
 
 logger = logging.getLogger(__name__)
@@ -38,20 +38,15 @@ class DlnaOutput(Output):
         self._device = device
         self._speaker = urlsplit(device.profile_device.device_url).hostname or ""
         self._aac = aac
-        self._media: Media | None = None
+        self.follows = device.has_next_transport_uri
         self._tracker: TransportTracker | None = None
         # An MP3 conversion begins at this position of the track, and the device counts from 0.
         self._offset_ms = 0
 
     async def load(self, media: Media, position_ms: int) -> None:
-        self._media = media
         self._tracker = TransportTracker(media, position_ms)
         self._offset_ms = 0 if self._aac else position_ms
-        if self._aac:
-            url, mime = media.m4a_url(self._speaker), "audio/mp4"
-        else:
-            url, mime = media.mp3_url(self._speaker, position_ms), "audio/mpeg"
-        metadata = didl(media, url, media.cover_url(self._speaker), mime)
+        url, metadata = self._address(media, position_ms)
         try:
             if self._device.can_stop:
                 await self._device.async_stop()
@@ -63,6 +58,34 @@ class DlnaOutput(Output):
         except (UpnpError, TimeoutError) as error:
             raise OutputError(str(error) or type(error).__name__) from error
 
+    def _address(self, media: Media, position_ms: int) -> tuple[str, str]:
+        if self._aac:
+            url, mime = media.m4a_url(self._speaker), "audio/mp4"
+        else:
+            url, mime = media.mp3_url(self._speaker, position_ms), "audio/mpeg"
+        return url, didl(media, url, media.cover_url(self._speaker), mime)
+
+    async def prepare(self, media: Media | None, fade_ms: int) -> None:
+        if self._tracker is not None:
+            self._tracker.follow(media)
+
+    async def _tell_following(self, tracker: TransportTracker) -> None:
+        tracker.untold = False
+        media = tracker.following
+        url, metadata = self._address(media, 0) if media is not None else ("", "")
+        try:
+            await self._run(
+                self._device.async_set_next_transport_uri(url, media.title if media else "", metadata)
+            )
+        except OutputError as error:
+            # Then it stops at the end, and the server loads the next track.
+            logger.info("%s does not take the next track: %s", self.name, error)
+
+    async def _reload(self, tracker: TransportTracker, position_ms: int) -> None:
+        following = tracker.following
+        await self.load(tracker.media, position_ms)
+        await self.prepare(following, 0)
+
     async def _seek_device(self, position_ms: int) -> None:
         position = timedelta(seconds=position_ms // 1000)
         if self._device.has_seek_rel_time:
@@ -71,9 +94,9 @@ class DlnaOutput(Output):
             await self._device.async_seek_abs_time(position)
 
     async def play(self) -> None:
-        tracker, media = self._tracker, self._media
-        if tracker is not None and media is not None and tracker.interrupted:
-            await self.load(media, tracker.position_ms)
+        tracker = self._tracker
+        if tracker is not None and tracker.interrupted:
+            await self._reload(tracker, tracker.position_ms)
             return
         await self._run(self._device.async_play())
 
@@ -86,11 +109,11 @@ class DlnaOutput(Output):
         await self._run(self._device.async_stop())
 
     async def seek(self, position_ms: int) -> None:
-        if self._tracker is None or self._media is None:
+        if self._tracker is None:
             return
         if not self._aac or self._tracker.interrupted:
             paused = self._tracker.interrupted or self._device.transport_state == "PAUSED_PLAYBACK"
-            await self.load(self._media, position_ms)
+            await self._reload(self._tracker, position_ms)
             if paused:
                 await self.pause()
             return
@@ -101,7 +124,7 @@ class DlnaOutput(Output):
         await self._run(self._device.async_set_volume_level(volume))
 
     async def stop(self) -> None:
-        self._media = self._tracker = None
+        self._tracker = None
         await self._run(self._device.async_stop())
 
     async def poll(self) -> Snapshot:
@@ -111,12 +134,17 @@ class DlnaOutput(Output):
         if tracker is None:
             return Snapshot(None, volume=volume)
         position = self._device.media_position
+        uris = [self._device.av_transport_uri, self._device.current_track_uri]
+        if tracker.goes_on_with(uris) is not None:
+            self._offset_ms = 0
         status = tracker.update(
             str(self._device.transport_state.value) if self._device.transport_state else "",
-            self._device.av_transport_uri or self._device.current_track_uri,
+            uris,
             position * 1000 + self._offset_ms if position is not None else None,
         )
-        return Snapshot(status, tracker.position_ms, tracker.duration_ms, volume)
+        if tracker.untold and status is Status.PLAYING:
+            await self._tell_following(tracker)
+        return Snapshot(status, tracker.position_ms, tracker.duration_ms, volume, tracker.media.secret)
 
     async def _run(self, call: Any) -> None:
         try:

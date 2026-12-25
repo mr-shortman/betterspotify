@@ -240,6 +240,36 @@ struct AlbumView: View {
     }
 }
 
+/// Songs of the library that sound like one song.
+struct SimilarView: View {
+    let id: Int
+    @Environment(Account.self) private var account
+    @State private var track: Track?
+
+    var body: some View {
+        Loaded(path: "/api/tracks/\(id)/similar", topics: ["library", "likes"]) { (similar: SimilarTracks) in
+            let context = PlayerContext(type: "tracks")
+            TrackList(tracks: similar.items, context: context) {
+                VStack(alignment: .leading, spacing: 20) {
+                    ListHead(title: track?.title ?? "", second: "Sounds similar", tracks: similar.items) {
+                        if let track { Cover(track, large: true, radius: 16) }
+                    } actions: {
+                        PlayButtons(tracks: similar.items, context: context)
+                    }
+                    if similar.items.isEmpty {
+                        Text(similar.analyzed
+                            ? "No other song has been analyzed yet." : "This song has not been analyzed yet. Try again later.")
+                            .style(.second)
+                    }
+                }
+            }
+        }
+        .page()
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: id) { track = await account.fetch("/api/tracks/\(id)") }
+    }
+}
+
 struct ArtistView: View {
     let id: Int
     @Environment(Account.self) private var account
@@ -376,8 +406,7 @@ struct AllTracksView: View {
     private func page(_ cursor: String?, limit: Int) async throws -> Page<Track> {
         let next = cursor.map { "&cursor=\(escaped($0))" } ?? ""
         let path = "/api/tracks?sort=\(sort)&limit=\(limit)\(next)"
-        if !account.connectivity.online, let answer: Page<Track> = account.offlineAnswer(path) { return answer }
-        return try await account.api.get(path)
+        return try await account.load(path)
     }
 
     /// As many as were shown before, so that the list does not jump.

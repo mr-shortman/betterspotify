@@ -116,19 +116,17 @@ struct TrackRow: View {
 
     /// The one thing besides queueing that somebody most likely wants here; the menu has the rest.
     @ViewBuilder private var otherSwipes: some View {
-        if account.connectivity.online {
-            if let remove {
-                // The list makes no button of its own for `onDelete` any more. While it is edited, the minus of the row opens this one.
-                Button("Remove", systemImage: "minus.circle", role: .destructive, action: remove)
-            } else if account.isBorrowed(track) {
-                Button("Keep", systemImage: "bookmark") { account.keep(track) }.tint(palette.swipeSecond)
-            } else {
-                Button(
-                    account.isLiked(track) ? "Remove from liked songs" : "Like",
-                    systemImage: account.isLiked(track) ? "heart.slash" : "heart"
-                ) { account.toggleLike(track) }
-                .tint(palette.swipeSecond)
-            }
+        if let remove {
+            // The list makes no button of its own for `onDelete` any more. While it is edited, the minus of the row opens this one.
+            Button("Remove", systemImage: "minus.circle", role: .destructive, action: remove)
+        } else if account.isBorrowed(track) && account.connectivity.online {
+            Button("Keep", systemImage: "bookmark") { account.keep(track) }.tint(palette.swipeSecond)
+        } else {
+            Button(
+                account.isLiked(track) ? "Remove from liked songs" : "Like",
+                systemImage: account.isLiked(track) ? "heart.slash" : "heart"
+            ) { account.toggleLike(track) }
+            .tint(palette.swipeSecond)
         }
     }
 
@@ -188,6 +186,10 @@ struct TrackMenu: View {
             navigator.open(.radio(track.id))
         }
         .disabled(!account.canStartRadio(track))
+        if track.isReady {
+            Button("Sounds similar", systemImage: "waveform") { navigator.open(.similar(track.id)) }
+                .disabled(!account.connectivity.online)
+        }
     }
 
     @ViewBuilder private var download: some View {
@@ -295,7 +297,7 @@ struct DownloadButton: View {
                 Image(systemName: progress == nil ? "arrow.down" : "checkmark")
             }
         }
-        .disabled(progress == nil && downloads.paused)
+        .disabled(progress == nil && (downloads.paused || source.isLocal))
         .buttonStyle(QuietButtonStyle(active: progress != nil && progress!.done == progress!.total))
         .accessibilityLabel(label(progress))
         .accessibilityIdentifier("download")
@@ -359,16 +361,16 @@ struct AddToPlaylist: View {
     }
 
     private func add(to list: Playlist) {
-        struct Body: Encodable { var trackIds: [Int] }
-        let ids = tracks.map(\.id)
         dismiss()
         Task {
             do {
-                let result: AddedTracks = try await account.api.post(
-                    "/api/playlists/\(list.id)/tracks", Body(trackIds: ids))
+                var isNew = false
+                for track in tracks {
+                    if try await account.changes.add(track, to: list.id) { isNew = true }
+                }
                 account.live.bump(["playlists"])
                 account.toast = Toast(
-                    text: result.added > 0
+                    text: isNew
                         ? String(localized: "Added to “\(list.name)”")
                         : String(localized: "Already in “\(list.name)”"))
             } catch { account.toast = Toast(text: errorText(error)) }

@@ -36,6 +36,8 @@ public struct OfflineSource: Codable, Hashable, Identifiable, Sendable {
     public static func track(_ id: Int) -> String { "track:\(id)" }
 
     public var isSingle: Bool { id.hasPrefix("track:") }
+    /// A playlist that the server does not know yet, see `ChangeOutbox`.
+    public var isLocal: Bool { id.hasPrefix("playlist:-") }
 
     /// Asks the server what it contains now; an empty list of a single track means that the track is gone.
     public func refreshed(from transport: PlayerTransport) async throws -> OfflineSource {
@@ -62,10 +64,15 @@ public struct OfflineSource: Codable, Hashable, Identifiable, Sendable {
             PlaylistDetail(
                 id: $0.id, name: $0.name, description: $0.description, visibility: $0.visibility, owner: $0.owner,
                 trackCount: $0.trackCount, durationS: $0.durationS, coverYoutubeIds: $0.coverYoutubeIds,
-                hasCustomCover: $0.hasCustomCover, followed: $0.followed, isOwner: $0.isOwner, canAdd: false,
-                canReorder: false, createdAt: $0.createdAt, updatedAt: $0.updatedAt, lastPlayedAt: $0.lastPlayedAt,
-                entries: tracks.enumerated().map { PlaylistEntry(track: $1, position: $0, addedAt: $1.addedAt ?? "") })
+                hasCustomCover: $0.hasCustomCover, followed: $0.followed, isOwner: $0.isOwner, canAdd: $0.canAdd,
+                canReorder: $0.canReorder, createdAt: $0.createdAt, updatedAt: $0.updatedAt, lastPlayedAt: $0.lastPlayedAt,
+                entries: entries(isOwner: $0.isOwner))
         }
+    }
+
+    /// Who added a song to a playlist of somebody else is not known here.
+    private func entries(isOwner: Bool) -> [PlaylistEntry] {
+        tracks.enumerated().map { PlaylistEntry(track: $1, position: $0, addedAt: $1.addedAt ?? "", canRemove: isOwner) }
     }
 }
 

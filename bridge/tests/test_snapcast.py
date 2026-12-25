@@ -12,19 +12,21 @@ import pytest
 
 from homejam_bridge.audio import AudioServer
 from homejam_bridge.discovery import SNAPCAST_GONE_S, SnapcastWatch
-from homejam_bridge.outputs import pcm, snapcast
+from homejam_bridge.outputs import snapcast
 from homejam_bridge.outputs.base import OutputError, Status
-from homejam_bridge.outputs.pcm import BYTES_PER_MS, CHUNK_BYTES, LEAD_S, PcmStream
+from homejam_bridge.outputs.mixer import BYTES_PER_MS, CHUNK_BYTES, CHUNK_MS, Source
+from homejam_bridge.outputs.pcm import LEAD_S, PcmStream
 from homejam_bridge.outputs.snapcast import SnapcastOutput, Snapserver, scaled
 from tests.helpers import FakeClock, media, run, until
 
-# Track 404 is broken, 7 lasts 50 ms and a half sample, all others a minute. Every byte is the track number.
+# Track 404 is broken, 7 lasts 50 ms and a half sample, 8 lasts 300 ms, all others a minute. Every byte is
+# the track number.
 FAKE_FFMPEG = """#!{python}
 import sys
 track = int(sys.argv[sys.argv.index("-i") + 1].rpartition("/")[2].removesuffix(".m4a"))
 if track == 404:
     sys.exit(1)
-sys.stdout.buffer.write(bytes([track]) * (50 * 192 + 2 if track == 7 else 60_000 * 192))
+sys.stdout.buffer.write(bytes([track]) * {{7: 50 * 192 + 2, 8: 300 * 192}}.get(track, 60_000 * 192))
 """
 
 
@@ -241,7 +243,7 @@ def test_audio_is_sent_at_the_speed_of_the_music(audio: AudioServer) -> None:
         assert snapshot.status is Status.PAUSED
         # Everything that was sent is still heard.
         sent_ms = snapshot.position_ms - 20_000
-        assert 300 <= sent_ms <= elapsed_ms + LEAD_S * 1000 + pcm.CHUNK_MS
+        assert 300 <= sent_ms <= elapsed_ms + LEAD_S * 1000 + CHUNK_MS
         await until(lambda: len(sent) == sent_ms * BYTES_PER_MS)
         await asyncio.sleep(0.05)
         assert len(sent) == sent_ms * BYTES_PER_MS
@@ -264,7 +266,7 @@ def test_the_position_is_what_can_be_heard(audio: AudioServer) -> None:
         received = setup.fake.received["Homejam Kitchen"]
         await until(lambda: len(received) >= 500 * BYTES_PER_MS)
         heard_ms = (await kitchen.poll()).position_ms - 20_000
-        assert heard_ms == pytest.approx(500 - 200 - LEAD_S * 1000, abs=3 * pcm.CHUNK_MS)
+        assert heard_ms == pytest.approx(500 - 200 - LEAD_S * 1000, abs=3 * CHUNK_MS)
 
     snapcast_test(test)
 
@@ -284,6 +286,35 @@ def test_the_end_of_a_track_and_broken_tracks(audio: AudioServer, monkeypatch: p
         assert (await kitchen.poll()).status is Status.ERROR
         await until(lambda: fake.playing()["Kitchen"] == "default")
         await until(lambda: len(fake.streams) == 2)
+
+    snapcast_test(test)
+
+
+def test_the_next_track_follows_by_itself(audio: AudioServer) -> None:
+    async def test(setup: Setup) -> None:
+        setup.server.buffer_ms = 100
+        fake, kitchen = setup.fake, setup.outputs["Kitchen"]
+        first, second = media(audio, track_id=8), media(audio, track_id=2, duration_ms=60_000)
+        await kitchen.load(first, 0)
+        await plays(kitchen)
+        await kitchen.prepare(media(audio, track_id=3), 0)
+        await kitchen.prepare(second, 0)
+        received = fake.received["Homejam Kitchen"]
+        await until(lambda: 2 in received)
+        # It is not heard yet.
+        assert (await kitchen.poll()).secret == first.secret
+        await until(lambda: received.count(2) > 200 * BYTES_PER_MS)
+        snapshot = await kitchen.poll()
+        assert (snapshot.status, snapshot.secret, snapshot.duration_ms) == ("playing", second.secret, 60_000)
+        assert received.count(8) == 300 * BYTES_PER_MS
+        assert set(received) == {2, 8}
+        # "Play" goes on with the second one.
+        await kitchen.pause()
+        paused = await kitchen.poll()
+        await kitchen.play()
+        await plays(kitchen)
+        snapshot = await kitchen.poll()
+        assert (snapshot.secret, snapshot.position_ms) == (second.secret, paused.position_ms)
 
     snapcast_test(test)
 
@@ -428,7 +459,7 @@ def test_a_missing_ffmpeg_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     async def test() -> None:
         changes: list[None] = []
         stream = PcmStream(lambda: changes.append(None), 1000)
-        await stream.load("http://x/5.m4a", 0.0, 0)
+        await stream.load(Source("x", "http://x/5.m4a"), 0)
         await until(lambda: bool(changes))
         assert stream.status is Status.ERROR
         await stream.close()

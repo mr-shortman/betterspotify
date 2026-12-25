@@ -110,12 +110,10 @@ public struct PartyTimeline: Equatable, Sendable {
         following?.sounds(like: other) ?? false
     }
 
-    /// Volume factors when the next track has played for `ms`. Equal power, like `fadeGains` in `player/crossfade.ts`;
-    /// without a crossfade the end of one track meets the beginning of the other.
+    /// Volume factors when the next track has played for `ms`; without a crossfade the end of one track meets the beginning of the other.
     public func gains(afterMs ms: Double) -> (outgoing: Double, incoming: Double) {
         guard overlapMs > 0 else { return (1, 1) }
-        let angle = min(1, max(0, ms / overlapMs)) * Double.pi / 2
-        return (cos(angle), sin(angle))
+        return Crossfade.gains(ms / overlapMs)
     }
 
     /// Whether a speaker that plays `other` is already right.

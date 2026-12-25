@@ -35,6 +35,18 @@ def create_playlist(
     return body
 
 
+def test_the_same_playlist_is_not_made_twice(client_factory) -> None:
+    alice, bob = client_factory("alice"), client_factory("bob")
+    first = alice.post("/api/playlists", json={"name": "Mix", "key": "k1"}).json()
+    # The answer was lost, and the app tries again.
+    assert alice.post("/api/playlists", json={"name": "Mix", "key": "k1"}).json()["id"] == first["id"]
+    assert alice.post("/api/playlists", json={"name": "Mix", "key": "k2"}).json()["id"] != first["id"]
+    assert bob.post("/api/playlists", json={"name": "Mix", "key": "k1"}).json()["owner"]["username"] == "bob"
+    assert alice.delete(f"/api/playlists/{first['id']}").status_code == 204
+    assert alice.post("/api/playlists", json={"name": "Mix", "key": "k1"}).status_code == 201
+    assert len(alice.get("/api/playlists").json()) == 2
+
+
 def test_create_playlist_defaults(client_factory) -> None:
     alice = client_factory("alice")
 

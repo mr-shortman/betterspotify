@@ -4,7 +4,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
+import { useConnection } from "../lib/connection";
 import type { Playlist, Visibility } from "../lib/types";
+import { useSubmitChange } from "../offline/sendChanges";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 
@@ -63,6 +65,8 @@ export function EditPlaylistDialog({ open, onClose, playlist, focus = "name", on
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const queryClient = useQueryClient();
+  const submit = useSubmitChange();
+  const online = useConnection((state) => state.online);
   const [name, setName] = useState(playlist.name);
   const [description, setDescription] = useState(playlist.description);
   const [visibility, setVisibility] = useState<Visibility>(playlist.visibility);
@@ -81,7 +85,7 @@ export function EditPlaylistDialog({ open, onClose, playlist, focus = "name", on
   }
 
   const save = useMutation({
-    mutationFn: () => api.patch<Playlist>(`/api/playlists/${playlist.id}`, changes),
+    mutationFn: () => submit({ type: "edit", playlist_id: playlist.id, fields: changes }),
     onSuccess: () => {
       invalidate();
       onClose();
@@ -218,7 +222,7 @@ export function EditPlaylistDialog({ open, onClose, playlist, focus = "name", on
             type="file"
             accept="image/jpeg,image/png,image/webp"
             className="mt-1 block text-sm"
-            disabled={updateCover.isPending}
+            disabled={!online || updateCover.isPending}
             onChange={handleCoverChange}
           />
           <p className="text-xs text-text-muted">{t("coverHint")}</p>
@@ -227,7 +231,7 @@ export function EditPlaylistDialog({ open, onClose, playlist, focus = "name", on
               variant="ghost"
               size="sm"
               className="mt-2"
-              disabled={removeCover.isPending}
+              disabled={!online || removeCover.isPending}
               onClick={() => removeCover.mutate()}
             >
               {t("removeCover")}

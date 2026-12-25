@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import logging
 import secrets
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from homejam.events import Event, EventBus, changed
-from homejam.models import Bridge, Output, PlayHistory, Track, UserOutput, utcnow
+from homejam.models import Bridge, Output, PlayHistory, Track, User, UserOutput, utcnow
 from homejam.visibility import is_visible
 
 if TYPE_CHECKING:
@@ -34,8 +34,40 @@ POSITION_TOLERANCE_MS = 2000
 # Time between two "playing" reports counts as heard, at most this much per report.
 MAX_HEARD_STEP_S = 10
 MIN_PLAY_MS = 30000
+# Two tracks overlap by at most this part of the shorter one, the same as in `player/crossfade.ts`.
+MAX_OVERLAP = 1 / 3
+# So many tracks named in advance are remembered: the speaker may begin one while another is on its way to it.
+KNOWN_OFFERS = 8
 
 ReportStatus = Literal["playing", "paused", "ended", "error", "taken_over"]
+
+
+def crossfade_ms(seconds: int, duration_ms: float | None, next_ms: float | None) -> float:
+    """How long two tracks overlap, like `crossfadeMs` in `player/crossfade.ts`."""
+    if seconds <= 0 or not duration_ms:
+        return 0
+    return min(seconds * 1000, min(duration_ms, next_ms or duration_ms) * MAX_OVERLAP)
+
+
+@dataclass
+class Offer:
+    """The track the bridge goes on with by itself when the current one is over; `track` None: it stops."""
+
+    play_id: str
+    track: dict[str, Any] | None
+    fade_ms: int
+    # The position was moved after the offer when this differs from the session.
+    position_revision: int
+    # For parties: the entry of the queue.
+    entry: int | None = None
+
+    def same(self, other: Offer) -> bool:
+        return (self.track, self.fade_ms, self.position_revision, self.entry) == (
+            other.track,
+            other.fade_ms,
+            other.position_revision,
+            other.entry,
+        )
 
 
 @dataclass
@@ -74,6 +106,13 @@ class OutputItem:
     seek_lead_ms: float = 0.0
     corrections: int = 0
     loading: bool = False
+    # The bridge can go on to the next track by itself, and let two tracks overlap.
+    follows: bool = False
+    fades: bool = False
+    # What the bridge was told about the next track, the newest last.
+    offers: list[Offer] = field(default_factory=list)
+    # In a party: the play before the current one, which the speaker may still be at.
+    previous_play_id: str | None = None
 
     def clear(self) -> None:
         self.user_id = None
@@ -83,6 +122,8 @@ class OutputItem:
         self.synced = False
         self.missed_seek = False
         self.heard_at = None
+        self.offers = []
+        self.previous_play_id = None
 
 
 @dataclass
@@ -234,6 +275,8 @@ class OutputHub:
                 if created and row.kind == "local":
                     db.add(UserOutput(user_id=bridge.owner_id, output_id=row.id, created_at=now))
                 item = self._remember(row)
+                item.follows = data["follows"]
+                item.fades = data["fades"]
                 self._set_online(item, bridge_id in self.connections)
                 self._reported_volume(item, data["volume"])
             db.commit()
@@ -249,6 +292,8 @@ class OutputHub:
     def _reconcile(self, db: Session, bridge_id: int) -> None:
         """After a reconnect: outputs that still play the wanted track only get what differs."""
         for item in self._of_bridge(bridge_id):
+            # Nobody knows whether the last one arrived.
+            item.offers = []
             if item.party_id is not None:
                 self.hub.party.speakers.reconnected(db, item)
                 continue
@@ -341,6 +386,36 @@ class OutputHub:
         item = self._item_of(session)
         if item is None:
             return
+        self._drive(db, session, item, reload)
+        self._offer_next(db, session, item)
+
+    def _offer_next(self, db: Session, session: PlayerSession, item: OutputItem) -> None:
+        """Tell the bridge what follows, as far as it does not know: nobody can change tracks without a gap,
+        or let them overlap, when the server names the next one only after the end."""
+        if not item.follows or item.play_id is None or item.user_id != session.user_id:
+            return
+        current, following = self.hub.tracks_in_a_row(db, session)
+        offer = Offer(secrets.token_hex(8), None, 0, session.position_revision)
+        if following is not None:
+            normalize = item.kind in NORMALIZED_KINDS and self.hub.normalizes(db, session.user_id)
+            offer.track = track_out(following, _duration_ms(following), normalize)
+            user = db.get(User, session.user_id)
+            if item.fades and user is not None and current is not None and following.id != current.id:
+                offer.fade_ms = round(
+                    crossfade_ms(user.crossfade_s, _duration_ms(current), _duration_ms(following))
+                )
+        self.offer(item, offer)
+
+    def offer(self, item: OutputItem, offer: Offer) -> None:
+        if item.offers and item.offers[-1].same(offer):
+            return
+        if not item.offers and offer.track is None:
+            return
+        item.offers = [*item.offers, offer][-KNOWN_OFFERS:]
+        following = None if offer.track is None else {"play_id": offer.play_id, "track": offer.track}
+        self._send(item, "next", item.play_id, following=following, fade_ms=offer.fade_ms)
+
+    def _drive(self, db: Session, session: PlayerSession, item: OutputItem, reload: bool) -> None:
         loaded = item.user_id == session.user_id and item.play_id is not None
         same_entry = loaded and item.entry == session.entry and not reload
         if not session.is_playing:
@@ -407,21 +482,14 @@ class OutputHub:
         item.missed_seek = False
         item.last_report_at = now
         item.heard_at = None
+        item.offers = []
         item.settle_until = now + SETTLE_LOAD_S
         normalize = item.kind in NORMALIZED_KINDS and self.hub.normalizes(db, session.user_id)
         self._send(
             item,
             "load",
             item.play_id,
-            track={
-                "id": track.id,
-                "youtube_id": track.youtube_id,
-                "title": track.title,
-                "artist": track.artist.name,
-                "album": track.album.title if track.album is not None else None,
-                "duration_ms": track.duration_s * 1000 if track.duration_s is not None else None,
-                "gain_db": track.gain_db if normalize else None,
-            },
+            track=track_out(track, _duration_ms(track), normalize),
             position_ms=position,
         )
 
@@ -460,7 +528,15 @@ class OutputHub:
         item = self._item_of(session)
         if item is None or not session.is_playing or item.user_id != session.user_id:
             return None
-        return {"id": item.id, "play_id": item.play_id, "counted": item.counted, "heard_ms": item.heard_ms}
+        stored: dict[str, Any] = {
+            "id": item.id,
+            "play_id": item.play_id,
+            "counted": item.counted,
+            "heard_ms": item.heard_ms,
+        }
+        if item.offers:
+            stored["next"] = asdict(item.offers[-1])
+        return stored
 
     def resume(self, session: PlayerSession, stored: dict[str, Any]) -> bool:
         from homejam.player import Target
@@ -481,6 +557,8 @@ class OutputHub:
         item.settle_until = now + SETTLE_LOAD_S
         item.counted = bool(stored.get("counted"))
         item.heard_ms = int(stored.get("heard_ms") or 0)
+        if isinstance(stored.get("next"), dict):
+            item.offers = [Offer(**stored["next"])]
         return True
 
     # --- reports --------------------------------------------------------------------------------------
@@ -515,10 +593,14 @@ class OutputHub:
             self._reported_volume(item, volume)
             if play_id is None:
                 return
-            if item.party_id is not None and play_id == item.play_id:
-                self.hub.party.speakers.report(db, item, status, position_ms)
+            if item.party_id is not None and self.hub.party.speakers.report(
+                db, item, play_id, status, position_ms
+            ):
                 return
             session = self._session_of(item)
+            offer = next((o for o in item.offers if o.play_id == play_id), None)
+            if session is not None and offer is not None:
+                self._went_on(db, session, item, offer, position_ms)
             if play_id != item.play_id or session is None:
                 if status in ("playing", "paused"):
                     self._send(item, "stop", play_id)
@@ -546,6 +628,43 @@ class OutputHub:
             else:
                 self._playing_report(db, session, item, status == "playing", position_ms, duration_ms, now)
 
+    def _went_on(
+        self, db: Session, session: PlayerSession, item: OutputItem, offer: Offer, position_ms: int
+    ) -> None:
+        """The first report of a track the bridge began by itself. Usually the session follows; when the user
+        did something at the same moment, the speaker does."""
+        now = self.hub.clock()
+        moved_meanwhile = offer.position_revision != session.position_revision
+        current = offer is item.offers[-1]
+        item.play_id = offer.play_id
+        item.offers = []
+        if not moved_meanwhile:
+            item.heard_ms = 0
+            item.heard_at = None
+            item.counted = False
+            self.hub.advance(db, session, failed=False)
+        track = db.get(Track, session.track_id) if session.track_id is not None else None
+        if moved_meanwhile or not current or offer.track is None or not _is_audio_of(offer.track, track):
+            if session.is_playing:
+                self._load_track(db, session, item)
+            else:
+                self._stop(item)
+        else:
+            item.entry = session.entry
+            item.position_revision = session.position_revision
+            item.synced = self.bridge_online(item.bridge_id)
+            item.missed_seek = False
+            item.settle_until = 0.0
+            item.last_report_at = now
+            item.playing = session.is_playing
+            session.set_position(position_ms, now)
+            if not session.is_playing:
+                # Paused a moment too late: the command was for the track before.
+                self._settle(item, SETTLE_S)
+                self._send(item, "pause", item.play_id)
+        self._offer_next(db, session, item)
+        self.hub.commit(db, session)
+
     def _playing_report(
         self,
         db: Session,
@@ -557,6 +676,8 @@ class OutputHub:
         now: float,
     ) -> None:
         counted = self._count_heard(db, session, item, playing, now)
+        # What follows may have changed without anybody touching the session: a song got ready, a setting.
+        self._offer_next(db, session, item)
         self._apply_report(db, session, item, playing, position_ms, duration_ms, now)
         if counted:
             self.hub.bus.publish(changed("history", session.user_id))
@@ -623,6 +744,27 @@ class OutputHub:
         )
         self.hub.heard(db, session, track.id, item.heard_ms)
         return True
+
+
+def track_out(track: Track, duration_ms: int | None, normalize: bool) -> dict[str, Any]:
+    """A track as the bridge gets it."""
+    return {
+        "id": track.id,
+        "youtube_id": track.youtube_id,
+        "title": track.title,
+        "artist": track.artist.name,
+        "album": track.album.title if track.album is not None else None,
+        "duration_ms": duration_ms,
+        "gain_db": track.gain_db if normalize else None,
+    }
+
+
+def _is_audio_of(data: dict[str, Any], track: Track | None) -> bool:
+    return track is not None and (data["id"], data["youtube_id"]) == (track.id, track.youtube_id)
+
+
+def _duration_ms(track: Track) -> int | None:
+    return track.duration_s * 1000 if track.duration_s is not None else None
 
 
 def _outputs_of(bridge_id: int) -> Any:

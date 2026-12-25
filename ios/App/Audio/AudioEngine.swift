@@ -1,5 +1,6 @@
 /// Makes the sound: follows `PlayerModel` and reports back through `PlayerSync`. The next track waits in the queue of
-/// the player, so one goes into the other without a gap.
+/// the player, so one goes into the other without a gap. For a crossfade it waits in a second player: shortly before the
+/// end of a track the two change places, and the old one plays its track to the end.
 import AVFoundation
 import HomejamCore
 
@@ -10,17 +11,33 @@ final class AudioEngine {
         let track: Track
         let isLocal: Bool
         let lossless: Bool
+        /// In the second player, for a crossfade.
+        let isSpare: Bool
 
         func matches(_ track: Track) -> Bool {
             self.track.id == track.id && self.track.youtubeId == track.youtubeId
         }
     }
 
+    /// The track before, which still sounds in the second player.
+    private struct Fade {
+        let track: Track
+        let startedAt: ContinuousClock.Instant
+        let ms: Int
+        let steps: Task<Void, Never>
+    }
+
     /// With less than this left the next track no longer waits for its file.
     private static let streamFromMs = 15_000
 
     private unowned let account: Account
-    private let player = AVQueuePlayer()
+    private var player = AVQueuePlayer()
+    private var spare = AVQueuePlayer()
+    private var fade: Fade?
+    /// Waits for the moment in which the crossfade begins.
+    private var upcoming: Task<Void, Never>?
+    /// The next change of tracks is a crossfade of this length.
+    private var fadesFor: Int?
     private let nowPlaying: NowPlaying
     private let sound: SoundSession
     private var current: Slot?
@@ -41,7 +58,7 @@ final class AudioEngine {
     private var observers: [NSObjectProtocol] = []
     private var observations: [NSKeyValueObservation] = []
     private var itemObservation: NSKeyValueObservation?
-    private var timeObserver: Any?
+    private var timeObservers: [(player: AVQueuePlayer, observer: Any)] = []
 
     private var model: PlayerModel { account.player }
     private var sync: PlayerSync { account.sync }
@@ -50,16 +67,22 @@ final class AudioEngine {
         self.account = account
         self.sound = sound
         nowPlaying = NowPlaying(account: account)
-        timeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(value: 1, timescale: 2), queue: .main
-        ) { [weak self] time in
-            MainActor.assumeIsolated { self?.tick(time) }
-        }
-        observations = [
-            player.observe(\.timeControlStatus) { [weak self] _, _ in
-                Task { @MainActor in self?.statusChanged() }
+        for player in [player, spare] {
+            let observer = player.addPeriodicTimeObserver(
+                forInterval: CMTime(value: 1, timescale: 2), queue: .main
+            ) { [weak self, weak player] time in
+                MainActor.assumeIsolated {
+                    if let self, player === self.player { self.tick(time) }
+                }
             }
-        ]
+            timeObservers.append((player, observer))
+            observations.append(
+                player.observe(\.timeControlStatus) { [weak self] player, _ in
+                    Task { @MainActor in
+                        if let self, player === self.player { self.statusChanged() }
+                    }
+                })
+        }
         observe(AVPlayerItem.didPlayToEndTimeNotification) { [weak self] note in
             if let item = note.object as? AVPlayerItem { self?.playedToEnd(item) }
         }
@@ -82,11 +105,13 @@ final class AudioEngine {
     }
 
     func stop() {
+        endFade()
         player.pause()
         player.removeAllItems()
+        spare.removeAllItems()
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
-        if let timeObserver { player.removeTimeObserver(timeObserver) }
-        timeObserver = nil
+        for (player, observer) in timeObservers { player.removeTimeObserver(observer) }
+        timeObservers = []
         observations = []
         itemObservation = nil
         nowPlaying.clear()
@@ -102,6 +127,7 @@ final class AudioEngine {
         defer { updating = false }
 
         guard model.role == .local else {
+            endFade()
             if !wasRemote { player.pause() }
             wasRemote = true
             counter.stop()
@@ -114,8 +140,10 @@ final class AudioEngine {
             return
         }
         guard let track = model.current else {
+            endFade()
             player.removeAllItems()
-            (current, next) = (nil, nil)
+            dropNext()
+            current = nil
             counter.stop()
             nowPlaying.clear()
             return
@@ -128,6 +156,7 @@ final class AudioEngine {
 
         if let current, current.matches(track), !needsReload {
             if model.seeks != seeks {
+                endFade()
                 if model.positionMs == 0 { counter.start(track) }
                 seek(toMs: model.positionMs)
             }
@@ -138,11 +167,12 @@ final class AudioEngine {
         }
         seeks = model.seeks
         wasRemote = false
-        player.volume = Float(normalizedVolume(gainDb: track.gainDb, enabled: account.me.normalizeVolume))
+        applyVolume()
 
         if model.isPlaying {
             if player.rate == 0 { start() }
         } else {
+            endFade()
             player.pause()
         }
         prepareNext()
@@ -151,9 +181,11 @@ final class AudioEngine {
 
     /// The offline mode is on and this track is not on the device.
     private func stopAtForbidden() {
+        endFade()
         player.pause()
         player.removeAllItems()
-        (current, next) = (nil, nil)
+        dropNext()
+        current = nil
         (needsReload, wasRemote) = (false, false)
         counter.stop()
         nowPlaying.update()
@@ -168,10 +200,8 @@ final class AudioEngine {
 
     /// The offline mode begins: what comes from the server ends now. A downloaded track goes on from its file.
     func networkIsForbidden() {
-        if let next, !next.isLocal {
-            player.remove(next.item)
-            self.next = nil
-        }
+        if next?.isLocal == false { dropNext() }
+        endFade()
         account.recent.cancel()
         guard model.role == .local, current?.isLocal == false else { return }
         needsReload = true
@@ -182,18 +212,27 @@ final class AudioEngine {
         track.sourceAudio?.flac == true && !failedFlac.contains(track.youtubeId)
     }
 
-    private func makeSlot(_ track: Track) -> Slot {
+    private func makeSlot(_ track: Track, isSpare: Bool = false) -> Slot {
         let lossless = prefersFlac(track)
         let (item, isLocal) = account.playerItem(track, lossless: lossless)
-        return Slot(item: item, track: track, isLocal: isLocal, lossless: lossless && !isLocal)
+        return Slot(item: item, track: track, isLocal: isLocal, lossless: lossless && !isLocal, isSpare: isSpare)
+    }
+
+    /// Nothing waits behind the current track any more.
+    private func dropNext() {
+        upcoming?.cancel()
+        upcoming = nil
+        if let next { (next.isSpare ? spare : player).remove(next.item) }
+        next = nil
     }
 
     private func load(_ track: Track) {
         // Not twice at the same time: from here on it is a stream.
         account.recent.cancel()
+        endFade()
+        dropNext()
         let slot = makeSlot(track)
         player.removeAllItems()
-        next = nil
         advancing = false
         needsReload = false
         current = slot
@@ -205,18 +244,29 @@ final class AudioEngine {
     }
 
     private func goToNext(_ slot: Slot) {
-        let previous = current?.item
+        let previous = current
+        upcoming?.cancel()
+        upcoming = nil
+        endFade()
         current = slot
         next = nil
         startAt = nil
         counter.start(slot.track)
         watch(slot.item)
-        if advancing {
+        if slot.isSpare {
+            (player, spare) = (spare, player)
+            if let ms = fadesFor, let previous {
+                beginFade(of: previous.track, ms: ms)
+            } else {
+                spare.pause()
+                spare.removeAllItems()
+            }
+        } else if advancing {
             advancing = false
             // Usually it is there already or comes in a moment.
             Task {
                 try? await Task.sleep(for: .milliseconds(300))
-                if current?.item === slot.item && player.currentItem === previous { player.advanceToNextItem() }
+                if current?.item === slot.item && player.currentItem === previous?.item { player.advanceToNextItem() }
             }
         } else if player.currentItem !== slot.item {
             player.advanceToNextItem()
@@ -268,30 +318,107 @@ final class AudioEngine {
         let nearEnd = model.durationMs > 0 && model.positionMs * 2 > model.durationMs
         var wanted = nearEnd ? sync.nextTrack : nil
         if let track = wanted, track.id == current?.track.id || !sync.isPlayable(track) { wanted = nil }
-        if let next, wanted.map(next.matches) != true {
-            player.remove(next.item)
-            self.next = nil
-        }
+        let fadeMs = wanted.map { overlapMs(into: $0) } ?? 0
+        // Also when the user switched the crossfade on or off meanwhile.
+        if let next, wanted.map(next.matches) != true || next.isSpare != (fadeMs > 0) { dropNext() }
         if wanted == nil { account.recent.cancel() }
-        if next == nil, let wanted, let current, player.currentItem === current.item, isReady(wanted) {
-            let slot = makeSlot(wanted)
-            player.insert(slot.item, after: current.item)
+        if next == nil, let wanted, let current, player.currentItem === current.item, fade == nil,
+            isReady(wanted, fadeMs: fadeMs)
+        {
+            let slot = makeSlot(wanted, isSpare: fadeMs > 0)
+            if slot.isSpare {
+                spare.removeAllItems()
+                spare.insert(slot.item, after: nil)
+            } else {
+                player.insert(slot.item, after: current.item)
+            }
             next = slot
         }
         // Right after the end of a track the player is still about to go on by itself; it must not be stopped then.
-        player.actionAtItemEnd = next == nil && player.currentItem === current?.item ? .pause : .advance
+        player.actionAtItemEnd = next?.isSpare != false && player.currentItem === current?.item ? .pause : .advance
+        planFade(fadeMs)
+    }
+
+    // MARK: - Crossfade
+
+    /// How long the current track overlaps with `track`; 0 without a crossfade.
+    private func overlapMs(into track: Track) -> Int {
+        let ms = Crossfade.length(
+            seconds: account.me.crossfadeS ?? 0, durationMs: model.durationMs, nextDurationMs: track.durationMs)
+        return ms >= Crossfade.minMs ? ms : 0
+    }
+
+    /// The position comes only twice a second, so the exact moment is waited for.
+    private func planFade(_ ms: Int) {
+        let untilFade = model.durationMs - ms - model.positionMs
+        guard ms > 0, next?.isSpare == true, model.isPlaying, untilFade < 700 else {
+            upcoming?.cancel()
+            upcoming = nil
+            return
+        }
+        guard upcoming == nil else { return }
+        upcoming = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(max(0, untilFade)))
+            guard let self, !Task.isCancelled else { return }
+            self.upcoming = nil
+            self.crossfade()
+        }
+    }
+
+    /// The next track begins now. When it is not there yet, it begins after the end of this one, or a moment later with a
+    /// shorter crossfade.
+    private func crossfade() {
+        guard model.role == .local, model.isPlaying, seeking == 0, fade == nil, let current, let next, next.isSpare,
+            player.currentItem === current.item, player.timeControlStatus == .playing, next.item.status == .readyToPlay
+        else { return }
+        let left = (current.item.duration - player.currentTime()).seconds * 1000
+        guard left.isFinite, left >= Double(Crossfade.minMs) else { return }
+        fadesFor = Int(left)
+        sync.ended()
+        fadesFor = nil
+    }
+
+    private func beginFade(of track: Track, ms: Int) {
+        let steps = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(40))
+                guard let self, !Task.isCancelled, let fade = self.fade else { return }
+                if fade.startedAt.duration(to: .now) >= .milliseconds(fade.ms) { self.endFade() } else { self.applyVolume() }
+            }
+        }
+        fade = Fade(track: track, startedAt: .now, ms: ms, steps: steps)
+    }
+
+    /// The old track falls silent, usually because it is over.
+    private func endFade() {
+        guard let fade else { return }
+        fade.steps.cancel()
+        self.fade = nil
+        spare.pause()
+        spare.removeAllItems()
+        applyVolume()
+    }
+
+    private func applyVolume() {
+        let gains = fade.map { Crossfade.gains($0.startedAt.duration(to: .now) / .milliseconds($0.ms)) }
+        if let current { player.volume = volume(current.track) * Float(gains?.incoming ?? 1) }
+        if let fade, let gains { spare.volume = volume(fade.track) * Float(gains.outgoing) }
+    }
+
+    private func volume(_ track: Track) -> Float {
+        Float(normalizedVolume(gainDb: track.gainDb, enabled: account.me.normalizeVolume))
     }
 
     /// The following track comes as a file, which stays for the next time (`RecentSongs`). Only when that takes too long,
     /// or does not work, it comes as a stream.
-    private func isReady(_ track: Track) -> Bool {
+    private func isReady(_ track: Track, fadeMs: Int) -> Bool {
         // RecentSongs caches only the AAC representation.
         if prefersFlac(track) {
             account.recent.cancel()
             return true
         }
         if account.downloads.audioFile(track.youtubeId) != nil || account.recent.file(track.youtubeId) != nil { return true }
-        if model.durationMs - model.positionMs > Self.streamFromMs && account.recent.fetch(track) { return false }
+        if model.durationMs - fadeMs - model.positionMs > Self.streamFromMs && account.recent.fetch(track) { return false }
         account.recent.cancel()
         return true
     }
@@ -342,7 +469,7 @@ final class AudioEngine {
 
     private func playedToEnd(_ item: AVPlayerItem) {
         guard item === current?.item, model.role == .local else { return }
-        advancing = next != nil
+        advancing = next?.isSpare == false
         sync.ended()
         advancing = false
     }
@@ -351,8 +478,7 @@ final class AudioEngine {
         if let next, item === next.item {
             if next.lossless { failedFlac.insert(next.track.youtubeId) }
             else if !next.isLocal { _ = account.recent.remove(next.track.youtubeId) }
-            player.remove(item)
-            self.next = nil
+            dropNext()
             return
         }
         guard item === current?.item, model.role == .local, let slot = current else { return }

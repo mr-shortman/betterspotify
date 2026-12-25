@@ -521,6 +521,146 @@ def test_music_on_a_speaker_survives_a_server_restart(
     assert [command["action"] for command in bridge.commands()] == ["load"]
 
 
+# --- the next track without a gap ------------------------------------------------------------------------
+
+
+def start_following(
+    bridge: FakeBridge, browser: Browser, queue: list[int], **changes: Any
+) -> tuple[str, dict[str, Any]]:
+    """Like `start`, on a speaker that changes tracks by itself; also returns what it goes on with."""
+    bridge.outputs(output(kind="snapcast", follows=True, fades=True))
+    kitchen = add_kitchen(browser.http)
+    assert browser.transfer("output", kitchen).status_code == 200
+    browser.play(queue, **changes)
+    load, following = bridge.commands()[-2:]
+    assert (load["action"], following["action"]) == ("load", "next")
+    assert following["play_id"] == load["play_id"]
+    bridge.report(load["play_id"], "playing", 0)
+    assert bridge.commands() == []
+    return load["play_id"], following
+
+
+def test_the_speaker_goes_on_by_itself(client: TestClient, bridge: FakeBridge, a: Browser) -> None:
+    tracks = make_tracks(client, 3)
+    a.http.patch("/api/me", json={"crossfade_s": 5})
+    _first, following = start_following(bridge, a, tracks)
+    assert (following["following"]["track"]["id"], following["fade_ms"]) == (tracks[1], 5000)
+    second = following["following"]["play_id"]
+    revision = a.session()["revision"]
+    bridge.report(second, "playing", 300)
+    state = a.session()
+    assert (state["index"], state["is_playing"], state["position_ms"]) == (1, True, 300)
+    assert state["revision"] == revision + 1
+    [following] = bridge.commands()
+    assert (following["action"], following["play_id"]) == ("next", second)
+    assert following["following"]["track"]["id"] == tracks[2]
+    third = following["following"]["play_id"]
+    bridge.report(third, "playing", 0)
+    # Nothing follows the last one, which the speaker knows without being told.
+    assert bridge.commands() == []
+    bridge.report(third, "ended", 200_000)
+    assert (a.session()["index"], a.session()["is_playing"]) == (2, False)
+
+
+def test_the_next_track_changes_with_the_queue(client: TestClient, bridge: FakeBridge, a: Browser) -> None:
+    tracks = make_tracks(client, 4)
+    first, following = start_following(bridge, a, tracks[:2])
+    old = following["following"]["play_id"]
+    a.patch(queue=[tracks[0], tracks[2], tracks[1]], index=0)
+    [following] = bridge.commands()
+    assert (following["play_id"], following["following"]["track"]["id"]) == (first, tracks[2])
+    a.patch(queue=[tracks[0]], index=0)
+    [following] = bridge.commands()
+    assert following["following"] is None
+    # The same track again does not overlap with itself.
+    a.http.patch("/api/me", json={"crossfade_s": 5})
+    a.patch(repeat="one")
+    [following] = bridge.commands()
+    assert (following["following"]["track"]["id"], following["fade_ms"]) == (tracks[0], 0)
+    # The speaker had already begun with the first one it was told.
+    a.patch(queue=[tracks[0], tracks[3]], index=0, repeat="off")
+    bridge.commands()
+    bridge.report(old, "playing", 0)
+    load = bridge.commands()[0]
+    assert (load["action"], load["track"]["id"], a.session()["index"]) == ("load", tracks[3], 1)
+
+
+def test_a_track_that_gets_ready_is_the_next_one(client: TestClient, bridge: FakeBridge, a: Browser) -> None:
+    tracks = make_tracks(client, 3)
+    set_status(client, tracks[1], "downloading")
+    first, following = start_following(bridge, a, tracks)
+    assert following["following"]["track"]["id"] == tracks[2]
+    set_status(client, tracks[1], "ready")
+    bridge.report(first, "playing", 5000)
+    [following] = bridge.commands()
+    assert following["following"]["track"]["id"] == tracks[1]
+
+
+def test_a_seek_while_the_speaker_goes_on(client: TestClient, bridge: FakeBridge, a: Browser) -> None:
+    tracks = make_tracks(client, 2)
+    first, following = start_following(bridge, a, tracks)
+    a.patch(position_ms=60_000)
+    assert [(command["action"], command["play_id"]) for command in bridge.commands()] == [
+        ("seek", first),
+        ("next", first),
+    ]
+    bridge.report(following["following"]["play_id"], "playing", 0)
+    load = bridge.commands()[0]
+    assert (load["action"], load["track"]["id"], load["position_ms"]) == ("load", tracks[0], 60_000)
+    assert a.session()["index"] == 0
+
+
+def test_a_pause_while_the_speaker_goes_on(client: TestClient, bridge: FakeBridge, a: Browser) -> None:
+    tracks = make_tracks(client, 3)
+    _first, following = start_following(bridge, a, tracks)
+    second = following["following"]["play_id"]
+    a.patch(is_playing=False)
+    bridge.commands()
+    bridge.report(second, "playing", 0)
+    commands = bridge.commands()
+    assert (commands[0]["action"], commands[0]["play_id"]) == ("pause", second)
+    assert (a.session()["index"], a.session()["is_playing"]) == (1, False)
+
+
+def test_a_speaker_that_does_not_go_on_gets_the_track(
+    client: TestClient, bridge: FakeBridge, a: Browser
+) -> None:
+    tracks = make_tracks(client, 2)
+    first, _following = start_following(bridge, a, tracks)
+    bridge.report(first, "ended", 200_000)
+    load = bridge.commands()[0]
+    assert (load["action"], load["track"]["id"]) == ("load", tracks[1])
+
+
+def test_going_on_survives_a_reconnect_and_a_server_restart(
+    client: TestClient, player: Player, bridge: FakeBridge, a: Browser
+) -> None:
+    tracks = make_tracks(client, 3)
+    _first, following = start_following(bridge, a, tracks)
+    second = following["following"]["play_id"]
+    bridge.disconnect()
+    player.hub.sessions.clear()
+    player.hub.outputs.items.clear()
+    player.hub.start()
+    bridge.connect()
+    bridge.report(second, "playing", 1000)
+    bridge.outputs(output(kind="snapcast", follows=True, fades=True))
+    assert (a.session()["index"], a.session()["is_playing"]) == (1, True)
+    assert all(command["action"] != "load" for command in bridge.commands())
+
+
+def test_plays_on_a_speaker_that_goes_on_by_itself_count(
+    client: TestClient, player: Player, bridge: FakeBridge, a: Browser
+) -> None:
+    tracks = make_tracks(client, 2)
+    first, following = start_following(bridge, a, tracks)
+    for play_id in (first, following["following"]["play_id"]):
+        for step in range(8):
+            bridge.report(play_id, "playing", step * 5000)
+            player.clock.now += 5
+    assert [track_id for track_id, _ in plays(client)] == tracks
+
+
 def test_an_unknown_play_is_stopped(bridge: FakeBridge) -> None:
     bridge.report("old", "playing", 1000)
     [stop] = bridge.commands()

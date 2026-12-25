@@ -1,4 +1,4 @@
-"""One stream of raw audio for snapserver: ffmpeg decodes, this module sends at the speed of the music.
+"""One stream of raw audio for snapserver, sent at the speed of the music.
 
 snapserver connects to the port of the stream. It would take many seconds of audio in advance, and a pause or
 skip would be heard that much later, so the pace is kept here.
@@ -12,19 +12,14 @@ from collections.abc import Callable
 from contextlib import suppress
 
 from homejam_bridge.outputs.base import OutputError, Status
+from homejam_bridge.outputs.mixer import CHUNK_MS, SAMPLE_RATE, Mixer, Source, remember
 
 logger = logging.getLogger(__name__)
 
-SAMPLE_RATE = 48_000
+# snapserver reads 20 ms (`CHUNK_MS`) at once. Only whole pieces are sent, so that samples stay in step.
 SAMPLE_FORMAT = f"{SAMPLE_RATE}:16:2"
-BYTES_PER_MS = SAMPLE_RATE * 4 // 1000
-# snapserver reads 20 ms at once. Only whole pieces are sent, so that samples never get out of step.
-CHUNK_MS = 20
-CHUNK_BYTES = CHUNK_MS * BYTES_PER_MS
 # How much is sent in advance, for short delays on this computer. A pause is heard that much later.
 LEAD_S = 0.06
-# Decoded audio kept here for interruptions of the connection to the server; up to twice this much.
-READ_AHEAD_BYTES = 10_000 * BYTES_PER_MS
 
 
 class PcmStream:
@@ -42,10 +37,13 @@ class PcmStream:
         self._writer: asyncio.StreamWriter | None = None
         self._connected = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
-        self._url = ""
-        self._gain_db = 0.0
-        self._start_ms = 0
+        self._mixer: Mixer | None = None
         self._sent_ms = 0
+        # By key; the tracks that can be heard or come next.
+        self._sources: dict[str, Source] = {}
+        self._next: tuple[Source, int] | None = None
+        # Track and position while nothing is sent.
+        self._resting: tuple[str, int] = ("", 0)
         # Time at which the audio sent so far ends. Belongs to the connection, not to the track.
         self._lasts_until = 0.0
 
@@ -88,87 +86,70 @@ class PcmStream:
     # --- playing --------------------------------------------------------------------------------------
 
     @property
-    def position_ms(self) -> int:
-        """What can be heard now. After a pause everything that was sent is still played."""
-        if self.status is Status.PLAYING:
-            return self._start_ms + max(0, self._sent_ms - self._delay_ms)
-        return self._start_ms + self._sent_ms
+    def heard(self) -> tuple[str, int]:
+        """Key and position of the track that can be heard now. After a pause everything that was sent is
+        still played."""
+        if self._mixer is None:
+            return self._resting
+        delay_ms = self._delay_ms if self.status is Status.PLAYING else 0
+        return self._mixer.at(max(0, self._sent_ms - delay_ms))
 
-    async def load(self, url: str, gain_db: float, position_ms: int) -> None:
-        self._url = url
-        self._gain_db = gain_db
-        await self._start(position_ms)
+    async def load(self, source: Source, position_ms: int) -> None:
+        self._sources = {source.key: source}
+        self._next = None
+        await self._start(source.key, position_ms)
+
+    async def set_next(self, source: Source | None, fade_ms: int) -> None:
+        self._next = (source, fade_ms) if source is not None else None
+        if source is not None:
+            remember(self._sources, source.key, source, self.heard[0])
+        if self._mixer is not None:
+            await self._mixer.set_next(source, fade_ms)
 
     async def play(self) -> None:
         if self.status is Status.PAUSED:
-            await self._start(self.position_ms)
+            await self._start(*self.heard)
 
     async def pause(self) -> None:
         if self.status in (Status.LOADING, Status.PLAYING):
-            await self._halt()
             self.status = Status.PAUSED
+            await self._halt()
 
     async def seek(self, position_ms: int) -> None:
+        key = self.heard[0]
         if self.status is Status.PAUSED:
-            self._start_ms, self._sent_ms = position_ms, 0
+            self._resting = key, position_ms
         else:
-            await self._start(position_ms)
+            await self._start(key, position_ms)
 
-    async def _start(self, position_ms: int) -> None:
+    async def _start(self, key: str, position_ms: int) -> None:
         await self._halt()
-        self._start_ms, self._sent_ms = position_ms, 0
+        self._resting = key, position_ms
         self.status = Status.LOADING
-        self._task = asyncio.create_task(self._run(position_ms))
+        self._mixer = mixer = Mixer(self._sources[key], position_ms)
+        self._sent_ms = 0
+        if self._next is not None and self._next[0].key != key:
+            await mixer.set_next(*self._next)
+        self._task = asyncio.create_task(self._run(mixer))
 
     async def _halt(self) -> None:
+        """What was sent is still heard, so the position is the one behind it."""
         task, self._task = self._task, None
         if task is not None:
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+        mixer, self._mixer = self._mixer, None
+        if mixer is not None:
+            self._resting = mixer.at(self._sent_ms)
+            await mixer.close()
 
-    def _command_line(self, position_ms: int) -> list[str]:
-        volume = ["-af", f"volume={self._gain_db:.2f}dB"] if self._gain_db < 0 else []
-        return [
-            *("ffmpeg", "-v", "error", "-nostdin"),
-            *("-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "5xx"),
-            *("-reconnect_delay_max", "10"),
-            *("-ss", str(position_ms / 1000), "-i", self._url, "-vn", *volume),
-            *("-f", "s16le", "-ar", str(SAMPLE_RATE), "-ac", "2", "-"),
-        ]
-
-    async def _run(self, position_ms: int) -> None:
-        try:
-            result = Status.ENDED if await self._send_track(position_ms) else Status.ERROR
-        except OSError as error:
-            logger.warning("ffmpeg could not be started: %s", error)
-            result = Status.ERROR
-        self.status = result
+    async def _run(self, mixer: Mixer) -> None:
+        while (chunk := await mixer.read()) is not None:
+            await self._send(chunk)
+        self._sent_ms = mixer.read_ms
+        self.status = Status.ERROR if mixer.failed else Status.ENDED
         self._changed()
-
-    async def _send_track(self, position_ms: int) -> bool:
-        process = await asyncio.create_subprocess_exec(
-            *self._command_line(position_ms), stdout=asyncio.subprocess.PIPE, limit=READ_AHEAD_BYTES
-        )
-        assert process.stdout is not None
-        try:
-            ended = False
-            while not ended:
-                try:
-                    chunk = await process.stdout.readexactly(CHUNK_BYTES)
-                except asyncio.IncompleteReadError as error:
-                    ended = True
-                    if not error.partial:
-                        break
-                    chunk = error.partial.ljust(CHUNK_BYTES, b"\0")
-                await self._send(chunk)
-            return await process.wait() == 0
-        finally:
-            if process.returncode is None:
-                with suppress(ProcessLookupError):
-                    process.kill()
-            # Reads what is left; the process does not count as ended before.
-            await process.communicate()
 
     async def _send(self, chunk: bytes) -> None:
         clock = asyncio.get_running_loop().time

@@ -428,3 +428,23 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
     track.private = true
     #expect(try Json.decode(Track.self, from: Json.encode(track)).isPrivate)
 }
+
+@Test func crossfadeOfTheOwnMusic() {
+    #expect(Crossfade.length(seconds: 5, durationMs: 200_000, nextDurationMs: 180_000) == 5000)
+    // Short tracks are still heard.
+    #expect(Crossfade.length(seconds: 12, durationMs: 200_000, nextDurationMs: 9000) == 3000)
+    #expect(Crossfade.length(seconds: 5, durationMs: 200_000, nextDurationMs: 0) == 5000)
+    #expect(Crossfade.length(seconds: 0, durationMs: 200_000, nextDurationMs: 180_000) == 0)
+    #expect(Crossfade.length(seconds: 5, durationMs: 0, nextDurationMs: 180_000) == 0)
+    let (outgoing, incoming) = Crossfade.gains(0.5)
+    #expect(abs(outgoing * outgoing + incoming * incoming - 1) < 0.0001)
+    #expect(Crossfade.gains(-1).outgoing == 1)
+    #expect(Crossfade.gains(2).incoming == 1)
+}
+
+@Test func videosOfYouTubeAreImportedLikeSongs() throws {
+    let answer = #"[{"youtube_id":"abc","title":"Live","channel":"Band","duration_s":90,"thumbnail_url":null,"existing_track_id":3}]"#
+    let song = try Json.decode([YoutubeVideo].self, from: Data(answer.utf8))[0].song
+    #expect(song.artists == ["Band"] && song.durationS == 90 && song.existingTrackId == 3)
+    #expect(song.link == "https://www.youtube.com/watch?v=abc")
+}

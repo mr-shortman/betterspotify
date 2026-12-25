@@ -195,13 +195,11 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       label: t("addToPlaylist"),
       icon: <ListPlus size={16} aria-hidden="true" />,
       onSelect: () => setAddOpen(true),
-      disabled: !online,
     },
     {
       label: track.liked ? t("unlike") : t("like"),
       icon: <Heart size={16} fill={track.liked ? "currentColor" : "none"} aria-hidden="true" />,
       onSelect: () => like.mutate(track),
-      disabled: !online,
     },
     ...(offlineSupported() && !temporary
       ? [

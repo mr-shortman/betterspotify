@@ -119,11 +119,9 @@ private fun Playlists(chips: LazyListScope.() -> Unit) = Loaded<List<Playlist>>(
             }
         }
         items(sorted, { "list-${it.id}" }) { PlaylistRow(it, Modifier.animateItem()) }
-        if (account.connectivity.online) {
-            item("new") {
-                ResultRow(text(R.string.new_playlist), null, onClick = { creates = true }) {
-                    Box(it.ground(Role.RAISED, Shapes.small), Alignment.Center) { Glyph(Icons.Plus, Role.TEXT) }
-                }
+        item("new") {
+            ResultRow(text(R.string.new_playlist), null, onClick = { creates = true }) {
+                Box(it.ground(Role.RAISED, Shapes.small), Alignment.Center) { Glyph(Icons.Plus, Role.TEXT) }
             }
         }
         if (others.isNotEmpty()) {
@@ -204,8 +202,8 @@ private class TrackPages(private val account: Account) {
 
     private suspend fun page(sort: String, cursor: String?, limit: Int): Page<Track> {
         val path = "/api/tracks?sort=$sort&limit=$limit" + if (cursor == null) "" else "&cursor=${escaped(cursor)}"
-        if (!account.connectivity.online) account.offlineAnswer(path)?.let { return ApiJson.decodeFromString(it) }
-        return account.api.get(path)
+        val text = (if (account.connectivity.online) null else account.offlineAnswer(path)) ?: account.api.send("GET", path)
+        return ApiJson.decodeFromString(account.changes.complete(path, text)!!)
     }
 
     /** As many as were shown before, so that the list does not jump. */

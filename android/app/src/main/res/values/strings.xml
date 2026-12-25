@@ -443,6 +443,10 @@
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>
     </plurals>
+    <plurals name="changes_refused">
+        <item quantity="one">A change from the time without a connection was not possible any more</item>
+        <item quantity="other">%d changes from the time without a connection were not possible any more</item>
+    </plurals>
     <plurals name="party_added_many">
         <item quantity="one">%1$d song is in the party queue</item>
         <item quantity="other">%1$d songs are in the party queue</item>

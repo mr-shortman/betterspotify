@@ -59,8 +59,8 @@ why. Names, fields and limits are in the code; when this document and the code d
   or "Keep" makes them normal songs, private or shared like an import. Nothing comes into the shared library by itself.
 - **What somebody skips in a radio is only for them,** also hidden from admins, and can be deleted in the settings.
 - **Not wanted:** video, splitting mixes by chapters, subscriptions, Subsonic API.
-- **Ideas for later:** crossfade of the own music on iOS and on speakers, speakers without gaps, likes and playlist changes without a
-  connection, desktop app for macOS, lyrics (LRCLIB), statistics per user.
+- **Ideas for later:** crossfade on Chromecast, Sonos and DLNA, forking, merging and following playlists without a connection, desktop app for
+  macOS, lyrics (LRCLIB), statistics per user.
 
 ## 2. Server
 
@@ -247,7 +247,9 @@ One session per user, one device that makes the sound, all others control it, li
   connection arrives when something else is playing. For older apps the server looks at the session. Plays of a party have none.
 - **No gaps between tracks.** A browser needs up to 100 ms from `play()` to the first sound, and `ended` comes after the last one. So the
   web app starts the next track that much earlier in its second element and learns the time from every start (`player/gapless.ts`). Media3 and
-  the `AVQueuePlayer` do it by themselves. The PWA on an iPhone (one element) and speakers of a bridge still have a gap.
+  the `AVQueuePlayer` do it by themselves. Speakers of a bridge get the next track in advance (§7). The PWA on an iPhone (one element) still has a gap.
+- **A crossfade needs two players,** also in the native apps. When it begins the two change places and the session is at the next track already, so
+  the end of a track that fades out belongs to nobody any more.
 
 ### Live data
 
@@ -259,7 +261,7 @@ One session per user, one device that makes the sound, all others control it, li
 - Requests have time limits: on a connection that died silently they would never end and would block all others.
 - `likes`, `history`, `me` and the player never reach other users, not even admins.
 
-### iOS
+### iOS (in the browser)
 
 - Only one `<audio>` element and no preload: iOS allows `play()` without a tap only on an element that was started by a tap. So there is no
   crossfade either.
@@ -305,6 +307,15 @@ One session per user, one device that makes the sound, all others control it, li
 - **Without a connection the downloads answer the requests of the pages** (`offline/answers.ts`, `OfflineLibrary.swift`, `OfflineLibrary.kt`), so pages need no
   second way to load. Lists contain only what is here; playlists and albums stay complete, with the missing songs grayed out. One failed request
   is not enough for that: the server must really be gone.
+- **Likes and changes of playlists wait on the device as well** (`offline/sendChanges.ts`, `ChangeOutbox` in Swift and Kotlin): adding, removing and
+  moving songs, making, renaming and deleting playlists. The last word about a like, a song in a playlist or an order counts, the rest is dropped.
+  Later they are sent in their order. What the server refuses then is left out with a message, because it would block everything after it.
+- **Pages know nothing of what waits.** It is worked into the JSON of every answer (`offline/changes.ts`, `Changes.swift`, `Changes.kt`), no matter whether
+  the server or the downloads gave it. What the server said is stored without it, otherwise it would count twice.
+- **A playlist made without a connection has a negative id** until the server gives it one; open pages and later changes find the new one. The player
+  remembers no context for it, because the server would refuse the play. The request to make it has a key, so that a lost answer does
+  not make two.
+- **An order made without a connection does not undo what others did meanwhile:** songs they removed stay away, songs they added stay at the end.
 - **Plays without a connection wait on the device** (`playOutbox.ts`, `PlayOutbox.kt`, `PlayOutbox.swift`) and arrive with the time they
   were heard at. The server knows a play by user, song and time, so sending it again after a lost answer does not count twice.
 
@@ -336,8 +347,8 @@ shows it.
   buttons would do nothing in a party that began with an empty queue.
 - **The server plans every change of tracks in advance** (`PartyHub._plan`: next entry and overlap), because a speaker that hears of it
   afterwards can neither fade nor go on without a gap. Speakers change by themselves at that moment and ignore the old track the server
-  may still name. Speakers of a bridge cannot fade: next to apps they cut to the next track, and without an app the party does not
-  overlap at all.
+  may still name. Speakers of a bridge whose sound the bridge makes itself fade as well. The others cut to the next track, and when there
+  are only such ones the party does not overlap at all.
 - **Everybody may do everything with the queue and the playback.** Only the host removes people, opens the party for guests and ends it.
   When the host leaves, whoever has been there longest takes over. After 12 hours without music the party ends.
 - **Internal or public.** Only invited users see a party; everybody in it may invite. The host can add a link with a QR code. Whoever has it
@@ -412,11 +423,19 @@ The server cannot reach the speakers, and the speakers know neither the login no
 - Every `load` has a new `play_id`; reports with an old one are ignored, so a late "ended" cannot skip a track. For some seconds after a
   command contradicting reports are ignored as well.
 - The active speaker and its `play_id` are in the database: music on a speaker survives a restart of the server.
+- **The server names the next track in advance** (`next`, `OutputHub._offer_next`), with a `play_id` of its own, and names another one when the queue
+  changes. The speaker goes on by itself, and the first report with the new `play_id` tells the server that the session is there now.
+  When the user did something in the same moment, the session is right: the speaker gets the track it should play. A speaker that does not go
+  on reports "ended" as before. Bridges say which outputs can do it (`follows`, `fades`), so old and new ones fit together.
+- **Only `local` and `snapcast` can crossfade,** because there the bridge makes the sound (`mixer.py`): it decodes both tracks and sends one
+  continuous stream. The end of a track is only known once it is decoded, therefore it decodes 20 s ahead. It also cuts off the silence with
+  which AAC fills its last frame. Without a crossfade there is no gap at all.
+- **Chromecast, Sonos and DLNA load the next track themselves** (a queue of two, `SetNextAVTransportURI`). How short the gap gets depends on the device.
 - Speakers may be in several accounts; whoever starts last takes over. Only groups made in the speaker's own app are used.
 - Volume normalization only for `local` and `snapcast`: elsewhere it would move the real volume of the speaker with every track.
 - Audio addresses end in `.m4a` with `audio/mp4`, because some speakers judge by the ending. DLNA devices that do not list it get MP3.
 - **Snapcast:** every playing speaker gets its own stream, so different people hear different music. ffmpeg decodes and the bridge sets the
-  pace, because snapserver reads far ahead when it can.
+  pace, because snapserver reads far ahead when it can. The position is what is heard, so a change of tracks is reported later than it is sent.
 
 ## 8. Desktop app (`desktop/`)
 
@@ -522,12 +541,12 @@ one: it cannot check it first (the page may talk only to its own server), and an
   missing the text waits, and the next search by sound tries again. The descriptions only count once an analyzer has described a song.
 - The description of the analyzer is kept because it takes hours to make: another text model could use it again.
 - The code of MOSS-Music is copied into the analyzer from its repository. The copy next to its weights computes something else.
-- The iOS app does not have it yet.
 
 ## 11. Not yet tried on real devices
 
 - iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.
-- Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app.
+- Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app, and whether they go on to the next track by
+  themselves. Snapcast and the local output were measured with a real snapserver and mpv, not on a Raspberry Pi.
 - Offline mode: Android and iOS, especially switching it on while a song that is not downloaded plays.
 - Android phone: everything beyond the emulator, especially how the gestures and their vibration feel, Bluetooth, crossfade, and switching
   between Wi-Fi and mobile data.
