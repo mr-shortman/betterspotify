@@ -213,12 +213,14 @@ struct ResultRow<Picture: View>: View {
     }
 }
 
-/// A song of YouTube Music with a button that imports it.
+/// A song of YouTube Music with a button that imports it. Swiped like any other song it joins the queue, which imports it as well.
 struct MusicTrackRow: View {
     let song: YtMusicTrack
     @Environment(Account.self) private var account
     @Environment(\.palette) private var palette
     @State private var requested = false
+
+    private var isKnown: Bool { song.existingTrackId != nil || requested }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -226,14 +228,11 @@ struct MusicTrackRow: View {
             if let seconds = song.durationS {
                 Text(verbatim: duration(ms: seconds * 1000)).style(.second).monospacedDigit().foregroundStyle(palette(.muted))
             }
-            if song.existingTrackId != nil || requested {
+            if isKnown {
                 Image(systemName: "checkmark").foregroundStyle(palette(.accent)).frame(width: 44, height: 44)
                     .accessibilityLabel("In the library")
-            } else if let id = song.youtubeId {
-                Button {
-                    requested = true
-                    account.importLink("https://www.youtube.com/watch?v=\(id)") { requested = false }
-                } label: {
+            } else if song.link != nil {
+                Button(action: importSong) {
                     Image(systemName: "plus.circle").imageScale(.large).frame(width: 44, height: 44).contentShape(.rect)
                 }
                 .accessibilityLabel("Import")
@@ -241,6 +240,23 @@ struct MusicTrackRow: View {
             }
         }
         .opacity(song.youtubeId == nil ? 0.45 : 1)
+        .queueSwipe(isKnown || song.link != nil ? queue : nil) {
+            if !isKnown && song.link != nil {
+                Button("Import", systemImage: "plus.circle", action: importSong).tint(palette.swipeSecond)
+            }
+        }
+    }
+
+    private func importSong() {
+        guard let link = song.link else { return }
+        requested = true
+        account.importLink(link) { requested = false }
+    }
+
+    private func queue() {
+        let before = requested
+        requested = true
+        account.addToQueue(song) { requested = before }
     }
 }
 
@@ -428,6 +444,7 @@ struct ImportView: View {
                         state(item)
                     }
                     .frame(minHeight: 44)
+                    .queueSwipe(queue(item)) { EmptyView() }
                     .plainRow()
                 }
             }
@@ -435,6 +452,11 @@ struct ImportView: View {
         }
         .page()
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func queue(_ item: JobItem) -> (() -> Void)? {
+        guard let id = item.trackId, !["failed", "skipped"].contains(item.status) else { return nil }
+        return { Task { await account.addToQueue(trackId: id) } }
     }
 
     @ViewBuilder private func state(_ item: JobItem) -> some View {

@@ -240,6 +240,7 @@ public struct JobItem: Codable, Hashable, Identifiable, Sendable {
     public var status: String
     public var progress: Double
     public var errorCode: String?
+    public var trackId: Int?
 }
 
 public struct JobDetail: Codable, Hashable, Sendable {
@@ -303,6 +304,9 @@ public struct YtMusicTrack: Codable, Hashable, Sendable {
     public var durationS: Int?
     public var thumbnailUrl: String?
     public var existingTrackId: Int?
+
+    /// What the server imports it from.
+    public var link: String? { youtubeId.map { "https://www.youtube.com/watch?v=\($0)" } }
 }
 
 public struct YtMusicRelease: Codable, Hashable, Identifiable, Sendable {

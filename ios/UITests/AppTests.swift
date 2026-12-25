@@ -220,13 +220,14 @@ final class AppTests: XCTestCase {
         // A long swipe queues at once, a short one shows the button.
         let added = app.staticTexts["Added to the queue"]
         let queue = app.buttons["Add to queue"].firstMatch
-        for (from, near, far) in [(0.85, 0.6, 0.05), (0.15, 0.4, 0.95)] {
+        for (from, near, far) in [(0.8, 0.5, 0.02), (0.15, 0.4, 0.95)] {
             swipeRow("track-Glass Harbor", from: from, to: far)
             XCTAssertTrue(added.waitForExistence(timeout: 10), "queued by a long swipe from \(from)")
             wait("message gone") { !added.exists }
             swipeRow("track-Glass Harbor", from: from, to: near)
             XCTAssertTrue(queue.waitForExistence(timeout: 10), "button after a short swipe from \(from)")
             XCTAssertFalse(added.exists, "a short swipe only shows the button")
+            XCTAssertEqual(app.buttons["Remove"].firstMatch.exists, from > 0.5, "the other button is only on the left swipe")
             if from > 0.5 { picture("31-queue-swipe") }
             queue.tap()
             XCTAssertTrue(added.waitForExistence(timeout: 10), "queued by the button")
@@ -245,7 +246,10 @@ final class AppTests: XCTestCase {
     /// Drags a row sideways and lets go without a throw; `from` and `to` are parts of the width of the screen.
     private func swipeRow(_ id: String, from: Double, to: Double, line: UInt = #line) {
         let row = app.buttons[id].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 20), "\(id) is missing", line: line)
+        _ = row.waitForExistence(timeout: 20)
+        for _ in 0..<5 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(row.exists, "\(id) is missing", line: line)
+        guard row.exists else { return }
         let window = app.windows.firstMatch
         let height = row.frame.midY / window.frame.height
         window.coordinate(withNormalizedOffset: CGVector(dx: from, dy: height)).press(
@@ -319,7 +323,15 @@ final class AppTests: XCTestCase {
         focus(field)
         field.typeText("ember\n")
         XCTAssertTrue(app.buttons["track-Ember"].waitForExistence(timeout: 40), "found in the library")
-        tap("import-Salt", timeout: 40)
+        // Swiped far, a song of YouTube Music is imported and queued; swiped a little it can only be imported as well.
+        swipeRow("import-Moorings", from: 0.75, to: 0.02)
+        XCTAssertTrue(app.staticTexts["Added to the queue"].waitForExistence(timeout: 60), "queued after its import")
+        swipeRow("import-Salt", from: 0.75, to: 0.4)
+        XCTAssertTrue(app.buttons["Add to queue"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Import"].firstMatch.exists)
+        picture("32-search-swipe")
+        app.buttons["Import"].firstMatch.tap()
+        wait("imported by the button of the swipe") { !self.app.buttons["import-Salt"].exists }
         sleep(1)
         picture("10-search")
         // A link: the preview stays, and the import starts.

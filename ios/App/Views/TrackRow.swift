@@ -16,8 +16,10 @@ struct TrackRow: View {
     @Environment(PlayerModel.self) private var player
     @Environment(Downloads.self) private var downloads
     @Environment(\.palette) private var palette
+    @Environment(\.editMode) private var editMode
     @State private var addsToPlaylist = false
 
+    private var isEdited: Bool { editMode?.wrappedValue.isEditing == true }
     private var isCurrent: Bool { player.current?.id == track.id }
     private var isPlayable: Bool {
         track.isReady && (account.connectivity.online || downloads.stored[track.youtubeId] != nil)
@@ -84,8 +86,7 @@ struct TrackRow: View {
         .buttonStyle(.plain)
         .opacity(isPlayable ? 1 : 0.45)
         .contextMenu { menu }
-        .swipeActions(edge: .leading, allowsFullSwipe: true) { queueSwipe }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) { queueSwipe }
+        .queueSwipe(track.isReady && !isEdited ? { account.addToQueue([track]) } : nil) { otherSwipes }
         .sheet(isPresented: $addsToPlaylist) { AddToPlaylist(tracks: [track]) }
     }
 
@@ -113,24 +114,26 @@ struct TrackRow: View {
         .clipShape(.rect(cornerRadius: 12))
     }
 
-    /// A short swipe shows the button, a long one queues at once.
-    @ViewBuilder private var queueSwipe: some View {
-        if track.isReady {
-            Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward") { addToQueue() }
-                // The system draws the symbol white, which only the accent color of the light theme is dark enough for.
-                .tint(Palette(hue: palette.hue, tint: palette.tint, dark: false)(.accent))
+    /// The one thing besides queueing that somebody most likely wants here; the menu has the rest.
+    @ViewBuilder private var otherSwipes: some View {
+        if account.connectivity.online {
+            if let remove {
+                // The list makes no button of its own for `onDelete` any more. While it is edited, the minus of the row opens this one.
+                Button("Remove", systemImage: "minus.circle", role: .destructive, action: remove)
+            } else if account.isBorrowed(track) {
+                Button("Keep", systemImage: "bookmark") { account.keep(track) }.tint(palette.swipeSecond)
+            } else {
+                Button(
+                    account.isLiked(track) ? "Remove from liked songs" : "Like",
+                    systemImage: account.isLiked(track) ? "heart.slash" : "heart"
+                ) { account.toggleLike(track) }
+                .tint(palette.swipeSecond)
+            }
         }
     }
 
-    private func addToQueue() {
-        account.sync.addToQueue([track])
-        // A party answers itself.
-        if player.role == .party { return }
-        account.toast = Toast(text: String(localized: "Added to the queue"))
-    }
-
     @ViewBuilder private var menu: some View {
-        TrackMenu(track: track, remove: remove, addToPlaylist: { addsToPlaylist = true }, addToQueue: addToQueue)
+        TrackMenu(track: track, remove: remove, addToPlaylist: { addsToPlaylist = true })
     }
 }
 
@@ -145,7 +148,6 @@ struct TrackMenu: View {
     let track: Track
     var remove: (() -> Void)?
     let addToPlaylist: () -> Void
-    let addToQueue: () -> Void
     @Environment(Account.self) private var account
     @Environment(Downloads.self) private var downloads
     @Environment(Navigator.self) private var navigator
@@ -163,7 +165,7 @@ struct TrackMenu: View {
                 if account.player.role == .party { return }
                 account.toast = Toast(text: String(localized: "Plays next"))
             }
-            Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward", action: addToQueue)
+            Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward") { account.addToQueue([track]) }
         }
         .disabled(!track.isReady)
         Divider()

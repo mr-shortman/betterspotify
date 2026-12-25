@@ -42,7 +42,7 @@ struct LibraryView: View {
                                     radios.removeAll { $0.id == radio.id }
                                     account.hideRadio(radio.id, true)
                                 }
-                                .tint(palette(.hover))
+                                .tint(palette.swipeSecond)
                             }
                     }
                 }
