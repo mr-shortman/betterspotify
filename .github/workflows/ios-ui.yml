@@ -1,0 +1,118 @@
+# Uses the iOS app in simulators and takes screenshots. Only by hand, with the button "Run workflow" or a push to
+# feature/ios-app: it needs an hour of Mac time, and ARM Macs are not always free. See docs/ios-app.md.
+name: iOS UI tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/ios-app]
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    name: UI tests ${{ matrix.name }}
+    # An Intel Mac (macos-26-intel) is free more often, but its simulator is too slow for more than one short test.
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 60
+    concurrency:
+      group: ios-ui-${{ matrix.name }}-${{ github.ref }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: pages, mac: macos-26, tests: test1Login test4Search test5SettingsInGermanAndLight test7PlaylistTools test8ArtistOnlyForMe}
+          - {name: playlists, mac: macos-26-intel, tests: test7PlaylistTools}
+          - {name: music, mac: macos-26, tests: test2Playing test3Library test6Party test8Radio}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: Tools
+        run: |
+          brew install --quiet xcodegen
+          # Homebrew has no finished ffmpeg for Intel Macs any more.
+          if [ "$(uname -m)" = arm64 ]; then
+            file=darwin_arm64 sha=b2da44a8169c4d09a97db996250690c3346f72e4795521d23d3dbb1e72421207
+          else
+            file=darwin sha=70fd5b21cb37b6ea97c8b584cf76b3cc6a90179831c9c269811b9716c28605fb
+          fi
+          curl -sSfL "https://github.com/zackees/ffmpeg_bins/raw/df95abcb0ce6efff710dda5ef28a2f6f1dc21493/v8.0/$file.zip" \
+            -o "$RUNNER_TEMP/ffmpeg.zip"
+          echo "$sha  $RUNNER_TEMP/ffmpeg.zip" | shasum -a 256 -c
+          unzip -qj "$RUNNER_TEMP/ffmpeg.zip" -d "$RUNNER_TEMP/bin"
+          chmod +x "$RUNNER_TEMP/bin/"*
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Demo server
+        working-directory: backend
+        run: |
+          uv sync --quiet
+          nohup uv run python ../ios/ci/demo_server.py "$RUNNER_TEMP/demo" > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 180); do curl -sf localhost:8000/api/health && exit 0; sleep 1; done
+          tail -20 "$RUNNER_TEMP/server.log"; exit 1
+      - name: UI tests
+        working-directory: ios
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          xcodegen generate --quiet
+          only=()
+          for test in $TESTS; do only+=("-only-testing:HomejamUITests/AppTests/$test"); done
+          common=(-project Homejam.xcodeproj -scheme Homejam -derivedDataPath build/simulator
+            -destination "platform=iOS Simulator,name=iPhone 17")
+          xcodebuild build-for-testing "${common[@]}" > build.log 2>&1 || { python3 ci/report.py build.log; exit 1; }
+          # A simulator that just started keeps the whole Mac busy for minutes; tests would only run into timeouts.
+          xcrun simctl bootstatus "iPhone 17" -b
+          for _ in $(seq 18); do
+            sleep 10
+            [ "$(sysctl -n vm.loadavg | awk '{print int($2)}')" -lt 12 ] && break
+          done
+          ci/watch_app.sh "$PWD/watch" &
+          watcher=$!
+          xcodebuild test-without-building "${common[@]}" "${only[@]}" -parallel-testing-enabled NO \
+            -retry-tests-on-failure -test-iterations 2 \
+            -resultBundlePath build/result.xcresult > test.log 2>&1 && result=0 || result=$?
+          kill $watcher
+          python3 ci/report.py test.log
+          python3 ci/watched.py watch
+          exit $result
+      - name: Screenshots
+        if: always()
+        working-directory: ios
+        run: |
+          test -d build/result.xcresult || exit 0
+          python3 ci/screenshots.py build/result.xcresult build/screenshots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots-${{ matrix.name }}
+          path: ios/build/screenshots
+          if-no-files-found: ignore
+
+  screenshots:
+    name: Save screenshots
+    needs: ui
+    if: always() && github.ref_name == 'feature/ios-app'
+    runs-on: ubuntu-latest
+    permissions:
+      # Only this job may push, and it runs no foreign programs.
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: screenshots-*
+          path: new
+          merge-multiple: true
+      - run: |
+          ls new/*.jpg || exit 0
+          # Pictures of an earlier run must not look like results of this one.
+          rm -f ios/screenshots/*.jpg
+          mkdir -p ios/screenshots && mv new/*.jpg ios/screenshots/
+          git add ios/screenshots
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "iOS app: screenshots of the UI tests"
+          git pull -q --rebase && git push -q
