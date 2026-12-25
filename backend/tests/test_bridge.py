@@ -574,6 +574,21 @@ def test_a_play_counts_once(client: TestClient, player: Player, bridge: FakeBrid
     assert len(plays(client)) == 1
 
 
+def test_a_play_on_a_speaker_marks_the_playlist(
+    client: TestClient, player: Player, bridge: FakeBridge, a: Browser
+) -> None:
+    tracks = make_tracks(client, 2)
+    playlist = a.http.post("/api/playlists", json={"name": "P"}).json()["id"]
+    a.http.post(f"/api/playlists/{playlist}/tracks", json={"track_ids": tracks})
+    play_id = start(bridge, a, tracks)
+    a.patch(context={"type": "playlist", "id": playlist})
+    for step in range(1, 8):
+        player.clock.now += 5
+        bridge.report(play_id, "playing", step * 5000)
+    assert len(plays(client)) == 1
+    assert a.http.get("/api/playlists").json()[0]["last_played_at"] is not None
+
+
 def test_a_play_moved_to_a_speaker_is_not_counted_again(
     client: TestClient, player: Player, bridge: FakeBridge, a: Browser
 ) -> None:

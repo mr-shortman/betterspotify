@@ -4,7 +4,7 @@ import SwiftUI
 struct LibraryView: View {
     @Environment(\.palette) private var palette
     @Environment(Account.self) private var account
-    @RememberedSort("playlists", [.updated, .created, .name]) private var sort: SortChoice
+    @RememberedSort("playlists", [.updated, .played, .created, .name]) private var sort: SortChoice
     @State private var creates = false
     /// Playlists of others that can be followed.
     @State private var others: [Playlist] = []
@@ -16,7 +16,7 @@ struct LibraryView: View {
     private var showsRadios: Bool { account.showsRadios && account.connectivity.online }
 
     var body: some View {
-        Loaded(path: "/api/playlists?scope=library", topics: ["playlists", "library"]) { (lists: [Playlist]) in
+        Loaded(path: "/api/playlists?scope=library", topics: ["playlists", "library", "history"]) { (lists: [Playlist]) in
             List {
                 HStack(spacing: 8) {
                     link("Tracks", .tracks)
@@ -70,7 +70,7 @@ struct LibraryView: View {
             MainToolbar()
         }
         .sheet(isPresented: $creates) { PlaylistForm() }
-        .task(id: account.live.count(["playlists"])) {
+        .task(id: account.live.count(["playlists", "history"])) {
             if let lists: [Playlist] = await account.fetch("/api/playlists?scope=discover") { others = lists }
         }
         .task(id: RadioKey(changes: account.live.count(["radio", "library"]), shown: showsRadios)) {

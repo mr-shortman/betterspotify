@@ -200,6 +200,25 @@ describe("LibraryPage", () => {
     expect(names()).toEqual(["Rock", "Jazz", "Chill"]);
   });
 
+  it("sorts the playlists by when they were last heard, the ones never heard last", async () => {
+    stubPlaylists(
+      [
+        playlist(1, { name: "Rock", last_played_at: null }),
+        playlist(2, { name: "Chill", last_played_at: "2026-02-01T00:00:00Z" }),
+        playlist(3, { name: "Jazz" }),
+        playlist(4, { name: "Techno", last_played_at: "2026-02-02T00:00:00Z" }),
+      ],
+      [],
+    );
+    renderLibrary("/library");
+    await screen.findByRole("link", { name: /Chill/ });
+    const names = () => screen.getAllByRole("link", { name: /Rock|Chill|Jazz|Techno/ }).map((link) => link.textContent);
+    sortBy("Last played");
+    expect(names()).toEqual(["Techno", "Chill", "Rock", "Jazz"]);
+    fireEvent.click(screen.getByRole("button", { name: "Newest first" }));
+    expect(names()).toEqual(["Chill", "Techno", "Rock", "Jazz"]);
+  });
+
   it("turns the liked songs around", async () => {
     mockFetch({ "GET /api/likes": () => [track(1, { title: "Last" }), track(2, { title: "First" })] });
     renderLibrary("/library/liked");

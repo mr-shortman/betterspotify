@@ -1421,6 +1421,16 @@
         }
       }
     },
+    "Last played": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuletzt gehört"
+          }
+        }
+      }
+    },
     "Later": {
       "localizations": {
         "de": {

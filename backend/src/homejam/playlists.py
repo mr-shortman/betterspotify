@@ -8,11 +8,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from homejam.errors import AppError
 from homejam.models import (
+    PlayHistory,
     Playlist,
     PlaylistFollow,
     PlaylistTrack,
@@ -207,6 +208,8 @@ class PlaylistOut(ApiModel):
     can_reorder: bool
     created_at: UtcDateTime
     updated_at: UtcDateTime
+    # By this user, None: never.
+    last_played_at: UtcDateTime | None
 
 
 class PlaylistEntryOut(ApiModel):
@@ -233,6 +236,22 @@ def playlist_outs(db: Session, playlists: Sequence[Playlist], user: User) -> lis
                 PlaylistFollow.user_id == user.id, PlaylistFollow.playlist_id.in_(ids)
             )
         )
+    )
+    last_plays = dict(
+        db.execute(
+            select(Playlist.id, func.max(PlayHistory.played_at))
+            .join(PlayHistory, PlayHistory.context_id == Playlist.id)
+            .where(
+                PlayHistory.user_id == user.id,
+                PlayHistory.context_type == "playlist",
+                Playlist.id.in_(ids),
+                # SQLite gives the id of a deleted playlist to a new one.
+                PlayHistory.played_at >= Playlist.created_at,
+            )
+            .group_by(Playlist.id)
+        )
+        .tuples()
+        .all()
     )
     rows = db.execute(
         select(
@@ -271,6 +290,7 @@ def playlist_outs(db: Session, playlists: Sequence[Playlist], user: User) -> lis
             can_reorder=can_reorder(playlist, user),
             created_at=playlist.created_at,
             updated_at=playlist.updated_at,
+            last_played_at=last_plays.get(playlist.id),
         )
         for playlist in playlists
     ]

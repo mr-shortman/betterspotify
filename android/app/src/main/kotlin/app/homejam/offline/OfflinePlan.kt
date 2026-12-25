@@ -48,6 +48,7 @@ data class OfflineSource(
             PlaylistDetail(
                 id, name, description, visibility, owner, trackCount, durationS, coverYoutubeIds, hasCustomCover, followed,
                 isOwner, canAdd = false, canReorder = false, updatedAt = updatedAt,
+                createdAt = createdAt, lastPlayedAt = lastPlayedAt,
                 entries = tracks.mapIndexed { position, track -> PlaylistEntry(track, position) },
             )
         }

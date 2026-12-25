@@ -63,6 +63,7 @@ struct SortMenu: View {
         case .album: "Album"
         case .duration: "Duration"
         case .updated: "Last changed"
+        case .played: "Last played"
         case .created: "Created"
         case .name: "Name"
         }

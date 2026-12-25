@@ -63,7 +63,7 @@ public struct OfflineSource: Codable, Hashable, Identifiable, Sendable {
                 id: $0.id, name: $0.name, description: $0.description, visibility: $0.visibility, owner: $0.owner,
                 trackCount: $0.trackCount, durationS: $0.durationS, coverYoutubeIds: $0.coverYoutubeIds,
                 hasCustomCover: $0.hasCustomCover, followed: $0.followed, isOwner: $0.isOwner, canAdd: false,
-                canReorder: false, createdAt: $0.createdAt, updatedAt: $0.updatedAt,
+                canReorder: false, createdAt: $0.createdAt, updatedAt: $0.updatedAt, lastPlayedAt: $0.lastPlayedAt,
                 entries: tracks.enumerated().map { PlaylistEntry(track: $1, position: $0, addedAt: $1.addedAt ?? "") })
         }
     }
@@ -74,7 +74,8 @@ extension PlaylistDetail {
         Playlist(
             id: id, name: name, description: description, visibility: visibility, owner: owner, trackCount: trackCount,
             durationS: durationS, coverYoutubeIds: coverYoutubeIds, hasCustomCover: hasCustomCover, followed: followed,
-            isOwner: isOwner, canAdd: canAdd, canReorder: canReorder, createdAt: createdAt, updatedAt: updatedAt)
+            isOwner: isOwner, canAdd: canAdd, canReorder: canReorder, createdAt: createdAt, updatedAt: updatedAt,
+            lastPlayedAt: lastPlayedAt)
     }
 }
 

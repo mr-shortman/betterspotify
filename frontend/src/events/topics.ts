@@ -25,7 +25,8 @@ export const TOPIC_KEYS: Record<Topic, QueryKey[]> = {
   playlists: [["playlists"], ["playlist"], ["home"]],
   // Every list shows which tracks are liked.
   likes: LIBRARY_KEYS,
-  history: [["history"], ["home"]],
+  // Playlists know when they were last heard.
+  history: [["history"], ["home"], ["playlists"]],
   me: [["me"]],
   devices: [["devices"], ["outputs"], ["bridges"], ["analyzers"]],
   jobs: [["jobs"], ["job"]],

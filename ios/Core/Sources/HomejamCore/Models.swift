@@ -176,6 +176,8 @@ public struct Playlist: Codable, Hashable, Identifiable, Sendable {
     public var canReorder: Bool
     public var createdAt: String
     public var updatedAt: String
+    /// When this user last heard a song out of it, nil: never, or the server does not say it.
+    public var lastPlayedAt: String?
 }
 
 public struct PlaylistEntry: Codable, Hashable, Identifiable, Sendable {
@@ -209,6 +211,8 @@ public struct PlaylistDetail: Codable, Hashable, Identifiable, Sendable {
     public var canReorder: Bool
     public var createdAt: String
     public var updatedAt: String
+    /// When this user last heard a song out of it, nil: never, or the server does not say it.
+    public var lastPlayedAt: String?
     public var entries: [PlaylistEntry]
 
     public var tracks: [Track] { entries.map(\.track) }

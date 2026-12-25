@@ -189,6 +189,9 @@ data class Playlist(
     val canAdd: Boolean = false,
     val canReorder: Boolean = false,
     val updatedAt: String = "",
+    val createdAt: String = "",
+    /** When this user last heard a song out of it, null: never. */
+    val lastPlayedAt: String? = null,
 )
 
 @Serializable
@@ -215,13 +218,15 @@ data class PlaylistDetail(
     val canAdd: Boolean = false,
     val canReorder: Boolean = false,
     val updatedAt: String = "",
+    val createdAt: String = "",
+    val lastPlayedAt: String? = null,
     val entries: List<PlaylistEntry> = emptyList(),
 ) {
     val tracks: List<Track> get() = entries.map(PlaylistEntry::track)
     val playlist: Playlist
         get() = Playlist(
             id, name, description, visibility, owner, trackCount, durationS, coverYoutubeIds, hasCustomCover, followed,
-            isOwner, canAdd, canReorder, updatedAt,
+            isOwner, canAdd, canReorder, updatedAt, createdAt, lastPlayedAt,
         )
 }
 

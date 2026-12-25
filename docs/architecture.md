@@ -27,6 +27,9 @@ why. Names, fields and limits are in the code; when this document and the code d
   only adds and leaves the sources as they are. In both the tracks keep the dates they were added at, so that "newest first" still works.
 - **Sorting a playlist is a view,** like in Spotify: the browser remembers it per playlist, what is played follows it, and the arranged
   order stays for everybody. Tracks can be moved only in that one.
+- **A playlist was last heard when a song of it was counted while it was playing,** not when the song was heard elsewhere: otherwise every
+  playlist with that song would move up. It follows from the context of the plays (section 4), so what the user queued in
+  between and parties count for none. Only the listener sees it.
 - **The search asks YouTube Music, or regular YouTube when the user switches to it** for what YouTube Music does not have.
   Matches of Spotify imports come only from YouTube Music, SoundCloud tracks only from a pasted link. Mix lists (`list=RD…`) count as the
   single video, because they are endless and personal.

@@ -40,6 +40,7 @@ import app.homejam.net.Track
 import app.homejam.net.escaped
 import app.homejam.net.get
 import java.io.IOException
+import java.text.Collator
 
 private enum class Shelf(val label: Int) {
     PLAYLISTS(R.string.playlists), TRACKS(R.string.titles), ALBUMS(R.string.albums), ARTISTS(R.string.artists)
@@ -64,11 +65,28 @@ fun LibraryPage() {
     }
 }
 
+private val PLAYLIST_SORTS = listOf(
+    "updated" to R.string.sort_changed, "played" to R.string.sort_played, "created" to R.string.sort_created,
+    "name" to R.string.sort_name,
+)
+
+/** Sorting is a view of this device. Equal ones keep the order of the server, those never heard come last. */
+internal fun sortedPlaylists(lists: List<Playlist>, by: String): List<Playlist> = when (by) {
+    // Dates of the server have one format, so they compare as text.
+    "played" -> lists.sortedByDescending { it.lastPlayedAt.orEmpty() }
+    "created" -> lists.sortedByDescending(Playlist::createdAt)
+    "name" -> {
+        val names = Collator.getInstance()
+        lists.sortedWith { a, b -> names.compare(a.name, b.name) }
+    }
+    else -> lists
+}
+
 @Composable
-private fun Playlists(chips: LazyListScope.() -> Unit) = Loaded<List<Playlist>>("/api/playlists?scope=library", "playlists", "library") { lists ->
+private fun Playlists(chips: LazyListScope.() -> Unit) = Loaded<List<Playlist>>("/api/playlists?scope=library", "playlists", "library", "history") { lists ->
     val ui = LocalUi.current
     val account = LocalAccount.current
-    val others = rememberAnswer<List<Playlist>>("/api/playlists?scope=discover", "playlists").value.orEmpty()
+    val others = rememberAnswer<List<Playlist>>("/api/playlists?scope=discover", "playlists", "history").value.orEmpty()
     // They need the server, so there are none without a connection.
     val radios = if (account.me.showRadios && account.connectivity.online) {
         rememberAnswer<List<RadioRef>>(RadioRef.PATH, "radio", "library").value.orEmpty()
@@ -77,6 +95,9 @@ private fun Playlists(chips: LazyListScope.() -> Unit) = Loaded<List<Playlist>>(
     }
     var hidden by remember(radios) { mutableStateOf(emptySet<Long>()) }
     var creates by remember { mutableStateOf(false) }
+    var sort by remember { mutableStateOf(account.settings.sort("playlists") ?: "updated") }
+    val sorted = remember(lists, sort) { sortedPlaylists(lists, sort) }
+    val sortedOthers = remember(others, sort) { sortedPlaylists(others, sort) }
     TabPage(text(R.string.tab_library)) {
         chips()
         item("liked") {
@@ -91,7 +112,13 @@ private fun Playlists(chips: LazyListScope.() -> Unit) = Loaded<List<Playlist>>(
                 account.hideRadio(id, true) { hidden = hidden - id }
             }, Modifier.animateItem())
         }
-        items(lists, { "list-${it.id}" }) { PlaylistRow(it, Modifier.animateItem()) }
+        item("sort") {
+            SortButton(PLAYLIST_SORTS, sort, Modifier.padding(horizontal = 8.dp)) {
+                sort = it
+                account.settings.setSort("playlists", it)
+            }
+        }
+        items(sorted, { "list-${it.id}" }) { PlaylistRow(it, Modifier.animateItem()) }
         if (account.connectivity.online) {
             item("new") {
                 ResultRow(text(R.string.new_playlist), null, onClick = { creates = true }) {
@@ -101,7 +128,7 @@ private fun Playlists(chips: LazyListScope.() -> Unit) = Loaded<List<Playlist>>(
         }
         if (others.isNotEmpty()) {
             item("others") { PartTitle(text(R.string.from_others)) }
-            items(others, { "other-${it.id}" }) { PlaylistRow(it, Modifier.animateItem()) }
+            items(sortedOthers, { "other-${it.id}" }) { PlaylistRow(it, Modifier.animateItem()) }
         }
     }
     if (creates) PlaylistForm(null, { creates = false }) { ui.open(Route.Playlist(it.id)) }

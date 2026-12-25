@@ -7,13 +7,13 @@ public enum SortKey: String, CaseIterable, Sendable {
     case custom
     case added, title, artist, album, duration
     /// Only for the list of playlists.
-    case updated, created, name
+    case updated, played, created, name
 
     public enum Kind: Sendable { case date, text, duration }
 
     public var kind: Kind {
         switch self {
-        case .added, .updated, .created: .date
+        case .added, .updated, .played, .created: .date
         case .duration: .duration
         case .custom, .title, .artist, .album, .name: .text
         }
@@ -64,7 +64,7 @@ public struct SortChoice: Equatable, Sendable {
                 first(inOrder(text(a.track.artist.name, b.track.artist.name)), text(a.track.title, b.track.title))
             case .album: missingLast(a.track.album?.title, b.track.album?.title, text)
             case .duration: missingLast(a.track.durationS, b.track.durationS, compare)
-            case .custom, .updated, .created, .name: .orderedSame
+            case .custom, .updated, .played, .created, .name: .orderedSame
             }
         }
     }
@@ -79,6 +79,7 @@ public struct SortChoice: Equatable, Sendable {
         stable(lists) { a, b in
             switch key {
             case .name: inOrder(text(a.name, b.name))
+            case .played: missingLast(a.lastPlayedAt, b.lastPlayedAt, compare)
             case .created: inOrder(compare(a.createdAt, b.createdAt))
             default: inOrder(compare(a.updatedAt, b.updatedAt))
             }
