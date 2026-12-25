@@ -11,8 +11,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 def make_engine(db_path: Path) -> Engine:
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    # No limit of connections: requests keep theirs while they wait for the lock of the player, and whoever
+    # has the lock needs one as well. With a limit both wait for each other. `limit_concurrency` bounds them.
     engine = create_engine(
-        f"sqlite:///{db_path}", hide_parameters=True, connect_args={"check_same_thread": False, "timeout": 30}
+        f"sqlite:///{db_path}",
+        hide_parameters=True,
+        max_overflow=-1,
+        connect_args={"check_same_thread": False, "timeout": 30},
     )
 
     @event.listens_for(engine, "connect")

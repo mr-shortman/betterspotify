@@ -186,6 +186,53 @@ as well and add `--remove-orphans` to the first `docker compose up`, otherwise t
 database and backups by itself at the first start; going back to the old version means renaming `data/homejam.db` back.
 The Android and iOS apps have new ids: install them anew, log in and delete the old ones.
 
+### Backups
+
+The server writes a snapshot of its database to `data/backups/` every day and keeps the 7 newest. They do not help when the disk
+breaks, and they leave out the music. `scripts/backup.sh` copies everything to another computer with [restic](https://restic.net),
+encrypted and with older versions: it writes a fresh snapshot (`docker compose exec homejam python -m homejam.backup`, the file is
+`data/backups/latest.db`), then it backs up the data folder, `.env` and the Compose files. The music plays on meanwhile.
+
+1. Install restic, and write a long random password to a file only root can read. **Keep a copy of it somewhere else:** without the
+   password nobody can read the backup.
+2. Create `/etc/homejam-backup.env` (`chmod 600`). For a [rest-server](https://github.com/restic/rest-server) in the home network:
+
+   ```dotenv
+   RESTIC_REPOSITORY=rest:http://backup-host:8020/homejam/
+   RESTIC_REST_USERNAME=homejam
+   RESTIC_REST_PASSWORD=...
+   RESTIC_PASSWORD_FILE=/etc/homejam-backup.pass
+   HOMEJAM_DATA=/opt/homejam/data
+   ```
+
+   With `--append-only` on the rest-server somebody who takes over this server cannot delete the backups. Old versions are then
+   deleted on the other computer, with `restic forget --prune`.
+3. Create the repository once and let the timer run every night. The units assume the folder `/opt/homejam`; adapt the paths.
+
+   ```sh
+   sudo sh -c 'set -a; . /etc/homejam-backup.env; restic init'
+   sudo cp docker/systemd/homejam-backup.* /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl start homejam-backup.service          # the first backup, now
+   sudo systemctl enable --now homejam-backup.timer
+   ```
+
+**Restore,** also to try it out: `restic restore latest --target /restore` brings back the folders with their full paths. Put the data
+folder and `.env` in their places, copy `backups/latest.db` to `homejam.db` (there must be no `homejam.db-wal` or `homejam.db-shm`
+from before), let everything belong to 1000:1000 and start the server. Two servers must not run with the same speakers at once, so
+start a trial without the network.
+
+### Moving to another server
+
+1. Prepare the new server up to `docker compose build`, with the same version, and copy `.env`: `SESSION_SECRET` keeps the tokens of
+   bridges and analyzers valid. Only change `PUBLIC_URL` and the proxy.
+2. Copy the data folder with `rsync -a` while the old server still runs. That takes the longest and changes nothing.
+3. Stop the old server (`docker compose stop homejam`), run `rsync -a --delete` once more and start the new one. Stopped first, the
+   database is complete; a copy of a running one can be damaged.
+4. Set `SERVER_URL` of the bridge and the analyzer to the new address. In the apps it is changed under Settings → Account. A new
+   address means that everybody logs in again.
+5. Keep the old data until the new server has a backup that you have restored once.
+
 ### Configuration
 
 Environment variables of the server, in `.env`:
@@ -236,8 +283,8 @@ without a network request. Audio stays on the server during identification.
 New imports keep the original file, a compatibility AAC copy, and a tag-free FLAC stream for supported lossless sources.
 Allow space for all three plus temporary files. With FLAC inputs the original and the stream are typically similar in size.
 Web, desktop, Android and iOS prefer FLAC for regular online playback when supported. Downloaded copies take priority.
-Offline downloads, party playback and speakers continue to use the compatibility stream. Back up the entire data directory,
-including audio, separately from the automatic database backups.
+Offline downloads, party playback and speakers continue to use the compatibility stream. The daily snapshots of the database do not
+contain the audio, see [Backups](#backups).
 
 ### Audio CDs
 
@@ -423,8 +470,6 @@ A native app with gestures, notification, downloads that go on while it is close
 the review of Spotify imports are in the web app. It is not in a store: build the APK as described in
 [android/README.md](android/README.md) and copy it to the phone. On the first start it asks for the address of the server,
 the same one you open in the browser (`PUBLIC_URL`), and then for your login. With Tailscale the phone has to be in the tailnet.
-
-Database backups are written daily to `data/backups/` (the 7 newest are kept). Keep an independent backup of the music files.
 
 > Legal note: downloading YouTube content violates YouTube's terms of service and can be relevant under copyright law.
 > Run Homejam exclusively for private use in a closed circle, and give accounts only to people you know.
