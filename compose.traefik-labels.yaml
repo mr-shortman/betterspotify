@@ -1,0 +1,18 @@
+# For an existing Traefik that reads the labels of containers (providers.docker). `./setup.sh server` finds it and fills in .env.
+# By hand, with the names from the configuration of that Traefik:
+#   COMPOSE_FILE=compose.yaml:compose.proxy.yaml:compose.traefik-labels.yaml
+#   TRAEFIK_HOST=music.example.com       the host of PUBLIC_URL
+#   TRAEFIK_ENTRYPOINT=websecure
+#   TRAEFIK_CERTRESOLVER=letsencrypt     empty for a certificate that Traefik has already
+# Without compose.proxy.yaml when Traefik runs in the network of the host.
+services:
+  homejam:
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "${PROXY_NETWORK:-}"
+      traefik.http.routers.homejam.rule: "Host(`${TRAEFIK_HOST:?Set the host of PUBLIC_URL}`)"
+      traefik.http.routers.homejam.entrypoints: "${TRAEFIK_ENTRYPOINT:-websecure}"
+      traefik.http.routers.homejam.service: homejam
+      traefik.http.routers.homejam.tls: "true"
+      traefik.http.routers.homejam.tls.certresolver: "${TRAEFIK_CERTRESOLVER:-}"
+      traefik.http.services.homejam.loadbalancer.server.port: "8000"

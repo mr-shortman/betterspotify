@@ -15,7 +15,7 @@ services:
       YTDLP_UPDATES: "false"
       DATA_DIR: ${DATA_DIR:-/data}
       FRONTEND_DIST: ${FRONTEND_DIST:-/app/frontend}
-      # For a proxy on the host or Caddy on Docker's default network. Both Traefik overlays override this.
+      # For a proxy on the host or Caddy on Docker's default network. The overlays for Traefik and own proxies override this.
       TRUSTED_PROXIES: "${TRUSTED_PROXIES-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}"
       MAX_PARALLEL_DOWNLOADS:
       MAX_PARALLEL_UPLOADS:
