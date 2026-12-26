@@ -80,10 +80,11 @@ struct TrackRow: View {
             Menu { menu } label: {
                 Image(systemName: "ellipsis").frame(width: 36, height: 44).contentShape(.rect)
             }
+            .buttonStyle(.plain)
             .foregroundStyle(palette(.muted))
             .accessibilityLabel("More")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SwipedRowButtonStyle())
         .opacity(isPlayable ? 1 : 0.45)
         .contextMenu { menu }
         .queueSwipe(track.isReady && !isEdited ? { account.addToQueue([track]) } : nil) { otherSwipes }

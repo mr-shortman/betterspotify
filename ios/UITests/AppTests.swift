@@ -217,7 +217,11 @@ final class AppTests: XCTestCase {
         tap("play-all")
         sleep(2)
         picture("07-playlist")
-        // A long swipe queues at once, a short one shows the button.
+        // A long swipe queues at once, a short one shows the button. The player is paused, so a swipe that also counts as a tap
+        // on the song would start it.
+        let toggle = app.buttons["mini-toggle"]
+        tap("mini-toggle")
+        wait("paused") { toggle.label == "Play" }
         let added = app.staticTexts["Added to the queue"]
         let queue = app.buttons["Add to queue"].firstMatch
         for (from, near, far) in [(0.8, 0.5, 0.02), (0.15, 0.4, 0.95)] {
@@ -232,7 +236,10 @@ final class AppTests: XCTestCase {
             queue.tap()
             XCTAssertTrue(added.waitForExistence(timeout: 10), "queued by the button")
             wait("message gone") { !added.exists }
+            XCTAssertEqual(toggle.label, "Play", "a swipe from \(from) is no tap on the song")
         }
+        tap("track-Glass Harbor")
+        wait("a tap still plays") { toggle.label == "Pause" }
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Albums"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Slow Neon"].waitForExistence(timeout: 40))
@@ -323,6 +330,11 @@ final class AppTests: XCTestCase {
         focus(field)
         field.typeText("ember\n")
         XCTAssertTrue(app.buttons["track-Ember"].waitForExistence(timeout: 40), "found in the library")
+        swipeRow("track-Ember", from: 0.75, to: 0.4)
+        XCTAssertTrue(app.buttons["Add to queue"].firstMatch.waitForExistence(timeout: 10), "a song of the library is swiped as well")
+        app.buttons["Add to queue"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Added to the queue"].waitForExistence(timeout: 10), "queued by the button")
+        wait("message gone") { !self.app.staticTexts["Added to the queue"].exists }
         // Swiped far, a song of YouTube Music is imported and queued; swiped a little it can only be imported as well.
         swipeRow("import-Moorings", from: 0.75, to: 0.02)
         XCTAssertTrue(app.staticTexts["Added to the queue"].waitForExistence(timeout: 60), "queued after its import")
