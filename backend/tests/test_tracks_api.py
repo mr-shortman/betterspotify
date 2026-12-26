@@ -458,8 +458,8 @@ def test_cover_missing(admin_client: TestClient) -> None:
     assert response.json()["error"]["code"] == "cover_not_found"
 
 
-def test_cover_rejects_path_tricks_and_wrong_lengths(admin_client: TestClient) -> None:
-    for youtube_id in ("..%2F..%2Fx", "short", "this_id_is_too_long"):
+def test_cover_rejects_path_tricks(admin_client: TestClient) -> None:
+    for youtube_id in ("..%2F..%2Fx", "..", "a.jpg", "x" * 65):
         response = admin_client.get(f"/api/covers/{youtube_id}")
         assert response.status_code == 404
 

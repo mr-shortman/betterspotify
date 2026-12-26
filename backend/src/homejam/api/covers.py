@@ -19,9 +19,9 @@ from homejam.visibility import visible_to
 
 router = APIRouter(prefix="/api/covers", tags=["covers"])
 
-# Cover ids are exactly 11 characters of this alphabet, like YouTube ids; anything else is rejected so the id
-# can never become a path trick.
-_COVER_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
+# Ids of YouTube have 11 characters, the ones of SoundCloud are numbers of any length. Anything outside of
+# this alphabet is rejected so the id can never become a path trick.
+_COVER_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CACHE_CONTROL = "private, max-age=86400"
 
 

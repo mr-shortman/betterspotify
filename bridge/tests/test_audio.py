@@ -97,6 +97,9 @@ def test_covers(proxy: AudioServer) -> None:
     response = httpx.get(f"{proxy.base_url(None)}/c/{secret}/abc-efg_ijk.jpg")
     assert response.headers["content-type"] == "image/jpeg"
     assert Upstream.seen[0][0] == "/api/bridge/covers/abc-efg_ijk"
+    # The ids of SoundCloud are numbers.
+    secret = proxy.publish(6, "987654321")
+    assert httpx.get(f"{proxy.base_url(None)}/c/{secret}/987654321.jpg").status_code == 200
 
 
 def test_only_the_loaded_track_is_available(proxy: AudioServer) -> None:
