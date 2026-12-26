@@ -172,6 +172,8 @@ def seed(app: FastAPI) -> None:
             "changes",
             "tap",
             "sleep",
+            "lost",
+            "restart",
             "host",
             "friend",
             "swipe",

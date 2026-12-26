@@ -70,6 +70,8 @@ public final class PlayerSync {
     public let model: PlayerModel
     private let transport: PlayerTransport
     private let clientId: String
+    /// The same after every start of the app, unlike `clientId`.
+    private let deviceId: String?
     private let connectivity: Connectivity
     private let settings: Settings
     /// Whether a track can be played without a connection.
@@ -104,6 +106,8 @@ public final class PlayerSync {
     private var syncTask: Task<Void, Never>?
     private var tasks: [Task<Void, Never>] = []
     private var noticeKey: String?
+    /// The last device that played as far as this app knows. Unlike `activeIsMe` it outlasts the sleep of the app.
+    private var lastActive: Target?
     /// Sessions up to this revision do not know yet that the sound could not start.
     private var blockedRevision = -1
     /// The newest state that arrived, applied or not.
@@ -112,14 +116,15 @@ public final class PlayerSync {
     private var pastEpochs: Set<String> = []
 
     public init(
-        model: PlayerModel, transport: PlayerTransport, clientId: String, connectivity: Connectivity,
-        local: LocalSession? = nil, settings: Settings = Settings(),
+        model: PlayerModel, transport: PlayerTransport, clientId: String, deviceId: String? = nil,
+        connectivity: Connectivity, local: LocalSession? = nil, settings: Settings = Settings(),
         isDownloaded: @escaping @MainActor (Track) -> Bool = { _ in false },
         save: @escaping @MainActor (LocalSession) -> Void = { _ in }
     ) {
         self.model = model
         self.transport = transport
         self.clientId = clientId
+        self.deviceId = deviceId
         self.connectivity = connectivity
         self.local = local
         self.settings = settings
@@ -172,6 +177,9 @@ public final class PlayerSync {
 
     /// Whether this app is the active device of the session.
     public var active: Bool { activeIsMe }
+
+    /// Whether the player shows what the server knows.
+    public var isSynced: Bool { phase == .synced }
 
     /// Get the session again.
     public func load() {
@@ -1011,15 +1019,21 @@ public final class PlayerSync {
     }
 
     private func showNotice(_ session: PlayerSession) {
+        if let active = session.active { lastActive = active }
         let first = noticeKey == nil
         let key = "\(session.notice ?? ""):\(session.revision)"
         if key == noticeKey { return }
         noticeKey = key
         // Older than this start of the app, or this device already said it itself.
         guard !first, let code = session.notice, !(code == "play_blocked" && isMe(session)) else { return }
-        // The lost device is this one, and it is back.
-        if code == "target_lost" && activeIsMe { return }
+        if code == "target_lost" && lostMyself(session) { return }
         model.notice = PlayerNotice(code: code, name: session.noticeName, key: key)
+    }
+
+    /// The lost device is this one, and it is back; perhaps as a new process with another `clientId`.
+    private func lostMyself(_ session: PlayerSession) -> Bool {
+        guard let last = lastActive, last.kind == "client", last.name == session.noticeName else { return false }
+        return last.id == clientId || (deviceId != nil && last.deviceId == deviceId)
     }
 
     private func send<T: Decodable>(_ method: String, _ path: String, _ body: [String: Any]) async throws -> T {

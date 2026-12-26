@@ -374,11 +374,38 @@ describe("another device plays", () => {
     expect(sync.active).toBe(true);
     const lost = server.change({ is_playing: false }, null);
     lost.notice = "target_lost";
-    lost.notice_name = "iPhone";
+    lost.notice_name = "Browser me";
     sync.receive(lost);
     await settle();
     expect(sync.active).toBe(false);
     expect(player().notice).toBeNull();
+  });
+
+  it("knows that it was lost itself also after it said goodbye", async () => {
+    await start();
+    player().playContext(tracks, 0, ctx);
+    player().pause();
+    await settle();
+    sync.loggedOut();
+    server.change({ is_playing: false }, null);
+    server.session.notice = "target_lost";
+    server.session.notice_name = "Browser me";
+    await sync.load();
+    expect(player().role).toBe("local");
+    expect(player().notice).toBeNull();
+  });
+
+  it("hears of another device that was lost while this one was away", async () => {
+    await start();
+    player().playContext(tracks, 0, ctx);
+    player().pause();
+    await settle();
+    sync.loggedOut();
+    server.change({ is_playing: false }, null);
+    server.session.notice = "target_lost";
+    server.session.notice_name = "Browser other";
+    await sync.load();
+    expect(player().notice).toMatchObject({ code: "target_lost", name: "Browser other" });
   });
 });
 
