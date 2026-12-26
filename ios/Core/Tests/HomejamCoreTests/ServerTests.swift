@@ -32,7 +32,8 @@ private final class Phone {
         }
     }
 
-    init(_ name: String, token: String, local: LocalSession? = nil) {
+    init(_ name: String, token: String, local: LocalSession? = nil, deviceId: String? = nil) {
+        let deviceId = deviceId ?? id
         api = API(server: server!, token: token, clientId: id)
         line.api = api
         connectivity = Connectivity(retry: .milliseconds(200)) { [line] in !line.cut }
@@ -41,13 +42,13 @@ private final class Phone {
         settings.retry = .milliseconds(200)
         var save: (LocalSession) -> Void = { _ in }
         sync = PlayerSync(
-            model: model, transport: line, clientId: id, connectivity: connectivity, local: local, settings: settings,
-            isDownloaded: { _ in true }, save: { save($0) })
+            model: model, transport: line, clientId: id, deviceId: deviceId, connectivity: connectivity, local: local,
+            settings: settings, isDownloaded: { _ in true }, save: { save($0) })
         party = PartySync(model: model, session: sync, transport: line, clientId: id)
         save = { [weak self] in self?.saved = $0 }
         party.onTimeline = { [weak self] in self?.timeline = $0 }
         party.onMessage = { [weak self] in self?.messages.append($0) }
-        let path = "/api/events?client_id=\(id)&device_id=\(id)&name=\(name)&type=phone&party=true"
+        let path = "/api/events?client_id=\(id)&device_id=\(deviceId)&name=\(name)&type=phone&party=true"
         stream = ServerStream(
             api: api, path: { path },
             handlers: .init(
@@ -378,6 +379,47 @@ struct ServerTests {
         await phone.waitUntil("awake") { phone.model.role == .local && phone.model.current != nil }
         try await Task.sleep(for: .milliseconds(300))
         #expect(phone.model.notice == nil && other.model.notice == nil)
+    }
+
+    /// The pause did not get through before iOS stopped the app, so for the server the phone was lost while it played.
+    @Test func aPhoneIsNotToldThatItWasLostItself() async throws {
+        let token = try await login("lost")
+        let phone = Phone("Sleeper", token: token), other = Phone("Other", token: token)
+        try await phone.startActive()
+        other.start()
+        defer { phone.stop(); other.stop() }
+        phone.sync.playContext(try await tracks(phone), context: PlayerContext(type: "tracks"))
+        await other.waitUntil("it plays") { other.model.role == .remote && other.model.isPlaying }
+        phone.line.cut = true
+        phone.stream.stop()
+        phone.sync.pause()
+        await phone.sync.sleep()
+        try await phone.api.run("POST", "/api/player/leave", ["client_id": phone.id])
+        await other.waitUntil("the others hear of it") { other.model.notice?.code == "target_lost" }
+        phone.line.cut = false
+        phone.stream.start()
+        await phone.waitUntil("awake") { phone.connectivity.online && phone.sync.isSynced }
+        #expect(phone.model.notice == nil)
+    }
+
+    /// iOS ended the app while it played, and the user opens it again before the server gave the old process up.
+    @Test func aNewStartIsNotToldThatTheOldOneWasLost() async throws {
+        let token = try await login("restart")
+        let old = Phone("Phone", token: token, deviceId: "restarted"), other = Phone("Other", token: token)
+        try await old.startActive()
+        other.start()
+        defer { other.stop() }
+        old.sync.playContext(try await tracks(old), context: PlayerContext(type: "tracks"))
+        await other.waitUntil("it plays") { other.model.role == .remote && other.model.isPlaying }
+        old.stop()
+        let new = Phone("Phone", token: token, deviceId: "restarted")
+        new.start()
+        defer { new.stop() }
+        await new.waitUntil("the old one still counts") { new.model.role == .remote && new.model.current != nil }
+        try await new.api.run("POST", "/api/player/leave", ["client_id": old.id])
+        await other.waitUntil("the others hear of it") { other.model.notice?.code == "target_lost" }
+        await new.waitUntil("nobody is active") { new.model.role == .local && !new.model.isPlaying }
+        #expect(new.model.notice == nil)
     }
 
     @Test func playsOnWithoutConnection() async throws {

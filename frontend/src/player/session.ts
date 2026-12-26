@@ -171,6 +171,8 @@ export class PlayerSync {
   private volumeTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private noticeKey: string | null = null;
+  /** The last device that played as far as this page knows. Unlike `activeIsMe` it outlasts the goodbye. */
+  private lastActive: PlayerSession["active"] = null;
   /** Sessions up to this revision do not know yet that the browser refused to play. */
   private blockedRevision = -1;
   /** The newest state that arrived, applied or not. */
@@ -242,6 +244,7 @@ export class PlayerSync {
     this.incoming = null;
     this.needsLoad = false;
     this.noticeKey = null;
+    this.lastActive = null;
     this.blockedRevision = -1;
   }
 
@@ -919,6 +922,7 @@ export class PlayerSync {
   }
 
   private showNotice(session: PlayerSession): void {
+    if (session.active !== null) this.lastActive = session.active;
     const first = this.noticeKey === null;
     const key = `${session.notice ?? ""}:${session.revision}`;
     if (key === this.noticeKey) return;
@@ -927,7 +931,9 @@ export class PlayerSync {
     if (first || session.notice === null) return;
     if (session.notice === "play_blocked" && this.isMe(session)) return;
     // The lost device is this one, and it is back.
-    if (session.notice === "target_lost" && this.activeIsMe) return;
+    const last = this.lastActive;
+    const lostMyself = last?.kind === "client" && last.id === this.clientId && last.name === session.notice_name;
+    if (session.notice === "target_lost" && lostMyself) return;
     usePlayer.setState({ notice: { code: session.notice, name: session.notice_name, key } });
   }
 }
