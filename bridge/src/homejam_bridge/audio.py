@@ -29,7 +29,7 @@ MP3_BITRATE = "192k"
 _PASSED_HEADERS = ("Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified")
 _AUDIO_PATH = re.compile(r"/a/([\w-]+)/(\d+)\.m4a")
 _MP3_PATH = re.compile(r"/a/([\w-]+)/(\d+)/(\d+)\.mp3")
-_COVER_PATH = re.compile(r"/c/([\w-]+)/([\w-]{11})\.jpg")
+_COVER_PATH = re.compile(r"/c/([\w-]+)/([\w-]{1,64})\.jpg")
 
 
 @dataclass

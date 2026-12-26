@@ -16,6 +16,7 @@ from homejam.downloader import DownloadError, YtDlpDownloader, _SoundcloudSearch
 from homejam.soundcloud import SoundcloudRef, parse_short_link, parse_soundcloud_url, resolve_short_link
 from homejam.youtube_url import UrlError
 from tests.fakes import FakeDownloader, fake_video
+from tests.helpers import create_track, db_session
 
 TRACK_URL = "https://soundcloud.com/artist/slug"
 
@@ -147,6 +148,13 @@ def test_short_links_to_something_else(
         response = admin_client.post(f"/api/import{path}", json=body)
         assert (response.status_code, response.json()["error"]["code"]) == (status, code)
     assert {kind for kind, _ in fake.calls} == {"resolve_short_link"}
+
+
+def test_a_song_has_its_cover(admin_client: TestClient) -> None:
+    with db_session(admin_client) as db:
+        create_track(db, app_for(admin_client).state.settings, "987654321")
+    for size in (120, 600):
+        assert admin_client.get(f"/api/covers/987654321?size={size}").status_code == 200
 
 
 def api_track(number: int, *protocols: str, **fields: Any) -> dict[str, Any]:
