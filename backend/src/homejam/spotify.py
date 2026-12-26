@@ -86,7 +86,7 @@ _TOKEN_MARGIN_MS = 60_000
 _MAX_RESPONSE_BYTES = 16 * 1024**2
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Only call the fixed catalog endpoints. The request can carry an access token."""
 
     def redirect_request(
@@ -97,7 +97,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def urllib_fetch(method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, bytes]:
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
-    opener = urllib.request.build_opener(_NoRedirect)
+    opener = urllib.request.build_opener(NoRedirect)
     try:
         response = opener.open(request, timeout=20)
     except urllib.error.HTTPError as exc:

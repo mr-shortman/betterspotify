@@ -292,6 +292,48 @@ describe("SearchPage", () => {
     expect(localStorage.getItem("bs.search-source")).toBe("youtube");
   });
 
+  it("searches on SoundCloud and imports from the link of the song", async () => {
+    const song = {
+      url: "https://soundcloud.com/dj/remix",
+      title: "Jeanny (Remix)",
+      channel: "DJ",
+      duration_s: 61,
+      thumbnail_url: null,
+      existing_track_id: null,
+    };
+    const imported: unknown[] = [];
+    mockFetch({
+      "GET /api/search": () => emptyResult(),
+      "GET /api/ytmusic/search": () => ({ songs: [ytSong], albums: [], artists: [] }),
+      "GET /api/soundcloud/search": () => [song],
+      "POST /api/import": (init) => {
+        imported.push(JSON.parse(String(init?.body)));
+        return {};
+      },
+    });
+    renderSearch("/search?q=falco");
+    fireEvent.click(await screen.findByRole("button", { name: "SoundCloud" }));
+    const results = await screen.findByRole("region", { name: "On SoundCloud" });
+    const link = await within(results).findByRole("link", { name: "Open on SoundCloud: Jeanny (Remix)" });
+    expect(link.getAttribute("href")).toBe(song.url);
+    fireEvent.click(within(results).getByRole("button", { name: "Download Jeanny (Remix)" }));
+    await waitFor(() => expect(imported).toEqual([{ url: song.url, mode: "video" }]));
+    expect(localStorage.getItem("bs.search-source")).toBe("soundcloud");
+  });
+
+  it("previews a SoundCloud link in the search field", async () => {
+    const previewed: unknown[] = [];
+    mockFetch({
+      "POST /api/import/preview": (init) => {
+        previewed.push(JSON.parse(String(init?.body)));
+        return { kind: "needs_choice", video_id: "x", playlist_id: "y" };
+      },
+    });
+    renderSearch(`/search?q=${encodeURIComponent("https://on.soundcloud.com/1tHgY")}`);
+    await screen.findByText("Link detected");
+    await waitFor(() => expect(previewed).toEqual([{ url: "https://on.soundcloud.com/1tHgY" }]));
+  });
+
   it("previews a pasted link and adds it to the downloads", async () => {
     const imported: unknown[] = [];
     mockFetch({

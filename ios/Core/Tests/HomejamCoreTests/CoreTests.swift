@@ -448,3 +448,10 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
     #expect(song.artists == ["Band"] && song.durationS == 90 && song.existingTrackId == 3)
     #expect(song.link == "https://www.youtube.com/watch?v=abc")
 }
+
+@Test func songsOfSoundCloudAreImportedFromTheirLink() throws {
+    let answer = #"[{"url":"https://soundcloud.com/a/b","title":"Set","channel":"DJ","duration_s":90,"thumbnail_url":null,"existing_track_id":null}]"#
+    let song = try Json.decode([SoundcloudTrack].self, from: Data(answer.utf8))[0].song
+    #expect(song.artists == ["DJ"] && song.durationS == 90 && song.existingTrackId == nil)
+    #expect(song.youtubeId == nil && song.link == "https://soundcloud.com/a/b")
+}

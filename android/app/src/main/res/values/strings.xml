@@ -61,7 +61,7 @@
     <string name="unheard">Not heard yet</string>
     <string name="start_radio">Start a radio</string>
     <string name="home_empty">Nothing here yet</string>
-    <string name="home_empty_note">Find your first album or paste a link from YouTube or Spotify.</string>
+    <string name="home_empty_note">Find your first album or paste a link from YouTube, SoundCloud or Spotify.</string>
     <string name="find_music">Find music</string>
     <string name="offline_empty">Nothing on this device</string>
     <string name="offline_empty_note">With a connection you can download playlists, albums and single songs and hear them offline.</string>
@@ -279,7 +279,9 @@
     <string name="on_device">On this device</string>
     <string name="on_ytmusic">On YouTube Music</string>
     <string name="on_youtube">On YouTube</string>
-    <string name="online_only">YouTube Music and YouTube can only be searched with a connection.</string>
+    <string name="on_soundcloud">On SoundCloud</string>
+    <string name="soundcloud_protected">Many official songs are missing here, because SoundCloud only plays them in its own app.</string>
+    <string name="online_only">YouTube Music, YouTube and SoundCloud can only be searched with a connection.</string>
     <string name="nothing_found">Nothing found.</string>
     <string name="sound_intro">Describe what you want to hear: a mood, a place, instruments, a genre. The songs of your library that fit best come first.</string>
     <string name="examples">For example</string>
@@ -498,7 +500,7 @@
     <string name="error_playlist_not_found">Playlist not found.</string>
     <string name="error_job_not_found">Import not found.</string>
     <string name="error_invalid_url">That is not a link.</string>
-    <string name="error_unsupported_url">Only YouTube video and playlist links and Spotify playlist links are supported.</string>
+    <string name="error_unsupported_url">Only links to YouTube videos and playlists, single SoundCloud songs and Spotify playlists are supported.</string>
     <string name="error_nothing_to_retry">Nothing to retry.</string>
     <string name="error_nothing_to_cancel">Nothing is loading any more.</string>
     <string name="error_job_active">This import is still running.</string>
@@ -512,6 +514,7 @@
     <string name="error_geo_blocked">The video is not available in the server\'s region.</string>
     <string name="error_video_unavailable">The video is unavailable or was removed.</string>
     <string name="error_members_only">The video is for channel members only.</string>
+    <string name="error_drm_protected">The song is copy-protected and cannot be downloaded.</string>
     <string name="error_live_stream">Live streams are not supported.</string>
     <string name="error_bot_detected">YouTube blocked the download (bot check). An admin can upload a cookies.txt.</string>
     <string name="error_youtube_rate_limited">YouTube is limiting the downloads of the server right now.</string>
@@ -533,6 +536,7 @@
     <string name="error_ytmusic_unavailable">YouTube Music could not be reached. Try again later.</string>
     <string name="error_ytmusic_rate_limited">YouTube Music is limiting requests right now. Try again in a few minutes.</string>
     <string name="error_ytmusic_not_found">YouTube Music does not know this album or artist.</string>
+    <string name="error_soundcloud_unavailable">SoundCloud could not be reached. Try again later.</string>
     <string name="error_party_not_found">This party does not exist any more.</string>
     <string name="error_not_in_party">You are not in a party.</string>
     <string name="error_already_in_party">You are already in a party.</string>

@@ -95,7 +95,7 @@ With "reduce motion" in the system nothing moves; colors change at once.
 ## 6. Interaction rules
 
 1. **One search.** A single field finds the library and YouTube Music and takes links. Results of the library come first. A switch above
-   the online results changes from YouTube Music to regular YouTube; the browser remembers it.
+   the online results changes from YouTube Music to regular YouTube or SoundCloud; the browser remembers it.
    A second switch at the top changes from names to a description of the sound. It shows only songs of the library and is
    part of the address instead of remembered, because the next search is usually for a name again.
 2. **Where it plays is always visible.** The device name stands at the player; tapping it opens the devices.

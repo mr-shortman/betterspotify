@@ -43,6 +43,7 @@ import app.homejam.net.ImportPreview
 import app.homejam.net.PlayerContext
 import app.homejam.net.SearchResult
 import app.homejam.net.SoundSearchResult
+import app.homejam.net.SoundcloudTrack
 import app.homejam.net.YoutubeVideo
 import app.homejam.net.YtMusicSearchResult
 import app.homejam.net.YtMusicTrack
@@ -172,14 +173,18 @@ private fun Results(query: String, list: androidx.compose.foundation.lazy.LazyLi
     val (library, trouble) = rememberSearch(query to changes, 200) {
         account.fetch<SearchResult>("/api/search?q=${escaped(query)}") ?: SearchResult()
     }
-    // Regular YouTube only has videos: albums and artists always come from YouTube Music.
-    val videos = source == "youtube" && filter in setOf(Filter.ALL, Filter.TRACKS)
+    // The others only find songs: albums and artists always come from YouTube Music.
+    val asked = if (filter in setOf(Filter.ALL, Filter.TRACKS)) source else "ytmusic"
     // This one leaves the server, so it waits a little longer for the user to finish.
-    val music = rememberSearch(Triple(query, videos, online), 600) {
-        if (!online || videos) null else account.api.get<YtMusicSearchResult>("/api/ytmusic/search?q=${escaped(query.take(200))}")
+    val music = rememberSearch(Triple(query, asked, online), 600) {
+        if (!online || asked != "ytmusic") null else account.api.get<YtMusicSearchResult>("/api/ytmusic/search?q=${escaped(query.take(200))}")
     }
-    val youtube = rememberSearch(Triple(query, videos, online), 600) {
-        if (!online || !videos) null else account.api.get<List<YoutubeVideo>>("/api/youtube/search?q=${escaped(query.take(200))}")
+    val youtube = rememberSearch(Triple(query, asked, online), 600) {
+        if (!online || asked != "youtube") null else account.api.get<List<YoutubeVideo>>("/api/youtube/search?q=${escaped(query.take(200))}")
+    }
+    val soundcloud = rememberSearch(Triple(query, asked, online), 600) {
+        if (!online || asked != "soundcloud") null
+        else account.api.get<List<SoundcloudTrack>>("/api/soundcloud/search?q=${escaped(query.take(200))}")
     }
     LaunchedEffect(query) {
         delay(1500)
@@ -222,7 +227,12 @@ private fun Results(query: String, list: androidx.compose.foundation.lazy.LazyLi
             return@LazyColumn
         }
         item("online") {
-            PartTitle(text(if (videos) R.string.on_youtube else R.string.on_ytmusic)) {
+            val title = when (asked) {
+                "youtube" -> R.string.on_youtube
+                "soundcloud" -> R.string.on_soundcloud
+                else -> R.string.on_ytmusic
+            }
+            PartTitle(text(title)) {
                 val private = account.importsPrivate ?: account.me.importPrivate
                 IconButton(
                     Icons.Lock, text(R.string.import_private), { account.importsPrivate = !private }, active = private, glyph = 18.dp, size = 40.dp,
@@ -231,8 +241,11 @@ private fun Results(query: String, list: androidx.compose.foundation.lazy.LazyLi
         }
         if (shows(Filter.TRACKS)) {
             item("source") {
-                Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) {
-                    for ((value, label) in listOf("ytmusic" to "YouTube Music", "youtube" to "YouTube")) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 6.dp),
+                    Arrangement.spacedBy(8.dp),
+                ) {
+                    for ((value, label) in listOf("ytmusic" to "YouTube Music", "youtube" to "YouTube", "soundcloud" to "SoundCloud")) {
                         Chip(label, source == value, {
                             source = value
                             account.settings.searchSource = value
@@ -241,7 +254,11 @@ private fun Results(query: String, list: androidx.compose.foundation.lazy.LazyLi
                 }
             }
         }
-        if (videos) videoResults(youtube.first, youtube.second) else musicResults(music.first, music.second, filter)
+        when (asked) {
+            "youtube" -> videoResults(youtube.first, youtube.second)
+            "soundcloud" -> soundcloudResults(soundcloud.first, soundcloud.second)
+            else -> musicResults(music.first, music.second, filter)
+        }
     }
 }
 
@@ -259,9 +276,20 @@ private fun LazyListScope.videoResults(videos: List<YoutubeVideo>?, error: IOExc
     items(videos, { "video-${it.youtubeId}" }) { video ->
         val ui = LocalUi.current
         ImportRow(
-            video.title, video.channel, video.thumbnailUrl, video.durationS, video.youtubeId, video.existingTrackId,
+            video.title, video.channel, video.thumbnailUrl, video.durationS, youtubeUrl(video.youtubeId), video.existingTrackId,
         ) { ui.browse(youtubeUrl(video.youtubeId)) }
     }
+}
+
+private fun LazyListScope.soundcloudResults(songs: List<SoundcloudTrack>?, error: IOException?) {
+    if (error != null) return item("soundcloud-error") { Trouble(error) }
+    if (songs == null) return item("soundcloud-busy") { Waiting() }
+    if (songs.isEmpty()) item("soundcloud-empty") { Label(text(R.string.nothing_found), Modifier.padding(16.dp), role = Role.MUTED) }
+    items(songs, { "soundcloud-${it.url}" }) { song ->
+        val ui = LocalUi.current
+        ImportRow(song.title, song.channel, song.thumbnailUrl, song.durationS, song.url, song.existingTrackId) { ui.browse(song.url) }
+    }
+    item("soundcloud-note") { Label(text(R.string.soundcloud_protected), Modifier.padding(16.dp), Type.second, Role.MUTED) }
 }
 
 private fun LazyListScope.musicResults(result: YtMusicSearchResult?, error: IOException?, filter: Filter) {
@@ -293,7 +321,8 @@ private fun LazyListScope.musicResults(result: YtMusicSearchResult?, error: IOEx
 /** A song that is not in the library yet, with a button that imports it; swiping to the right does the same. */
 @Composable
 fun MusicTrackRow(song: YtMusicTrack, number: Int? = null) = ImportRow(
-    song.title, song.artists.joinToString(", "), song.thumbnailUrl, song.durationS, song.youtubeId, song.existingTrackId, number = number,
+    song.title, song.artists.joinToString(", "), song.thumbnailUrl, song.durationS, song.youtubeId?.let(::youtubeUrl), song.existingTrackId,
+    number = number,
 )
 
 @Composable
@@ -302,26 +331,27 @@ private fun ImportRow(
     second: String,
     picture: String?,
     seconds: Int?,
-    youtubeId: String?,
+    /** What the server imports it from. */
+    link: String?,
     trackId: Long?,
     number: Int? = null,
     onOpen: (() -> Unit)? = null,
 ) {
     val account = LocalAccount.current
-    var requested by remember(youtubeId) { mutableStateOf(false) }
+    var requested by remember(link) { mutableStateOf(false) }
     val done = trackId != null || requested
     fun import() {
-        if (youtubeId == null || done) return
+        if (link == null || done) return
         requested = true
-        account.importLink("https://music.youtube.com/watch?v=$youtubeId", "video", title) { requested = false }
+        account.importLink(link, "video", title) { requested = false }
     }
-    val action = SwipeAction(Icons.ArrowDownToLine, text(R.string.import_it), run = ::import).takeIf { youtubeId != null && !done }
+    val action = SwipeAction(Icons.ArrowDownToLine, text(R.string.import_it), run = ::import).takeIf { link != null && !done }
     SwipeRow(action, null) {
-        ResultRow(title, second, enabled = youtubeId != null, onClick = onOpen, trailing = {
+        ResultRow(title, second, enabled = link != null, onClick = onOpen, trailing = {
             if (seconds != null) Label(duration(seconds * 1000L), style = Type.second.tabular, role = Role.MUTED)
             if (done) {
                 Box(Modifier.size(46.dp), Alignment.Center) { Glyph(Icons.Check, Role.ACCENT, label = text(R.string.in_library)) }
-            } else if (youtubeId != null) {
+            } else if (link != null) {
                 IconButton(Icons.Plus, text(R.string.import_it), ::import)
             }
         }) {

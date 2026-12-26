@@ -537,7 +537,7 @@ describe("ImportPage", () => {
     });
     renderWithProviders(<ImportPage />, { route: "/import?add=1" });
     expect(
-      screen.getByPlaceholderText("Ein YouTube- oder Spotify-Playlist-Link pro Zeile"),
+      screen.getByPlaceholderText("Ein YouTube-, SoundCloud- oder Spotify-Playlist-Link pro Zeile"),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Hinzufügen" }));
     const add = screen.getByRole("dialog", { name: "Neu" });

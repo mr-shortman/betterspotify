@@ -60,7 +60,7 @@
     <string name="unheard">Noch nicht gehört</string>
     <string name="start_radio">Radio starten</string>
     <string name="home_empty">Noch nichts hier</string>
-    <string name="home_empty_note">Such dir dein erstes Album oder füge einen Link von YouTube oder Spotify ein.</string>
+    <string name="home_empty_note">Such dir dein erstes Album oder füge einen Link von YouTube, SoundCloud oder Spotify ein.</string>
     <string name="find_music">Musik finden</string>
     <string name="offline_empty">Nichts auf diesem Gerät</string>
     <string name="offline_empty_note">Mit Verbindung kannst du Playlists, Alben und einzelne Titel herunterladen und offline hören.</string>
@@ -278,7 +278,9 @@
     <string name="on_device">Auf diesem Gerät</string>
     <string name="on_ytmusic">Auf YouTube Music</string>
     <string name="on_youtube">Auf YouTube</string>
-    <string name="online_only">YouTube Music und YouTube lassen sich nur mit Verbindung durchsuchen.</string>
+    <string name="on_soundcloud">Auf SoundCloud</string>
+    <string name="soundcloud_protected">Viele offizielle Songs fehlen hier, weil SoundCloud sie nur in der eigenen App abspielt.</string>
+    <string name="online_only">YouTube Music, YouTube und SoundCloud lassen sich nur mit Verbindung durchsuchen.</string>
     <string name="nothing_found">Nichts gefunden.</string>
     <string name="sound_intro">Beschreibe, was du hören willst: eine Stimmung, einen Ort, Instrumente, ein Genre. Die Titel deiner Bibliothek, die am besten passen, stehen oben.</string>
     <string name="examples">Zum Beispiel</string>
@@ -497,7 +499,7 @@
     <string name="error_playlist_not_found">Playlist nicht gefunden.</string>
     <string name="error_job_not_found">Import nicht gefunden.</string>
     <string name="error_invalid_url">Das ist kein Link.</string>
-    <string name="error_unsupported_url">Nur YouTube-Video- und Playlist-Links sowie Spotify-Playlist-Links werden unterstützt.</string>
+    <string name="error_unsupported_url">Nur Links zu YouTube-Videos und -Playlists, einzelnen SoundCloud-Songs und Spotify-Playlists werden unterstützt.</string>
     <string name="error_nothing_to_retry">Nichts zu wiederholen.</string>
     <string name="error_nothing_to_cancel">Es wird nichts mehr geladen.</string>
     <string name="error_job_active">Dieser Import läuft noch.</string>
@@ -511,6 +513,7 @@
     <string name="error_geo_blocked">Das Video ist in der Region des Servers nicht verfügbar.</string>
     <string name="error_video_unavailable">Das Video ist nicht verfügbar oder wurde entfernt.</string>
     <string name="error_members_only">Das Video ist nur für Kanalmitglieder.</string>
+    <string name="error_drm_protected">Der Song ist kopiergeschützt und kann nicht geladen werden.</string>
     <string name="error_live_stream">Livestreams werden nicht unterstützt.</string>
     <string name="error_bot_detected">YouTube hat den Download blockiert (Bot-Prüfung). Ein Admin kann eine cookies.txt hochladen.</string>
     <string name="error_youtube_rate_limited">YouTube begrenzt gerade die Downloads des Servers.</string>
@@ -532,6 +535,7 @@
     <string name="error_ytmusic_unavailable">YouTube Music ist nicht erreichbar. Versuch es später noch einmal.</string>
     <string name="error_ytmusic_rate_limited">YouTube Music begrenzt gerade die Anfragen. Versuch es in ein paar Minuten noch einmal.</string>
     <string name="error_ytmusic_not_found">YouTube Music kennt dieses Album oder diesen Künstler nicht.</string>
+    <string name="error_soundcloud_unavailable">SoundCloud ist nicht erreichbar. Versuch es später noch einmal.</string>
     <string name="error_party_not_found">Diese Party gibt es nicht mehr.</string>
     <string name="error_not_in_party">Du bist in keiner Party.</string>
     <string name="error_already_in_party">Du bist schon in einer Party.</string>

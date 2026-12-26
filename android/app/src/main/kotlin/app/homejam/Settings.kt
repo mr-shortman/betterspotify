@@ -142,7 +142,7 @@ class Settings(context: Context) {
         get() = store.getString("searches", null)?.split('\n').orEmpty()
         set(value) = store.edit { putString("searches", value.joinToString("\n").ifEmpty { null }) }
 
-    /** What the search asks besides the library: `ytmusic` or `youtube`. */
+    /** What the search asks besides the library: `ytmusic`, `youtube` or `soundcloud`. */
     var searchSource: String
         get() = store.getString("search_source", null) ?: "ytmusic"
         set(value) = store.edit { putString("search_source", value) }

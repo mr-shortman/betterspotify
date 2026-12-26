@@ -1,4 +1,4 @@
-/** Imports from YouTube Music and YouTube. Songs use the normal link import; new tracks reach the library
+/** Imports from YouTube Music, YouTube and SoundCloud. Songs use the normal link import; new tracks reach the library
  * lists through the server events. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePrivateImport } from "../import/PrivateSwitch";
@@ -13,17 +13,25 @@ function useImport<T>(request: (input: T, isPrivate: boolean | undefined) => Pro
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["ytmusic"] });
       void queryClient.invalidateQueries({ queryKey: ["youtube"] });
+      void queryClient.invalidateQueries({ queryKey: ["soundcloud"] });
       void queryClient.invalidateQueries({ queryKey: ["jobs"] });
     },
   });
 }
 
+function importLink(url: string, isPrivate: boolean | undefined) {
+  const body: ImportRequest = { url, mode: "video", private: isPrivate };
+  return api.post<JobDetail>("/api/import", { ...body });
+}
+
+export function useImportLink() {
+  return useImport(importLink);
+}
+
 export function useImportSong() {
-  return useImport((youtubeId: string, isPrivate) => {
-    const url = `https://music.youtube.com/watch?v=${youtubeId}`;
-    const body: ImportRequest = { url, mode: "video", private: isPrivate };
-    return api.post<JobDetail>("/api/import", { ...body });
-  });
+  return useImport((youtubeId: string, isPrivate) =>
+    importLink(`https://music.youtube.com/watch?v=${youtubeId}`, isPrivate),
+  );
 }
 
 export function useImportAlbum() {

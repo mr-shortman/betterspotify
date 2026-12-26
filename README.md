@@ -6,7 +6,7 @@ Self-hosted music streaming for a household or circle of friends, in the style o
 
 ![The home page of the web app](docs/images/home.jpg)
 
-- **Fill it from anywhere:** search YouTube Music for songs, albums and whole artists, import Spotify playlists, upload your files, watch a
+- **Fill it from anywhere:** search YouTube Music for songs, albums and whole artists, YouTube and SoundCloud for the rest, import Spotify playlists, upload your files, watch a
   folder or read audio CDs.
 - **Listen everywhere:** browser, desktop (Linux, Windows), Android and iPhone, also offline. Lossless where the source is.
 - **Play together:** every device controls every other one, speakers at home (Chromecast, Sonos, DLNA, Snapcast), and parties where guests add

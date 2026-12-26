@@ -46,6 +46,7 @@ private fun errorId(code: String): Int = when (code) {
     "geo_blocked" -> R.string.error_geo_blocked
     "video_unavailable" -> R.string.error_video_unavailable
     "members_only" -> R.string.error_members_only
+    "drm_protected" -> R.string.error_drm_protected
     "live_stream" -> R.string.error_live_stream
     "bot_detected" -> R.string.error_bot_detected
     "youtube_rate_limited" -> R.string.error_youtube_rate_limited
@@ -67,6 +68,7 @@ private fun errorId(code: String): Int = when (code) {
     "ytmusic_unavailable" -> R.string.error_ytmusic_unavailable
     "ytmusic_rate_limited" -> R.string.error_ytmusic_rate_limited
     "ytmusic_not_found" -> R.string.error_ytmusic_not_found
+    "soundcloud_unavailable" -> R.string.error_soundcloud_unavailable
     "party_not_found" -> R.string.error_party_not_found
     "not_in_party" -> R.string.error_not_in_party
     "already_in_party" -> R.string.error_already_in_party

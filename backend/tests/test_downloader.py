@@ -45,6 +45,7 @@ def test_download_error_codes() -> None:
         "geo_blocked",
         "video_unavailable",
         "members_only",
+        "drm_protected",
         "live_stream",
         "bot_detected",
         "youtube_rate_limited",
@@ -97,6 +98,7 @@ def test_download_error_carries_code_and_detail() -> None:
             "ERROR: [youtube] abc: The uploader has not made this video available in your country",
             "geo_blocked",
         ),
+        ("ERROR: [soundcloud] 718846078: This video is DRM protected", "drm_protected"),
         ("ERROR: [youtube] abc: This live event will begin in 3 hours.", "live_stream"),
         (
             "ERROR: [youtube] abc: Video unavailable. This video has been removed by the uploader",
