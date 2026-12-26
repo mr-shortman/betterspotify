@@ -40,6 +40,7 @@ import app.homejam.party.PartyMessage
 import app.homejam.party.PartySync
 import app.homejam.player.LocalSession
 import app.homejam.player.PlayerModel
+import app.homejam.player.PlayerNotice
 import app.homejam.player.PlayerRole
 import app.homejam.player.PlayerSync
 import app.homejam.player.ShuffleMode
@@ -74,8 +75,11 @@ class ServerTest {
     fun needsAServer() = assumeTrue(SERVER != null)
 
     /** A device without sound: it says itself when a track is over. */
-    private class Phone(scope: CoroutineScope, token: String, local: LocalSession? = null) : ServerStream.Handlers {
+    private class Phone(
+        scope: CoroutineScope, token: String, local: LocalSession? = null, deviceId: String? = null, name: String = "Test",
+    ) : ServerStream.Handlers {
         val id = UUID.randomUUID().toString().replace("-", "")
+        private val device = deviceId ?: id
         val api = Api({ SERVER }, { token }, id)
         private val task = Task(scope.coroutineContext[Task])
         private val scope = CoroutineScope(scope.coroutineContext + task)
@@ -93,10 +97,13 @@ class ServerTest {
         var saved: LocalSession? = null
         val messages = mutableListOf<PartyMessage>()
         val topics = mutableListOf<String>()
-        val sync = PlayerSync(model, transport, id, connectivity, this.scope, ::now, local, save = { saved = it })
+        val notices = mutableListOf<PlayerNotice>()
+        val sync = PlayerSync(
+            model, transport, id, connectivity, this.scope, ::now, local, onNotice = notices::add, save = { saved = it }, deviceId = device,
+        )
         val party = PartySync(model, sync, transport, id, this.scope, ::now, messages::add)
         val stream = ServerStream(
-            this.scope, transport, { api.events("/api/events?client_id=$id&device_id=$id&name=Test&type=phone&party=true") }, ::now, this,
+            this.scope, transport, { api.events("/api/events?client_id=$id&device_id=$device&name=$name&type=phone&party=true") }, ::now, this,
         )
 
         private fun now() = System.nanoTime() / 1_000_000
@@ -370,6 +377,53 @@ class ServerTest {
         phone.sync.leave()
         assertTrue(!listed())
         phone.stop()
+        other.stop()
+    }
+
+    /** The pause did not get through before the system stopped the app, so for the server the phone was lost while it played. */
+    @Test
+    fun `an app is not told that it was lost itself`() = runBlocking {
+        val token = login("lost")
+        val phone = Phone(this, token, name = "Sleeper")
+        val other = Phone(this, token)
+        phone.startActive()
+        other.start()
+        phone.sync.playContext(tracks(phone), 0, PlayerContext("tracks"))
+        other.waitUntil("it plays") { other.model.role == PlayerRole.REMOTE && other.model.isPlaying }
+        phone.cut = true
+        phone.stream.stop()
+        phone.sync.pause()
+        phone.sync.leave(sleeping = true)
+        phone.api.send("POST", "/api/player/leave", buildJsonObject { put("client_id", phone.id) })
+        other.waitUntil("the others hear of it") { other.notices.any { it.code == "target_lost" } }
+        phone.cut = false
+        phone.stream.start()
+        phone.waitUntil("awake") { phone.connectivity.online }
+        delay(500)
+        assertEquals(emptyList<PlayerNotice>(), phone.notices)
+        phone.stop()
+        other.stop()
+    }
+
+    /** The system ended the app while it played, and the user opens it again before the server gave the old process up. */
+    @Test
+    fun `a new start is not told that the old one was lost`() = runBlocking {
+        val token = login("restart")
+        val old = Phone(this, token, deviceId = "restarted", name = "Phone")
+        val other = Phone(this, token)
+        old.startActive()
+        other.start()
+        old.sync.playContext(tracks(old), 0, PlayerContext("tracks"))
+        other.waitUntil("it plays") { other.model.role == PlayerRole.REMOTE && other.model.isPlaying }
+        old.stop()
+        val new = Phone(this, token, deviceId = "restarted", name = "Phone")
+        new.start()
+        new.waitUntil("the old one still counts") { new.model.role == PlayerRole.REMOTE && new.model.current != null }
+        new.api.send("POST", "/api/player/leave", buildJsonObject { put("client_id", old.id) })
+        other.waitUntil("the others hear of it") { other.notices.any { it.code == "target_lost" } }
+        new.waitUntil("nobody is active") { new.model.role == PlayerRole.LOCAL && !new.model.isPlaying }
+        assertEquals(emptyList<PlayerNotice>(), new.notices)
+        new.stop()
         other.stop()
     }
 

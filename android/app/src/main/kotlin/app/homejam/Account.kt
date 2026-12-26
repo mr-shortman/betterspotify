@@ -109,6 +109,7 @@ class Account(private val app: App, me: Me) {
         isDownloaded = downloads::has,
         onNotice = ::showNotice,
         save = ::saveSession,
+        deviceId = settings.deviceId,
     )
     val party = PartySync(player, sync, api, app.clientId, scope, clock, ::showPartyMessage)
     val partyPlayer = PartyPlayer(

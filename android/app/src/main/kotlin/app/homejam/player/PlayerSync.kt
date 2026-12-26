@@ -68,6 +68,8 @@ class PlayerSync(
     private val isDownloaded: (Track) -> Boolean = { false },
     private val onNotice: (PlayerNotice) -> Unit = {},
     private val save: (LocalSession) -> Unit = {},
+    /** The same after every start of the app, unlike [clientId]. */
+    private val deviceId: String? = null,
 ) {
     private class Action(val automatic: Boolean, val run: (PlayState, QueueRules) -> PlayState)
 
@@ -130,6 +132,9 @@ class PlayerSync(
     private var syncJob: Job? = null
     private var jobs: List<Job> = emptyList()
     private var noticeKey: String? = null
+
+    /** The last device that played as far as this app knows. Unlike [active] it outlasts the sleep of the app. */
+    private var lastActive: Target? = null
 
     /** The newest state that arrived, applied or not. */
     private var epoch: String? = null
@@ -965,15 +970,22 @@ class PlayerSync(
     }
 
     private fun showNotice(session: PlayerSession) {
+        session.active?.let { lastActive = it }
         val first = noticeKey == null
         val key = "${session.notice}:${session.revision}"
         if (key == noticeKey) return
         noticeKey = key
         // Older than this start of the app.
         val code = session.notice
-        // The lost device is this one, and it is back.
-        if (code == "target_lost" && active) return
+        if (code == "target_lost" && lostMyself(session)) return
         if (!first && code != null) onNotice(PlayerNotice(code, session.noticeName))
+    }
+
+    /** The lost device is this one, and it is back; perhaps as a new process with another [clientId]. */
+    private fun lostMyself(session: PlayerSession): Boolean {
+        val last = lastActive ?: return false
+        if (last.kind != "client" || last.name != session.noticeName) return false
+        return last.id == clientId || (deviceId != null && last.deviceId == deviceId)
     }
 
     companion object {

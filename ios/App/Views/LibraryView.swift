@@ -35,15 +35,18 @@ struct LibraryView: View {
                 }
                 if showsRadios {
                     ForEach(radios) { radio in
-                        row(.radio(radio.id)) { RadioRow(radio: radio) }
-                            .accessibilityIdentifier("listed-radio-\(radio.seed.title)")
-                            .swipeActions(edge: .trailing) {
-                                Button("Hide from playlists", systemImage: "eye.slash") {
-                                    radios.removeAll { $0.id == radio.id }
-                                    account.hideRadio(radio.id, true)
-                                }
-                                .tint(palette.swipeSecond)
+                        RouteButton(route: .radio(radio.id)) { RadioRow(radio: radio) }
+                        .buttonStyle(SwipedRowButtonStyle())
+                        .plainRow()
+                        .accessibilityIdentifier("listed-radio-\(radio.seed.title)")
+                        .swipeActions(edge: .trailing) {
+                            Button("Hide from playlists", systemImage: "eye.slash") {
+                                radios.removeAll { $0.id == radio.id }
+                                account.hideRadio(radio.id, true)
                             }
+                            .labelStyle(.iconOnly)
+                            .tint(palette.swipeSecond)
+                        }
                     }
                 }
                 HStack {

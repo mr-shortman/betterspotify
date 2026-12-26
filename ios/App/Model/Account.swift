@@ -65,8 +65,8 @@ final class Account {
         recent = RecentSongs(folder: .cachesDirectory.appending(path: "songs")) { try await api.song($0) }
         let store = SessionFile(userId: login.user.id)
         sync = PlayerSync(
-            model: player, transport: api, clientId: api.clientId, connectivity: connectivity, local: store.read(),
-            isDownloaded: { downloads.stored[$0.youtubeId] != nil }, save: store.write)
+            model: player, transport: api, clientId: api.clientId, deviceId: Self.deviceId, connectivity: connectivity,
+            local: store.read(), isDownloaded: { downloads.stored[$0.youtubeId] != nil }, save: store.write)
 
         party = PartySync(model: player, session: sync, transport: api, clientId: api.clientId)
 

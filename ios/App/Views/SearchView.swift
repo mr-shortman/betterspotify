@@ -442,6 +442,7 @@ struct MusicTrackRow: View {
                 .accessibilityIdentifier("import-\(song.title)")
             }
         }
+        .buttonStyle(SwipedRowButtonStyle())
         .opacity(song.link == nil ? 0.45 : 1)
         .queueSwipe(isKnown || song.link != nil ? queue : nil) {
             if !isKnown && song.link != nil {
