@@ -15,8 +15,8 @@ default for the rest. So a server sets itself up:
 ACCESS=caddy PUBLIC_URL=music.example.com HOMEJAM_DATA=/srv/homejam ./setup.sh server --yes
 ```
 
-`ACCESS` is `local`, `tailscale`, `caddy`, `traefik`, `proxy` (own proxy in Docker, with `PROXY_NETWORK` and `TRUSTED_PROXIES`) or `host`
-(own proxy without Docker). `ADMIN_USER` and `ADMIN_PASSWORD` create the first account. A password in an environment variable can be read
+`ACCESS` is `local`, `tailscale`, `caddy`, `traefik` (the one that runs already in Docker, or else the bundled one), `proxy` (own proxy in
+Docker, with `PROXY_NETWORK` and `TRUSTED_PROXIES`) or `host` (own proxy without Docker). `ADMIN_USER` and `ADMIN_PASSWORD` create the first account. A password in an environment variable can be read
 by other programs of the same user, so change it afterwards.
 
 For changes to the Compose files of your own, write them into a file like `compose.mine.yaml` and append it to `COMPOSE_FILE`: an update
@@ -78,7 +78,13 @@ existing network, set `TRAEFIK_NETWORK_PREFIX` to the first three octets of an u
 
 ### Existing Traefik in Docker
 
-Use a dedicated Docker network shared with Traefik. Give Traefik a fixed IP on it. Put the **actual network name and
+`./setup.sh server` finds a Traefik that runs in Docker on the ports 80 and 443 or in the network of the host. Choose "With an own domain
+and the Traefik that runs here already". It reads the network, the entry point and the certificate resolver from the settings of Traefik,
+shows them and connects Homejam with labels (`compose.traefik-labels.yaml`). If Traefik does not read labels (`providers.docker`), the
+script shows the route to add to its dynamic configuration. Without a fixed IP of Traefik, all containers in the shared network may name
+the address of a visitor: prefer a fixed one when you do not trust them.
+
+By hand, use a dedicated Docker network shared with Traefik. Give Traefik a fixed IP on it. Put the **actual network name and
 Traefik IP** in `.env`. For example, on a network named `music-proxy` with the proxy at `172.30.251.2`, use
 
 ```dotenv
@@ -87,7 +93,8 @@ PROXY_NETWORK=music-proxy
 TRUSTED_PROXIES=172.30.251.2
 ```
 
-In the existing proxy, route the HTTPS host to `http://homejam:8000`. This setup only connects the app to the network.
+For a Traefik that reads labels, append `:compose.traefik-labels.yaml` and set `TRAEFIK_HOST`, `TRAEFIK_ENTRYPOINT` and
+`TRAEFIK_CERTRESOLVER`, see the comment in that file. Otherwise route the HTTPS host to `http://homejam:8000` in the existing proxy.
 Configure TLS, redirects and limits in your proxy. [docker/traefik.yaml](../docker/traefik.yaml) shows the file-provider route,
 per-address limits and TLS options. Adapt the hostname, entry point and certificate resolver to your installation.
 
@@ -211,6 +218,9 @@ Environment variables of the server, in `.env`:
 | `TRUSTED_PROXIES` | loopback in Python, private networks in base Compose | IPs or CIDRs allowed to supply the client IP and scheme. Prefer a single IP. Bundled Traefik sets it automatically |
 | `TRAEFIK_NETWORK_PREFIX` | `172.30.250` | Bundled Traefik only, first three octets of the Docker subnet |
 | `PROXY_NETWORK` | unset | Name of the existing Docker network for `compose.proxy.yaml` |
+| `TRAEFIK_HOST` | unset | For `compose.traefik-labels.yaml`: the host of `PUBLIC_URL`. `setup.sh` sets it |
+| `TRAEFIK_ENTRYPOINT` | `websecure` | For `compose.traefik-labels.yaml`: name of the HTTPS entry point of the existing Traefik |
+| `TRAEFIK_CERTRESOLVER` | unset | For `compose.traefik-labels.yaml`: its certificate resolver, empty if it has the certificate already |
 | `SESSION_SECRET` | dev value | Key for the hashes of logins and tokens. With an https `PUBLIC_URL` the app refuses to start with less than 32 characters. A new value logs everybody out and makes all tokens invalid |
 | `HOMEJAM_DATA` | `./data` | Compose: folder on the host for database, audio, covers and backups. A relative path begins with `./` |
 | `HOMEJAM_PORT` | `8000` | Compose: port on `127.0.0.1` for Tailscale or a proxy on the host |

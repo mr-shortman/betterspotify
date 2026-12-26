@@ -179,8 +179,9 @@ with SQLite `BEGIN IMMEDIATE`. Password hashing happens before taking the write 
   Someone who knows a name can temporarily block new logins for that account. Existing sessions keep working.
 - **Only the proxy may name the address of a visitor and the scheme** (`TRUSTED_PROXIES`). Docker requires an HTTPS origin,
   except for `http://localhost`: its port is only open on the own computer, and browsers trust that address.
-  The server compares the scheme and Host on every request except the local Docker health check. Both Traefik setups remove
-  the app's host port and use the proxy's fixed address. The base Compose file accepts private proxy addresses for Caddy and
+  The server compares the scheme and Host on every request except the local Docker health check. The bundled
+  Traefik and `compose.proxy.yaml` remove the app's host port and trust the proxy's fixed address. An existing Traefik without one gets the subnet of the shared network,
+  because its address changes with a restart. The base Compose file accepts private proxy addresses for Caddy and
   host forwarding. A standalone Python process defaults to loopback.
 - **Only two passwords are checked at the same time,** the others wait briefly and are then refused: each check takes 64 MB.
 - **FastAPI reads the body before it checks the login.** The default is 512 KiB, with 8 KiB for login, guest and password

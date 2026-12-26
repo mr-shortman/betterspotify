@@ -18,6 +18,16 @@ case "\$*" in
   "compose ps --status running --quiet homejam") cat "$work/running" 2>/dev/null ;;
   "compose ps --status running"*) echo id ;;
   "ps -a -f label=com.docker.compose.project="*) cat "$work/other" 2>/dev/null ;;
+  # A Traefik of somebody else, when the file with its arguments is there.
+  "ps -q --filter publish=443") [[ ! -f "$work/arguments" ]] || echo 0a1b ;;
+  "inspect 0a1b --format {{.Name}}"*) echo "/edge|/srv/edge|edge|traefik:v3.8 Traefik" ;;
+  "inspect 0a1b --format {{range .Args}}"*) cat "$work/arguments" ;;
+  "inspect 0a1b --format {{range \$name"*) echo "bridge few many " ;;
+  "inspect 0a1b --format {{with index .NetworkSettings.Networks \"few\""*) echo 172.30.251.2 ;;
+  "network inspect few --format {{.Internal}}"*) echo "false 1" ;;
+  "network inspect many --format {{.Internal}}"*) echo "false 4" ;;
+  "network inspect many --format {{range .IPAM"*) echo "172.20.0.0/16 fd00::/64 " ;;
+  "port 0a1b") echo "8443/tcp -> 0.0.0.0:443" ;;
   "compose logs --no-log-prefix homejam") echo '{"msg": "There is no account yet. Setup code for the first one: 0123abcd"}' ;;
 esac
 exit 0
@@ -100,6 +110,40 @@ has COMPOSE_FILE=compose.yaml
 has DOWNLOAD_PAUSE_S=9
 lacks PROXY_NETWORK
 shows "http://127.0.0.1:"
+
+begin "Traefik that runs already" traefik
+printf '%s\n' --providers.docker=true --entrypoints.web.address=:8080 --entrypoints.secure.address=:8443 --certificatesresolvers.le.acme.tlschallenge=true >"$work/arguments"
+ACCESS=traefik PUBLIC_URL=music.example.com setup server --yes </dev/null || fail "exit code"
+has COMPOSE_FILE=compose.yaml:compose.proxy.yaml:compose.traefik-labels.yaml
+has PROXY_NETWORK=many
+has TRUSTED_PROXIES=172.20.0.0/16,fd00::/64
+has TRAEFIK_HOST=music.example.com
+has TRAEFIK_ENTRYPOINT=secure
+has TRAEFIK_CERTRESOLVER=le
+shows "Traefik leads to Homejam"
+cp .env before
+setup server --yes </dev/null || fail "second run"
+cmp -s .env before || fail "a second run changes .env"
+PROXY_NETWORK=few TRAEFIK_CERTRESOLVER= setup server --yes </dev/null || fail "exit code"
+has TRUSTED_PROXIES=172.30.251.2
+lacks TRAEFIK_CERTRESOLVER
+
+name="Traefik without labels"
+printf '%s\n' --providers.file.filename=/routes.yaml --entrypoints.secure.address=:8443 >"$work/arguments"
+setup server --yes </dev/null || fail "exit code"
+has COMPOSE_FILE=compose.yaml:compose.proxy.yaml
+shows "entryPoints: [secure]"
+shows "url: http://homejam:8000"
+
+name="Traefik is gone"
+printf '%s\n' --providers.docker=true --entrypoints.secure.address=:8443 >"$work/arguments"
+ACCESS=traefik setup server --yes </dev/null || fail "exit code"
+rm "$work/arguments"
+if setup server --yes </dev/null; then fail "replaces it without a question"; fi
+shows "does not run"
+ACCESS=host setup server --yes </dev/null || fail "exit code"
+lacks TRAEFIK_
+lacks TRUSTED_PROXIES
 
 begin "wrong address" wrong
 if ACCESS=host PUBLIC_URL=http://music.example.com setup server --yes </dev/null; then fail "accepts http"; fi

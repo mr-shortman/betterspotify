@@ -21,7 +21,7 @@ APP_ID=1000
 # Settings without a question, only taken over from the environment.
 UNASKED="TRAEFIK_NETWORK_PREFIX DOWNLOAD_PAUSE_S SEARCH_PAUSE_S IMPORT_SCAN_SECONDS LOG_LEVEL"
 # Answers that can be given in the environment instead. Compose would prefer them to .env, so they are taken out of there.
-KEYS="ACCESS PUBLIC_URL SESSION_SECRET COMPOSE_FILE PROXY_NETWORK TRUSTED_PROXIES
+KEYS="ACCESS PUBLIC_URL SESSION_SECRET COMPOSE_FILE PROXY_NETWORK TRUSTED_PROXIES TRAEFIK_HOST TRAEFIK_ENTRYPOINT TRAEFIK_CERTRESOLVER
 HOMEJAM_DATA HOMEJAM_PORT HOMEJAM_VERSION HOMEJAM_ANDROID MAX_PARALLEL_DOWNLOADS MAX_PARALLEL_UPLOADS MIN_FREE_SPACE_MB SOUND_SEARCH
 IMPORT_FOLDER IMPORT_USER IMPORT_USER_ID IMPORT_PRIVATE ADMIN_USER ADMIN_PASSWORD
 SERVER_URL ANALYZER_SERVER_URL BRIDGE_NAME BRIDGE_TOKEN LOCAL_OUTPUT LOCAL_NAME SNAPSERVER SNAPSERVER_BUFFER LAN_IP HTTP_PORT
@@ -29,6 +29,7 @@ ANALYZER_NAME ANALYZER_TOKEN DEVICE THREADS DESCRIPTIONS BACKUP_FOLDER RESTIC_RE
 
 YES=false BUILD=false GERMAN=false
 DOCKER="" TMP="" APP_TOKEN="" API_URL="" API_BODY="" API_STATUS="" REPLY_VALUE=""
+FOUND_ID="" FOUND_NAME="" FOUND_KIND="" FOUND_ON_HOST=false
 
 # ---------------------------------------------------------------------------------------------------------------- text
 
@@ -439,7 +440,7 @@ use_token() { printf 'Origin: %s\nAuthorization: Bearer %s\n' "$SERVER" "$1" >"$
 
 # connect_api SERVER_URL
 connect_api() {
-  local host port try
+  local host port try tries=1
   SERVER=$1
   [[ -z $API_URL ]] || return 0
   host=${SERVER#*://}
@@ -450,11 +451,12 @@ connect_api() {
     API_URL=http://127.0.0.1:${port:-8000}
     printf 'header = "Host: %s"\nheader = "X-Forwarded-Proto: %s"\n' "$host" "${SERVER%%:*}" >"$TMP/connection"
     if api GET /api/auth/status; then return; fi
-    # Bundled Traefik: the app has no port, and the certificate takes a moment.
+    # Behind Traefik the app has no port. The certificate of the bundled one takes a moment.
     API_URL=$SERVER
     printf 'connect-to = "::127.0.0.1:"\n' >"$TMP/connection"
-    if has_part compose.traefik.yaml; then
-      for ((try = 0; try < 20; try++)); do
+    if has_part compose.traefik.yaml || has_part compose.traefik-labels.yaml; then
+      if has_part compose.traefik.yaml; then tries=20; fi
+      for ((try = 0; try < tries; try++)); do
         if api GET /api/auth/status; then return; fi
         sleep 2
       done
@@ -555,7 +557,7 @@ take_unasked() {
 
 access_now() {
   if has_part compose.caddy.yaml; then echo caddy
-  elif has_part compose.traefik.yaml; then echo traefik
+  elif has_part compose.traefik.yaml || has_part compose.traefik-labels.yaml; then echo traefik
   elif has_part compose.proxy.yaml; then echo proxy
   else
     case $(env_get PUBLIC_URL) in
@@ -588,25 +590,264 @@ ask_address() {
   done
 }
 
-check_domain() {
-  local host=${PUBLIC#https://} port
+check_dns() {
+  local host=${PUBLIC#https://}
   host=${host%%:*}
   if have getent && ! getent ahosts "$host" >/dev/null; then
     warn "$host does not lead anywhere yet. Create a DNS record (A, and AAAA with IPv6) with the public address of this server; until then there is no certificate." "$host führt noch nirgendwohin. Lege einen DNS-Eintrag (A, mit IPv6 auch AAAA) mit der öffentlichen Adresse dieses Servers an; bis dahin gibt es kein Zertifikat."
   fi
-  if ! running "$1"; then
+}
+
+# For the bundled proxies. Changes `access` of cmd_server when the program on the ports is a proxy to go through instead.
+check_ports() {
+  local port name default
+  if ! running "$access"; then
     for port in 80 443; do
       if port_busy "$port"; then
-        warn "Port $port is in use by another program. If that is a proxy of yours, choose \"own proxy\" instead." "Port $port ist von einem anderen Programm belegt. Ist das dein eigener Proxy, nimm stattdessen „eigener Proxy“."
-        if [[ $port == 443 ]] && have tailscale && [[ $(tailscale serve status 2>/dev/null) == *"proxy http"* ]]; then
-          say "It may be Tailscale. This switches its address off:" "Vielleicht ist es Tailscale. Das schaltet dessen Adresse ab:"
-          show_command "sudo tailscale serve --https=443 off"
+        name=$($DOCKER ps --filter "publish=$port" --format '{{.Names}}' 2>/dev/null | sed -n 1p)
+        if [[ -n $name || $FOUND_KIND == traefik ]]; then
+          name=${name:-$FOUND_NAME} default=no
+          warn "Port $port is in use by the container \"$name\"." "Port $port ist vom Container „$name“ belegt."
+          if [[ -n $FOUND_KIND ]] && ! $YES; then default=yes; fi
+          if confirm "Is that your own proxy, and should Homejam go through it?" "Ist das dein eigener Proxy, und soll Homejam über ihn laufen?" $default; then
+            if [[ $FOUND_KIND == traefik ]]; then access=own-traefik; else access=proxy; fi
+            return
+          fi
+        else
+          warn "Port $port is in use by another program." "Port $port ist von einem anderen Programm belegt."
+          if [[ $port == 443 ]] && have tailscale && [[ $(tailscale serve status 2>/dev/null) == *"proxy http"* ]]; then
+            say "It may be Tailscale. This switches its address off:" "Vielleicht ist es Tailscale. Das schaltet dessen Adresse ab:"
+            show_command "sudo tailscale serve --https=443 off"
+          elif confirm "Is that your own proxy without Docker, and should Homejam go through it?" "Ist das dein eigener Proxy ohne Docker, und soll Homejam über ihn laufen?" no; then
+            access=host
+            return
+          fi
         fi
         confirm "Go on anyway?" "Trotzdem weiter?" no || exit 1
       fi
     done
   fi
   say "The ports 80 and 443 have to reach this computer from the internet: open them in the router and the firewall." "Die Ports 80 und 443 müssen diesen Rechner aus dem Internet erreichen: Gib sie in Router und Firewall frei."
+}
+
+# --------------------------------------------------------------------------------------------- a proxy that runs already
+
+# The container of somebody else on the ports 80 and 443, Traefik before others: FOUND_ID, FOUND_NAME, FOUND_KIND.
+# In the network of the host no port tells, there only Traefik is recognized.
+find_proxy() {
+  local id about name folder mode kind
+  FOUND_ID="" FOUND_NAME="" FOUND_KIND="" FOUND_ON_HOST=false
+  for id in $(for about in publish=443 publish=80 network=host; do $DOCKER ps -q --filter "$about" 2>/dev/null || true; done | awk '!seen[$0]++'); do
+    about=$($DOCKER inspect "$id" --format '{{.Name}}|{{index .Config.Labels "com.docker.compose.project.working_dir"}}|{{.HostConfig.NetworkMode}}|{{.Config.Image}} {{index .Config.Labels "org.opencontainers.image.title"}}' 2>/dev/null) || continue
+    IFS='|' read -r name folder mode about <<<"$about"
+    if [[ $folder == "$PWD" ]]; then continue; fi
+    case $(printf '%s' "$about" | tr '[:upper:]' '[:lower:]') in
+      *traefik*) kind=traefik ;;
+      *caddy*) kind=caddy ;;
+      *nginx*) kind=nginx ;;
+      *) kind="" ;;
+    esac
+    if [[ $kind == traefik || (-z $FOUND_ID && $mode != host) ]]; then
+      FOUND_ID=$id FOUND_NAME=${name#/} FOUND_KIND=$kind
+      if [[ $mode == host ]]; then FOUND_ON_HOST=true; fi
+      if [[ $kind == traefik ]]; then return; fi
+    fi
+  done
+}
+
+# Its networks that Homejam can share, the one with the most containers first: that is the one for the proxied apps.
+found_networks() {
+  local network about
+  [[ -n $FOUND_ID ]] || return 0
+  for network in $($DOCKER inspect "$FOUND_ID" --format '{{range $name, $network := .NetworkSettings.Networks}}{{$name}} {{end}}' 2>/dev/null); do
+    # Docker's default network knows no names, and without a way out there are no downloads.
+    case $network in bridge | host | none | ingress) continue ;; esac
+    about=$($DOCKER network inspect "$network" --format '{{.Internal}} {{len .Containers}}' 2>/dev/null) || continue
+    if [[ $about != true* ]]; then printf '%s %s\n' "${about#* }" "$network"; fi
+  done | sort -rn | cut -d ' ' -f 2
+}
+
+# found_address NETWORK: its fixed address there. Without one the whole network, because the address changes with a restart.
+found_address() {
+  local address=""
+  [[ -n $FOUND_ID ]] || return 0
+  address=$($DOCKER inspect "$FOUND_ID" --format "{{with index .NetworkSettings.Networks \"$1\"}}{{with .IPAMConfig}}{{.IPv4Address}}{{end}}{{end}}" 2>/dev/null) || true
+  case $address in
+    [0-9]*) ;;
+    *) address=$($DOCKER network inspect "$1" --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null) || true ;;
+  esac
+  address=${address%"${address##*[![:space:]]}"}
+  printf '%s' "${address// /,}"
+}
+
+# Arguments, environment and file of the Traefik found, one setting per line: entryPoints.websecure.address=:443
+traefik_settings() {
+  local file
+  $DOCKER inspect "$FOUND_ID" --format '{{range .Args}}{{println .}}{{end}}{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null | awk '
+    /^--?[A-Za-z]/ { sub(/^--?/, ""); print }
+    /^TRAEFIK_/ { key = $0; sub(/=.*/, "", key); value = substr($0, length(key) + 1); gsub(/_/, ".", key); print tolower(substr(key, 9)) value }' >"$TMP/traefik"
+  file=$(awk -F= 'tolower($1) == "configfile" { print $2; exit }' "$TMP/traefik")
+  for file in ${file:-/etc/traefik/traefik.yml /etc/traefik/traefik.yaml /etc/traefik/traefik.toml}; do
+    # YAML by its indentation, or TOML by its sections.
+    { $DOCKER cp -L "$FOUND_ID:$file" - 2>/dev/null | tar -xOf - 2>/dev/null || true; } | awk '
+      function clean(text) { sub(/[ \t]+#.*$/, "", text); gsub(/^[ \t]+|[ \t\r]+$/, "", text); gsub(/^["\047]|["\047]$/, "", text); return text }
+      /^[ \t\r]*(#|$)/ || /^---/ { next }
+      /^[ \t]*\[/ { toml = 1; gsub(/[][ \t\r"]/, ""); section = $0 "."; print $0 "="; next }
+      toml || /^[A-Za-z.]+[ \t]*=/ { toml = 1; at = index($0, "="); if (at) print section clean(substr($0, 1, at - 1)) "=" clean(substr($0, at + 1)); next }
+      /^[ \t]*-/ { next }
+      {
+        at = index($0, ":"); if (!at) next
+        match($0, /^ */); indent = RLENGTH
+        while (depth && indents[depth] >= indent) depth--
+        key = clean(substr($0, 1, at - 1))
+        path = (depth ? paths[depth] "." : "") key
+        print path "=" clean(substr($0, at + 1))
+        depth++; indents[depth] = indent; paths[depth] = path
+      }' >>"$TMP/traefik"
+  done
+}
+
+# Whether it takes its routes from the labels of containers. In a swarm it reads those of services.
+traefik_reads_labels() {
+  awk '
+    { key = $0; sub(/=.*/, "", key); value = tolower(substr($0, length(key) + 2)); key = tolower(key) }
+    key ~ /^providers\.docker(\.|$)/ && !(key == "providers.docker" && value == "false") { found = 1 }
+    key == "providers.docker.swarmmode" && value != "false" { swarm = 1 }
+    END { exit !(found && !swarm) }' "$TMP/traefik"
+}
+
+# The entry point behind the HTTPS port of the address.
+traefik_entrypoint() {
+  local port=443
+  if [[ $PUBLIC =~ :([0-9]+)$ ]]; then port=${BASH_REMATCH[1]}; fi
+  if ! $FOUND_ON_HOST; then port=$($DOCKER port "$FOUND_ID" 2>/dev/null | sed -n "s#^\([0-9]*\)/tcp -> .*:$port\$#\1#p" | sed -n 1p); fi
+  PORT=$port awk '
+    { key = $0; sub(/=.*/, "", key); value = substr($0, length(key) + 2); sub(/\/tcp$/, "", value) }
+    tolower(key) ~ /^entrypoints\.[^.]+\.address$/ && value ~ (":" ENVIRON["PORT"] "$") { split(key, parts, "."); print parts[2]; exit }' "$TMP/traefik"
+}
+
+# Who gets its certificates: what most of the other containers use, or the first one in its configuration.
+traefik_resolver() {
+  local name="" ids
+  ids=$($DOCKER ps -q 2>/dev/null) || true
+  if [[ -n $ids ]]; then
+    # shellcheck disable=SC2086  # several ids
+    name=$($DOCKER inspect $ids --format '{{range $key, $value := .Config.Labels}}{{println $key $value}}{{end}}' 2>/dev/null |
+      awk 'tolower($1) ~ /^traefik\.http\.routers\..*\.tls\.certresolver$/ && $2 != "" { print $2 }' | sort | uniq -c | sort -rn | awk 'NR == 1 { print $2 }') || true
+  fi
+  if [[ -z $name ]]; then
+    name=$(awk '
+      { key = $0; sub(/=.*/, "", key); split(key, parts, ".") }
+      tolower(key) ~ /^certificatesresolvers\.[^.]+/ { print parts[2]; exit }' "$TMP/traefik")
+  fi
+  printf '%s' "$name"
+}
+
+# Homejam behind the Traefik found. Changes `access` of cmd_server when that one does not read labels.
+ask_traefik() {
+  local networks="" network="" address="" entrypoint resolver wanted
+  traefik_settings
+  if ! $FOUND_ON_HOST; then
+    networks=$(found_networks)
+    if [[ -z $networks ]]; then
+      warn "Traefik (\"$FOUND_NAME\") is in no network that Homejam could share." "Traefik („$FOUND_NAME“) ist in keinem Netzwerk, das Homejam mitbenutzen kann."
+      if ! confirm "Create the network \"homejam-proxy\" and connect Traefik to it?" "Das Netzwerk „homejam-proxy“ anlegen und Traefik damit verbinden?" no; then
+        say "By hand, then start again:" "Von Hand, danach neu starten:"
+        show_command "docker network create homejam-proxy"
+        show_command "docker network connect homejam-proxy $FOUND_NAME"
+        exit 1
+      fi
+      $DOCKER network inspect homejam-proxy >/dev/null 2>&1 || $DOCKER network create homejam-proxy >/dev/null
+      $DOCKER network connect homejam-proxy "$FOUND_NAME"
+      warn "Add the network to the settings of Traefik as well, or it is gone when its container is created again." "Trage das Netzwerk auch in den Einstellungen von Traefik ein, sonst ist es weg, wenn dessen Container neu angelegt wird."
+      networks=homejam-proxy
+    fi
+    network=$(printf '%s\n' "$networks" | sed -n 1p)
+    # The own choice from last time counts more than the one in Traefik, and that more than the number of containers.
+    for wanted in "$(awk -F= 'tolower($1) == "providers.docker.network" { print $2; exit }' "$TMP/traefik")" "$(env_get PROXY_NETWORK)"; do
+      if [[ -n $wanted ]] && printf '%s\n' "$networks" | grep -qxF -- "$wanted"; then network=$wanted; fi
+    done
+    if given PROXY_NETWORK; then network=$PRE_PROXY_NETWORK; fi
+  fi
+  entrypoint=$(traefik_entrypoint)
+  resolver=$(traefik_resolver)
+  if has_part compose.traefik-labels.yaml; then
+    wanted=$(env_get TRAEFIK_ENTRYPOINT) entrypoint=${wanted:-$entrypoint} resolver=$(env_get TRAEFIK_CERTRESOLVER)
+  fi
+  if given TRAEFIK_ENTRYPOINT; then entrypoint=$PRE_TRAEFIK_ENTRYPOINT; fi
+  if given TRAEFIK_CERTRESOLVER; then resolver=$PRE_TRAEFIK_CERTRESOLVER; fi
+
+  ok "Traefik found: \"$FOUND_NAME\"" "Traefik gefunden: „$FOUND_NAME“"
+  if [[ -n $network ]]; then printf '    %s %s\n' "$(t "Network:" "Netzwerk:")" "$network"; fi
+  printf '    %s %s\n' "$(t "Entry point:" "Entrypoint:")" "${entrypoint:-?}"
+  printf '    %s %s\n' "$(t "Certificate resolver:" "Certificate Resolver:")" "${resolver:-$(t "none, Traefik has the certificate" "keiner, Traefik hat das Zertifikat")}"
+  if [[ -z $entrypoint ]] || ! confirm "Is that right?" "Stimmt das?" yes; then
+    if [[ $networks == *$'\n'* ]]; then
+      while true; do
+        ask PROXY_NETWORK "Network ($(printf '%s' "$networks" | tr '\n' ' '))" "Netzwerk ($(printf '%s' "$networks" | tr '\n' ' '))" "$network"
+        network=$REPLY_VALUE
+        if $YES || given PROXY_NETWORK || printf '%s\n' "$networks" | grep -qxF -- "$network"; then break; fi
+        warn "Traefik is not in this network." "In diesem Netzwerk ist Traefik nicht."
+      done
+    fi
+    ask TRAEFIK_ENTRYPOINT "Entry point for HTTPS" "Entrypoint für HTTPS" "${entrypoint:-websecure}"
+    entrypoint=$REPLY_VALUE
+    ask TRAEFIK_CERTRESOLVER "Certificate resolver, - for none" "Certificate Resolver, - für keinen" "${resolver:--}"
+    resolver=${REPLY_VALUE#-}
+  fi
+
+  if [[ -n $network ]]; then
+    $DOCKER network inspect "$network" >/dev/null 2>&1 || die "There is no Docker network \"$network\"" "Es gibt kein Docker-Netzwerk „$network“"
+    address=$(found_address "$network")
+    [[ -n $address ]] || given TRUSTED_PROXIES || die "TRUSTED_PROXIES is missing" "TRUSTED_PROXIES fehlt"
+  fi
+  if given TRUSTED_PROXIES; then address=$PRE_TRUSTED_PROXIES; fi
+  env_set PROXY_NETWORK "$network"
+  env_set TRUSTED_PROXIES "$address"
+  env_set TRAEFIK_ENTRYPOINT "$entrypoint"
+  env_set TRAEFIK_CERTRESOLVER "$resolver"
+  if ! traefik_reads_labels; then
+    if $FOUND_ON_HOST; then access=host; else access=proxy; fi
+  fi
+}
+
+# For a Traefik that takes its routes from a file: show_route TARGET
+show_route() {
+  local host=${PUBLIC#https://} resolver
+  resolver=$(env_get TRAEFIK_CERTRESOLVER)
+  say "This Traefik does not read the labels of containers. Add this to its dynamic configuration:" "Dieser Traefik liest keine Labels von Containern. Trage das in seine dynamische Konfiguration ein:"
+  cat <<EOF
+
+http:
+  routers:
+    homejam:
+      rule: Host(\`${host%%:*}\`)
+      entryPoints: [$(env_get TRAEFIK_ENTRYPOINT)]
+      service: homejam
+      tls: {${resolver:+certResolver: $resolver}}
+  services:
+    homejam:
+      loadBalancer:
+        servers:
+          - url: $1
+
+EOF
+}
+
+# Whether the way through the Traefik found works. The first certificate takes a moment.
+check_traefik() {
+  local try
+  say "Waiting for Traefik …" "Warte auf Traefik …"
+  for ((try = 0; try < 20; try++)); do
+    if curl -fsS -m 10 -o /dev/null --connect-to "::127.0.0.1:" -X GET "$PUBLIC/api/auth/status" 2>"$TMP/curl-error"; then
+      ok "Traefik leads to Homejam" "Traefik führt zu Homejam"
+      return
+    fi
+    sleep 2
+  done
+  warn "Homejam does not answer through Traefik yet: $(cat "$TMP/curl-error")" "Homejam antwortet noch nicht über Traefik: $(cat "$TMP/curl-error")"
+  say "404 means a wrong entry point or a filter in Traefik, a certificate error a wrong resolver or DNS. What Traefik says:" "404 heißt falscher Entrypoint oder ein Filter in Traefik, ein Zertifikatsfehler falscher Resolver oder DNS. Was Traefik dazu sagt:"
+  show_command "docker logs --tail 50 $FOUND_NAME"
 }
 
 tailscale_address() {
@@ -640,19 +881,24 @@ tailscale_serve() {
 }
 
 ask_proxy_network() {
-  local network address
+  local network address now
   say "Docker networks here:" "Docker-Netzwerke hier:"
   $DOCKER network ls --filter driver=bridge --format '    {{.Name}}'
+  now=$(env_get PROXY_NETWORK)
+  if [[ -z $now ]]; then now=$(found_networks | sed -n 1p); fi
   while true; do
-    ask PROXY_NETWORK "Network that your proxy is in" "Netzwerk, in dem dein Proxy ist" "$(env_get PROXY_NETWORK)"
+    ask PROXY_NETWORK "Network that your proxy is in" "Netzwerk, in dem dein Proxy ist" "$now"
     network=$REPLY_VALUE
     if [[ -n $network ]] && $DOCKER network inspect "$network" >/dev/null 2>&1; then break; fi
     if $YES || given PROXY_NETWORK; then die "There is no Docker network \"$network\"" "Es gibt kein Docker-Netzwerk „$network“"; fi
     warn "There is no network with this name." "Ein Netzwerk mit diesem Namen gibt es nicht."
   done
   $DOCKER network inspect "$network" --format '{{range .Containers}}    {{.Name}} {{.IPv4Address}}{{println}}{{end}}'
+  now=""
+  if [[ $network == "$(env_get PROXY_NETWORK)" ]]; then now=$(env_get TRUSTED_PROXIES); fi
+  if [[ -z $now ]] && found_networks | grep -qxF -- "$network"; then now=$(found_address "$network"); fi
   while true; do
-    ask TRUSTED_PROXIES "Address of the proxy in it (give it a fixed one)" "Adresse des Proxys darin (gib ihm eine feste)" "$(env_get TRUSTED_PROXIES)"
+    ask TRUSTED_PROXIES "Address of the proxy in it (a fixed one, or the whole network)" "Adresse des Proxys darin (eine feste, oder das ganze Netzwerk)" "$now"
     address=$REPLY_VALUE
     if [[ -n $address ]]; then break; fi
     if $YES; then die "TRUSTED_PROXIES is missing" "TRUSTED_PROXIES fehlt"; fi
@@ -724,20 +970,26 @@ ask_sound_search() {
 }
 
 cmd_server() {
-  local access port now part
+  local access port now part parts traefik_text from_file=false
   need_docker
   adopt_running
+  find_proxy
   title "Server" "Server"
   now=$(access_now)
   if given ACCESS; then
     access=$PRE_ACCESS
   else
     say "How do you want to reach Homejam?" "Wie willst du Homejam erreichen?"
+    traefik_text=(traefik "The same with Traefik" "Dasselbe mit Traefik")
+    if [[ $FOUND_KIND == traefik ]]; then
+      traefik_text=(traefik "With an own domain and the Traefik that runs here already (\"$FOUND_NAME\")" "Mit eigener Domain und dem Traefik, der hier schon läuft („$FOUND_NAME“)")
+      now=${now:-traefik}
+    fi
     choose "${now:-local}" \
       "local" "Only try it out, on this computer (http://localhost)" "Nur ausprobieren, auf diesem Rechner (http://localhost)" \
       tailscale "With Tailscale: all my devices, nobody else. No domain, no open ports" "Mit Tailscale: alle meine Geräte, sonst niemand. Ohne Domain und offene Ports" \
       caddy "With an own domain on the internet, certificates by themselves (Caddy)" "Mit eigener Domain im Internet, Zertifikate von selbst (Caddy)" \
-      traefik "The same with Traefik" "Dasselbe mit Traefik" \
+      "${traefik_text[@]}" \
       proxy "With my own proxy in Docker" "Mit meinem eigenen Proxy in Docker" \
       host "With my own proxy on this computer, without Docker" "Mit meinem eigenen Proxy auf diesem Rechner, ohne Docker"
     access=$REPLY_VALUE
@@ -754,11 +1006,24 @@ cmd_server() {
   case $access in
     "local") PUBLIC=http://localhost:$port ;;
     tailscale) tailscale_address ;;
-    caddy | traefik) ask_address; check_domain "$access" ;;
-    proxy) ask_address; ask_proxy_network ;;
-    host) ask_address ;;
+    caddy | traefik | proxy | host) ask_address ;;
     *) die "Unknown ACCESS: $access" "Unbekanntes ACCESS: $access" ;;
   esac
+  # A Traefik that runs already is used instead of the bundled one: both cannot have the ports.
+  if [[ $FOUND_KIND == traefik ]]; then
+    if [[ $access == traefik ]]; then access=own-traefik
+    elif [[ $access == proxy ]] && ! $YES && ! given PROXY_NETWORK && confirm "Set up the way through Traefik (\"$FOUND_NAME\") automatically?" "Den Weg über Traefik („$FOUND_NAME“) automatisch einrichten?" yes; then access=own-traefik; fi
+  elif [[ $access == traefik ]] && has_part compose.traefik-labels.yaml; then
+    warn "The Traefik that Homejam went through does not run." "Der Traefik, über den Homejam bisher lief, läuft nicht."
+    confirm "Set up a new one instead?" "Stattdessen einen neuen einrichten?" no || exit 1
+  fi
+  case $access in caddy | traefik) check_dns; check_ports ;; own-traefik) check_dns ;; esac
+  if [[ $access == own-traefik ]]; then
+    ask_traefik
+    if [[ $access != own-traefik ]]; then from_file=true; fi
+  elif [[ $access == proxy ]]; then
+    ask_proxy_network
+  fi
 
   now=$(env_get PUBLIC_URL)
   if [[ -n $now && $now != "$PUBLIC" && -n $(env_get SESSION_SECRET) ]]; then
@@ -772,13 +1037,24 @@ cmd_server() {
   if ((${#now} < 32)); then env_set SESSION_SECRET "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"; fi
   take_unasked
   add_part compose.yaml
-  for part in caddy traefik proxy; do
-    if [[ $part == "$access" ]]; then add_part "compose.$part.yaml"; else drop_part "compose.$part.yaml"; fi
+  parts=$access
+  if [[ $access == own-traefik ]]; then
+    parts=traefik-labels
+    if ! $FOUND_ON_HOST; then parts="proxy traefik-labels"; fi
+    now=${PUBLIC#https://}
+    env_set TRAEFIK_HOST "${now%%:*}"
+  else
+    env_set TRAEFIK_HOST ""
+    if ! $from_file; then env_set TRAEFIK_ENTRYPOINT ""; env_set TRAEFIK_CERTRESOLVER ""; fi
+  fi
+  for part in caddy traefik proxy traefik-labels; do
+    case " $parts " in *" $part "*) add_part "compose.$part.yaml" ;; *) drop_part "compose.$part.yaml" ;; esac
   done
-  if [[ $access != proxy ]]; then
+  if [[ $access != proxy && $access != own-traefik ]]; then
+    # An address in the former network is wrong now; one that was set by hand for a proxy on this computer stays.
+    if [[ $access != host || -n $(env_get PROXY_NETWORK) ]]; then env_set TRUSTED_PROXIES ""; fi
+    if [[ $access == host ]] && given TRUSTED_PROXIES; then env_set TRUSTED_PROXIES "$PRE_TRUSTED_PROXIES"; fi
     env_set PROXY_NETWORK ""
-    if [[ $access != host ]]; then env_set TRUSTED_PROXIES ""
-    elif given TRUSTED_PROXIES; then env_set TRUSTED_PROXIES "$PRE_TRUSTED_PROXIES"; fi
   fi
 
   if $YES || confirm "More settings (folder to import, limits, search by sound)?" "Weitere Einstellungen (Import-Ordner, Grenzen, Suche nach Klang)?" no; then
@@ -803,10 +1079,13 @@ cmd_server() {
   fi
   if [[ $access == proxy || $access == host ]]; then
     title "Your proxy" "Dein Proxy"
-    if [[ $access == proxy ]]; then say "Send $PUBLIC to http://homejam:8000." "Leite $PUBLIC an http://homejam:8000."
+    if $from_file && [[ $access == proxy ]]; then show_route http://homejam:8000
+    elif $from_file; then show_route "http://127.0.0.1:$port"
+    elif [[ $access == proxy ]]; then say "Send $PUBLIC to http://homejam:8000." "Leite $PUBLIC an http://homejam:8000."
     else say "Send $PUBLIC to http://127.0.0.1:$port." "Leite $PUBLIC an http://127.0.0.1:$port."; fi
     say "It has to keep Host, set X-Forwarded-Proto and X-Forwarded-For and must not buffer /api/events. Details: docs/server.md" "Er muss Host behalten, X-Forwarded-Proto und X-Forwarded-For setzen und darf /api/events nicht puffern. Details: docs/server.md"
   fi
+  if [[ $access == own-traefik ]]; then check_traefik; fi
   create_admin
   offer_android
 

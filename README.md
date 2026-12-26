@@ -43,7 +43,7 @@ This is the most important question of the script. Phones need HTTPS, and each o
 |---|---|---|
 | **Tailscale** | your own devices and a few friends. Nothing is open to the internet | a free [Tailscale](https://tailscale.com) account, and its app on every device |
 | **Own domain** | everybody with a link, also party guests | a domain that leads to your server, and the ports 80 and 443 open in the router. The certificate comes by itself |
-| **Own proxy** | when Traefik, Caddy or nginx runs already | [these settings](docs/server.md#on-the-internet) |
+| **Own proxy** | when Traefik, Caddy or nginx runs already | nothing more for a Traefik in Docker, the script finds and uses it. For others [these settings](docs/server.md#on-the-internet) |
 
 You can change it at any time with `./setup.sh server`.
 
