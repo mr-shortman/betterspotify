@@ -1,7 +1,7 @@
 import HomejamCore
 import SwiftUI
 
-/// One field for the library, YouTube and links; and a second way that searches by the sound.
+/// One field for the library, YouTube, SoundCloud and links; and a second way that searches by the sound.
 struct SearchView: View {
     @Environment(Account.self) private var account
     @State private var text = ""
@@ -30,14 +30,14 @@ struct SearchView: View {
                 } else if query.isEmpty {
                     ContentUnavailableView(
                         "Search", systemImage: "magnifyingglass",
-                        description: Text("Find music in the library and on YouTube, or paste a link."))
+                        description: Text("Find music in the library, on YouTube and SoundCloud, or paste a link."))
                     .plainRow()
                 } else {
                     if let library, !library.isEmpty { LibraryResults(result: library) }
                     if account.connectivity.online {
                         OnlineResults(query: query)
                     } else {
-                        Text("YouTube can only be searched with a connection.").style(.second).plainRow()
+                        Text("YouTube and SoundCloud can only be searched with a connection.").style(.second).plainRow()
                     }
                 }
             }
@@ -195,15 +195,23 @@ private struct SoundResults: View {
     }
 }
 
-/// What is not in the library yet. The device remembers whether the user prefers regular YouTube, which has videos that
-/// YouTube Music does not know.
+/// What is not in the library yet. The device remembers whether the user prefers regular YouTube or SoundCloud, which have
+/// songs that YouTube Music does not know.
 private struct OnlineResults: View {
     let query: String
     @AppStorage("searchSource") private var source = "ytmusic"
 
+    private var title: LocalizedStringKey {
+        switch source {
+        case "youtube": return "On YouTube"
+        case "soundcloud": return "On SoundCloud"
+        default: return "On YouTube Music"
+        }
+    }
+
     var body: some View {
         HStack {
-            Text(source == "youtube" ? "On YouTube" : "On YouTube Music").style(.section).accessibilityAddTraits(.isHeader)
+            Text(title).style(.section).accessibilityAddTraits(.isHeader)
             Spacer()
             PrivateSwitch()
         }
@@ -212,19 +220,25 @@ private struct OnlineResults: View {
         Picker("Search on", selection: $source) {
             Text(verbatim: "YouTube Music").tag("ytmusic")
             Text(verbatim: "YouTube").tag("youtube")
+            Text(verbatim: "SoundCloud").tag("soundcloud")
         }
         .pickerStyle(.segmented)
         .accessibilityIdentifier("search-source")
         .plainRow()
-        if source == "youtube" { VideoResults(query: query) } else { MusicResults(query: query) }
+        switch source {
+        case "youtube", "soundcloud": SongResults(query: query, onSoundcloud: source == "soundcloud").id(source)
+        default: MusicResults(query: query)
+        }
     }
 }
 
-private struct VideoResults: View {
+/// Videos of regular YouTube or songs of SoundCloud.
+private struct SongResults: View {
     let query: String
+    let onSoundcloud: Bool
     @Environment(Account.self) private var account
     @Environment(\.palette) private var palette
-    @State private var videos: [YoutubeVideo]?
+    @State private var songs: [YtMusicTrack]?
     @State private var error: String?
     /// Scrolling back to the first row starts its task again.
     @State private var loadedFor: String?
@@ -234,19 +248,22 @@ private struct VideoResults: View {
         Group {
             if let error {
                 Text(error).style(.second).foregroundStyle(palette(.muted))
-            } else if videos == nil || loadedFor != query {
+            } else if songs == nil || loadedFor != query {
                 ProgressView().frame(maxWidth: .infinity)
-            } else if videos?.isEmpty == true {
+            } else if songs?.isEmpty == true {
                 Text("Nothing found.").style(.second).foregroundStyle(palette(.muted))
+            } else if onSoundcloud {
+                Text("A tap on a song opens it on SoundCloud. Many official songs are missing, because SoundCloud only plays them in its own app.")
+                    .style(.second).foregroundStyle(palette(.muted))
             } else {
                 Text("A tap on a video opens it on YouTube.").style(.second).foregroundStyle(palette(.muted))
             }
         }
         .plainRow()
         .task(id: query) { await load() }
-        if let videos, error == nil {
-            ForEach(videos, id: \.youtubeId) { video in
-                MusicTrackRow(song: video.song, page: URL(string: "https://www.youtube.com/watch?v=\(video.youtubeId)")).plainRow()
+        if let songs, error == nil {
+            ForEach(songs, id: \.link) { song in
+                MusicTrackRow(song: song, page: song.link.flatMap { URL(string: $0) }).plainRow()
             }
         }
     }
@@ -255,9 +272,16 @@ private struct VideoResults: View {
         guard loadedFor != query else { return }
         error = nil
         do {
-            // This one asks YouTube, so it waits a little longer for the user to finish.
+            // This one leaves the server, so it waits a little longer for the user to finish.
             try await Task.sleep(for: .milliseconds(300))
-            videos = try await account.api.get("/api/youtube/search?q=\(escaped(String(query.prefix(200))))")
+            let words = escaped(String(query.prefix(200)))
+            if onSoundcloud {
+                let found: [SoundcloudTrack] = try await account.api.get("/api/soundcloud/search?q=\(words)")
+                songs = found.map(\.song)
+            } else {
+                let found: [YoutubeVideo] = try await account.api.get("/api/youtube/search?q=\(words)")
+                songs = found.map(\.song)
+            }
             loadedFor = query
         } catch is CancellationError {
         } catch { self.error = errorText(error) }
@@ -387,7 +411,7 @@ struct ResultRow<Picture: View>: View {
     }
 }
 
-/// A song of YouTube Music, or a video, with a button that imports it. Swiped like any other song it joins the queue, which
+/// A song of YouTube Music or SoundCloud, or a video, with a button that imports it. Swiped like any other song it joins the queue, which
 /// imports it as well.
 struct MusicTrackRow: View {
     let song: YtMusicTrack
@@ -403,7 +427,7 @@ struct MusicTrackRow: View {
     var body: some View {
         HStack(spacing: 12) {
             let row = ResultRow(title: song.title, second: song.artists.joined(separator: ", ")) { ForeignCover(url: song.thumbnailUrl) }
-            if let page { Button { openURL(page) } label: { row }.accessibilityHint("Opens YouTube") } else { row }
+            if let page { Button { openURL(page) } label: { row }.accessibilityHint(Text(song.url == nil ? "Opens YouTube" : "Opens SoundCloud")) } else { row }
             if let seconds = song.durationS {
                 Text(verbatim: duration(ms: seconds * 1000)).style(.second).monospacedDigit().foregroundStyle(palette(.muted))
             }
@@ -418,7 +442,7 @@ struct MusicTrackRow: View {
                 .accessibilityIdentifier("import-\(song.title)")
             }
         }
-        .opacity(song.youtubeId == nil ? 0.45 : 1)
+        .opacity(song.link == nil ? 0.45 : 1)
         .queueSwipe(isKnown || song.link != nil ? queue : nil) {
             if !isKnown && song.link != nil {
                 Button("Import", systemImage: "plus.circle", action: importSong).tint(palette.swipeSecond)

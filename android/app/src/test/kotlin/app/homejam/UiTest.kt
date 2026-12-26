@@ -66,6 +66,7 @@ class UiTest {
     fun `finds the link in a shared text`() {
         assertEquals("https://youtu.be/abc?t=1", extractLink("Listen to this: https://youtu.be/abc?t=1."))
         assertEquals("https://open.spotify.com/playlist/1", extractLink("(https://open.spotify.com/playlist/1)"))
+        assertEquals("https://on.soundcloud.com/1tHgY", extractLink("Listen to Song on #SoundCloud https://on.soundcloud.com/1tHgY"))
         assertNull(extractLink("https://example.com/youtube.com"))
         assertNull(extractLink("no link"))
     }

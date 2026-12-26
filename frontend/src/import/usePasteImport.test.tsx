@@ -68,6 +68,14 @@ describe("usePasteImport", () => {
     });
   });
 
+  it("navigates to the import page when a SoundCloud link is pasted", async () => {
+    renderProbe();
+    pasteOn(document.body, "https://on.soundcloud.com/1tHgY");
+    await waitFor(() => {
+      expect(screen.getByTestId("location").textContent).toBe("/import?url=https%3A%2F%2Fon.soundcloud.com%2F1tHgY");
+    });
+  });
+
   it("ignores plain text", async () => {
     renderProbe();
     pasteOn(document.body, "hello world");

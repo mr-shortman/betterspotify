@@ -3,11 +3,13 @@ import { create } from "zustand";
 
 const STORAGE_KEY = "bs.search-source";
 
-export type SearchSource = "ytmusic" | "youtube";
+export const SEARCH_SOURCES = ["ytmusic", "youtube", "soundcloud"] as const;
+export type SearchSource = (typeof SEARCH_SOURCES)[number];
 
 function load(): SearchSource {
   try {
-    return localStorage.getItem(STORAGE_KEY) === "youtube" ? "youtube" : "ytmusic";
+    const stored = localStorage.getItem(STORAGE_KEY);
+    return SEARCH_SOURCES.find((source) => source === stored) ?? "ytmusic";
   } catch {
     return "ytmusic";
   }

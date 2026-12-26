@@ -470,6 +470,17 @@ data class YoutubeVideo(
     val existingTrackId: Long? = null,
 )
 
+/** A song on SoundCloud in the search. */
+@Serializable
+data class SoundcloudTrack(
+    val url: String,
+    val title: String,
+    val channel: String = "",
+    val durationS: Int? = null,
+    val thumbnailUrl: String? = null,
+    val existingTrackId: Long? = null,
+)
+
 @Serializable
 data class VideoPreview(
     val youtubeId: String,

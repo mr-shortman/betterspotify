@@ -30,8 +30,9 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **A playlist was last heard when a song of it was counted while it was playing,** not when the song was heard elsewhere: otherwise every
   playlist with that song would move up. It follows from the context of the plays (section 4), so what the user queued in
   between and parties count for none. Only the listener sees it.
-- **The search asks YouTube Music, or regular YouTube when the user switches to it** for what YouTube Music does not have.
-  Matches of Spotify imports come only from YouTube Music, SoundCloud tracks only from a pasted link. Mix lists (`list=RD…`) count as the
+- **The search asks YouTube Music, or regular YouTube or SoundCloud when the user switches to it** for what YouTube Music does not
+  have. Matches of Spotify imports come only from YouTube Music. From SoundCloud there are single songs, no sets or profiles. Many
+  official songs are encrypted for its own player: the search leaves them out, a link to one says so. Mix lists (`list=RD…`) count as the
   single video, because they are endless and personal.
 - **Cutting a track changes it for everybody**, like its metadata, but never loses anything: the whole audio stays on the server.
 - **Everybody may change the cover of a song they see,** like its details, and it changes for all. The picture that came with the audio
@@ -191,7 +192,8 @@ with SQLite `BEGIN IMMEDIATE`. Password hashing happens before taking the write 
   browser only: tests do not notice it.
 - **Media input is restricted.** ffmpeg reads local files in known containers, limits stream and pixel counts and drops
   metadata from streamed audio. Media paths stay in the audio, cover and upload directories. yt-dlp uses the YouTube and
-  SoundCloud extractors and a 1 GiB audio limit. The Spotify and YouTube Music clients use fixed endpoints, refuse redirects
+  SoundCloud extractors and a 1 GiB audio limit. Short links of SoundCloud are asked for their target, which is not opened but
+  checked like a pasted link. The Spotify and YouTube Music clients use fixed endpoints, refuse redirects
   and cap catalog responses at 16 MiB.
 - **Six incoming audio or model uploads can run at once.** They check the free-space threshold during transfer and validate
   credentials again before storage. Downloads also check space. Conversions, concurrent writers and backups still need room.

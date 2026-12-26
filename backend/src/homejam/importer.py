@@ -35,7 +35,7 @@ from homejam.models import (
 )
 from homejam.playlists import add_tracks, can_add, get_visible_playlist
 from homejam.schemas import ApiModel, UserRefOut, UtcDateTime
-from homejam.soundcloud import SoundcloudRef, parse_soundcloud_url
+from homejam.soundcloud import SoundcloudRef, parse_short_link, parse_soundcloud_url
 from homejam.visibility import existing_track_ids, in_library, usable_tracks, wants_private
 from homejam.youtube_url import UrlError, YoutubeRef, parse_youtube_url, resolve_mode
 
@@ -100,12 +100,16 @@ def get_soundcloud_info(downloader: Downloader, cache: PreviewCache, url: str) -
     return info
 
 
-def _parse_ref(url: str, mode: Literal["video", "playlist"] | None) -> YoutubeRef | SoundcloudRef:
+def _parse_ref(
+    downloader: Downloader, url: str, mode: Literal["video", "playlist"] | None
+) -> YoutubeRef | SoundcloudRef:
+    """Only a short link of SoundCloud asks another server, for where it leads."""
     try:
         return resolve_mode(parse_youtube_url(url), mode)
     except UrlError as youtube_error:
+        short_link = parse_short_link(url)
         try:
-            ref = parse_soundcloud_url(url)
+            ref = parse_soundcloud_url(downloader.resolve_short_link(short_link) if short_link else url)
         except UrlError as soundcloud_error:
             raise youtube_error from soundcloud_error
         if mode == "playlist":
@@ -218,9 +222,11 @@ def preview(
     mode: Literal["video", "playlist"] | None,
 ) -> PreviewOut:
     try:
-        ref = _parse_ref(url, mode)
+        ref = _parse_ref(downloader, url, mode)
     except UrlError as exc:
         raise AppError(400, exc.code, str(exc)) from exc
+    except DownloadError as exc:
+        raise AppError(422, exc.code, exc.detail) from exc
 
     try:
         if isinstance(ref, SoundcloudRef):
@@ -405,9 +411,11 @@ def create_import(
     `playlist_id` with `mode: "playlist"` is ignored. Commits; returns the job and the tracks that were
     created or reset (for track events)."""
     try:
-        ref = _parse_ref(req.url, req.mode)
+        ref = _parse_ref(downloader, req.url, req.mode)
     except UrlError as exc:
         raise AppError(400, exc.code, str(exc)) from exc
+    except DownloadError as exc:
+        raise AppError(422, exc.code, exc.detail) from exc
 
     target_playlist: Playlist | None = None
     if req.mode == "video" and req.playlist_id is not None:

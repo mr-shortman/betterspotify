@@ -67,12 +67,12 @@ describe("errorMessage", () => {
     );
   });
 
-  it("mentions Spotify playlist links in unsupported_url", () => {
+  it("names every service in unsupported_url", () => {
     expect(errorMessage("unsupported_url", "en")).toBe(
-      "Only YouTube video and playlist links and Spotify playlist links are supported.",
+      "Only links to YouTube videos and playlists, single SoundCloud songs and Spotify playlists are supported.",
     );
     expect(errorMessage("unsupported_url", "de")).toBe(
-      "Nur YouTube-Video- und Playlist-Links sowie Spotify-Playlist-Links werden unterstützt.",
+      "Nur Links zu YouTube-Videos und -Playlists, einzelnen SoundCloud-Songs und Spotify-Playlists werden unterstützt.",
     );
   });
 

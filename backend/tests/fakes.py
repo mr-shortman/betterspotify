@@ -49,6 +49,8 @@ class FakeDownloader:
         self.playlists: dict[str, PlaylistInfo | DownloadError] = {}
         self.searches: dict[str, list[VideoInfo] | DownloadError] = {}
         self.video_searches: dict[str, list[VideoInfo] | DownloadError] = {}
+        self.soundcloud_searches: dict[str, list[VideoInfo] | DownloadError] = {}
+        self.short_links: dict[str, str | DownloadError] = {}
         self.download_errors: dict[str, list[DownloadError]] = {}
         self.audio_codec: dict[str, str] = {}
         self.no_thumbnail: set[str] = set()
@@ -99,6 +101,22 @@ class FakeDownloader:
         if isinstance(entry, DownloadError):
             raise entry
         return (entry or [])[:limit]
+
+    def search_soundcloud(self, query: str, limit: int = 20) -> list[VideoInfo]:
+        self._record("search_soundcloud", query)
+        entry = self.soundcloud_searches.get(query)
+        if isinstance(entry, DownloadError):
+            raise entry
+        return (entry or [])[:limit]
+
+    def resolve_short_link(self, url: str) -> str:
+        self._record("resolve_short_link", url)
+        entry = self.short_links.get(url)
+        if isinstance(entry, DownloadError):
+            raise entry
+        if entry is None:
+            raise DownloadError("video_unavailable", f"Unknown short link {url}")
+        return entry
 
     def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
         self._record("download", video_id)

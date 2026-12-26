@@ -318,9 +318,11 @@ public struct YtMusicTrack: Codable, Hashable, Sendable {
     public var durationS: Int?
     public var thumbnailUrl: String?
     public var existingTrackId: Int?
+    /// Of a song that is not on YouTube.
+    public var url: String?
 
     /// What the server imports it from.
-    public var link: String? { youtubeId.map { "https://www.youtube.com/watch?v=\($0)" } }
+    public var link: String? { url ?? youtubeId.map { "https://www.youtube.com/watch?v=\($0)" } }
 }
 
 public struct YtMusicRelease: Codable, Hashable, Identifiable, Sendable {
@@ -415,6 +417,23 @@ public struct YoutubeVideo: Codable, Hashable, Sendable {
         YtMusicTrack(
             youtubeId: youtubeId, title: title, artists: channel.isEmpty ? [] : [channel], durationS: durationS,
             thumbnailUrl: thumbnailUrl, existingTrackId: existingTrackId)
+    }
+}
+
+/// A song on SoundCloud, which has no artists either.
+public struct SoundcloudTrack: Codable, Hashable, Sendable {
+    public var url: String
+    public var title: String
+    public var channel: String
+    public var durationS: Int?
+    public var thumbnailUrl: String?
+    public var existingTrackId: Int?
+
+    /// It is imported and queued like a song of YouTube Music.
+    public var song: YtMusicTrack {
+        YtMusicTrack(
+            title: title, artists: channel.isEmpty ? [] : [channel], durationS: durationS, thumbnailUrl: thumbnailUrl,
+            existingTrackId: existingTrackId, url: url)
     }
 }
 

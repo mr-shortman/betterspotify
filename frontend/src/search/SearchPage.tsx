@@ -1,4 +1,4 @@
-/** Search page: results of the library and of YouTube Music or YouTube below each other; links show their preview. */
+/** Search page: results of the library and of YouTube Music, YouTube or SoundCloud below each other; links show their preview. */
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link2 } from "lucide-react";
@@ -11,10 +11,10 @@ import { PrivateSwitch } from "../import/PrivateSwitch";
 import { useLinkImport } from "../import/useLinkImport";
 import { api } from "../lib/api";
 import { useConnection } from "../lib/connection";
-import { looksLikeSpotifyUrl } from "../lib/spotify";
+import { looksLikeMusicLink } from "../lib/links";
 import type { SearchResult } from "../lib/types";
 import { useDebounced } from "../lib/useDebounced";
-import { looksLikeYoutubeUrl, youtubeMusicPath } from "../lib/youtube";
+import { youtubeMusicPath } from "../lib/youtube";
 import { currentTrack, usePlayer } from "../player/store";
 import { PlaylistCard } from "../playlists/PlaylistCard";
 import { TrackTable } from "../tracks/TrackTable";
@@ -22,12 +22,12 @@ import { Button } from "../ui/Button";
 import { Chips } from "../ui/Chips";
 import { Spinner } from "../ui/Spinner";
 import { useToast } from "../ui/Toast";
-import { YoutubeResults } from "../youtube/YoutubeResults";
 import { YtMusicResults } from "../ytmusic/YtMusicResults";
 import { useRecentSearches } from "./recentSearches";
 import { SearchBy } from "./SearchBy";
 import { isBySound, searchPath } from "./SearchField";
-import { useSearchSource } from "./searchSource";
+import { SEARCH_SOURCES, useSearchSource } from "./searchSource";
+import { SongResults } from "./SongResults";
 import { SoundSearch } from "./SoundSearch";
 
 const messages = defineMessages({
@@ -41,12 +41,14 @@ const messages = defineMessages({
     inLibrary: "In your library",
     onDevice: "On this device",
     noDownloads: 'Nothing downloaded for "{q}"',
-    onlineOffline: "YouTube Music and YouTube can only be searched with a connection.",
+    onlineOffline: "YouTube Music, YouTube and SoundCloud can only be searched with a connection.",
     source: "Search on",
     ytmusic: "YouTube Music",
     youtube: "YouTube",
+    soundcloud: "SoundCloud",
     onYtMusic: "On YouTube Music",
     onYoutube: "On YouTube",
+    onSoundcloud: "On SoundCloud",
     linkDetected: "Link detected",
     open: "Open",
     noResults: 'Nothing in your library for "{q}"',
@@ -54,7 +56,7 @@ const messages = defineMessages({
     clear: "Clear",
     linksTitle: "Links work too",
     linksBody:
-      "Paste a link from YouTube, YouTube Music or a Spotify playlist. You see a preview before anything is downloaded.",
+      "Paste a link from YouTube, YouTube Music, SoundCloud or a Spotify playlist. You see a preview before anything is downloaded.",
     started: "Added to the downloads",
   },
   de: {
@@ -67,12 +69,14 @@ const messages = defineMessages({
     inLibrary: "In deiner Bibliothek",
     onDevice: "Auf diesem Gerät",
     noDownloads: "Nichts Heruntergeladenes zu „{q}“",
-    onlineOffline: "YouTube Music und YouTube lassen sich nur mit Verbindung durchsuchen.",
+    onlineOffline: "YouTube Music, YouTube und SoundCloud lassen sich nur mit Verbindung durchsuchen.",
     source: "Suchen auf",
     ytmusic: "YouTube Music",
     youtube: "YouTube",
+    soundcloud: "SoundCloud",
     onYtMusic: "Auf YouTube Music",
     onYoutube: "Auf YouTube",
+    onSoundcloud: "Auf SoundCloud",
     linkDetected: "Link erkannt",
     open: "Öffnen",
     noResults: 'Nichts in deiner Bibliothek zu „{q}“',
@@ -80,14 +84,14 @@ const messages = defineMessages({
     clear: "Leeren",
     linksTitle: "Links gehen auch",
     linksBody:
-      "Füge einen Link von YouTube, YouTube Music oder einer Spotify-Playlist ein. Du siehst eine Vorschau, bevor etwas geladen wird.",
+      "Füge einen Link von YouTube, YouTube Music, SoundCloud oder einer Spotify-Playlist ein. Du siehst eine Vorschau, bevor etwas geladen wird.",
     started: "Zu den Downloads hinzugefügt",
   },
 });
 
 export type SearchFilter = "all" | "tracks" | "albums" | "artists" | "playlists";
 
-/** YouTube is asked later than the library, because every search leaves the server. */
+/** The services are asked later than the library, because every search leaves the server. */
 const ONLINE_DELAY_MS = 300;
 /** A search counts as meant after this pause and is remembered. */
 const REMEMBER_DELAY_MS = 1500;
@@ -97,7 +101,7 @@ const TRACKS_LONG = 20;
 export function SearchPage() {
   const [searchParams] = useSearchParams();
   const query = (searchParams.get("q") ?? "").trim();
-  if (looksLikeYoutubeUrl(query) || looksLikeSpotifyUrl(query)) return <LinkResult key={query} url={query} />;
+  if (looksLikeMusicLink(query)) return <LinkResult key={query} url={query} />;
   if (isBySound(searchParams)) return <SoundSearch query={query} />;
   if (query === "") return <SearchStart />;
   return <Results query={query} />;
@@ -188,10 +192,10 @@ function Results({ query }: { query: string }) {
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
   const onlineQuery = useDebounced(query, ONLINE_DELAY_MS);
   const { source, setSource } = useSearchSource();
-  // Regular YouTube only has videos: albums and artists always come from YouTube Music.
-  const hasVideos = filter === "all" || filter === "tracks";
-  const onYoutube = hasVideos && source === "youtube";
-  const onlineTitle = t(onYoutube ? "onYoutube" : "onYtMusic");
+  // The others only find songs: albums and artists always come from YouTube Music.
+  const hasSongs = filter === "all" || filter === "tracks";
+  const asked = hasSongs ? source : "ytmusic";
+  const onlineTitle = t(({ ytmusic: "onYtMusic", youtube: "onYoutube", soundcloud: "onSoundcloud" } as const)[asked]);
   const remember = useRecentSearches((state) => state.add);
 
   useEffect(() => {
@@ -275,18 +279,18 @@ function Results({ query }: { query: string }) {
             <h2>{onlineTitle}</h2>
             <PrivateSwitch />
           </div>
-          {hasVideos && (
+          {hasSongs && (
             <Chips
               label={t("source")}
               value={source}
               onChange={setSource}
-              options={(["ytmusic", "youtube"] as const).map((value) => ({ value, label: t(value) }))}
+              options={SEARCH_SOURCES.map((value) => ({ value, label: t(value) }))}
             />
           )}
-          {onYoutube ? (
-            <YoutubeResults query={onlineQuery} />
-          ) : (
+          {asked === "ytmusic" ? (
             <YtMusicResults query={onlineQuery} filter={filter} />
+          ) : (
+            <SongResults key={asked} source={asked} query={onlineQuery} />
           )}
         </section>
       )}

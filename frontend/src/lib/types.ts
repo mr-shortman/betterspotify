@@ -388,6 +388,16 @@ export interface YoutubeVideo {
   existing_track_id: number | null;
 }
 
+/** A song on SoundCloud in the search. */
+export interface SoundcloudTrack {
+  url: string;
+  title: string;
+  channel: string;
+  duration_s: number | null;
+  thumbnail_url: string | null;
+  existing_track_id: number | null;
+}
+
 export interface YoutubeMatch {
   kind: "video" | "playlist" | "needs_choice";
   video_id: string | null;

@@ -2,6 +2,7 @@
 flat playlist metadata and the audio download with progress. yt-dlp errors become the download
 codes of `DOWNLOAD_ERROR_CODES`. Tests use `tests.fakes.FakeDownloader` and never touch the network."""
 
+import http.client
 import logging
 import random
 import re
@@ -13,9 +14,10 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import yt_dlp
+from yt_dlp.extractor.soundcloud import SoundcloudSearchIE
 
 from homejam.config import Settings
-from homejam.soundcloud import parse_soundcloud_url
+from homejam.soundcloud import parse_soundcloud_url, resolve_short_link
 from homejam.youtube_url import PLAYLIST_ID_RE, VIDEO_ID_RE, UrlError
 from homejam.ytmusic import WebYtMusicClient, YtmTrack, YtMusicClient, YtMusicError
 
@@ -27,6 +29,7 @@ DOWNLOAD_ERROR_CODES: tuple[str, ...] = (
     "geo_blocked",
     "video_unavailable",
     "members_only",
+    "drm_protected",
     "live_stream",
     "bot_detected",
     "youtube_rate_limited",
@@ -52,11 +55,13 @@ _FAST_CLIENT = {"youtube": {"player_client": ["visionos"], "skip": ["hls", "dash
 _DEFAULT_CLIENTS_COST = 1.5
 # Errors that other clients may not have. All others are the same for every client, or a block, which another
 # try would only make longer.
-_CLIENT_CODES = frozenset({"video_unavailable", "unknown_error"})
+_CLIENT_CODES = frozenset({"video_unavailable", "drm_protected", "unknown_error"})
 # After so many videos in a row that only the default clients could load, the fast one gets a rest.
 FAST_CLIENT_FAILURES = 3
 FAST_CLIENT_REST_S = 6 * 3600.0
 _SOUNDCLOUD_ID = re.compile(r"[0-9]{1,20}")
+# Many official songs are only for the player of SoundCloud. The search asks for one page and leaves them out.
+SOUNDCLOUD_PAGE = 100
 _UNAVAILABLE_TITLES = frozenset({"[Private video]", "[Deleted video]"})
 _UNAVAILABLE_AVAILABILITY = frozenset({"private", "premium_only", "subscriber_only", "needs_auth"})
 _LIVE_STATUSES = frozenset({"is_live", "is_upcoming"})
@@ -78,6 +83,7 @@ _ERROR_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "geo_blocked",
         ("available in your country", "blocked it in your country", "geo restrict", "geo-restrict"),
     ),
+    ("drm_protected", ("drm protected",)),
     ("live_stream", ("live event will begin", "premieres in", "is live")),
     (
         "video_unavailable",
@@ -168,6 +174,10 @@ class Downloader(Protocol):
 
     def search_videos(self, query: str, limit: int = 20) -> list[VideoInfo]: ...
 
+    def search_soundcloud(self, query: str, limit: int = 20) -> list[VideoInfo]: ...
+
+    def resolve_short_link(self, url: str) -> str: ...
+
 
 def classify_error(message: str) -> str:
     """Map a yt-dlp error message to a download code; first matching rule wins."""
@@ -205,6 +215,43 @@ def _entry_thumbnail(entry: Mapping[str, Any]) -> str | None:
         if isinstance(image, dict) and str(image.get("url") or "").startswith("https://"):
             return str(image["url"])
     return None
+
+
+def _is_playable(track: Mapping[str, Any]) -> bool:
+    """Whether a track of the SoundCloud API has more than encrypted audio and previews."""
+    media = track.get("media")
+    streams = media.get("transcodings") if isinstance(media, dict) else None
+    if not isinstance(streams, list):
+        return True  # Unknown format: the download will tell.
+    return any(
+        isinstance(stream, dict)
+        and not stream.get("snipped")
+        and not str((stream.get("format") or {}).get("protocol") or "").startswith(("ctr-", "cbc-"))
+        for stream in streams
+    )
+
+
+class _SoundcloudSearch(SoundcloudSearchIE):
+    """The search of yt-dlp, which does not say what cannot be downloaded and asks for the cover of every
+    result, which takes many seconds."""
+
+    def _extract_info_dict(self, info: dict[str, Any], *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {**super()._extract_info_dict(info, *args, **kwargs), "playable": _is_playable(info)}
+
+    def _extract_thumbnails(self, info: dict[str, Any]) -> list[dict[str, Any]]:
+        url = info.get("artwork_url") or (info.get("user") or {}).get("avatar_url")
+        return [{"url": re.sub(r"-large\.\w+$", "-t300x300.jpg", url)}] if isinstance(url, str) else []
+
+
+def _soundcloud_info(entry: Mapping[str, Any]) -> VideoInfo | None:
+    """A search result with the link it is imported from as `webpage_url`."""
+    if not entry.get("playable", True) or not _SOUNDCLOUD_ID.fullmatch(str(entry.get("id") or "")):
+        return None
+    try:
+        url = parse_soundcloud_url(str(entry.get("webpage_url") or "")).url
+    except UrlError:
+        return None
+    return _video_info("", {**entry, "webpage_url": url, "thumbnail": _entry_thumbnail(entry)})
 
 
 def _progress_hook(progress: ProgressCallback) -> Callable[[dict[str, Any]], None]:
@@ -477,6 +524,23 @@ class YtDlpDownloader:
             and not _is_live(entry)
         ]
 
+    def search_soundcloud(self, query: str, limit: int = 20) -> list[VideoInfo]:
+        """Songs on SoundCloud that can be downloaded."""
+        options = self.build_options(flat_playlist_limit=SOUNDCLOUD_PAGE)
+        info = self._extract(f"scsearch{SOUNDCLOUD_PAGE}:{query}", options, only=_SoundcloudSearch)
+        found = [_soundcloud_info(entry) for entry in info.get("entries") or [] if isinstance(entry, dict)]
+        return [track for track in found if track is not None][:limit]
+
+    def resolve_short_link(self, url: str) -> str:
+        """The link behind a short one of SoundCloud."""
+        try:
+            target = resolve_short_link(url)
+        except (OSError, http.client.HTTPException) as exc:
+            raise DownloadError("soundcloud_unavailable", "SoundCloud did not answer") from exc
+        if target is None:
+            raise DownloadError("video_unavailable", "SoundCloud does not know this link")
+        return target
+
     def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
         if not VIDEO_ID_RE.fullmatch(video_id):
             raise DownloadError("video_unavailable", "Invalid YouTube video id")
@@ -539,9 +603,19 @@ class YtDlpDownloader:
             self._fast_client.failed()
         return info
 
-    def _extract(self, url: str, options: dict[str, Any], *, download: bool = False) -> dict[str, Any]:
+    def _extract(
+        self,
+        url: str,
+        options: dict[str, Any],
+        *,
+        download: bool = False,
+        only: type[_SoundcloudSearch] | None = None,
+    ) -> dict[str, Any]:
+        """`only` replaces the allowed extractors."""
         try:
-            with yt_dlp.YoutubeDL(options) as ydl:
+            with yt_dlp.YoutubeDL(options, auto_init=only is None) as ydl:
+                if only is not None:
+                    ydl.add_info_extractor(only())
                 info = ydl.extract_info(url, download=download)
         except (yt_dlp.utils.DownloadError, yt_dlp.utils.ExtractorError) as exc:
             # Raw errors may include signed URLs. The UI translates the classified error code.

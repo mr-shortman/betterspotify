@@ -231,6 +231,16 @@
         }
       }
     },
+    "A tap on a song opens it on SoundCloud. Many official songs are missing, because SoundCloud only plays them in its own app.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Tipp auf einen Song öffnet ihn bei SoundCloud. Viele offizielle Songs fehlen, weil SoundCloud sie nur in der eigenen App abspielt."
+          }
+        }
+      }
+    },
     "A tap on a video opens it on YouTube.": {
       "localizations": {
         "de": {
@@ -1111,12 +1121,12 @@
         }
       }
     },
-    "Find music in the library and on YouTube, or paste a link.": {
+    "Find music in the library, on YouTube and SoundCloud, or paste a link.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finde Musik in der Bibliothek und auf YouTube, oder füge einen Link ein."
+            "value": "Finde Musik in der Bibliothek, auf YouTube und SoundCloud, oder füge einen Link ein."
           }
         }
       }
@@ -1871,12 +1881,32 @@
         }
       }
     },
+    "On SoundCloud": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf SoundCloud"
+          }
+        }
+      }
+    },
     "On YouTube": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Auf YouTube"
+          }
+        }
+      }
+    },
+    "Opens SoundCloud": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet SoundCloud"
           }
         }
       }
@@ -3071,6 +3101,16 @@
         }
       }
     },
+    "SoundCloud could not be reached. Try again later.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SoundCloud ist nicht erreichbar. Versuch es später noch einmal."
+          }
+        }
+      }
+    },
     "Sounds similar": {
       "localizations": {
         "de": {
@@ -3457,6 +3497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Der Server merkt sich, welche Titel des Radios du gehört, übersprungen oder behalten hast, damit sie zwei Wochen lang nicht noch einmal kommen. Das sieht sonst niemand, auch kein Admin."
+          }
+        }
+      }
+    },
+    "The song is copy-protected and cannot be downloaded.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Song ist kopiergeschützt und kann nicht geladen werden."
           }
         }
       }
@@ -4011,12 +4061,12 @@
         }
       }
     },
-    "YouTube can only be searched with a connection.": {
+    "YouTube and SoundCloud can only be searched with a connection.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube kann nur mit Verbindung durchsucht werden."
+            "value": "YouTube und SoundCloud können nur mit Verbindung durchsucht werden."
           }
         }
       }
